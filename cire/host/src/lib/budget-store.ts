@@ -73,6 +73,7 @@ export interface BudgetSnapshot {
 interface CacheEntry {
   snapshot: Accessor<BudgetSnapshot | null>;
   setSnapshot: Setter<BudgetSnapshot | null>;
+  held: () => BudgetSnapshot | null;
   shown?: { of: BudgetSnapshot; without: ReadonlySet<string>; snapshot: BudgetSnapshot };
 }
 
@@ -92,8 +93,8 @@ const cache = new Map<string, CacheEntry>();
 function entryFor(weddingId: string): CacheEntry {
   let entry = cache.get(weddingId);
   if (!entry) {
-    const [snapshot, setSnapshot] = createSharedSignal<BudgetSnapshot | null>(null);
-    entry = { snapshot, setSnapshot };
+    const [snapshot, setSnapshot, held] = createSharedSignal<BudgetSnapshot | null>(null);
+    entry = { snapshot, setSnapshot, held };
     cache.set(weddingId, entry);
   }
   return entry;
@@ -181,11 +182,10 @@ export function paymentTotals(payments: readonly PaymentRow[]): PaymentTotals {
   return { paid, total };
 }
 
-/** Subscribes only when the entry already exists — a read from a cold cache
- *  registers no dependency. Never use it for a value a view must track; use
- *  the accessor for that. */
+/** Not reactive: a load asks it once, whether to read again. For a value a
+ *  view must track, use the accessor. */
 export function hasCachedBudget(weddingId: string): boolean {
-  return !stale.has(weddingId) && cache.get(weddingId)?.snapshot() != null;
+  return !stale.has(weddingId) && cache.get(weddingId)?.held() != null;
 }
 
 export function setCachedBudget(weddingId: string, snapshot: BudgetSnapshot): void {

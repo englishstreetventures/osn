@@ -19,6 +19,7 @@ export interface OrganiserHouseholdRow {
 interface CacheEntry {
   households: Accessor<OrganiserHouseholdRow[] | null>;
   setHouseholds: Setter<OrganiserHouseholdRow[] | null>;
+  held: () => OrganiserHouseholdRow[] | null;
 }
 
 const cache = new Map<string, CacheEntry>();
@@ -26,8 +27,10 @@ const cache = new Map<string, CacheEntry>();
 function entryFor(weddingId: string): CacheEntry {
   let entry = cache.get(weddingId);
   if (!entry) {
-    const [households, setHouseholds] = createSharedSignal<OrganiserHouseholdRow[] | null>(null);
-    entry = { households, setHouseholds };
+    const [households, setHouseholds, held] = createSharedSignal<OrganiserHouseholdRow[] | null>(
+      null,
+    );
+    entry = { households, setHouseholds, held };
     cache.set(weddingId, entry);
   }
   return entry;
@@ -39,11 +42,10 @@ export function householdsAccessor(weddingId: string): Accessor<OrganiserHouseho
 }
 
 /** Has this wedding's household list already been fetched in this session?
- *  Subscribes only when the entry already exists — a read from a cold cache
- *  registers no dependency. Never use it for a value a view must track; use
- *  the accessor for that. */
+ *  Not reactive: a load asks it once, whether to read again. For a value a
+ *  view must track, use the accessor. */
 export function hasCachedHouseholds(weddingId: string): boolean {
-  return !stale.has(weddingId) && cache.get(weddingId)?.households() != null;
+  return !stale.has(weddingId) && cache.get(weddingId)?.held() != null;
 }
 
 /** Drop a wedding's cached households so the next read refetches. Call after a

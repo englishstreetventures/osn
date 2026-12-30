@@ -45,6 +45,7 @@ export interface OrganiserGuestRow {
 interface CacheEntry {
   guests: Accessor<OrganiserGuestRow[] | null>;
   setGuests: Setter<OrganiserGuestRow[] | null>;
+  held: () => OrganiserGuestRow[] | null;
 }
 
 const cache = new Map<string, CacheEntry>();
@@ -52,8 +53,8 @@ const cache = new Map<string, CacheEntry>();
 function entryFor(weddingId: string): CacheEntry {
   let entry = cache.get(weddingId);
   if (!entry) {
-    const [guests, setGuests] = createSharedSignal<OrganiserGuestRow[] | null>(null);
-    entry = { guests, setGuests };
+    const [guests, setGuests, held] = createSharedSignal<OrganiserGuestRow[] | null>(null);
+    entry = { guests, setGuests, held };
     cache.set(weddingId, entry);
   }
   return entry;
@@ -66,11 +67,10 @@ export function guestsAccessor(weddingId: string): Accessor<OrganiserGuestRow[] 
 
 /** Has this wedding's guest list already been fetched in this session? When true
  *  a remounting `GuestTable` can skip the network round-trip entirely.
- *  Subscribes only when the entry already exists — a read from a cold cache
- *  registers no dependency. Never use it for a value a view must track; use
- *  the accessor for that. */
+ *  Not reactive: a load asks it once, whether to read again. For a value a
+ *  view must track, use the accessor. */
 export function hasCachedGuests(weddingId: string): boolean {
-  return !stale.has(weddingId) && cache.get(weddingId)?.guests() != null;
+  return !stale.has(weddingId) && cache.get(weddingId)?.held() != null;
 }
 
 /** Replace the cached guest rows for a wedding (used after a successful fetch or

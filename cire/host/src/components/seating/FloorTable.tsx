@@ -245,6 +245,8 @@ function Outline(props: {
 }
 
 interface FloorTableProps {
+  /** The table's id, the same for as long as it is drawn: its drop zone's name. */
+  id: string;
   table: SeatingTable;
   at: { x: number; y: number };
   guests: readonly SeatingGuest[];
@@ -446,7 +448,7 @@ export default function FloorTable(props: FloorTableProps): JSX.Element {
 
   const zones = Boolean(useDragDropContext());
   const topZone = zones
-    ? createDroppable(props.table.id, { enabled: () => props.seat !== undefined })
+    ? createDroppable(props.id, { enabled: () => props.seat !== undefined })
     : null;
   let chairGroup: SVGGElement | undefined;
   let top: SVGGElement | undefined;
@@ -619,13 +621,13 @@ export default function FloorTable(props: FloorTableProps): JSX.Element {
           props.seat?.onAim(undefined);
         }}
       >
-        <For each={chairs()}>
-          {(chair, index) => (
+        <For each={chairs()} keyed={false}>
+          {(chair, seat) => (
             <ChairSpot
-              table={props.table}
-              seat={index()}
-              chair={chair}
-              guest={sitting()[index()] ?? null}
+              tableId={props.id}
+              seat={seat}
+              chair={chair()}
+              guest={sitting()[seat] ?? null}
               turn={turn()}
               scale={props.scale}
               zones={zones}
@@ -648,7 +650,7 @@ const pressOf = (event: MouseEvent): PressKind =>
       : "pointer";
 
 function ChairSpot(props: {
-  table: SeatingTable;
+  tableId: string;
   seat: number;
   chair: Chair;
   guest: SeatingGuest | null;
@@ -660,7 +662,7 @@ function ChairSpot(props: {
   onKey: (seat: number, el: Element, event: KeyboardEvent) => void;
 }): JSX.Element {
   const zone = props.zones
-    ? createDroppable(chairZoneId(props.table.id, props.seat), {
+    ? createDroppable(chairZoneId(props.tableId, props.seat), {
         enabled: () => props.look !== undefined && props.onScreen(),
       })
     : null;

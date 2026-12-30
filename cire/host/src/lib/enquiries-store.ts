@@ -78,6 +78,7 @@ export interface EnquiryConversation {
 interface CacheEntry {
   enquiries: Accessor<EnquiryListItem[] | null>;
   setEnquiries: Setter<EnquiryListItem[] | null>;
+  held: () => EnquiryListItem[] | null;
   nextCursor: Accessor<string | null>;
   setNextCursor: Setter<string | null>;
 }
@@ -87,9 +88,9 @@ const cache = new Map<string, CacheEntry>();
 function entryFor(weddingId: string): CacheEntry {
   let entry = cache.get(weddingId);
   if (!entry) {
-    const [enquiries, setEnquiries] = createSharedSignal<EnquiryListItem[] | null>(null);
+    const [enquiries, setEnquiries, held] = createSharedSignal<EnquiryListItem[] | null>(null);
     const [nextCursor, setNextCursor] = createSharedSignal<string | null>(null);
-    entry = { enquiries, setEnquiries, nextCursor, setNextCursor };
+    entry = { enquiries, setEnquiries, held, nextCursor, setNextCursor };
     cache.set(weddingId, entry);
   }
   return entry;
@@ -115,11 +116,10 @@ export function enquiriesAccessor(weddingId: string): Accessor<EnquiryListItem[]
   };
 }
 
-/** Subscribes only when the entry already exists — a read from a cold cache
- *  registers no dependency. Never use it for a value a view must track; use
- *  the accessor for that. */
+/** Not reactive: a load asks it once, whether to read again. For a value a
+ *  view must track, use the accessor. */
 export function hasCachedEnquiries(weddingId: string): boolean {
-  return !stale.has(weddingId) && cache.get(weddingId)?.enquiries() != null;
+  return !stale.has(weddingId) && cache.get(weddingId)?.held() != null;
 }
 
 export function setCachedEnquiries(weddingId: string, items: EnquiryListItem[]): void {

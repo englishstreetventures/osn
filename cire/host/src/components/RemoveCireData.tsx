@@ -1117,11 +1117,19 @@ function KeepLinks(props: {
     >
       <Show when={props.canOpen === true || !props.listFailed}>
         <p class={hintClass}>
-          <a href={download().href} class={proseLinkClass()} onClick={followInApp(download())}>
+          <a
+            href={download().href}
+            class={proseLinkClass()}
+            onClick={(e) => followInApp(download())(e)}
+          >
             Download wedding
           </a>{" "}
           to keep a copy.{" "}
-          <a href={owners().href} class={proseLinkClass()} onClick={followInApp(owners())}>
+          <a
+            href={owners().href}
+            class={proseLinkClass()}
+            onClick={(e) => followInApp(owners())(e)}
+          >
             Add another owner
           </a>{" "}
           to keep it on Cire.
@@ -1151,7 +1159,11 @@ function HeldAccount(props: {
           Hand money gifts to another owner or disconnect it in{" "}
           <Show when={props.money} fallback="Money gifts">
             {(link) => (
-              <a href={link().href} class={proseLinkClass()} onClick={followInApp(link())}>
+              <a
+                href={link().href}
+                class={proseLinkClass()}
+                onClick={(e) => followInApp(link())(e)}
+              >
                 Money gifts
               </a>
             )}

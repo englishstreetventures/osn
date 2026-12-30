@@ -777,7 +777,7 @@ Shared export surface, and what each does under a stale mark:
 
 | Export                         | Under a stale mark                                                                                                                                                                 |
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hasCachedXxx(id)`             | `false` — the refetch trigger, not a render gate                                                                                                                                   |
+| `hasCachedXxx(id)`             | `false` — the refetch trigger, not a render gate, and not reactive                                                                                                                 |
 | `xxxAccessor(id)`              | Unchanged: still the last-known rows. A list with undo deletes leaves out the rows being deleted                                                                                   |
 | `peekCachedXxx(id)`            | Also still returns the last-known rows — deliberately does **not** consult the stale mark (see the gap below)                                                                      |
 | `setCachedXxx(id, rows)`       | Writes the signal. Does **not** clear the stale mark                                                                                                                               |

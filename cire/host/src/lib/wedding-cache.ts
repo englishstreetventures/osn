@@ -32,8 +32,7 @@ export interface WeddingCache<T> {
    *  Mints the entry, as {@link WeddingCache.accessor} does. */
   failed(weddingId: string): Accessor<boolean>;
   /** A value is cached, not marked stale and younger than the max age.
-   *  Subscribes only when the entry already exists — never use it for a value
-   *  a view must track. */
+   *  Not reactive — never use it for a value a view must track. */
   has(weddingId: string): boolean;
   /** The value, without minting the entry. Subscribes only when it exists. */
   peek(weddingId: string): T | null;
@@ -82,6 +81,7 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
   interface CacheEntry {
     value: Accessor<T | null>;
     setValue: Setter<T | null>;
+    held: () => T | null;
     failed: Accessor<boolean>;
     setFailed: Setter<boolean>;
   }
@@ -97,9 +97,9 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
   function entryFor(weddingId: string): CacheEntry {
     let entry = cache.get(weddingId);
     if (!entry) {
-      const [value, setValue] = createSharedSignal<T | null>(null);
+      const [value, setValue, held] = createSharedSignal<T | null>(null);
       const [failed, setFailed] = createSharedSignal(false);
-      entry = { value, setValue, failed, setFailed };
+      entry = { value, setValue, held, failed, setFailed };
       cache.set(weddingId, entry);
     }
     return entry;
@@ -112,7 +112,7 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
   }
 
   function has(weddingId: string): boolean {
-    if (stale.has(weddingId) || cache.get(weddingId)?.value() == null) return false;
+    if (stale.has(weddingId) || cache.get(weddingId)?.held() == null) return false;
     return epochMilliseconds() - (readAt.get(weddingId) ?? 0) < options.maxAgeMs;
   }
 
@@ -193,7 +193,7 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
       if (pending) return pending;
       const age = epochMilliseconds() - (readAt.get(weddingId) ?? 0);
       if (has(weddingId) && age < olderThanMs) return Promise.resolve(true);
-      if (isWeddingClosed(weddingId) || cache.get(weddingId)?.value() == null) {
+      if (isWeddingClosed(weddingId) || cache.get(weddingId)?.held() == null) {
         stale.add(weddingId);
         return ensureLoaded(weddingId, fetcher);
       }

@@ -19,8 +19,8 @@ interface RereadCache<T> {
   /** The wedding's value, `null` until loaded. Mints the entry, so a view
    *  subscribes even from a cold cache. */
   accessor(weddingId: string): Accessor<T | null>;
-  /** A fresh value is cached. Subscribes only when the entry already exists —
-   *  never use it for a value a view must track. */
+  /** A fresh value is cached. Not reactive — never use it for a value a view
+   *  must track. */
   has(weddingId: string): boolean;
   /** Write a value, unless the wedding has been left. */
   setCached(weddingId: string, value: T): void;
@@ -57,6 +57,7 @@ export function createRereadCache<T>(options: RereadCacheOptions): RereadCache<T
   interface CacheEntry {
     value: Accessor<T | null>;
     setValue: Setter<T | null>;
+    held: () => T | null;
   }
 
   const cache = new Map<string, CacheEntry>();
@@ -64,8 +65,8 @@ export function createRereadCache<T>(options: RereadCacheOptions): RereadCache<T
   function entryFor(weddingId: string): CacheEntry {
     let entry = cache.get(weddingId);
     if (!entry) {
-      const [value, setValue] = createSharedSignal<T | null>(null);
-      entry = { value, setValue };
+      const [value, setValue, held] = createSharedSignal<T | null>(null);
+      entry = { value, setValue, held };
       cache.set(weddingId, entry);
     }
     return entry;
@@ -90,7 +91,7 @@ export function createRereadCache<T>(options: RereadCacheOptions): RereadCache<T
   const rereads = new Map<string, Reread>();
 
   function has(weddingId: string): boolean {
-    return !stale.has(weddingId) && cache.get(weddingId)?.value() != null;
+    return !stale.has(weddingId) && cache.get(weddingId)?.held() != null;
   }
 
   function setCached(weddingId: string, value: T): void {

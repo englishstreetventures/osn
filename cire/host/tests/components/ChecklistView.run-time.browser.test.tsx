@@ -46,11 +46,11 @@ describe("a task's time on its row", () => {
   it("is the new one when the time changes under a row already drawn", async () => {
     setCachedTasks(WEDDING, [at("2099-06-20T14:30:00Z")]);
     render(() => <ChecklistView weddingId={WEDDING} canEdit />);
-    await waitFor(() => expect(row()).toMatchTextContent(/runs at 2:30\spm/i));
+    await waitFor(() => expect(row()).toMatchTextContent(/No date · runs at 2:30\spm/i));
     const drawn = row();
 
     setCachedTasks(WEDDING, [at("2099-06-20T16:45:00Z")]);
-    await waitFor(() => expect(row()).toMatchTextContent(/runs at 4:45\spm/i));
+    await waitFor(() => expect(row()).toMatchTextContent(/No date · runs at 4:45\spm/i));
     expect(row()).not.toMatchTextContent(/2:30/);
     expect(row()).toBe(drawn);
 

@@ -45,7 +45,7 @@ export default function PayoutHolderNote(props: {
       {words().before}
       <Show when={props.moneyGifts} fallback="Money gifts">
         {(link) => (
-          <a href={link().href} class={proseLinkClass()} onClick={followInApp(link())}>
+          <a href={link().href} class={proseLinkClass()} onClick={(e) => followInApp(link())(e)}>
             Money gifts
           </a>
         )}
