@@ -90,7 +90,7 @@ const ask = async ($: EngineInterface, from: Shown, question: Question, verb: An
   } catch {
     await update($, answer, () => null);
     $.ui.toast(
-      `The merge desk could not be asked. Run bun scripts/merge-desk.ts ${verb} ${question.pull} yourself.`,
+      `The merge desk could not be asked. Run bun tools/merge-desk/index.ts ${verb} ${question.pull} yourself.`,
     );
   }
 };
@@ -190,8 +190,8 @@ export const register: Register = (on) => {
         {now.minutesOld !== null ? (
           <Text color="warning">
             {now.hasStopped
-              ? `Merge desk: stopped, no pass for ${now.minutesOld} minutes. In a terminal: launchctl print gui/(id -u)/social.osn.merge-desk says why, then bun scripts/merge-desk.ts install starts it.`
-              : `Merge desk: no good pass for ${now.minutesOld} minutes. bun scripts/merge-desk.ts status says why.`}
+              ? `Merge desk: stopped, no pass for ${now.minutesOld} minutes. In a terminal: launchctl print gui/(id -u)/social.osn.merge-desk says why, then, from main/, bun tools/merge-desk/index.ts install starts it.`
+              : `Merge desk: no good pass for ${now.minutesOld} minutes. bun tools/merge-desk/index.ts status says why.`}
           </Text>
         ) : null}
         {first !== undefined ? (

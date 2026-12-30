@@ -365,7 +365,7 @@ A package's `test` script says which runner it uses. Both run test files that im
 | Runner | Packages |
 |---|---|
 | `bun test --isolate` | `@osn/db`, `@pulse/db`, `@zap/db`, `@tools/metrics`, and in `shared/`: `color`, `coordination`, `db-utils`, `design-tokens`, `dev-urls`, `feature-flags`, `observability`, `openapi-tools`, `osn-auth-client`, `rate-limit`, `turnstile` |
-| `bun test` | `@cire/api`, `@cire/db`, `@cire/dietary`, `@cire/guest-email`, `@cire/places`, `@cire/theme`, `@tools/e2e`, `@tools/local-billing`, `@tools/local-stripe`, `@tools/oxlint-house`, `@tools/pr-metrics`, `@tools/stryker` |
+| `bun test` | `@cire/api`, `@cire/db`, `@cire/dietary`, `@cire/guest-email`, `@cire/places`, `@cire/theme`, `@tools/e2e`, `@tools/local-billing`, `@tools/local-stripe`, `@tools/merge-desk`, `@tools/oxlint-house`, `@tools/pr-metrics`, `@tools/stryker` |
 | Vitest | the rest: packages that need a Vite plugin, a DOM project or a browser tier, cire packages that Stryker tests through its Vitest runner, and those whose tests fail under `bun test`: `@shared/infra`, and the packages that use `@effect/vitest` (`@osn/api`, `@osn/client`, `@pulse/api`, `@zap/api`, `@shared/crypto`, `@shared/email`) |
 
 - **Plain `bun test` runs every file in one process**, with one `process.env` and one `globalThis`. `--isolate` gives each file fresh ones, as Vitest does by default, and `--parallel` does the same over several processes. A package that moves off Vitest takes one of the two.

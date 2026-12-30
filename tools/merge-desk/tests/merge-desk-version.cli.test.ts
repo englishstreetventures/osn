@@ -233,7 +233,8 @@ describe.concurrent("the version", () => {
     await pass(d);
     const [state, board] = [stateText(d), d.board()];
     const out = await d.tick();
-    expect(out).toContain("has stopped");
+    expect(out).toContain("99.0.0 wrote the desk's state: nothing done");
+    expect(out).not.toContain("has stopped");
     expect(stateText(d)).toBe(state);
     expect(d.board()).toEqual(board);
     expect(await status(d)).not.toContain("has stopped");
