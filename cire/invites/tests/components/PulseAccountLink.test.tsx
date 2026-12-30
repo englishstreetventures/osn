@@ -45,6 +45,7 @@ function jsonResponse(status: number, body: unknown): Response {
 }
 
 const realFetch = globalThis.fetch;
+const realAddress = window.location.href;
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
@@ -57,6 +58,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   globalThis.fetch = realFetch;
+  window.history.replaceState(null, "", realAddress);
 });
 
 function renderBox(
@@ -639,5 +641,64 @@ describe("PulseAccountLink", () => {
       expect(screen.getByText(question)).toBeTruthy();
       expect(document.activeElement).toBe(yes);
     });
+  });
+
+  describe("back from a sign-in that did not happen", () => {
+    const signedOut: AccountLinkState = { signedIn: false, linkedGuestIds: [] };
+    const DECLINED = "Sign-in was cancelled.";
+    const FAILED = "Sign-in did not go through. Please try again.";
+    const UNAVAILABLE = "Signing in isn’t available right now. Please try again later.";
+    const address = () =>
+      `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    const arrive = (reason: string) =>
+      window.history.replaceState(
+        null,
+        "",
+        `/smith?from=text&auth_error=${encodeURIComponent(reason)}#rsvp`,
+      );
+
+    it.each([
+      ["a cancelled sign-in", "sign_in_declined", DECLINED],
+      ["a failed sign-in", "sign_in_failed", FAILED],
+      ["sign-in being unavailable", "sign_in_unavailable", UNAVAILABLE],
+      ["an unknown reason", "Your account is locked. Call 555 0100.", FAILED],
+      ["a reason named like an object's own member", "constructor", FAILED],
+      ["an empty reason", "", FAILED],
+    ])("says so for %s, and takes only the reason out of the address", async (_, reason, line) => {
+      arrive(reason);
+      renderBox(signedOut);
+      expect((await screen.findByRole("alert")).textContent).toBe(`Error: ${line}`);
+      expect(address()).toBe("/smith?from=text#rsvp");
+    });
+
+    it.each([
+      ["a signed-in guest", unlinked],
+      ["a linked guest who is signed in", { ...unlinked, linkedGuestIds: ["g-ada"] }],
+    ])("shows no failure line to %s, and still takes the reason out", async (_, state) => {
+      arrive("sign_in_failed");
+      renderBox(state);
+      await waitFor(() => expect(address()).toBe("/smith?from=text#rsvp"));
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it.each([
+      ["a guest with no link", signedOut, "Sign in with musubi"],
+      ["a linked guest", { signedIn: false, linkedGuestIds: ["g-ada"] }, "Sign in to manage"],
+    ])(
+      "tells %s who is signed out, and drops the line on the next press",
+      async (_, state, button) => {
+        arrive("sign_in_declined");
+        renderBox(state);
+        expect((await screen.findByRole("alert")).textContent).toBe(`Error: ${DECLINED}`);
+        expect(address()).toBe("/smith?from=text#rsvp");
+        await press(button);
+        await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+        expect(signInMock).toHaveBeenCalledExactlyOnceWith(
+          { apiBase: API },
+          new URL("/smith?from=text#rsvp", window.location.origin).toString(),
+          { prompt: "select_account" },
+        );
+      },
+    );
   });
 });

@@ -16,7 +16,7 @@ related:
   - "[[social-graph]]"
   - "[[account-deletion]]"
   - "[[backup-dr]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # Cire auth model
@@ -661,6 +661,7 @@ Either refusal is a question, not a wall: the same request with `confirmedGuestI
 5. A 409 `already_linked` does not say who is linked to whom, so the box asks `POST /api/claim/member` for the same member and shows what comes back: the member's link, or that this account is linked to someone else on the invitation. It asks the same way when a 201 names another guest than the one on the page, whom another tab chose meanwhile. A 409 `member_required` sends the panel back to "Who are you?". **Only the linked account can unlink a seat**: `DELETE /api/account/link/:guestId` needs the seat to be the session's member (else 403 `not_your_seat`) and, when a link exists, this browser's sign-in to match it (else 403 `not_linked_account`) — otherwise anyone holding the household code could unlink a member and relink the seat to their own account, and `submitted_via_link` would vouch for the wrong person. Signed out, the box offers "Sign in to manage". The unlink clears `submitted_via_link` on the replies that seat sent, in the same batch as the link's delete. Both statements name the account of the link the check matched, so a link another account writes after the check stays, with its marks. Idempotent: a seat with no link answers 200 and writes nothing. An unlink that removed a link writes one `guest_unlinked` record to `cire-deletion-records`, after the answer where the Worker can wait for it, so a restore of `cire-db` cannot bring the link back once the replay has run ([[backup-dr#Deletion records outside the databases]]); one that cannot be written is logged, and the unlink stands. While linking is off for the household (the enforcing flag read, as the link POST makes) the household can neither see nor manage its links: every unlink but the linked account's own, signed in with the profile it linked, answers 403 `not_your_seat`, whether the seat is linked or not, and osn-api is never asked.
 6. Household sign-out ("Not the {name} family? Sign out") ends this sign-in too, except in host preview, where the same session is the organiser's portal sign-in.
 7. The picture URL reaches the page only when it is on musubi's own identity host (the OIDC issuer origin, `avatarOrigins` in `createApp`); cire-api drops any other, because the guest site's CSP is report-only and the viewer's browser would fetch from a host the profile chose. With none, or a failed load, the box shows the account's initial. A dedicated avatar host, and its CSP entry, is englishstreetventures/osn#1207.
+8. A sign-in that comes back with `auth_error` says why in the box, to a signed-out guest, and the box takes the marker out of the address.
 
 ## CSRF origin guard
 
