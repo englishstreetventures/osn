@@ -4,6 +4,7 @@
 "@cire/vendor": patch
 "@cire/invites": patch
 "@cire/ui": patch
+"@cire/guest-email": patch
 "@cire/landing": patch
 "@tools/e2e": patch
 "@tools/lab": patch

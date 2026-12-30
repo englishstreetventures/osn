@@ -521,7 +521,7 @@ describe("GuestEmailBox", () => {
     });
   });
 
-  describe("with the member's musubi account linked", () => {
+  describe("with the member's Musubi account linked", () => {
     const toAccount =
       /While your Musubi account is linked, any wedding emails go to its email address\./;
 

@@ -42,7 +42,7 @@ describe("SignInPanel in its card", () => {
         </Page>
       ));
       const words = [
-        ...screen.getAllByText(/musubi account|create one on the next screen/i),
+        ...screen.getAllByText(/Musubi account|create one on the next screen/i),
         screen.getByRole("button"),
         screen.getByText(/cancelled/i),
       ];

@@ -990,7 +990,7 @@ export async function signInToCireHost(
   });
 
   const sessionsBefore = organiserSessions();
-  const returnTo = await flow.step("organiser: sign in to the portal with musubi", async () => {
+  const returnTo = await flow.step("organiser: sign in to the portal with Musubi", async () => {
     let carried: string | null = null;
     if (from === "login-page") {
       const here = new URL(page.url());
@@ -1018,7 +1018,7 @@ export async function signInToCireHost(
     );
   }
 
-  flow.check("organiser: musubi /authorize page not shown", 0, authorizePages.length);
+  flow.check("organiser: Musubi /authorize page not shown", 0, authorizePages.length);
   const cookie = await cookieNamed(page.context(), ORIGINS.cireApi, "cire_org_session");
   flow.check("organiser: cire_org_session set by cire-api", true, cookie !== undefined);
   flow.check("organiser: cire_org_session is HttpOnly", true, cookie?.httpOnly ?? false);
@@ -1065,7 +1065,7 @@ export async function declineCireHostSignIn(
   });
   flow.check("decline: the portal sends the root on to sign-in", "/", returnTo ?? "no returnTo");
 
-  await flow.step("decline: Continue with musubi, then Cancel on Musubi's form", async () => {
+  await flow.step("decline: Continue with Musubi, then Cancel on Musubi's form", async () => {
     const passkeyBegin = page.waitForResponse(
       (response) =>
         response.url() === `${ORIGINS.osnApi}/login/passkey/begin` &&

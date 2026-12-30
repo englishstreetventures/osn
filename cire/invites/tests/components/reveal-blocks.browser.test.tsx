@@ -572,7 +572,7 @@ function stubMemberApi() {
 
 const emailBox = () => screen.queryByRole("region", { name: "Wedding emails" });
 
-describe("the household's email and musubi boxes", () => {
+describe("the household's email and Musubi boxes", () => {
   it("grow open as one block once a member is chosen", async () => {
     stubMemberApi();
     const [result, setResult] = createSignal<ClaimResult>(household);

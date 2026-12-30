@@ -24,7 +24,7 @@ import { createSignInPress } from "./sign-in-press";
  * session cookie. The host and vendor portals say the same words here; the
  * page around it names the portal (`sign-in-card.astro`).
  *
- * **One button, not two.** There is no "Create account with musubi": both
+ * **One button, not two.** There is no "Create account with Musubi": both
  * would leave for the same issuer and end in the same place, and only the
  * issuer knows whether this person has an account. Its sign-in screen offers
  * "No account yet? Create one", so nobody is stranded, and cire never guesses.

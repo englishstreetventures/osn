@@ -45,7 +45,7 @@ test("cire-member-step", async ({ page, context, flow }) => {
     return (await (await response).json()) as MemberStepBody;
   });
   flow.check("claim names no member yet", true, claimed.member === null);
-  flow.check("claim offers no musubi link", false, claimed.accountLink?.enabled === true);
+  flow.check("claim offers no Musubi link", false, claimed.accountLink?.enabled === true);
 
   const whoAreYou = page.getByRole("group", { name: "Who are you?" });
   await flow.step("see who can answer", async () => {
@@ -64,7 +64,7 @@ test("cire-member-step", async ({ page, context, flow }) => {
     await expect(page.getByText(`Answering as ${CIRE_HOUSEHOLD.member}`)).toBeVisible();
     return body;
   });
-  flow.check("member choice offers no musubi link", false, chosen.accountLink?.enabled === true);
+  flow.check("member choice offers no Musubi link", false, chosen.accountLink?.enabled === true);
 
   const reception = page
     .getByRole("article")
@@ -83,7 +83,7 @@ test("cire-member-step", async ({ page, context, flow }) => {
   });
 
   flow.check(
-    "no musubi link box on the page",
+    "no Musubi link box on the page",
     0,
     await page.getByText("Link your Musubi account").count(),
   );
@@ -181,7 +181,7 @@ test("cire-member-step", async ({ page, context, flow }) => {
     2,
     replies?.byMember ?? 0,
   );
-  flow.check("no reply marked as sent through a musubi link", 0, replies?.viaLink ?? -1);
+  flow.check("no reply marked as sent through a Musubi link", 0, replies?.viaLink ?? -1);
   flow.check(
     "reception replies written on the suite clock",
     true,

@@ -122,7 +122,7 @@ describe("PulseAccountLink", () => {
     expect(authFetchMock).not.toHaveBeenCalled();
   });
 
-  it("signs in with prompt=select_account, so musubi always shows the account", async () => {
+  it("signs in with prompt=select_account, so Musubi always shows the account", async () => {
     renderBox({ signedIn: false, linkedGuestIds: [] });
     await fireEvent.click(screen.getByRole("button", { name: "Sign in with Musubi" }));
     expect(signInMock).toHaveBeenCalledWith({ apiBase: API }, window.location.href, {
