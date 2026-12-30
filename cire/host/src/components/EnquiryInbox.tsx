@@ -3,15 +3,21 @@ import { Chip, type ChipTone } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { createSignal, For, Show } from "solid-js";
 
+import { countedDay, localDay } from "../lib/days";
 import type { EnquiryListItem } from "../lib/enquiries-store";
 import { formatMinor } from "../lib/money";
 import { categoryLabel } from "../lib/service-categories";
 import { isReturning, returned } from "../lib/undo-delete";
 import { enquiryKey } from "../lib/vendor-writes";
 
-function shortDate(ms: number): string {
-  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
+const monthAndDay = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
+const shortDate = (ms: number): string =>
+  Number.isFinite(ms) ? monthAndDay.format(countedDay(localDay(ms))!) : "";
 
 const STATUS_CHIP = {
   open: "Open",
@@ -116,9 +122,9 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
                       </span>
                     </Show>
 
-                    <span class="text-text-muted text-ui-sm shrink-0">
-                      {shortDate(item.lastMessageAt)}
-                    </span>
+                    <Show when={shortDate(item.lastMessageAt)}>
+                      {(date) => <span class="text-text-muted text-ui-sm shrink-0">{date()}</span>}
+                    </Show>
                   </button>
                 </li>
               );

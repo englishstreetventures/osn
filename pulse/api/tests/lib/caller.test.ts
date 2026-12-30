@@ -44,7 +44,9 @@ beforeEach(() => {
 });
 
 const mintCookieSession = async (over: Partial<WebIdentity> = {}): Promise<string> => {
-  const created = await runtime.runPromise(webSessionService.create({ ...identity, ...over }));
+  const created = await runtime.runPromise(
+    webSessionService.create({ ...identity, ...over }, new Date()),
+  );
   return `pulse_web_session=${created.token}`;
 };
 
@@ -81,7 +83,7 @@ describe("makeCallerResolver", () => {
   });
 
   it("returns null for an expired session cookie", async () => {
-    const created = await runtime.runPromise(webSessionService.create(identity, -1));
+    const created = await runtime.runPromise(webSessionService.create(identity, new Date(), -1));
     expect(await resolveCaller({ cookie: `pulse_web_session=${created.token}` })).toBeNull();
   });
 
@@ -116,7 +118,7 @@ describe("makeCallerResolver", () => {
       testKey: signer.publicKey,
       secureCookies: true,
     });
-    const created = await runtime.runPromise(webSessionService.create(identity));
+    const created = await runtime.runPromise(webSessionService.create(identity, new Date()));
     expect(await secureResolver({ cookie: `pulse_web_session=${created.token}` })).toBeNull();
     const claims = await secureResolver({ cookie: `__Host-pulse_web_session=${created.token}` });
     expect(claims?.profileId).toBe("usr_alice");

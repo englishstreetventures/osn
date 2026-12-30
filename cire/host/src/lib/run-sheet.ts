@@ -1,3 +1,5 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+
 import type { RunSheetItem } from "./run-sheet-store";
 
 /** How long before a task starts it is flagged as coming up. */
@@ -5,7 +7,7 @@ export const COMING_UP_MS = 30 * 60_000;
 
 function startOf(item: RunSheetItem): number | null {
   if (item.kind !== "task" || item.status !== "open" || item.runAt === null) return null;
-  const at = Date.parse(item.runAt);
+  const at = isoToEpochMilliseconds(item.runAt);
   return Number.isNaN(at) ? null : at;
 }
 

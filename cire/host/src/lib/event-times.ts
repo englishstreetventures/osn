@@ -1,3 +1,4 @@
+import { DAY_MS, dayText, realDay } from "./days";
 import { type DateTimeParts, isDateOnly, joinIso, splitIso } from "./event-datetime";
 import type { DraftEvent } from "./guest-event-draft";
 import { isIsoTimestamp } from "./guest-validation";
@@ -6,15 +7,7 @@ import { zoneOffset } from "./timezones";
 /** When an event is: its start and end as stored, and the zone both are in. */
 export type EventTimes = Pick<DraftEvent, "startAt" | "endAt" | "timezone">;
 
-const DAY_MS = 86_400_000;
-
-function dayNumber(date: string): number | null {
-  const at = Date.parse(`${date}T00:00:00Z`);
-  if (Number.isNaN(at) || new Date(at).toISOString().slice(0, 10) !== date) return null;
-  return at / DAY_MS;
-}
-
-const dayOf = (days: number): string => new Date(days * DAY_MS).toISOString().slice(0, 10);
+const textOfDay = (days: number): string => dayText(days * DAY_MS);
 
 interface Read extends DateTimeParts {
   day: number;
@@ -23,8 +16,8 @@ interface Read extends DateTimeParts {
 function read(value: string): Read | null {
   if (!isDateOnly(value) && !isIsoTimestamp(value)) return null;
   const parts = splitIso(value);
-  const day = dayNumber(parts.date);
-  return day === null ? null : { ...parts, day };
+  const start = realDay(parts.date);
+  return start === null ? null : { ...parts, day: start / DAY_MS };
 }
 
 /** The day a stored start or end names (`YYYY-MM-DD`), or null where it names no real one. */
@@ -56,7 +49,7 @@ export function moveDate(times: EventTimes, date: string): Pick<EventTimes, "sta
   const end = read(times.endAt);
   if (to === null || end === null) return { startAt, endAt: times.endAt };
   const day = from === null ? workedOutDay(to, end.time) : end.day + to.day - from.day;
-  return { startAt, endAt: stampIn(times.timezone, { ...end, date: dayOf(day) }) };
+  return { startAt, endAt: stampIn(times.timezone, { ...end, date: textOfDay(day) }) };
 }
 
 /**
@@ -76,7 +69,7 @@ export function endAtTime(times: EventTimes, time: string): string {
   const chosen = end !== null && end.day > workedOutDay(start, end.time);
   if (time === "" && !chosen) return "";
   return stampIn(times.timezone, {
-    date: dayOf(chosen ? end.day : workedOutDay(start, time)),
+    date: textOfDay(chosen ? end.day : workedOutDay(start, time)),
     time,
     offset: start.offset,
   });
@@ -99,7 +92,7 @@ export function startAtTime(
     return { startAt, endAt: times.endAt };
   }
   const day = workedOutDay({ ...start, time }, end.time);
-  return { startAt, endAt: stampIn(times.timezone, { ...end, date: dayOf(day) }) };
+  return { startAt, endAt: stampIn(times.timezone, { ...end, date: textOfDay(day) }) };
 }
 
 /**

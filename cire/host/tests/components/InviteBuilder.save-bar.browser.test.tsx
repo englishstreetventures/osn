@@ -110,6 +110,10 @@ async function mount() {
   await settle();
 }
 
+const previewBox = () =>
+  screen.getAllByRole("figure", { name: /^Invite preview/ })[0]!.closest("aside")!
+    .firstElementChild!;
+
 async function expectClearOfBar(control: HTMLElement, what: string) {
   window.scrollTo(0, 0);
   await settle();
@@ -125,6 +129,18 @@ async function expectClearOfBar(control: HTMLElement, what: string) {
 }
 
 describe("InviteBuilder save bar, as laid out", () => {
+  it("leaves the whole preview in sight once it is stuck beside the form", async () => {
+    await mount();
+    const last = document.documentElement.scrollHeight - innerHeight;
+    expect(last).toBeGreaterThan(200);
+    for (const y of [last / 2, last]) {
+      window.scrollTo(0, y);
+      await settle();
+      const { bottom } = previewBox().getBoundingClientRect();
+      expect(bottom, `at ${y}`).toBeLessThanOrEqual(bar().getBoundingClientRect().top + 0.5);
+    }
+  });
+
   for (const scheme of ["dark", "light"] as const) {
     it(`keeps the last control above the bar, before and after an error row, ${scheme}`, async () => {
       await commands.emulateMedia({ colorScheme: scheme });
@@ -213,6 +229,47 @@ describe("InviteBuilder save bar on a phone, over its tab bar", () => {
     expect(bar().closest("form")!.style.getPropertyValue("--save-bar-h")).toBe("0px");
     const margin = parseFloat(getComputedStyle(lastControl()).scrollMarginBottom);
     expect(margin).toBeCloseTo(4 * 24 + 12, 1);
+  });
+});
+
+describe("InviteBuilder save bar where the window is short, and on paper", () => {
+  const inFrame = async (width: number, height: number) => {
+    await page.viewport(width, height);
+    render(() => (
+      <div class="@container/frame">
+        <InviteBuilder
+          weddingId="wed_1"
+          weddingSlug="anita-ben"
+          weddingName="Anita & Ben"
+          view="template"
+          canEdit
+          entitlements={[]}
+        />
+      </div>
+    ));
+    await waitFor(() => screen.getByText("Save invite"));
+    await settle();
+  };
+  const longLine = () => screen.getByText(/^Copy, colours/);
+
+  it("keeps the button and gives up its long line on a phone unfolded on its side", async () => {
+    await inFrame(951, 585);
+    expect(longLine()).not.toBeVisible();
+    expect(screen.getByRole("button", { name: "Save invite" })).toBeVisible();
+    const unfolded = bar().getBoundingClientRect().height;
+    await page.viewport(951, 800);
+    await settle();
+    expect(longLine()).toBeVisible();
+    expect(bar().getBoundingClientRect().height).toBeGreaterThan(unfolded);
+  });
+
+  it("is not printed", async () => {
+    await inFrame(1000, 800);
+    const box = bar();
+    expect(box).toBeVisible();
+    await commands.emulateMedia({ media: "print" });
+    expect(box).not.toBeVisible();
+    await commands.emulateMedia({ media: null });
   });
 });
 

@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -18,11 +19,11 @@ import {
 } from "../../../src/lib/consent/record";
 import { onSecureOriginWithJar } from "../../test-support/secure-origin";
 
-const NOW = new Date("2026-07-29T10:00:00.000Z");
+const NOW = isoToEpochMilliseconds("2026-07-29T10:00:00.000Z");
 const record = makeConsentRecord({ ...defaultGrants(), pinterest: true }, NOW);
 const encoded = encodeConsentRecord(record);
 
-const OTHER_NOW = new Date("2026-07-30T10:00:00.000Z");
+const OTHER_NOW = isoToEpochMilliseconds("2026-07-30T10:00:00.000Z");
 const otherRecord = makeConsentRecord({ ...defaultGrants(), pinterest: false }, OTHER_NOW);
 const otherEncoded = encodeConsentRecord(otherRecord);
 

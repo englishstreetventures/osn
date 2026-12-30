@@ -1,4 +1,5 @@
 import { AuthExpiredError } from "@shared/rp-auth";
+import { Temporal } from "@shared/temporal";
 import { createRoot, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -67,7 +68,7 @@ const bookElsewhere = (date: string) =>
   api.calendars.set(ORG, calendar({ ...storedDays(ORG), [date]: "booked" }));
 
 const many = Array.from({ length: 237 }, (_, i) =>
-  new Date(Date.UTC(2027, 0, 1 + i)).toISOString().slice(0, 10),
+  Temporal.PlainDate.from("2027-01-01").add({ days: i }).toString(),
 );
 
 beforeEach(() => {

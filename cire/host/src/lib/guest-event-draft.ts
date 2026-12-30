@@ -1,4 +1,5 @@
 import { normaliseGuestEmail, parseGuestEmail } from "@cire/guest-email";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import {
   createMemo,
   createSignal,
@@ -856,7 +857,7 @@ export function draftWarnings(draft: DraftState): string[] {
   const warnings: string[] = [];
   for (const evt of draft.events) {
     if (evt.endAt.trim().length > 0 && isIsoTimestamp(evt.startAt) && isIsoTimestamp(evt.endAt)) {
-      if (new Date(evt.endAt).getTime() < new Date(evt.startAt).getTime()) {
+      if (isoToEpochMilliseconds(evt.endAt) < isoToEpochMilliseconds(evt.startAt)) {
         warnings.push(`"${evt.name || "Untitled event"}" ends before it starts.`);
       }
     }

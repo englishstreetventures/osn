@@ -93,11 +93,11 @@ long-lived chain's migrations; `cire/api/tests/db/ddl-lockstep.test.ts` replays
 all three and fails if a single table, index or trigger differs. D1 bills a
 from-zero build per schema statement, even against empty tables. The original
 chain spends 351 of them, most on SQLite rebuilding whole tables for `ALTER
-TABLE ... DROP COLUMN`, and the long-lived chain 248; the baseline spends 182,
+TABLE ... DROP COLUMN`, and the long-lived chain 311; the baseline spends 210,
 one `CREATE` per table, index and trigger. `scripts/guard-d1-migration-cost.ts`
 prices the live chain against the free tier's 100,000 rows written a day.
 
-*Measured 2026-12-18 — `bun run scripts/guard-d1-migration-cost.ts --all` for
+*Measured 2026-12-30 — `bun run scripts/guard-d1-migration-cost.ts --all` for
 the baseline; each archive through the same script's `measureChain`.*
 
 **Only a new database runs it**: a local one, or an investigation stage's.
@@ -133,9 +133,10 @@ the target's ledger before anything is applied:
 The archived migrations are both archives' names, in Wrangler's order. A chain
 starts at one of the names in `CHAIN_STARTS` in `scripts/cire-db-migrate.ts`:
 `0002`, where the original chain began, `0058`, the first migration after the
-first baseline, `0082`, the first after the second, and
-`20261119132712_registry_retired_accounts.sql`, the first after the third. The ledger read gives
-up after two minutes, so a stalled call fails instead of hanging.
+first baseline, `0082`, the first after the second,
+`20261119132712_registry_retired_accounts.sql`, the first after the third, and
+`20261218011039_seating_floor.sql`, the first after the fourth. The ledger read
+gives up after two minutes, so a stalled call fails instead of hanging.
 
 A bare `wrangler d1 migrations apply` makes no such check. A refused local
 database is rebuilt with `db:reset`, never brought level by applying archived
@@ -178,13 +179,22 @@ the long-lived chain, and the next release applies it as it would have.
    never changes; the baseline in `migrations/` is the one that is replaced.
 2. Append the first migration you moved to `CHAIN_STARTS` in
    `scripts/cire-db-migrate.ts`: a local database built from the baseline you
-   are replacing holds that name first.
+   are replacing holds that name first. Then add that baseline's two cases to
+   `scripts/tests/cire-db-chain-starts.test.ts`: a ledger from it with every
+   later migration passes, and one missing the first follow-on is refused,
+   naming only that file. No other test notices a missing entry.
 3. `bun run scripts/cire-db-baseline.ts` writes the new `migrations/0001_initial.sql`
    from a replay of the long-lived chain. Never edit it by hand.
 4. Update the counts `ddl-lockstep.test.ts` and `scripts/tests/cire-db-migrate.test.ts`
-   assert of the long-lived chain, if they no longer hold.
+   assert of the long-lived chain, if they no longer hold. Point every test
+   that replays a moved file at `long-lived/` (`git grep` each file's name, and
+   its name without the timestamp), and add those tests to the list in
+   `migrations-archive/README.md`.
 5. Run `bun run --cwd cire/api test`, `bun run --cwd cire/api test:d1`,
-   `bun run test:scripts`, and `bun run --cwd shared/infra test:d1`, whose
+   `bun run test:scripts`, `bun run --cwd cire/db test`,
+   `bun run --cwd cire/infra test:run`, and the two
+   `test:migration-flow` scripts, in `cire/api` and `cire/db`, whose cases the
+   plain test scripts skip. Then `bun run --cwd shared/infra test:d1`, whose
    squash cases (S1 to S8 in `tests/d1/ledger-conversion.test.ts`) prove on a
    local D1 that production and dev take the release with no write, a new
    database builds the whole schema in one migration, and each release after
@@ -195,7 +205,7 @@ the long-lived chain, and the next release applies it as it would have.
    `scripts/d1-migration-cost-budgets.txt` is the owner's to set. A squash
    cannot go below the schema's own object count (one write per table, index
    and trigger), so when the new baseline leaves less headroom than the next
-   migration needs, ask the owner whether to raise it. Update the figures in `migrations-archive/README.md`,
+   migration needs, ask the owner whether to raise it. Update the figures in
    this file, `wiki/conventions/bundle-size-guards.md` and
    `wiki/shared/free-tier-limits.md`.
 7. The pull request needs the `migrations:rewrite` label, or the migration
@@ -209,9 +219,10 @@ What a squash costs elsewhere:
   name, so delete `cire-db-<stage>` in the dev Cloudflare account, then deploy
   the stage again.
 - **A local database that lags the long-lived chain** is refused by `db:push`;
-  rebuild it with `db:reset`.
+  rebuild it with `db:reset`. One that lags only by the files this squash moves
+  keeps its data if `db:push` runs on `main` before the squash is pulled.
 - **Rebuilding `cire-db-dev` from nothing** replays the whole long-lived chain
-  (248 schema writes now, more after each squash), which the cost guard does not
+  (311 schema writes now, more after each squash), which the cost guard does not
   price. No job does that.
 
 ### How a migration is made

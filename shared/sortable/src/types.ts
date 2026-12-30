@@ -88,9 +88,13 @@ export interface DroppableOptions {
   enabled?: () => boolean;
 }
 
-/** Picks the drop target from the targets measured at drag start and the pointer, or `null`. */
+/**
+ * Picks the drop target from the targets measured at drag start and the pointer, or `null`.
+ * `pointer` less `origin` is how far the dragged item stands from its own place.
+ */
 export type CollisionDetector = (
   draggable: DragTarget,
   droppables: MeasuredTarget[],
   pointer: { x: number; y: number },
+  origin: { x: number; y: number },
 ) => DragTarget | null;

@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { type Accessor, type Setter } from "solid-js";
 
 import { createSharedSignal } from "./shared-signal";
@@ -108,7 +109,7 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
 
   function has(weddingId: string): boolean {
     if (stale.has(weddingId) || cache.get(weddingId)?.value() == null) return false;
-    return Date.now() - (readAt.get(weddingId) ?? 0) < options.maxAgeMs;
+    return epochMilliseconds() - (readAt.get(weddingId) ?? 0) < options.maxAgeMs;
   }
 
   function ensureLoaded(weddingId: string, fetcher: () => Promise<T>): Promise<boolean> {
@@ -122,7 +123,7 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
           (value) => {
             if (generationOf(weddingId) !== startedAt || isWeddingClosed(weddingId)) return false;
             write(weddingId, value);
-            readAt.set(weddingId, Date.now());
+            readAt.set(weddingId, epochMilliseconds());
             stale.delete(weddingId);
             return true;
           },
@@ -164,7 +165,7 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
       bump(weddingId);
       inflight.delete(weddingId);
       write(weddingId, value);
-      readAt.set(weddingId, Date.now());
+      readAt.set(weddingId, epochMilliseconds());
       stale.delete(weddingId);
     },
     invalidate(weddingId) {
@@ -186,7 +187,7 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
     refresh(weddingId, fetcher, olderThanMs, rules = {}) {
       const pending = inflight.get(weddingId);
       if (pending) return pending;
-      const age = Date.now() - (readAt.get(weddingId) ?? 0);
+      const age = epochMilliseconds() - (readAt.get(weddingId) ?? 0);
       if (has(weddingId) && age < olderThanMs) return Promise.resolve(true);
       if (isWeddingClosed(weddingId) || cache.get(weddingId)?.value() == null) {
         stale.add(weddingId);
@@ -199,7 +200,7 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
             if (generationOf(weddingId) !== startedAt || isWeddingClosed(weddingId)) return false;
             const held = cache.get(weddingId)?.value();
             write(weddingId, held != null && rules.same?.(held, next) ? held : next);
-            readAt.set(weddingId, Date.now());
+            readAt.set(weddingId, epochMilliseconds());
             stale.delete(weddingId);
             return true;
           },

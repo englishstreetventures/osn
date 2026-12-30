@@ -410,7 +410,6 @@
           "cire/host/tests/components/RsvpChangesCard.dom.test.tsx": 1,
           "cire/host/tests/components/RsvpView.changes.dom.test.tsx": 3,
           "cire/host/tests/components/SeatingView.dom.test.tsx": 12,
-          "cire/host/tests/components/SettingsPanel.dom.test.tsx": 1,
           "cire/host/tests/components/invite/FaqEditor.dom.test.tsx": 1,
           "cire/host/tests/components/invite/InviteMessageCopy.dom.test.tsx": 1,
           "cire/host/tests/lib/run-time-write.test.ts": 1,
@@ -525,12 +524,6 @@
       // everywhere.
       "files": [
         ".claude/mods/branch-gates/**",
-        "cire/build-tools/**",
-        "cire/host/**",
-        "cire/infra/**",
-        "cire/invites/**",
-        "cire/ui/**",
-        "cire/vendor/**",
         "pulse/api/**",
         "pulse/db/**",
         "pulse/web/**",

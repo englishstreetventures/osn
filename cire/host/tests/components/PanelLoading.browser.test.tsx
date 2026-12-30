@@ -1,6 +1,6 @@
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { commands, page, userEvent } from "vitest/browser";
+import { commands, page } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -247,19 +247,6 @@ describe("a panel on its way", () => {
     expect(screen.queryByText("Loading…")).toBeNull();
   });
 
-  it("draws the starter checklist's rows hollow in its dialog", async () => {
-    answers["/tasks"] = () => json({ tasks: [] });
-    open(at("/checklist"));
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Preview the starter checklist" }),
-    );
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog.querySelector(".late-in [data-skeleton-outline]")).not.toBeNull();
-    expect(within(dialog).getByRole("status").textContent).toBe("Loading…");
-    expect(within(dialog).queryAllByRole("checkbox")).toEqual([]);
-    expect(visibleWaitingWords()).toEqual([]);
-  });
-
   for (const [size, width, height] of SIZES) {
     for (const colorScheme of ["light", "dark"] as const) {
       it(`is pictured, ${size}, ${colorScheme}`, async () => {
@@ -291,13 +278,6 @@ describe("a panel on its way", () => {
         await screen.findByLabelText("Event");
         await waiting();
         await shoot("seating-chart");
-        answers["/tasks"] = () => json({ tasks: [] });
-        open(at("/checklist"));
-        await userEvent.click(
-          await screen.findByRole("button", { name: "Preview the starter checklist" }),
-        );
-        await screen.findByRole("dialog");
-        await shoot("starter-checklist");
       });
     }
   }

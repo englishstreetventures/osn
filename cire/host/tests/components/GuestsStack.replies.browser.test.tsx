@@ -58,8 +58,6 @@ import {
   box,
   bringReply,
   chooseStatus,
-  compactNow,
-  editorRow,
   flowEdges,
   flowing,
   indexOf,
@@ -126,7 +124,7 @@ describe("the replies draw near the screen", () => {
     });
   }
 
-  for (const [width, height] of SIZES) {
+  for (const [width, height] of [...SIZES, [1400, 800]] as const) {
     it(`at ${width}: lays the replies edge to edge, each spacer the size of the rows it stands for`, async () => {
       await openRsvps(width, height);
       const heights = new Map<string, number>();
@@ -191,16 +189,16 @@ describe("the replies draw near the screen", () => {
         last?.nextElementSibling === null,
         `${last?.nextElementSibling?.outerHTML.slice(0, 80)}`,
       );
-      if (width !== 1280) return;
+      if (width !== 1400) return;
       const th = document.querySelector<HTMLElement>("thead th")!;
       expectPass(
-        "rsvps end 1280: the head row holds at the view bar's foot, painted",
+        "rsvps end 1400: the head row holds at the view bar's foot, painted",
         Math.abs(rect(th).top - rect(viewBar()).bottom) <= 1 && onTop(th),
       );
       const head = rect(document.querySelector("thead tr")!).height;
       const token = cssPx("var(--rsvp-head-h)");
       expectPass(
-        "rsvps end 1280: the head row is --rsvp-head-h tall",
+        "rsvps end 1400: the head row is --rsvp-head-h tall",
         token > 0 && Math.abs(head - token) <= 0.5,
         `${head} vs ${token}`,
       );
@@ -218,7 +216,6 @@ describe("the replies draw near the screen", () => {
       );
     });
 
-    // DEFER: bounded until englishstreetventures/osn#3077 lands.
     it(`at ${width}, in a window 56px shorter: is as long before as after, within 2%`, async () => {
       await openRsvps(width, height - 56);
       const laidOut = document.documentElement.scrollHeight;
@@ -232,8 +229,8 @@ describe("the replies draw near the screen", () => {
     });
   }
 
-  it("at 1280: keeps each column its share of the table, top to end and after a search", async () => {
-    await openRsvps(1280, 800);
+  it("at 1400: keeps each column its share of the table, top to end and after a search", async () => {
+    await openRsvps(1400, 800);
     const shares = () => {
       const table = rect(document.querySelector("table")!).width;
       return [...document.querySelectorAll("thead th")]
@@ -271,8 +268,14 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  for (const [width, height] of SIZES) {
-    it(`at ${width}: Tab and Shift+Tab walk on past the guests drawn`, async () => {
+  for (const [width, height] of [
+    ...SIZES,
+    [1400, 800],
+    [1280, 744],
+    [1280, 856],
+    [1280, 912],
+  ] as const) {
+    it(`at ${width} by ${height}: Tab and Shift+Tab walk on past the guests drawn`, async () => {
       await openRsvps(width, height);
       await bringReply(150);
       const drawnNow = replies().map(indexOf);
@@ -315,7 +318,10 @@ describe("the replies draw near the screen", () => {
     });
   }
 
-  for (const [width, height] of SIZES) {
+  for (const [width, height] of [
+    [700, 800],
+    [390, 844],
+  ] as const) {
     it(`at ${width}: opens the reply editor under its guest, the page still`, async () => {
       await openRsvps(width, height);
       const row = await bringReply(100, 120);
@@ -335,25 +341,11 @@ describe("the replies draw near the screen", () => {
       );
       const form = screen.getByRole("button", { name: "Save reply" }).closest("form")!;
       const next = reply(101)!;
-      if (compactNow()) {
-        expectPass(`rsvps open ${width}: the editor is in the guest's block`, row.contains(form));
-        expectPass(
-          `rsvps open ${width}: the next guest starts at the block's foot`,
-          Math.abs(rect(next).top - rect(row).bottom) <= 1,
-        );
-      } else {
-        const editor = editorRow()!;
-        expectPass(
-          `rsvps open ${width}: the editor's row is directly under the guest`,
-          editor !== null &&
-            editor.contains(form) &&
-            Math.abs(rect(editor).top - rect(row).bottom) <= 1,
-        );
-        expectPass(
-          `rsvps open ${width}: the next guest starts at the editor's foot`,
-          editor !== null && Math.abs(rect(next).top - rect(editor).bottom) <= 1,
-        );
-      }
+      expectPass(`rsvps open ${width}: the editor is in the guest's block`, row.contains(form));
+      expectPass(
+        `rsvps open ${width}: the next guest starts at the block's foot`,
+        Math.abs(rect(next).top - rect(row).bottom) <= 1,
+      );
     });
   }
 
@@ -394,8 +386,8 @@ describe("the replies draw near the screen", () => {
     );
   });
 
-  it("at 1280: walks Tab into the editor and out to the next guest, also from the last guest drawn", async () => {
-    await openRsvps(1280, 800);
+  it("at 700: walks Tab into the editor and out to the next guest, also from the last guest drawn", async () => {
+    await openRsvps(700, 800);
     for (const which of ["mid-list", "last drawn"] as const) {
       await bringReply(60, 100);
       const i = which === "mid-list" ? 60 : Math.max(...replies().map(indexOf));

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { unzipSync } from "fflate";
 
 import {
@@ -1361,6 +1361,8 @@ test("cire-event-details", async ({ page, context, flow }) => {
     ),
   );
 
+  const whenOf = async (panel: Locator) =>
+    (await panel.locator("dl > div").first().locator("dd > p").allTextContents()).join(" | ");
   const eliSheet = await flow.step("open the Kitchen Tea as Eli's household", async () => {
     await page.goto("about:blank");
     const claim = responseTo(page, "POST", CLAIM_URL);
@@ -1382,6 +1384,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
       order: body.events.map((e) => e.name).join(" | "),
       plusOnePolicy,
       policy: (await policy.textContent()) ?? "",
+      when: await whenOf(details),
     };
   });
   flow.check("claim with Eli's code", 200, eliSheet.status);
@@ -1400,6 +1403,39 @@ test("cire-event-details", async ({ page, context, flow }) => {
     true,
     eliSheet.policy.includes("Plus-ones welcome"),
   );
+
+  const withoutTemporal = await flow.step(
+    "open the Kitchen Tea again in a browser with no Temporal",
+    async () => {
+      const bare = await flow.newPage(context);
+      const errors: string[] = [];
+      bare.on("pageerror", (error) => errors.push(error.message));
+      await bare.addInitScript(() => {
+        Reflect.deleteProperty(globalThis, "Temporal");
+      });
+      await bare.setViewportSize(PHONE);
+      await bare.goto(`${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_EVENT_EDIT.slug}`);
+      await bare
+        .getByRole("article")
+        .filter({ has: bare.getByRole("heading", { name: CIRE_EVENT_EDIT.event }) })
+        .getByRole("button", { name: "Event details" })
+        .click();
+      const panel = bare.getByRole("dialog").locator('[data-panel="details"]');
+      await expect(panel.getByRole("button", { name: "Add to calendar" })).toBeVisible();
+      await shot(bare, "sheet-no-temporal");
+      const seen = {
+        temporal: await bare.evaluate(() => "Temporal" in globalThis),
+        when: await whenOf(panel),
+        errors: errors.join(" | "),
+      };
+      await bare.close();
+      return seen;
+    },
+  );
+  flow.check("that browser has no Temporal", false, withoutTemporal.temporal);
+  flow.check("the date and times read the same there", eliSheet.when, withoutTemporal.when);
+  flow.check("the event's day is named", true, /\d{4}/.test(withoutTemporal.when));
+  flow.check("and no script on the page fails", "", withoutTemporal.errors);
 
   const stillThere = () =>
     `${addedRow() ? "event" : "no event"}, ${replyRow(addedId)?.status ?? "no reply"}`;

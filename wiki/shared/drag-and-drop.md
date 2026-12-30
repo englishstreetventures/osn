@@ -13,7 +13,7 @@ related:
   - "[[component-lab]]"
   - "[[cire-seating]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-28
+last-reviewed: 2026-12-30
 ---
 
 # Drag and drop — `@shared/sortable`, and the keyboard path it owns
@@ -78,7 +78,9 @@ swap and the existing 18 reorder tests stayed a true regression net.
 </DragDropProvider>
 ```
 
-`closestCenter` is the right detector for a single-column list. Inside a row:
+`closestCenter` is the right detector for a single-column list, and
+`closestSlot` for one that can stand more than one across
+([[#A list more than one across]]). Inside a row:
 
 ```tsx
 const sortable = createSortable(props.row.key);
@@ -125,6 +127,24 @@ context for its own descendants, permanently, for a no-op.
 Spread `dragActivators` **before** `gripProps()` — later props win in Solid's
 spread, and `gripProps` is what carries the keyboard handler, the label and the
 ref.
+
+### A list more than one across
+
+A list laid out as a grid needs two things, and one still works when it falls
+back to one column:
+
+- **`closestSlot` as the detector.** It takes the slot nearest the middle of the
+  dragged card, where `closestCenter` measures from the pointer: a wide card held
+  by one end has its pointer over a neighbour before it has moved. A detector's
+  fourth argument, `origin`, is where the pointer would stand with the card in
+  its place.
+- **`createSortableList({ across: true })`.** Left and Right move a card as Up and
+  Down do, one place in reading order, and the instructions say "the arrow keys".
+
+The gap needs nothing. Where the rows' left edges differ by more than a pixel at
+the start of the drag, each card between the two places moves to its neighbour's
+slot, across the end of a line included; otherwise each moves by one stride, down
+or up. The gift list is the one adopter.
 
 ### Multi-container
 
@@ -188,7 +208,7 @@ optional, each with a failure mode that is silent rather than obvious — which 
 exactly why they belong in a package:
 
 1. **The grip is a real `<button>`** — tabbable, owning an `onKeyDown` that moves
-   the row on **Arrow Up / Arrow Down**, with `preventDefault()` _before_ the
+   the row on **Arrow Up / Arrow Down** (Left and Right too in a list `across`), with `preventDefault()` _before_ the
    bounds check, so a focused grip owns the arrows unconditionally rather than
    sometimes moving the row and sometimes scrolling the page out from under it.
 2. **Arrow keys alone are NOT enough, and this is the subtle one.** NVDA and JAWS
@@ -415,7 +435,7 @@ Current adopters, all in `@cire/host`:
 - **An event's run of show** (`RunOfShowField`) — the items of one event, in its
   form on the Events page. The events themselves are not sorted by hand
   ([[cire-guest-event-editor#8.1 One order everywhere]]).
-- **Gift list** (`RegistryView`) — one flat list of up to 500 rows, via `registry/items/reorder`.
+- **Gift list** (`RegistryView`) — one list of up to 500 gifts, as many across as fit, via `registry/items/reorder`.
 - **Invite FAQ** (`invite/FaqEditor`) — one list of up to 30 questions, via
   `PUT invite/faqs/order`. It saves moves together: a move shows at once, and one
   request with the whole order follows a short pause after the last move, since
@@ -425,7 +445,7 @@ Current adopters, all in `@cire/host`:
   questions, at most six, via `PUT rsvp-questions/order`. Moves made while one
   is being saved go out together in the next request. See [[cire-rsvp-questions]].
 
-Seating's "Arrange tables" and the last five draw their grip and screen-reader move buttons through
+Seating's "Arrange tables", the gift list, the invite FAQ and the Questions tab of Guests draw their grip and screen-reader move buttons through
 `cire/host/src/components/ReorderControls.tsx`; `ReorderControls.browser.test.tsx`
 mounts it in a narrow flex row beside a greedy sibling and measures the 24 px
 floor.
@@ -447,7 +467,9 @@ Two rules every consumer follows, both found converting those three:
   and the seating chart's tables therefore iterate ids and look each row up through a memo whose
   `equals` is `sameButOrder` (`cire/host/src/lib/sortable-rows.ts`), inside a
   `<Show keyed>`: an order-only change keeps the old object and `<For>` moves the
-  node; any other change is a new object and rebuilds the row. The checklist's
+  node; any other change is a new object and rebuilds the row. The gift list's
+  `<Show>` is not keyed, so its row stays through any change and reads the new
+  words. The checklist's
   memo compares the id alone and its rows read the live task, so no change to a
   task rebuilds its row or closes a popover open on it. Focus survives a keyboard move because the moved row keeps its grip, and
   `move` writes the cache synchronously before the list focuses it.

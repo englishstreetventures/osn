@@ -30,6 +30,7 @@ import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { __resetEventsCache, setCachedEvents } from "../../src/lib/events-store";
 import { __resetHostsCache } from "../../src/lib/hosts-store";
 import { __resetRegistryCache } from "../../src/lib/registry-store";
+import { PanelShell } from "../test-support/panel-shell";
 import { eventPayload, guestList } from "../test-support/rsvp-guests";
 
 const PAYLOAD = { events: [eventPayload("evt_ceremony", "Ceremony", guestList(12), 0)] };
@@ -77,14 +78,18 @@ const json = (body: unknown) =>
     headers: { "Content-Type": "application/json" },
   });
 
-async function renderRsvps(compact: boolean) {
+async function renderRsvps() {
   authFetch.mockResolvedValue(
     new Response(JSON.stringify(PAYLOAD), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     }),
   );
-  render(() => <RsvpView weddingId="wed_1" canEdit compact={compact} />);
+  render(() => (
+    <PanelShell>
+      <RsvpView weddingId="wed_1" canEdit />
+    </PanelShell>
+  ));
   await vi.waitFor(() => expect(document.querySelector('input[type="search"]')).not.toBeNull(), {
     timeout: 5_000,
   });
@@ -114,7 +119,7 @@ describe("the RSVP page's corners", () => {
       it(`draws fields at 14px and buttons as pills, ${viewport.name}px ${theme}`, async () => {
         await page.viewport(viewport.width, viewport.height);
         document.documentElement.dataset.theme = theme;
-        await renderRsvps(viewport.compact);
+        await renderRsvps();
 
         const searchBox = document.querySelector('input[type="search"]')!;
         expect(shape("search", searchBox)).toEqual({ name: "search", ...FILTER });
@@ -135,7 +140,7 @@ describe("the RSVP page's corners", () => {
         expect(misfits({ status: within(form).getByRole("combobox", { name: "Status" }) })).toEqual(
           [],
         );
-        expect(corner(form)).toBe("6px");
+        expect(corner(form)).toBe(viewport.compact ? "6px" : "0px");
 
         const save = within(form).getByRole("button", { name: "Save reply" });
         const saveCorner = Number.parseFloat(corner(save));
@@ -151,7 +156,7 @@ describe("the RSVP page's corners", () => {
   it("shows every sort choice whole in the phone's sort select", async () => {
     const phone = VIEWPORTS.find((viewport) => viewport.compact)!;
     await page.viewport(phone.width, phone.height);
-    await renderRsvps(true);
+    await renderRsvps();
     const select = screen.getByRole<HTMLSelectElement>("combobox", { name: "Sort guests" });
     const style = getComputedStyle(select);
     const room =
@@ -507,7 +512,7 @@ describe("a filter's height", () => {
     document.documentElement.classList.add("tall-line");
     expect(await document.fonts.load(`13px "${TALL_FACE}"`)).not.toEqual([]);
 
-    await renderRsvps(true);
+    await renderRsvps();
     expect(
       filterMisfits({
         search: document.querySelector('input[type="search"]')!,

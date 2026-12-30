@@ -514,12 +514,48 @@ describe("PUT …/rsvps/:eventId — a plus-one's reply", () => {
       dietary: "",
       dietaryPresets: ["halal"],
       consentSource: "inviter_attested",
+      toldToCaterer: false,
     });
     expect(stored()).toEqual({ status: "maybe", presets: "halal", source: "inviter_attested" });
 
     const replaced = await put(app, path, OWNER, { status: "attending", dietaryPresets: [] });
     expect(replaced.status).toBe(200);
     expect(stored()).toEqual({ status: "attending", presets: "", source: "organiser_attested" });
+  });
+
+  it("says after a save whether the caterer may be told the needs on file", async () => {
+    const { db, app } = buildApp();
+    const bo = guestByName(db, "Bo");
+    const reception = eventBySlug(db, "reception");
+    const path = rsvpPath(db, "Bo", "reception");
+    const told = async (body: Record<string, unknown>) => {
+      const res = await put(app, path, OWNER, body);
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { rsvp: { toldToCaterer: boolean } }).rsvp.toldToCaterer;
+    };
+    const attested = {
+      status: "attending",
+      dietary: "No nuts",
+      dietaryConsent: true,
+      dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
+    };
+    db.insert(rsvps)
+      .values({
+        id: crypto.randomUUID(),
+        guestId: bo,
+        eventId: reception,
+        status: "maybe",
+        dietaryPresets: "halal",
+        createdAt: Temporal.Now.instant(),
+      })
+      .run();
+    expect(await told({ status: "attending" })).toBe(false);
+    expect(await told(attested)).toBe(true);
+    expect(await told({ status: "maybe" })).toBe(false);
+    expect(await told({ status: "attending" })).toBe(true);
+    db.update(families).set({ deactivatedAt: Temporal.Now.instant() }).run();
+    expect(await told({ status: "attending" })).toBe(false);
+    expect(await told(attested)).toBe(false);
   });
 
   it("treats an empty free-text field alone as a dietary edit", async () => {

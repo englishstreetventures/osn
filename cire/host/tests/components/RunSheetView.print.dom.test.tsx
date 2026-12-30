@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,7 +36,7 @@ import {
 
 const SYDNEY = "Australia/Sydney";
 const READ_AT = "2099-06-20T00:05:00.000Z";
-const PRINTED = Date.parse("2099-06-20T04:00:00Z");
+const PRINTED = isoToEpochMilliseconds("2099-06-20T04:00:00Z");
 
 const task = (over: { id: string; [field: string]: unknown }) => ({
   kind: "task",
@@ -327,7 +328,7 @@ describe("the printed run sheet: what it says", () => {
   });
 
   it("says Done, Event removed and Nobody yet in words, and nothing about what is coming up", async () => {
-    vi.setSystemTime(Date.parse("2099-06-20T03:20:00Z"));
+    vi.setSystemTime(isoToEpochMilliseconds("2099-06-20T03:20:00Z"));
     await shown();
     expect(screen.getAllByText("Coming up").length).toBeGreaterThan(0);
     beforePrint();

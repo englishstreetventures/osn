@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -18,7 +19,7 @@ import { openVendor } from "../test-support/vendor-page";
 
 const NAME = "Unbrokenvendornamethatrunsonandonwithoutasinglespaceinitatall";
 const QUOTE = 9_000_000_000_000;
-const AT = Date.UTC(2026, 9, 14, 9);
+const AT = isoToEpochMilliseconds("2026-10-14T09:00:00Z");
 
 const VENDOR = {
   id: "v_1",

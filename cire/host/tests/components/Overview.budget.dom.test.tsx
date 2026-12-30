@@ -1,3 +1,5 @@
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +10,7 @@ import {
   type BudgetSnapshot,
   setCachedBudget,
 } from "../../src/lib/budget-store";
+import { addDays, localDay } from "../../src/lib/days";
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -35,9 +38,6 @@ const authFetch = vi.fn(async (url: string) => {
   return json({});
 });
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
-
-const dayKey = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 const snap = (over: Partial<BudgetSnapshot>): BudgetSnapshot => ({
   items: [],
@@ -173,11 +173,13 @@ describe("Overview budget widget", () => {
   });
 
   it.each([
-    { form: "a day", raw: (d: Date) => dayKey(d) },
-    { form: "a timestamp", raw: (d: Date) => d.toISOString() },
+    { form: "a day", raw: (day: string) => day },
+    {
+      form: "a timestamp",
+      raw: (day: string) => epochMillisecondsToIso(isoToEpochMilliseconds(`${day}T12:00:00`)),
+    },
   ])("dates the next payment due on $form as What's next dates it", async ({ raw }) => {
-    const now = new Date();
-    const dueAt = raw(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 20, 12));
+    const dueAt = raw(addDays(localDay(epochMilliseconds()), 20));
     setCachedBudget(
       "wed_1",
       snap({
@@ -203,5 +205,30 @@ describe("Overview budget widget", () => {
     expect(next.textContent).toBe(`Next: Balance · due ${agendaDate}`);
     expect(next.textContent).toMatch(/· due \d{1,2} [A-Z][a-z]{2,3}$/);
     expect(next.textContent).not.toMatch(/\d{4}-\d{2}/);
+  });
+
+  it("draws a payment due on a day its month does not have, counted on", async () => {
+    setCachedBudget(
+      "wed_1",
+      snap({
+        budgetTotalMinor: 4_500_000,
+        payments: [
+          {
+            id: "p1",
+            budgetItemId: "b1",
+            label: "Balance",
+            amountMinor: 250_000,
+            dueAt: "2026-02-30",
+            paidAt: null,
+            createdAt: 1,
+          },
+        ],
+      }),
+    );
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={() => {}} />);
+    const next = await screen.findByText(/Next: Balance/);
+    expect(next.textContent).toMatch(/· due 2 Mar$/);
+    const agendaRow = screen.getByText("Balance").closest("button")!;
+    expect(agendaRow.querySelector("time")!.textContent).toMatch(/^2 Mar$/);
   });
 });

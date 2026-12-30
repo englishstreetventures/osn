@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -15,7 +16,6 @@ vi.mock("../../src/lib/api", async () => {
   return organiserApiMock();
 });
 
-import ChecklistStarter from "../../src/components/ChecklistStarter";
 import { __resetStarterPreview, type StarterPreviewItem } from "../../src/lib/starter-store";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
 import {
@@ -24,6 +24,7 @@ import {
   toastError,
   toastSuccess,
 } from "../test-support/mocks";
+import { STARTER, StarterList } from "../test-support/starter-list";
 
 const item = (
   key: string,
@@ -49,9 +50,9 @@ async function open(items: StarterPreviewItem[], applied: unknown = { added: 1, 
   authFetchMock.mockResolvedValueOnce(json({ preview: { countsFrom: "2027-03-01", items } }));
   authFetchMock.mockResolvedValueOnce(json({ preview: { countsFrom: "2027-03-01", items } }));
   authFetchMock.mockResolvedValueOnce(json(applied));
-  render(() => <ChecklistStarter weddingId="wed_1" canManage taskCount={0} />);
-  fireEvent.click(screen.getByRole("button", { name: "Preview the starter checklist" }));
-  const dialog = within(await screen.findByRole("dialog", { name: "Starter checklist" }));
+  render(() => <StarterList weddingId="wed_1" canManage />);
+  fireEvent.click(screen.getByRole("button", { name: STARTER }));
+  const dialog = within(await screen.findByRole("dialog", { name: STARTER }));
   await dialog.findAllByRole("checkbox");
   return dialog;
 }
@@ -81,7 +82,7 @@ beforeEach(() => {
   __resetTasksCache();
   __resetStarterPreview();
   vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-  vi.setSystemTime(new Date(2026, 9, 20, 12));
+  vi.setSystemTime(isoToEpochMilliseconds("2026-10-20T12:00:00"));
 });
 
 afterEach(() => {
@@ -122,9 +123,9 @@ it("sends the late items the couple ticked apart from the dated ones", async () 
 });
 
 it("keeps to the day it opened on when midnight passes", async () => {
-  vi.setSystemTime(new Date(2026, 9, 20, 23, 59));
+  vi.setSystemTime(isoToEpochMilliseconds("2026-10-20T23:59:00"));
   const dialog = await open([LATE, TODAY]);
-  vi.setSystemTime(new Date(2026, 9, 21, 0, 1));
+  vi.setSystemTime(isoToEpochMilliseconds("2026-10-21T00:01:00"));
   tick(dialog, /plan your outfits/i);
   tick(dialog, /plan your outfits/i);
   expect(groupsOf(dialog).map((g) => [g.heading, g.rows.length])).toEqual([
@@ -140,7 +141,7 @@ it.each([
 ])("does not say the checklist holds everything when %s", async (_state, items, headings) => {
   const dialog = await open(items);
   expect(groupsOf(dialog).map((g) => g.heading)).toEqual(headings);
-  expect(dialog.queryByText(/already on yours/)).not.toBeInTheDocument();
+  expect(dialog.queryByText(/already on your checklist/)).not.toBeInTheDocument();
 });
 
 it.each([
@@ -158,6 +159,6 @@ it.each([
       ),
     );
     expect(toastSuccess).not.toHaveBeenCalled();
-    expect(screen.queryByRole("dialog", { name: "Starter checklist" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: STARTER })).toBeNull();
   },
 );

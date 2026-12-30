@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
@@ -11,7 +12,7 @@ afterEach(cleanup);
 
 const MINUTE = 60_000;
 const KEY = /^[A-Za-z0-9_-]{1,64}$/;
-const T0 = Date.UTC(2026, 9, 14, 0, 0);
+const T0 = isoToEpochMilliseconds("2026-10-14T00:00:00Z");
 
 const msg = (over: Partial<MessageThreadItem> & { id: string }): MessageThreadItem => ({
   from: "them",
@@ -91,6 +92,17 @@ describe("MessageThread messages", () => {
       const label = document.getElementById(list.getAttribute("aria-labelledby") ?? "");
       expect(label?.textContent).toBe(dividerLabel(thread[index === 0 ? 0 : 2]!.sentAt));
       expect(label?.closest("time")).not.toBeNull();
+    }
+  });
+
+  it("measures a time line from the clock, and gives the moment to a machine", () => {
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: T0 + MINUTE });
+    try {
+      render(() => <MessageThread messages={[msg({ id: "a", sentAt: T0 })]} emptyHint="Hint" />);
+      const line = screen.getByText(/^Today /);
+      expect(line).toHaveAttribute("datetime", "2026-10-14T00:00:00.000Z");
+    } finally {
+      vi.useRealTimers();
     }
   });
 

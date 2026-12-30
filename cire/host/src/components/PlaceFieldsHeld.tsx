@@ -7,8 +7,7 @@ export const COUNTRY_LABEL = "Where you are based";
 
 export const COUNTRY_HINT = "Changing this does not change your currency.";
 
-export const CURRENCY_HINT =
-  "Your main currency, which your budget and payments are counted in, even if some events happen in another country.";
+export const CURRENCY_HINT = "Used even if some events are in another country.";
 
 interface PlaceFieldsHeldProps {
   /** An ISO 3166 code, or null for none. */

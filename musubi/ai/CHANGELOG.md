@@ -1,5 +1,22 @@
 # @musubi/ai
 
+## 0.2.2
+
+### Patch Changes
+
+- Updated dependencies [278f799]
+  - @shared/temporal@0.4.0
+  - @shared/db-utils@0.16.5
+  - @shared/observability@0.30.9
+  - @shared/rate-limit@0.4.8
+
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies [7ea04fa]
+  - @shared/db-utils@0.16.4
+
 ## 0.2.0
 
 ### Minor Changes

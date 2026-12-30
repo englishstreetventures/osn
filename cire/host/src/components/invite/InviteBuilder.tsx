@@ -51,12 +51,13 @@ import {
 } from "../../lib/invite-store";
 import { CIRE_WEB_URL } from "../../lib/osn";
 import { rootFontPx } from "../../lib/root-font";
-import { CLEAR_OF_SAVE_BAR, saveBarHeight } from "../../lib/save-bar";
+import { CLEAR_OF_SAVE_BAR, CLEAR_OF_STUCK_STACK, saveBarHeight } from "../../lib/save-bar";
 import { haptic } from "../../lib/touch-feedback";
 import { registerUnsavedGuard } from "../../lib/unsaved-guard";
 import { ChevronDown } from "../icons";
 import PaletteField, { resolvedSeeds } from "../PaletteField";
 import PanelLoading from "../PanelLoading";
+import SectionIntro from "../SectionIntro";
 import { createCompact, useViewBar, ViewBar } from "../ViewBar";
 import EnvelopePicker from "./EnvelopePicker";
 import FaqEditor from "./FaqEditor";
@@ -111,7 +112,7 @@ import {
   PreviewView,
   previewWaveFrom,
 } from "./NarrowPreview";
-import PreviewPane, { type PreviewPaneProps } from "./PreviewPane";
+import { PreviewColumn, type PreviewPaneProps } from "./PreviewPane";
 import { HeroPreview, SectionPreview } from "./previews";
 import { createWriteTracker } from "./write-tracker";
 
@@ -875,14 +876,12 @@ export default function InviteBuilder(props: InviteBuilderProps) {
       class={BUILDER_CLASS}
     >
       <Show when={props.view !== "codes"}>
-        <header class="flex flex-col gap-1">
-          <h2 class="font-display text-text text-ui-lg font-light">Customise your invite</h2>
-          <p class="font-body text-text-muted text-ui-sm">
-            Choose a template and its style, then write each part of the page in the order guests
-            see it — images, copy and colours together. Events and guests still come from your
-            spreadsheet import.
-          </p>
-        </header>
+        <div class="tight:sr-only">
+          <SectionIntro
+            title="Customise your invite"
+            description="Choose a template and its style, then write each part of the page in the order guests see it — images, copy and colours together. Events and guests still come from your spreadsheet import."
+          />
+        </div>
       </Show>
 
       <Show when={loadFailed()}>
@@ -909,7 +908,10 @@ export default function InviteBuilder(props: InviteBuilderProps) {
 
           const formColumn = (
             <div
-              class={`flex min-w-0 flex-1 flex-col gap-8 ${CLEAR_OF_STUCK_STACK} ${CLEAR_OF_SAVE_BAR}`}
+              class={[
+                `flex min-w-0 flex-1 flex-col gap-8 ${CLEAR_OF_STUCK_STACK} ${CLEAR_OF_SAVE_BAR}`,
+                { "@6xl/builder:max-w-184 @6xl/builder:grow-10": props.view !== "codes" },
+              ]}
             >
               <SectionCard id="invite-frame" legend="Frame" hidden={props.view !== "template"}>
                 <FramePicker
@@ -1581,21 +1583,17 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                 </Show>
 
                 <Show when={showPreviewPane() && props.view !== "codes"}>
-                  <aside class="hidden w-80 shrink-0 @4xl/builder:block @6xl/builder:w-96">
-                    <div class="sticky top-[calc(var(--chrome-h)+var(--bar-h,0px)+1.5rem)] max-h-[calc(100svh-var(--chrome-h)-var(--bar-h,0px)-1.5rem)] overflow-y-auto">
-                      <PreviewPane
-                        tokens={previewTokens()}
-                        toneSurface={toneSurface}
-                        frame={currentFrame()}
-                        hero={heroSlot()}
-                        story={storySlot()}
-                        welcome={welcomeSlot()}
-                        events={eventsSlot()}
-                        faq={faqSlot()}
-                        closing={closingSlot()}
-                      />
-                    </div>
-                  </aside>
+                  <PreviewColumn
+                    tokens={previewTokens()}
+                    toneSurface={toneSurface}
+                    frame={currentFrame()}
+                    hero={heroSlot()}
+                    story={storySlot()}
+                    welcome={welcomeSlot()}
+                    events={eventsSlot()}
+                    faq={faqSlot()}
+                    closing={closingSlot()}
+                  />
                 </Show>
               </div>
 
@@ -1617,7 +1615,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
 
               <div
                 ref={saveBar}
-                class="border-border bg-bg/90 rounded-b-ui-lg sticky bottom-(--foot-h) z-10 -mx-6 -mb-6 flex flex-col gap-3 border-t px-6 py-4 backdrop-blur @max-[20rem]/frame:static @max-[20rem]/frame:-mx-4 @max-[20rem]/frame:-mb-4 @max-[20rem]/frame:px-4"
+                class="border-border bg-bg/90 rounded-b-ui-lg sticky bottom-(--foot-h) z-10 -mx-6 -mb-6 flex flex-col gap-3 border-t px-6 py-4 backdrop-blur @max-[20rem]/frame:static @max-[20rem]/frame:-mx-4 @max-[20rem]/frame:-mb-4 @max-[20rem]/frame:px-4 print:hidden"
               >
                 <Show when={saveBarError()}>
                   <Notice tone="danger" alert>
@@ -1647,7 +1645,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                       Unsaved changes
                     </span>
                   </Show>
-                  <span class="font-body text-text-muted text-ui-sm">
+                  <span class="font-body text-text-muted text-ui-sm tight:hidden low:hidden">
                     Copy, colours, fonts, hero display and which sections show save together.
                     Images, crops and the design apply as soon as you change them.
                   </span>
@@ -1660,9 +1658,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     </section>
   );
 }
-
-const CLEAR_OF_STUCK_STACK =
-  "[&_:is(button,input,select,textarea,a,[tabindex])]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)]";
 
 const TONE_LABELS = {
   ground: "Page",

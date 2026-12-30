@@ -86,14 +86,17 @@ describe("series routes", () => {
     );
     const { token } = await Effect.runPromise(
       webSessionService
-        .create({
-          osnProfileId: "usr_alice",
-          osnSub: "pw_alice",
-          email: "alice@example.com",
-          handle: "alice",
-          displayName: "Alice Old",
-          avatarUrl: null,
-        })
+        .create(
+          {
+            osnProfileId: "usr_alice",
+            osnSub: "pw_alice",
+            email: "alice@example.com",
+            handle: "alice",
+            displayName: "Alice Old",
+            avatarUrl: null,
+          },
+          new Date(),
+        )
         .pipe(Effect.provide(layer)),
     );
     const res = await app.handle(

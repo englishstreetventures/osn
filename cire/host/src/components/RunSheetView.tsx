@@ -1,6 +1,7 @@
 import Button from "@cire/ui/button";
 import Eyebrow from "@cire/ui/eyebrow";
 import { useAuth } from "@shared/rp-auth/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Chip, type ChipTone, type ChipVariant } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice } from "@shared/ui/ui/notice";
@@ -194,18 +195,18 @@ function Sheet(props: {
   canEdit: boolean;
   onOpenChecklist?: () => void;
 }) {
-  const [now, setNow] = createSignal(Date.now(), { equals: false });
+  const [now, setNow] = createSignal(epochMilliseconds(), { equals: false });
   createEffect(
     () => nextComingUpChange(props.sheet.items, now()),
     (next) => {
       if (next === null) return;
-      const wait = Math.min(Math.max(next - Date.now(), 0), LONGEST_WAIT_MS);
-      const timer = setTimeout(() => setNow(Date.now()), wait);
+      const wait = Math.min(Math.max(next - epochMilliseconds(), 0), LONGEST_WAIT_MS);
+      const timer = setTimeout(() => setNow(epochMilliseconds()), wait);
       return () => clearTimeout(timer);
     },
   );
   const onVisible = () => {
-    if (document.visibilityState === "visible") setNow(Date.now());
+    if (document.visibilityState === "visible") setNow(epochMilliseconds());
   };
   document.addEventListener("visibilitychange", onVisible);
   onCleanup(() => document.removeEventListener("visibilitychange", onVisible));

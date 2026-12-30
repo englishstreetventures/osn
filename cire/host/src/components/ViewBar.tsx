@@ -83,7 +83,8 @@ export function ViewBar(props: { slot: ViewBarSlot; children: JSX.Element }) {
  *
  * Each view names the narrowest panel its wide layout fits in (`minRem`), and
  * goes narrow below it. It comes back only once the panel is a rem wider than
- * that, so a panel resized across the line does not flip on every pixel. A
+ * that, so a panel resized across the line does not flip on every pixel; a
+ * minimum that has itself just changed is a new line, with no such rem. A
  * page-scrolling table is clipped rather than scrolled, so a view that draws
  * one must never draw it narrower than its columns: the minimum is the sum of
  * those columns.
@@ -104,14 +105,20 @@ interface CompactLayout {
 export function createCompact(minRem: () => number, alone: () => boolean): CompactLayout {
   const bar = useViewBar();
   if (!bar) return { compact: alone, known: () => true };
-  const compact = createMemo<boolean>((was = false) => {
-    const width = bar.panelWidth();
-    if (width === null) return was;
-    const rem = rootFontPx();
-    const min = minRem() * rem;
-    return was ? width < min + rem : width < min;
-  });
-  return { compact, known: () => bar.panelWidth() !== null };
+  const drawn = createMemo<{ compact: boolean; min: number }>(
+    (was = { compact: false, min: Number.NaN }) => {
+      const width = bar.panelWidth();
+      if (width === null) return was;
+      const rem = rootFontPx();
+      const min = minRem() * rem;
+      const slack = was.compact && was.min === min ? rem : 0;
+      return { compact: width < min + slack, min };
+    },
+  );
+  return {
+    compact: createMemo(() => drawn().compact),
+    known: () => bar.panelWidth() !== null,
+  };
 }
 
 /**

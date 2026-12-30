@@ -598,7 +598,11 @@ export function createAccountErasureRoutes(
                 ),
               );
             }
-            await run(forkBackground(endAppSessions(deletionApps, result.profileIds)));
+            await run(
+              forkBackground(
+                endAppSessions(deletionApps, Effect.succeed(result.profileIds), "account_deletion"),
+              ),
+            );
             await run(
               forkBackground(
                 revokeCireOrganiserSessions(

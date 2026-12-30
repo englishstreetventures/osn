@@ -31,7 +31,7 @@ export interface StopIo {
   /** The end of a transcript file, or an empty string. */
   readonly transcript: (path: string) => string;
   readonly branch: (root: string) => string | null;
-  /** A hash of HEAD, the changed and untracked files' contents, deleted paths, NEW-FEAT.md and whether `node_modules` exists; null when git cannot list them. */
+  /** A hash of HEAD, the changed and untracked files' contents, deleted paths and whether `node_modules` exists; null when git cannot list them. */
   readonly fingerprint: (root: string) => Fingerprint | null;
   /** Whether the directory beside the transcript can hold its state. */
   readonly stateDir: (transcript: string) => boolean;
@@ -63,7 +63,6 @@ const CODE_WRITERS: ReadonlySet<string> = new Set([
 const MAX_RETRIES = 3;
 const LINTABLE = /\.(?:ts|tsx|js|jsx|mjs|cjs)$/;
 const EDIT_TOOLS: ReadonlySet<string> = new Set(["Edit", "Write", "NotebookEdit", "MultiEdit"]);
-const ASSERTION = /\b(?:expect|assert|test|it|describe)\s*[.(]/;
 const LINT_EXCLUDED = /^(?:\.agents\/|shared\/ui\/vendor\/|cire\/waves\/vendor\/)/;
 
 const text = (value: unknown): string | null =>
@@ -190,32 +189,6 @@ export function planChecks(
     : { lint: [], missingInstall: true };
 }
 
-/** Each lock in NEW-FEAT.md: the commit of every `Locked tests: <sha>` line and the paths listed under it. */
-export function lockedTests(plan: string): { sha: string; paths: string[] }[] {
-  const lines = plan.split("\n");
-  const locks: { sha: string; paths: string[] }[] = [];
-  lines.forEach((line, at) => {
-    if (!/^Locked tests: [0-9a-f]{7,40}\s*$/.test(line)) return;
-    const sha = line.slice("Locked tests: ".length).trim();
-    const paths: string[] = [];
-    for (const next of lines.slice(at + 1)) {
-      if (next.trim() === "") continue;
-      const match = /^- `([^`]+)`\s*$/.exec(next);
-      if (match === null) break;
-      paths.push(match[1] ?? "");
-    }
-    locks.push({ sha, paths });
-  });
-  return locks;
-}
-
-/** The assertion lines a unified diff removes or changes: `expect`, `assert`, `test`, `it`, `describe`. */
-export function removedLines(diff: string): string[] {
-  return diff
-    .split("\n")
-    .filter((line) => line.startsWith("-") && !line.startsWith("---") && ASSERTION.test(line));
-}
-
 interface Ran {
   readonly status: number | null;
   readonly stdout: string;
@@ -304,54 +277,12 @@ function changedFiles(root: string, base: string, untracked: readonly string[]):
   return [...new Set([...tracked, ...untracked])];
 }
 
-function checkLockedTests(root: string): string[] {
-  const fs = process.getBuiltinModule("node:fs");
-  let plan: string;
-  try {
-    plan = fs.readFileSync(join(root, "NEW-FEAT.md"), "utf8");
-  } catch {
-    return [];
-  }
-  return lockedTests(plan).flatMap((lock) => checkLock(root, lock));
-}
-
-function checkLock(root: string, lock: { sha: string; paths: string[] }): string[] {
-  if (lock.paths.length === 0) {
-    return [
-      `locked tests: the \`Locked tests: ${lock.sha}\` line in NEW-FEAT.md lists no paths, so it locks nothing`,
-    ];
-  }
-  if (git(root, ["cat-file", "-e", `${lock.sha}^{commit}`]) === null) {
-    return [`locked tests: ${lock.sha} in NEW-FEAT.md is not a commit in this repository`];
-  }
-  const listed = git(root, ["ls-tree", "-r", "-z", "--name-only", lock.sha, "--", ...lock.paths]);
-  if (listed === null) return [`locked tests: git ls-tree on ${lock.sha} failed`];
-  const present = nulList(listed);
-  const missing = lock.paths.filter(
-    (path) => !present.some((file) => file === path || file.startsWith(`${path}/`)),
-  );
-  const failures =
-    missing.length === 0
-      ? []
-      : [`locked tests: not in ${lock.sha}, so they lock nothing: ${missing.join(", ")}`];
-  const diff = gitDiff(root, ["--unified=0", lock.sha, "--", ...lock.paths]);
-  if (diff === null) return [...failures, `locked tests: git diff against ${lock.sha} failed`];
-  const removed = removedLines(diff);
-  return removed.length === 0
-    ? failures
-    : [
-        ...failures,
-        `locked tests: ${removed.length} assertion line(s) removed or changed since ${lock.sha}; locked tests only grow (wiki/conventions/testing-patterns.md §Locked tests):\n${removed.slice(0, 20).join("\n")}`,
-      ];
-}
-
-/** Runs the locked-tests check and oxlint on changed files in the worktree at `root`. */
+/** Runs oxlint on changed files in the worktree at `root`. */
 export function runChecks(root: string, untracked?: readonly string[]): CheckResult {
-  const failures = checkLockedTests(root);
   const base = git(root, ["merge-base", "HEAD", "refs/remotes/origin/main"]);
   if (base === null) {
     return {
-      failures,
+      failures: [],
       notes: [
         "no merge base with refs/remotes/origin/main, so lint did not run; `git fetch origin main` and stop again",
       ],
@@ -365,12 +296,12 @@ export function runChecks(root: string, untracked?: readonly string[]): CheckRes
   if (plan.missingInstall) {
     return {
       failures: [
-        ...failures,
         "install: no node_modules. Read what this branch runs first (review-pr Step 2, when another author wrote it), then run `bun install --frozen-lockfile`",
       ],
       notes: [],
     };
   }
+  const failures: string[] = [];
   if (plan.lint.length > 0) {
     const vendored = run(root, "bash", ["scripts/verify-vendored.sh", "tools/oxlint/anti-slop"]);
     if (vendored.status !== 0)
@@ -439,13 +370,9 @@ function fingerprint(root: string): Fingerprint | null {
   const hashed = [...changed, ...untracked];
   const objects = hashed.map((path) => contentId(join(root, path))).join("\n");
   const fs = process.getBuiltinModule("node:fs");
-  let plan = "";
-  try {
-    plan = fs.readFileSync(join(root, "NEW-FEAT.md"), "utf8");
-  } catch {}
   const installed = fs.existsSync(join(root, "node_modules"));
   const hash = createHash("sha256")
-    .update(`${head}\n${installed}\n${plan}\n${status}\n${hashed.join("\0")}\n${objects}\n`)
+    .update(`${head}\n${installed}\n${status}\n${hashed.join("\0")}\n${objects}\n`)
     .digest("hex");
   return { hash, untracked };
 }

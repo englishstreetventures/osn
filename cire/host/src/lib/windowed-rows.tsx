@@ -14,26 +14,26 @@ export const WINDOW_ROW = "absolute inset-x-0 print:static! print:top-auto!";
 /**
  * The line a screen reader reads in place of the rows a list drawn near the
  * screen leaves out: which are drawn and how many there are, read where it
- * stands rather than announced as the page scrolls. `toRow` turns an index in
- * the list into the row number the line names, for a list holding an item
- * that is no row of its own (an editor); `count` is how many rows there are.
+ * stands rather than announced as the page scrolls. Where one row holds more
+ * than one of what the line names, `each` is how many a full row holds and
+ * `count` how many there are in all.
  */
 export function RangeLine(p: {
   range: Accessor<{ first: number; last: number; count: number } | null>;
   /** What the rows are, plural, as the line names them: "households". */
   noun: string;
-  toRow?: (index: number) => number;
+  each?: number;
   count?: () => number;
 }) {
   const text = () => {
     const range = p.range();
     if (!range) return "";
-    const to = p.toRow ?? ((index: number) => index);
-    const first = to(range.first);
-    const last = to(range.last);
+    const each = p.each ?? 1;
     const count = p.count?.() ?? range.count;
-    const whole = first === 0 && last === count - 1;
-    return `Showing ${p.noun} ${first + 1}–${last + 1} of ${count}${
+    const first = range.first * each + 1;
+    const last = Math.min((range.last + 1) * each, count);
+    const whole = first === 1 && last === count;
+    return `Showing ${p.noun} ${first}–${last} of ${count}${
       whole ? "" : "; scroll or Tab for more"
     }`;
   };
@@ -54,12 +54,15 @@ export function WindowedRows<T>(
     list: WindowList<T>;
     /** What the rows are, plural, as the line names them: "households". */
     noun: string;
+    /** How many of them one row holds, and how many there are, where not one a row. */
+    each?: number;
+    count?: () => number;
     frame?: (box: JSX.Element) => JSX.Element;
     ref?: (el: HTMLDivElement) => void;
     children: (item: T) => JSX.Element;
   } & Omit<JSX.HTMLAttributes<HTMLDivElement>, "ref" | "children" | "class" | "style">,
 ) {
-  const attrs = omit(p, "list", "noun", "frame", "ref", "children");
+  const attrs = omit(p, "list", "noun", "each", "count", "frame", "ref", "children");
   const box = (
     <div
       {...attrs}
@@ -75,7 +78,7 @@ export function WindowedRows<T>(
   );
   return (
     <>
-      <RangeLine range={p.list.range} noun={p.noun} />
+      <RangeLine range={p.list.range} noun={p.noun} each={p.each} count={p.count} />
       {p.frame ? p.frame(box) : box}
     </>
   );

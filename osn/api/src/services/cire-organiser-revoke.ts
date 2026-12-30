@@ -2,8 +2,9 @@ import { profileApps, users } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { and, eq, exists, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
-import { Effect, Schedule } from "effect";
+import { Effect } from "effect";
 
+import { BACKGROUND_SEND } from "../lib/background";
 import {
   metricCireSessionRevocation,
   type CireSessionRevokeResult,
@@ -61,10 +62,7 @@ export const DISABLED_CIRE_ORGANISER_REVOKE: CireOrganiserRevokeConfig = {
 const MIN_REVOKE_SECRET_LENGTH = 32;
 
 const REVOKE_PATH = "/internal/revoke-organiser-sessions";
-const REQUEST_TIMEOUT_MS = 5_000;
 const CONCURRENCY = 5;
-const RUN_LIMIT = "25 seconds";
-const RETRY = { times: 2, schedule: Schedule.exponential("500 millis", 4) };
 
 interface Ask {
   readonly osnProfileId: string;
@@ -159,7 +157,7 @@ const revokeOne = (
         headers: { "content-type": "application/json", authorization: `Bearer ${secret}` },
         body: JSON.stringify({ ...ask, requestId }),
         redirect: "manual",
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(BACKGROUND_SEND.timeoutMs),
       });
       await res.body?.cancel();
       if (res.status >= 500) throw new CireServerError(res.status);
@@ -167,7 +165,7 @@ const revokeOne = (
     },
     catch: (cause) => cause,
   }).pipe(
-    Effect.retry(RETRY),
+    Effect.retry(BACKGROUND_SEND.retry),
     Effect.matchEffect({
       onSuccess: (status) =>
         status >= 200 && status < 300 ? record(trigger, "ok") : rejected(trigger, status),
@@ -216,7 +214,7 @@ const revokeEach = <R>(
       ),
     ),
     Effect.timeoutOrElse({
-      duration: RUN_LIMIT,
+      duration: BACKGROUND_SEND.limit,
       orElse: () => failed(trigger, "deadline", "timeout"),
     }),
     Effect.withSpan("auth.cire_session.revoke", { attributes: { trigger } }),

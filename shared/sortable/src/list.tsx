@@ -35,6 +35,11 @@ export interface SortableListOptions {
   labelFor: (id: Id) => string;
   /** What one item is called, for the instructions ("Drag to re-order this event"). */
   noun: string;
+  /**
+   * Set for a list that may stand more than one across: Left and Right move an
+   * item too, and the instructions say "the arrow keys".
+   */
+  across?: boolean;
   /** Commit a move. Called for both pointer drops and keyboard moves. */
   onMove: (from: number, to: number) => void;
   /** Optional feedback hook — haptics, sound. Kept out of the package. */
@@ -49,7 +54,7 @@ export interface SortableListOptions {
  * each has a failure mode that is silent rather than obvious — which is exactly
  * why they belong in a package rather than in each list that wants dragging:
  *
- * 1. **The grip is a real `<button>`** that owns Arrow Up/Down, with
+ * 1. **The grip is a real `<button>`** that owns Arrow Up/Down (Left/Right too, `across`), with
  *    `preventDefault()` BEFORE the bounds check so a focused grip owns the
  *    arrows unconditionally rather than sometimes moving the row and sometimes
  *    scrolling the page out from under it.
@@ -83,6 +88,12 @@ export function createSortableList(options: SortableListOptions) {
   const [announcement, setAnnouncement] = createSignal("");
   const grips = new Map<Id, HTMLButtonElement>();
   let lastOverId: Id | null = null;
+
+  function deltaOf(key: string): -1 | 1 | null {
+    if (key === "ArrowUp" || (options.across && key === "ArrowLeft")) return -1;
+    if (key === "ArrowDown" || (options.across && key === "ArrowRight")) return 1;
+    return null;
+  }
 
   function announce(id: Id, to: number) {
     setAnnouncement("");
@@ -153,11 +164,11 @@ export function createSortableList(options: SortableListOptions) {
         "aria-describedby": hintId,
         ref: (el: HTMLButtonElement) => grips.set(id, el),
         onKeyDown: (event: KeyboardEvent) => {
-          const delta = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
-          if (delta === 0) return;
+          const delta = deltaOf(event.key);
+          if (delta === null) return;
           event.preventDefault();
           if (event.repeat) return;
-          move(index(), delta as -1 | 1);
+          move(index(), delta);
         },
       }),
       moveProps: (delta: -1 | 1): MoveProps => ({
@@ -172,7 +183,7 @@ export function createSortableList(options: SortableListOptions) {
   return {
     hintId,
     hintProps,
-    hintText: `Drag to re-order, or press the up and down arrow keys to move this ${options.noun}. Move up and move down buttons follow this handle.`,
+    hintText: `Drag to re-order, or press the ${options.across ? "arrow keys" : "up and down arrow keys"} to move this ${options.noun}. Move up and move down buttons follow this handle.`,
     liveRegionProps,
     announcement,
     clearAnnouncement,

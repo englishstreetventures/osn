@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { createRoot, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -40,7 +41,7 @@ describe("createRsvpDeadlineState", () => {
 
   it("flips to closed on its own when the deadline passes mid-session", () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-09-01T13:59:00.000Z"));
+    vi.setSystemTime(isoToEpochMilliseconds("2026-09-01T13:59:00.000Z"));
 
     const { state, dispose } = mount(() => deadline());
     expect(state()).toBe("closing-soon");
@@ -55,7 +56,7 @@ describe("createRsvpDeadlineState", () => {
 
   it("reports an already-passed deadline without waiting on a timer", () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-10-01T00:00:00.000Z"));
+    vi.setSystemTime(isoToEpochMilliseconds("2026-10-01T00:00:00.000Z"));
 
     const { state, dispose } = mount(() => deadline({ closed: true }));
     expect(state()).toBe("closed");
@@ -65,7 +66,7 @@ describe("createRsvpDeadlineState", () => {
 
   it("does not schedule a deadline beyond setTimeout's 32-bit range", () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+    vi.setSystemTime(isoToEpochMilliseconds("2026-01-01T00:00:00.000Z"));
 
     const { state, dispose } = mount(() => deadline());
     expect(state()).toBe("open");
@@ -75,7 +76,7 @@ describe("createRsvpDeadlineState", () => {
 
   it("walks open → closing-soon → closed on one chained timer", () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-08-02T13:59:59.999Z"));
+    vi.setSystemTime(isoToEpochMilliseconds("2026-08-02T13:59:59.999Z"));
 
     const { state, dispose } = mount(() => deadline());
     expect(state()).toBe("open");
@@ -105,7 +106,7 @@ describe("createRsvpDeadlineState", () => {
 
   it("clears its timer on dispose", () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-09-01T13:59:00.000Z"));
+    vi.setSystemTime(isoToEpochMilliseconds("2026-09-01T13:59:00.000Z"));
 
     const { dispose } = mount(() => deadline());
     expect(vi.getTimerCount()).toBe(1);

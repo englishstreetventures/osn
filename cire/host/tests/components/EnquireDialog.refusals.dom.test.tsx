@@ -1,3 +1,4 @@
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { createSignal, flush, Show } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,8 +14,8 @@ import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import { enquiryRow } from "../test-support/vendor-budget-server";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-const NOW = new Date(2027, 1, 3, 10, 0);
-const nextAt = new Date(2027, 1, 3, 13, 0).toISOString();
+const NOW = isoToEpochMilliseconds("2027-02-03T10:00:00");
+const nextAt = epochMillisecondsToIso(isoToEpochMilliseconds("2027-02-03T13:00:00"));
 const LIMIT =
   "This wedding has sent 20 enquiries in the last 24 hours. You can send the next one today at 1:00 pm.";
 const RECENT =
@@ -230,7 +231,10 @@ describe("a wait the API tells of before anything is sent", () => {
 
   it("is not said once its time has passed", async () => {
     byEmail = true;
-    mustWait = { error: "enquired_recently", nextAt: new Date(2027, 1, 3, 9, 59).toISOString() };
+    mustWait = {
+      error: "enquired_recently",
+      nextAt: epochMillisecondsToIso(isoToEpochMilliseconds("2027-02-03T09:59:00")),
+    };
     open();
     await screen.findByText(BY_EMAIL);
     expect(screen.queryByText(/too soon/)).toBeNull();

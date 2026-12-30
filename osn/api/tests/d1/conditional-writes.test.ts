@@ -618,6 +618,51 @@ describe("session revoke on D1", () => {
     });
     expect(await familyRows(familyId)).toBe(0);
   });
+
+  it("signing out everywhere else that cannot delete the codes ends no session", async () => {
+    const { profile, refreshToken, familyId } = await signIn("rvd1allcodes");
+    const { refreshToken: here } = await run(
+      auth.issueTokens(
+        profile.id,
+        profile.accountId,
+        profile.email,
+        profile.handle,
+        profile.displayName,
+      ),
+    );
+    const at = toEpochSeconds(now());
+    await db.insert(oauthAuthorizationCodes).values({
+      id: "code_rvd1allcodes",
+      clientId: "cid_any",
+      accountId: profile.accountId,
+      profileId: profile.id,
+      redirectUri: "https://app.test/callback",
+      scope: "openid",
+      codeChallenge: "challenge",
+      authTime: at,
+      expiresAt: at + 60,
+      createdAt: at,
+    });
+    const signOut = () =>
+      auth.revokeAllOtherAccountSessions(profile.accountId, auth.hashSessionToken(here));
+    await db.run(
+      sql.raw(
+        `CREATE TRIGGER refuse_code_delete BEFORE DELETE ON oauth_authorization_codes
+         WHEN OLD.id = 'code_rvd1allcodes' BEGIN SELECT RAISE(ABORT, 'refused by test'); END`,
+      ),
+    );
+    try {
+      expect((await outcomeOf(signOut()))._tag).toBe("Failure");
+    } finally {
+      await db.run(sql.raw("DROP TRIGGER refuse_code_delete"));
+    }
+    expect(await familyRows(familyId)).toBe(1);
+    await run(auth.verifyRefreshToken(refreshToken));
+
+    await run(signOut());
+    expect(await familyRows(familyId)).toBe(0);
+    await run(auth.verifyRefreshToken(here));
+  });
 });
 
 describe("erasure cancel and purge on D1", () => {

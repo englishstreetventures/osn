@@ -1,3 +1,5 @@
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import type { JSX } from "@solidjs/web";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createEffect, createSignal, flush, onSettled } from "solid-js";
@@ -26,11 +28,7 @@ import type { Tier } from "../../src/lib/tiers";
 import { __resetVendorsCache, setCachedVendors, type VendorRow } from "../../src/lib/vendors-store";
 import type { WeddingRole } from "../../src/lib/wedding-roles";
 
-const soon = () => {
-  const d = new Date();
-  d.setDate(d.getDate() + 3);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+const soon = () => addDays(localDay(epochMilliseconds()), 3);
 
 const TASK: Omit<TaskRow, "dueAt"> = {
   id: "tsk_1",
@@ -76,10 +74,8 @@ const REPLY_EVENT = {
 };
 
 const startsIn = (days: number, name = "Ceremony") => {
-  const start = new Date();
-  start.setDate(start.getDate() + days);
-  start.setHours(15, 0, 0, 0);
-  return { id: `evt_${name}`, name, startAt: start.toISOString() } as never;
+  const start = isoToEpochMilliseconds(`${addDays(localDay(epochMilliseconds()), days)}T15:00:00`);
+  return { id: `evt_${name}`, name, startAt: epochMillisecondsToIso(start) } as never;
 };
 
 const SETTINGS: WeddingSettings = {
@@ -455,6 +451,7 @@ vi.mock("../../src/components/EnquiriesView", () => ({
 }));
 
 import ModuleShell, { PANEL_LOADER_KEYS } from "../../src/components/ModuleShell";
+import { addDays, localDay } from "../../src/lib/days";
 import { lineRow, NO_BUDGET } from "../test-support/vendor-budget-server";
 
 function renderShell(opts: {
@@ -695,7 +692,7 @@ describe("ModuleShell", () => {
 
     it("greets the host on the Overview, and turns its date over at midnight", async () => {
       vi.useFakeTimers({
-        now: new Date(2026, 11, 24, 23, 59),
+        now: isoToEpochMilliseconds("2026-12-24T23:59:00"),
         toFake: ["Date", "Temporal", "setTimeout", "clearTimeout"],
         shouldAdvanceTime: true,
       });
@@ -713,16 +710,20 @@ describe("ModuleShell", () => {
     it("sends nothing on a move once the settings are a minute old", async () => {
       const { setModule } = renderShell({ module: "guests", sub: "list" });
       await waitFor(() => expect(card()).toContain("12 days to go"));
-      const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2 * 60_000);
+      const read = epochMilliseconds();
+      vi.setSystemTime(read + 2 * 60_000);
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       setModule("invite");
       await settle();
-      clock.mockRestore();
+      expect(epochMilliseconds()).toBe(read + 2 * 60_000);
       expect([readsOf("/settings"), readsOf("/events")]).toEqual([1, 1]);
     });
 
     it("moves to the next event when the day turns, with no new read", async () => {
       vi.useFakeTimers({
-        now: new Date(2026, 9, 14, 23, 59),
+        now: isoToEpochMilliseconds("2026-10-14T23:59:00"),
         toFake: ["Date", "Temporal", "setTimeout", "clearTimeout"],
         shouldAdvanceTime: true,
       });
@@ -1367,6 +1368,7 @@ describe("ModuleShell", () => {
     afterEach(() => {
       __resetBudgetCache();
       vi.restoreAllMocks();
+      vi.useRealTimers();
     });
 
     it.each([
@@ -1403,14 +1405,13 @@ describe("ModuleShell", () => {
       const { setSub, setTier } = renderShell({ module: "vendors", sub: "browse", tier: "gold" });
       await waitFor(() => expect(readsOf("/settings")).toBe(1));
       await settle();
-      const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2 * 60_000);
+      vi.setSystemTime(epochMilliseconds() + 2 * 60_000);
       setSub("index");
       expect(screen.getByText("Included with Crimson")).toBeTruthy();
       await settle();
       expect(readsOf("/settings")).toBe(1);
       setTier("crimson");
       await waitFor(() => expect(readsOf("/settings")).toBe(2));
-      clock.mockRestore();
     });
 
     it("is read again on a vendors view once it is a minute old, and a failed read keeps it", async () => {
@@ -1422,8 +1423,8 @@ describe("ModuleShell", () => {
       await waitFor(() => expect(currencyOf("enquiries-view")).toBe("AUD"));
       expect(readsOf("/settings")).toBe(1);
 
-      const start = Date.now();
-      const clock = vi.spyOn(Date, "now").mockReturnValue(start + 2 * 60_000);
+      const start = epochMilliseconds();
+      vi.setSystemTime(start + 2 * 60_000);
       setSub("browse");
       expect(await screen.findByTestId("directory-browse")).toBeTruthy();
       expect(readsOf("/settings")).toBe(1);
@@ -1435,7 +1436,7 @@ describe("ModuleShell", () => {
       expect(screen.queryByText(UNAVAILABLE)).toBeNull();
 
       respond = () => inCurrency("JPY");
-      clock.mockReturnValue(start + 3 * 60_000);
+      vi.setSystemTime(start + 3 * 60_000);
       setSub("enquiries");
       await waitFor(() => expect(currencyOf("enquiries-view")).toBe("JPY"));
     });
