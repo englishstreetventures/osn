@@ -1,5 +1,11 @@
 # @tools/e2e
 
+## 0.3.82
+
+### Patch Changes
+
+- cc8c5d7: The `cire-vendor-every-plan` flow has the vendor answer while the couple are in another tab, then brings the couple back and checks the message, their draft and the enquiry's row.
+
 ## 0.3.81
 
 ### Patch Changes
