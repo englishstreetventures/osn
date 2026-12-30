@@ -13,7 +13,7 @@ import {
   pulseUsers,
   pulseWebSessions,
 } from "@pulse/db/schema";
-import { Db } from "@pulse/db/service";
+import { Db, type DbService } from "@pulse/db/service";
 import {
   commitBatch,
   commitBatchResults,
@@ -38,9 +38,11 @@ import {
   lte,
   ne,
   not,
+  notExists,
   notInArray,
   or,
   sql,
+  type SQL,
 } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
@@ -48,6 +50,7 @@ import { currentTime, momentAt, toIso } from "../lib/clock";
 import {
   metricPulseAccountDeletionCompleted,
   metricPulseEnrollmentNotice,
+  metricPulseHostCancelled,
   metricPulseHostCancelledHardDelete,
   withPulseAccountDeletion,
 } from "../metrics";
@@ -61,6 +64,7 @@ import {
   runEnrollmentNoticeSweep,
   sendPendingEnrollmentNotice,
 } from "./enrollmentNotices";
+import { closedByLeave } from "./series";
 import { webSessionService } from "./webSession";
 
 const PULSE_LEAVE_GRACE_SECONDS = 7 * 24 * 60 * 60;
@@ -96,6 +100,50 @@ export interface RequestErasureOutput {
 const recordCompletion = (result: DeletionCompletedResult, source: DeletionCompletedSource) =>
   Effect.sync(() => metricPulseAccountDeletionCompleted(result, source));
 
+const cancelHostedEvents = (db: DbService["db"], profileId: string, now: number, condition?: SQL) =>
+  db
+    .update(events)
+    .set({
+      cancelledAt: sql`CASE WHEN ${events.status} = 'cancelled' THEN ${events.cancelledAt} ELSE ${now} END`,
+      cancellationReason: sql`CASE WHEN ${events.status} = 'cancelled' THEN ${events.cancellationReason} ELSE 'host_left' END`,
+      hardDeleteAt: now + EVENT_CANCELLATION_WINDOW_SECONDS,
+      status: "cancelled",
+      updatedAt: epochSecondsToInstant(now),
+    })
+    .where(
+      and(
+        eq(events.createdByProfileId, profileId),
+        ne(events.status, "finished"),
+        or(ne(events.status, "cancelled"), isNull(events.hardDeleteAt)),
+        condition,
+      ),
+    );
+
+const closeSeries = (db: DbService["db"], profileId: string, now: number, condition?: SQL) =>
+  db
+    .update(eventSeries)
+    .set({ status: "cancelled", updatedAt: epochSecondsToInstant(now) })
+    .where(
+      and(
+        eq(eventSeries.createdByProfileId, profileId),
+        eq(eventSeries.status, "active"),
+        condition,
+      ),
+    );
+
+const hasNoEvent = (db: DbService["db"]) =>
+  notExists(
+    db
+      .select({ one: sql`1` })
+      .from(events)
+      .where(eq(events.seriesId, eventSeries.id)),
+  );
+
+const recordHostCancelled = (moved: number) =>
+  Effect.sync(() => {
+    if (moved > 0) metricPulseHostCancelled("ok", moved);
+  });
+
 /**
  * Soft-delete the user's Pulse identity. **Personal data (RSVPs,
  * close-friends, comms, pulse_users) is NOT deleted at this stage** —
@@ -106,6 +154,8 @@ const recordCompletion = (result: DeletionCompletedResult, source: DeletionCompl
  *     `hard_delete_at = now + 14d`, `cancellation_reason = "host_left"`
  *     (this is reversible too — `cancelErasure` un-cancels them), and gives
  *     the host's own cancelled events the same `hard_delete_at`
+ *   - cancels the host's active series in the same second as their events,
+ *     which is how a restore tells them from a series the host had cancelled
  *   - inserts the `pulse_deletion_jobs` row
  *   - stores the profile's `pulse_profile_accounts` row, from the account
  *     osn-api's step-up answer named, unless Pulse has erased that account
@@ -150,27 +200,12 @@ export const requestErasure = (
     }
 
     const hardDeleteAt = now + PULSE_LEAVE_GRACE_SECONDS;
-    const eventCancelHardDeleteAt = now + EVENT_CANCELLATION_WINDOW_SECONDS;
 
     const results = yield* Effect.tryPromise({
       try: () =>
         commitBatchResults(db, [
-          db
-            .update(events)
-            .set({
-              cancelledAt: sql`CASE WHEN ${events.status} = 'cancelled' THEN ${events.cancelledAt} ELSE ${now} END`,
-              cancellationReason: sql`CASE WHEN ${events.status} = 'cancelled' THEN ${events.cancellationReason} ELSE 'host_left' END`,
-              hardDeleteAt: eventCancelHardDeleteAt,
-              status: "cancelled",
-              updatedAt: currentTime(),
-            })
-            .where(
-              and(
-                eq(events.createdByProfileId, profileId),
-                ne(events.status, "finished"),
-                or(ne(events.status, "cancelled"), isNull(events.hardDeleteAt)),
-              ),
-            ),
+          cancelHostedEvents(db, profileId, now),
+          closeSeries(db, profileId, now),
           db.insert(pulseDeletionJobs).values({
             profileId,
             accountId,
@@ -213,6 +248,7 @@ export const requestErasure = (
       }
       return { profileId, scheduledFor: job.hardDeleteAt, newlyScheduled: false, asked: false };
     }
+    yield* recordHostCancelled(rowsChanged(results[0]));
     const [ask, erased] = results.slice(-2) as [unknown, readonly { profileId: string }[]];
     if (erased.length > 0) {
       return { profileId, scheduledFor: now, newlyScheduled: false, asked: false };
@@ -235,6 +271,9 @@ export const requestErasure = (
  * `requestErasure` no longer deletes them at soft-delete time — they
  * stay in place during the 7-day grace and are only purged by the hard-
  * delete sweeper, which means cancellation is fully reversible.
+ *
+ * A series the leave cancelled opens again when an event of it comes back. One
+ * the host cancelled themselves, before the leave or since, stays cancelled.
  *
  * The same batch asks osn-api to reopen the account's Pulse enrolment: the
  * account's `pulse_enrollment_notices` row becomes an unsettled `joined`. The
@@ -269,10 +308,22 @@ export const cancelErasure = (
     const job = existing[0];
     if (!job || job.hardDeleteAt <= now) return { cancelled: false } as const;
     const beforeDeadline = gt(pulseDeletionJobs.hardDeleteAt, now);
+    const jobStands = exists(
+      db
+        .select({ one: sql`1` })
+        .from(pulseDeletionJobs)
+        .where(and(eq(pulseDeletionJobs.profileId, profileId), beforeDeadline)),
+    );
 
     const results = yield* Effect.tryPromise({
       try: () =>
         commitBatchResults(db, [
+          db
+            .update(eventSeries)
+            .set({ status: "active", updatedAt: epochSecondsToInstant(now) })
+            .where(
+              and(eq(eventSeries.createdByProfileId, profileId), closedByLeave(db), jobStands),
+            ),
           db
             .update(events)
             .set({
@@ -286,12 +337,7 @@ export const cancelErasure = (
               and(
                 eq(events.createdByProfileId, profileId),
                 isNotNull(events.hardDeleteAt),
-                exists(
-                  db
-                    .select({ one: sql`1` })
-                    .from(pulseDeletionJobs)
-                    .where(and(eq(pulseDeletionJobs.profileId, profileId), beforeDeadline)),
-                ),
+                jobStands,
               ),
             ),
           askJoinedOnRestore(db, profileId, now),
@@ -368,7 +414,9 @@ export const getDeletionStatus = (
  *
  * Hosted events stay until their own `hard_delete_at` is reached (the
  * 14-day public-cancellation window for audience commitment) — handled
- * by the separate `runEventCancellationSweep`.
+ * by the separate `runEventCancellationSweep`. An event or series the host
+ * made while the leave was pending is cancelled here as the leave cancelled
+ * the others, its 14 days starting now, and a series with no event is deleted.
  */
 export const runHardDeleteSweep = (
   opts: { batchSize?: number; nowMs?: number } = {},
@@ -436,6 +484,13 @@ export const runHardDeleteSweep = (
       const results = yield* Effect.tryPromise({
         try: () =>
           commitBatchResults(db, [
+            cancelHostedEvents(db, row.profileId, nowSec, jobStands),
+            closeSeries(db, row.profileId, nowSec, jobStands),
+            db
+              .delete(eventSeries)
+              .where(
+                and(eq(eventSeries.createdByProfileId, row.profileId), hasNoEvent(db), jobStands),
+              ),
             db.delete(eventRsvps).where(and(eq(eventRsvps.profileId, row.profileId), jobStands)),
             db
               .delete(pulseCloseFriends)
@@ -485,6 +540,7 @@ export const runHardDeleteSweep = (
           ]),
         catch: (cause) => new PulseErasureDbError({ cause }),
       });
+      yield* recordHostCancelled(rowsChanged(results[0]));
       const [rejoined, notice, job] = results.slice(-3) as [
         readonly { state: string }[],
         readonly { sentAt: number | null }[],
@@ -518,7 +574,12 @@ export const runHardDeleteSweep = (
 
 /**
  * Sweeper for hosted events whose 14-day public-cancellation window has
- * elapsed. Hard-deletes the event row + cascade-deletes RSVPs/comms/lineup.
+ * elapsed. Hard-deletes each event with its RSVPs, comms and lineup, then the
+ * series of those events that no event points to any more.
+ *
+ * One batch deletes a whole page of events. Each statement checks the date
+ * again as it runs, so an event a restore brought back since the read stays,
+ * and `purged` counts the events that went.
  */
 export const runEventCancellationSweep = (
   opts: { batchSize?: number; nowMs?: number } = {},
@@ -527,34 +588,41 @@ export const runEventCancellationSweep = (
     const { db } = yield* Db;
     const batchSize = opts.batchSize ?? 100;
     const nowSec = toEpochSeconds(momentAt(opts.nowMs ?? currentTime().epochMilliseconds));
+    const isDue = lte(events.hardDeleteAt, nowSec);
 
     const ready = yield* Effect.tryPromise({
       try: () =>
         db
-          .select({ id: events.id })
+          .select({ id: events.id, seriesId: events.seriesId })
           .from(events)
-          .where(lte(events.hardDeleteAt, nowSec))
+          .where(isDue)
           .limit(batchSize),
       catch: (cause) => new PulseErasureDbError({ cause }),
     });
+    if (ready.length === 0) return { purged: 0 };
 
-    let purged = 0;
-    for (const row of ready) {
-      yield* Effect.tryPromise({
-        try: () =>
-          commitBatch(db, [
-            db.delete(eventRsvps).where(eq(eventRsvps.eventId, row.id)),
-            db.delete(eventComms).where(eq(eventComms.eventId, row.id)),
-            db.delete(eventLineup).where(eq(eventLineup.eventId, row.id)),
-            db.delete(events).where(eq(events.id, row.id)),
-          ]),
-        catch: (cause) => new PulseErasureDbError({ cause }),
-      }).pipe(
-        Effect.tapError(() => Effect.sync(() => metricPulseHostCancelledHardDelete("error"))),
-      );
-      metricPulseHostCancelledHardDelete("ok");
-      purged += 1;
-    }
+    const due = and(inArray(events.id, jsonEachIn(ready.map((row) => row.id))), isDue);
+    const dueIds = db.select({ id: events.id }).from(events).where(due);
+    const seriesIds = [...new Set(ready.flatMap((row) => row.seriesId ?? []))];
+    const results = yield* Effect.tryPromise({
+      try: () =>
+        commitBatchResults(db, [
+          db.delete(eventRsvps).where(inArray(eventRsvps.eventId, dueIds)),
+          db.delete(eventComms).where(inArray(eventComms.eventId, dueIds)),
+          db.delete(eventLineup).where(inArray(eventLineup.eventId, dueIds)),
+          db.delete(events).where(due).returning({ id: events.id }),
+          db
+            .delete(eventSeries)
+            .where(and(inArray(eventSeries.id, jsonEachIn(seriesIds)), hasNoEvent(db))),
+        ]),
+      catch: (cause) => new PulseErasureDbError({ cause }),
+    }).pipe(
+      Effect.tapError(() =>
+        Effect.sync(() => metricPulseHostCancelledHardDelete("error", ready.length)),
+      ),
+    );
+    const purged = (results[3] as readonly { id: string }[]).length;
+    if (purged > 0) metricPulseHostCancelledHardDelete("ok", purged);
     return { purged };
   });
 
@@ -764,7 +832,7 @@ export interface PurgeAccountResult {
  * `cancel`, the default, cancels it (`host_left`) and keeps it 14 days for its
  * guests, out of its series; `delete` deletes it at once with its RSVPs,
  * messages and lineup. Under `deleteEverything` every hosted event is deleted.
- * Finished and cancelled events, the person's series, RSVPs, close friends,
+ * Events finished or cancelled at the read, the person's series, RSVPs, close friends,
  * messages sent, Pulse profile, Pulse leave jobs and web sessions are
  * deleted, and so are the account's onboarding, enrolment notice and every
  * profile-to-account row naming the account, a profile osn-api no longer
@@ -772,10 +840,12 @@ export interface PurgeAccountResult {
  * and the hosted events are read together, then one batch writes, the ledger
  * row last, so a batch that fails leaves nothing marked done.
  *
- * Each write checks the event's state when it runs: an event read as
- * upcoming that a guest's visit has since marked finished is deleted, not
- * kept, and one cancelled since keeps that cancellation. The kept list is
- * read back from the events as written.
+ * The writes choose events by their host, not by what the read found, and
+ * check each one's state when they run. An event a guest's visit has since
+ * marked finished is deleted, not kept; one made since is cancelled as if
+ * answered `cancel`; and one cancelled since keeps that cancellation, with a
+ * hard-delete date if it had none. The kept list is read back from the events
+ * as written.
  *
  * Idempotent: a repeat for the same account, or a second call that overlaps
  * the first, writes nothing more and answers what Pulse keeps, read from the
@@ -846,23 +916,24 @@ export const purgeAccount = (
       return { purged: 0, alreadyProcessed: false, kept: [] };
     }
 
-    const keptIds: string[] = [];
-    const deletedIds: string[] = [];
-    for (const event of hosted) {
-      const keep =
-        !options.deleteEverything &&
-        event.status !== "finished" &&
-        event.status !== "cancelled" &&
-        choiceOf(answers, event) === "cancel";
-      (keep ? keptIds : deletedIds).push(event.id);
-    }
+    const deletedIds = hosted
+      .filter(
+        (event) =>
+          event.status === "finished" ||
+          event.status === "cancelled" ||
+          choiceOf(answers, event) === "delete",
+      )
+      .map((event) => event.id);
     const now = toEpochSeconds(currentTime());
     const keepUntil = now + EVENT_CANCELLATION_WINDOW_SECONDS;
 
-    const goes = or(
-      inArray(events.id, jsonEachIn(deletedIds)),
-      and(inArray(events.id, jsonEachIn(keptIds)), eq(events.status, "finished")),
-    );
+    const isHosted = inArray(events.createdByProfileId, jsonEachIn(profileIds));
+    const goes = options.deleteEverything
+      ? isHosted
+      : and(
+          isHosted,
+          or(inArray(events.id, jsonEachIn(deletedIds)), eq(events.status, "finished")),
+        );
     const going = db.select({ id: events.id }).from(events).where(goes);
 
     yield* Effect.tryPromise({
@@ -876,18 +947,13 @@ export const purgeAccount = (
             .update(events)
             .set({
               status: "cancelled",
-              cancelledAt: now,
-              cancellationReason: "host_left",
-              hardDeleteAt: keepUntil,
+              cancelledAt: sql`CASE WHEN ${events.status} = 'cancelled' THEN ${events.cancelledAt} ELSE ${now} END`,
+              cancellationReason: sql`CASE WHEN ${events.status} = 'cancelled' THEN ${events.cancellationReason} ELSE 'host_left' END`,
+              hardDeleteAt: sql`CASE WHEN ${events.status} = 'cancelled' THEN COALESCE(${events.hardDeleteAt}, ${keepUntil}) ELSE ${keepUntil} END`,
               seriesId: null,
               updatedAt: epochSecondsToInstant(now),
             })
-            .where(
-              and(
-                inArray(events.id, jsonEachIn(keptIds)),
-                notInArray(events.status, ["finished", "cancelled"]),
-              ),
-            ),
+            .where(isHosted),
           db
             .delete(eventSeries)
             .where(inArray(eventSeries.createdByProfileId, jsonEachIn(profileIds))),

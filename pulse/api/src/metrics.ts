@@ -864,11 +864,11 @@ export const metricPulseAccountDeletionCompleted = (
   source: DeletionCompletedSource,
 ): void => accountDeletionCompleted.inc({ result, source });
 
-export const metricPulseHostCancelled = (result: Result): void =>
-  hostCancelledEvents.inc({ result });
+export const metricPulseHostCancelled = (result: Result, count: number): void =>
+  hostCancelledEvents.add(count, { result });
 
-export const metricPulseHostCancelledHardDelete = (result: Result): void =>
-  hostCancelledHardDeleted.inc({ result });
+export const metricPulseHostCancelledHardDelete = (result: Result, count: number): void =>
+  hostCancelledHardDeleted.add(count, { result });
 
 type EnrollmentNoticeAttrs = {
   state: "joined" | "left";

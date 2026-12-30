@@ -25,6 +25,8 @@ vi.mock("../../src/metrics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/metrics")>()),
   metricPulseEnrollmentNotice: vi.fn(),
   metricPulseAccountDeletionCompleted: vi.fn(),
+  metricPulseHostCancelled: vi.fn(),
+  metricPulseHostCancelledHardDelete: vi.fn(),
 }));
 vi.mock("../../src/lib/osn-bridge", () => ({
   notifyAppJoined: vi.fn(),
@@ -35,10 +37,13 @@ import { notifyAppJoined, notifyAppLeft } from "../../src/lib/osn-bridge";
 import {
   metricPulseAccountDeletionCompleted,
   metricPulseEnrollmentNotice,
+  metricPulseHostCancelled,
+  metricPulseHostCancelledHardDelete,
 } from "../../src/metrics";
 import * as accountErasure from "../../src/services/accountErasure";
 import { sendPendingEnrollmentNotice } from "../../src/services/enrollmentNotices";
-import { updateEvent } from "../../src/services/events";
+import { createEvent, updateEvent } from "../../src/services/events";
+import { cancelSeries, createSeries, getSeries } from "../../src/services/series";
 import { webSessionService } from "../../src/services/webSession";
 import {
   createCapturingTestLayer,
@@ -55,6 +60,8 @@ const PROFILE_ID = "usr_pulse_test_profile";
 beforeEach(() => {
   vi.mocked(metricPulseEnrollmentNotice).mockClear();
   vi.mocked(metricPulseAccountDeletionCompleted).mockClear();
+  vi.mocked(metricPulseHostCancelled).mockClear();
+  vi.mocked(metricPulseHostCancelledHardDelete).mockClear();
   vi.mocked(notifyAppJoined)
     .mockReset()
     .mockReturnValue(Effect.succeed({ enrolled: true }));
@@ -1021,6 +1028,79 @@ describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
     expect(await run(eventRow(event.id))).toMatchObject({ status: "cancelled", cancelledAt });
   });
 
+  const forItsGuests = {
+    status: "cancelled",
+    cancellationReason: "host_left",
+    seriesId: null,
+    scheduled: true,
+  };
+  for (const [name, options, left] of [
+    ["is cancelled for its guests", {}, [forItsGuests]],
+    ["is deleted under delete everything", { deleteEverything: true }, []],
+  ] as const) {
+    it(`an event made after the read ${name}`, async () => {
+      const h = held();
+      const run = <A, E>(effect: Effect.Effect<A, E, Db>) =>
+        Effect.runPromise(effect.pipe(Effect.provide(h.layer)));
+      const before = Math.floor(nowMs() / 1_000);
+
+      const batch = h.hold(/^delete from "event_rsvps"/);
+      const purge = run(accountErasure.purgeAccount(ACCOUNT_ID, [PROFILE_ID], options));
+      await batch.reached;
+      await run(seedSeries("srs_late"));
+      await run(
+        seedEvent({
+          title: "Late",
+          startTime: soon(),
+          createdByProfileId: PROFILE_ID,
+          seriesId: "srs_late",
+        }),
+      );
+      batch.release();
+
+      expect((await purge).kept).toHaveLength(left.length);
+      const rows = await h.db.select().from(events);
+      expect(
+        rows.map((row) => ({
+          status: row.status,
+          cancellationReason: row.cancellationReason,
+          seriesId: row.seriesId,
+          scheduled: (row.hardDeleteAt ?? 0) >= before + 14 * DAY,
+        })),
+      ).toEqual(left);
+      expect(await h.db.select().from(eventSeries)).toEqual([]);
+    });
+  }
+
+  it("schedules an event the organiser cancelled after the read, and keeps their cancellation", async () => {
+    const h = held();
+    const run = <A, E>(effect: Effect.Effect<A, E, Db>) =>
+      Effect.runPromise(effect.pipe(Effect.provide(h.layer)));
+    await run(seedSeries("srs_1"));
+    const event = await run(
+      seedEvent({
+        title: "Off",
+        startTime: soon(),
+        createdByProfileId: PROFILE_ID,
+        seriesId: "srs_1",
+      }),
+    );
+
+    const batch = h.hold(/^delete from "event_rsvps"/);
+    const purge = run(accountErasure.purgeAccount(ACCOUNT_ID, [PROFILE_ID]));
+    await batch.reached;
+    await run(updateEvent(event.id, { status: "cancelled" }, PROFILE_ID));
+    batch.release();
+
+    const [kept] = (await purge).kept;
+    expect(await run(eventRow(event.id))).toMatchObject({
+      status: "cancelled",
+      cancellationReason: "organiser",
+      hardDeleteAt: kept!.erasedOn,
+      seriesId: null,
+    });
+  });
+
   it.effect("under delete everything deletes every hosted event and keeps nothing", () =>
     Effect.gen(function* () {
       const { eventId } = yield* seedPulseData();
@@ -1632,11 +1712,13 @@ describe("pulse account-erasure: one pass over the host's events", () => {
       expect(statementKinds(captured)).toEqual([
         "select",
         "update",
+        "update",
         "insert",
         "insert",
         "insert",
         "delete",
       ]);
+      expect(vi.mocked(metricPulseHostCancelled).mock.calls).toEqual([["ok", 2]]);
 
       const read = (id: string) =>
         Effect.promise(() => db.select().from(events).where(eq(events.id, id))).pipe(
@@ -1673,6 +1755,274 @@ describe("pulse account-erasure: one pass over the host's events", () => {
       expect(r!.cancellationReason).toBeNull();
       expect(r!.cancelledAt).toBeNull();
       expect(r!.status).toBe("upcoming");
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+});
+
+describe("pulse account-erasure: the event-cancellation sweep", () => {
+  const NOW_SEC = 5_000;
+
+  const seedDue = (count: number) =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      for (let i = 0; i < count; i += 1) {
+        const event = yield* seedEvent({
+          title: `E${i}`,
+          startTime: moment(nowMs() + 86_400_000),
+          status: "cancelled",
+          createdByProfileId: PROFILE_ID,
+        });
+        yield* Effect.promise(async () => {
+          await db.insert(eventRsvps).values({
+            id: `rsvp_${event.id}`,
+            eventId: event.id,
+            profileId: "usr_guest",
+          });
+          await db
+            .update(events)
+            .set({ hardDeleteAt: 2_000, cancellationReason: "host_left" })
+            .where(eq(events.id, event.id));
+        });
+      }
+    });
+
+  it("leaves an event a restore brought back after the read, with its replies", async () => {
+    const { db } = createTestLayerWithDb();
+    const h = holdQueries(db);
+    const run = <A, E>(effect: Effect.Effect<A, E, Db>) =>
+      Effect.runPromise(effect.pipe(Effect.provide(Layer.succeed(Db, { db: h.db }))));
+    await run(seedDue(2));
+
+    const purge = h.hold(/^delete from "event_rsvps"/);
+    const sweep = run(accountErasure.runEventCancellationSweep({ nowMs: NOW_SEC * 1_000 }));
+    await purge.reached;
+    const [back] = await db.select().from(events);
+    await db
+      .update(events)
+      .set({ status: "upcoming", hardDeleteAt: null, cancellationReason: null })
+      .where(eq(events.id, back!.id));
+    purge.release();
+
+    expect(await sweep).toEqual({ purged: 1 });
+    expect(vi.mocked(metricPulseHostCancelledHardDelete).mock.calls).toEqual([["ok", 1]]);
+    expect((await db.select().from(events)).map((e) => e.id)).toEqual([back!.id]);
+    expect((await db.select().from(eventRsvps)).map((r) => r.eventId)).toEqual([back!.id]);
+  });
+
+  it.effect("deletes every due event with the same few statements, however many there are", () => {
+    const { layer, captured } = createCapturingTestLayer();
+    return Effect.gen(function* () {
+      yield* seedDue(30);
+      captured.length = 0;
+      const swept = yield* accountErasure.runEventCancellationSweep({ nowMs: NOW_SEC * 1_000 });
+      expect(swept).toEqual({ purged: 30 });
+      expect(statementKinds(captured)).toEqual([
+        "select",
+        "delete",
+        "delete",
+        "delete",
+        "delete",
+        "delete",
+      ]);
+      captured.length = 0;
+      const again = yield* accountErasure.runEventCancellationSweep({ nowMs: NOW_SEC * 1_000 });
+      expect(again).toEqual({ purged: 0 });
+      expect(statementKinds(captured)).toEqual(["select"]);
+    }).pipe(Effect.provide(layer));
+  });
+});
+
+describe("pulse account-erasure: the host's series", () => {
+  const HOST = { createdByProfileId: PROFILE_ID, createdByName: "Host", createdByAvatar: null };
+  const DAY = 86_400_000;
+  const make = (title: string, creator = HOST) =>
+    createSeries({ title, rrule: "FREQ=WEEKLY;COUNT=2", dtstart: iso(nowMs() + 2 * DAY) }, creator);
+  const leave = accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID });
+  const statusOf = (id: string) => Effect.map(getSeries(id), (series) => series.status);
+  const eventsOf = (seriesId: string) =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      return yield* Effect.promise(async () =>
+        db.select().from(events).where(eq(events.seriesId, seriesId)).orderBy(events.startTime),
+      );
+    });
+  const sweepAll = Effect.gen(function* () {
+    const { db } = yield* Db;
+    const [job] = yield* Effect.promise(async () => db.select().from(pulseDeletionJobs));
+    yield* accountErasure.runHardDeleteSweep({ nowMs: job!.hardDeleteAt * 1_000 });
+    const scheduled = yield* Effect.promise(async () => db.select().from(events));
+    const last = Math.max(...scheduled.map((e) => e.hardDeleteAt ?? 0));
+    yield* accountErasure.runEventCancellationSweep({ nowMs: last * 1_000 });
+  });
+
+  it.effect("a leave cancels it, and it goes with the last of its events", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      const { series } = yield* make("Run club");
+      const theirs = yield* make("Theirs", { ...HOST, createdByProfileId: "usr_other" });
+      const left = yield* leave;
+      expect(yield* statusOf(series.id)).toBe("cancelled");
+      expect(yield* statusOf(theirs.series.id)).toBe("active");
+
+      yield* accountErasure.runHardDeleteSweep({ nowMs: left.scheduledFor * 1_000 });
+      const instances = yield* eventsOf(series.id);
+      expect(instances).toHaveLength(2);
+      const soonest = instances[0]!.hardDeleteAt!;
+      yield* Effect.promise(async () =>
+        db
+          .update(events)
+          .set({ hardDeleteAt: soonest + 60 })
+          .where(eq(events.id, instances[1]!.id)),
+      );
+      yield* accountErasure.runEventCancellationSweep({ nowMs: soonest * 1_000 });
+      expect(yield* eventsOf(series.id)).toHaveLength(1);
+      expect(yield* statusOf(series.id)).toBe("cancelled");
+      yield* accountErasure.runEventCancellationSweep({ nowMs: (soonest + 60) * 1_000 });
+
+      const rest = yield* Effect.promise(async () => db.select().from(eventSeries));
+      expect(rest.map((r) => r.id)).toEqual([theirs.series.id]);
+      expect(yield* eventsOf(theirs.series.id)).toHaveLength(2);
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("a series and an event made while the leave is pending go as the others do", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      yield* leave;
+      const { series } = yield* make("Made after leaving");
+      const alone = yield* createEvent(
+        { title: "Alone", startTime: iso(nowMs() + 30 * DAY) },
+        HOST,
+      );
+      const [job] = yield* Effect.promise(async () => db.select().from(pulseDeletionJobs));
+      vi.mocked(metricPulseHostCancelled).mockClear();
+      yield* accountErasure.runHardDeleteSweep({ nowMs: job!.hardDeleteAt * 1_000 });
+
+      expect(yield* statusOf(series.id)).toBe("cancelled");
+      expect(vi.mocked(metricPulseHostCancelled).mock.calls).toEqual([["ok", 3]]);
+      const made = yield* Effect.promise(async () => db.select().from(events));
+      expect(made.map((e) => e.id)).toContain(alone.id);
+      for (const event of made) {
+        expect(event).toMatchObject({
+          status: "cancelled",
+          cancellationReason: "host_left",
+          hardDeleteAt: job!.hardDeleteAt + accountErasure.EVENT_CANCELLATION_WINDOW_SECONDS,
+        });
+      }
+      yield* accountErasure.runEventCancellationSweep({ nowMs: made[0]!.hardDeleteAt! * 1_000 });
+      expect(yield* Effect.promise(async () => db.select().from(events))).toEqual([]);
+      expect(yield* Effect.promise(async () => db.select().from(eventSeries))).toEqual([]);
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect(
+    "a series with no event goes at the hard delete, and one with a finished event stays",
+    () =>
+      Effect.gen(function* () {
+        const { db } = yield* Db;
+        const empty = yield* make("Empty");
+        const run = yield* make("Ran once");
+        yield* Effect.promise(async () => {
+          await db.delete(events).where(eq(events.seriesId, empty.series.id));
+          await db
+            .update(events)
+            .set({ status: "finished" })
+            .where(eq(events.id, run.instances[0]!.id));
+        });
+        yield* leave;
+        yield* sweepAll;
+        const rest = yield* Effect.promise(async () => db.select().from(eventSeries));
+        expect(rest.map((r) => [r.id, r.status])).toEqual([[run.series.id, "cancelled"]]);
+        expect((yield* eventsOf(run.series.id)).map((e) => e.status)).toEqual(["finished"]);
+      }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("a restore opens it again with its events", () =>
+    Effect.gen(function* () {
+      const { series } = yield* make("Run club");
+      yield* leave;
+      expect((yield* accountErasure.cancelErasure(PROFILE_ID)).cancelled).toBe(true);
+      expect(yield* statusOf(series.id)).toBe("active");
+      expect((yield* eventsOf(series.id)).map((e) => e.status)).toEqual(["upcoming", "upcoming"]);
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it("a restore that lands after the hard-delete sweep's read keeps every series and event", async () => {
+    const { db } = createTestLayerWithDb();
+    const h = holdQueries(db);
+    const run = <A, E>(effect: Effect.Effect<A, E, Db>) =>
+      Effect.runPromise(effect.pipe(Effect.provide(Layer.succeed(Db, { db: h.db }))));
+    const { series } = await run(make("Run club"));
+    const empty = await run(make("Empty"));
+    await db.delete(events).where(eq(events.seriesId, empty.series.id));
+    const { scheduledFor } = await run(leave);
+    vi.mocked(metricPulseHostCancelled).mockClear();
+
+    const purge = h.hold(/^update "events"/);
+    const sweep = run(accountErasure.runHardDeleteSweep({ nowMs: scheduledFor * 1_000 }));
+    await purge.reached;
+    expect((await run(accountErasure.cancelErasure(PROFILE_ID))).cancelled).toBe(true);
+    purge.release();
+
+    expect(await sweep).toEqual({ purged: 0 });
+    expect(metricPulseHostCancelled).not.toHaveBeenCalled();
+    expect(await run(statusOf(series.id))).toBe("active");
+    expect((await run(eventsOf(series.id))).map((e) => e.status)).toEqual(["upcoming", "upcoming"]);
+    expect(await db.select().from(eventSeries)).toHaveLength(2);
+  });
+
+  const startFirst = (seriesId: string) =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      const [first] = yield* eventsOf(seriesId);
+      yield* Effect.promise(async () =>
+        db
+          .update(events)
+          .set({ startTime: moment(nowMs() - 3_600_000), status: "ongoing" })
+          .where(eq(events.id, first!.id)),
+      );
+    });
+
+  it.effect(
+    "a restore keeps closed a series the host had cancelled, though an event comes back",
+    () =>
+      Effect.gen(function* () {
+        const { db } = yield* Db;
+        const { series } = yield* make("Run club");
+        yield* startFirst(series.id);
+        expect(yield* cancelSeries(series.id, PROFILE_ID)).toEqual({ cancelled: 1 });
+        yield* Effect.promise(async () =>
+          db
+            .update(eventSeries)
+            .set({ updatedAt: moment(nowMs() - DAY) })
+            .where(eq(eventSeries.id, series.id)),
+        );
+        yield* leave;
+        yield* accountErasure.cancelErasure(PROFILE_ID);
+        expect(yield* statusOf(series.id)).toBe("cancelled");
+        expect((yield* eventsOf(series.id)).map((e) => e.status)).toEqual([
+          "upcoming",
+          "cancelled",
+        ]);
+      }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("a restore keeps closed a series the host cancelled while the leave was pending", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      const { series } = yield* make("Run club");
+      yield* startFirst(series.id);
+      yield* leave;
+      const hourAgo = Math.floor(nowMs() / 1_000) - 3_600;
+      yield* Effect.promise(async () => {
+        await db.update(events).set({ cancelledAt: hourAgo });
+        await db.update(eventSeries).set({ updatedAt: moment(hourAgo * 1_000) });
+      });
+      expect(yield* cancelSeries(series.id, PROFILE_ID)).toEqual({ cancelled: 1 });
+      expect(yield* cancelSeries(series.id, PROFILE_ID)).toEqual({ cancelled: 0 });
+      yield* accountErasure.cancelErasure(PROFILE_ID);
+      expect(yield* statusOf(series.id)).toBe("cancelled");
+      expect((yield* eventsOf(series.id)).map((e) => e.status)).toEqual(["upcoming", "cancelled"]);
     }).pipe(Effect.provide(createTestLayer())),
   );
 });

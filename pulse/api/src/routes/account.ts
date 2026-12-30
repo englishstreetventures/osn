@@ -5,7 +5,7 @@ import { Elysia, t } from "elysia";
 import { makeCallerResolver } from "../lib/caller";
 import { DEFAULT_VERIFICATION, type OsnTokenVerification } from "../lib/jwks";
 import { verifyStepUp } from "../lib/osn-bridge";
-import { metricPulseAccountDeletionRequested, metricPulseHostCancelled } from "../metrics";
+import { metricPulseAccountDeletionRequested } from "../metrics";
 import * as accountErasure from "../services/accountErasure";
 import { sendPendingEnrollmentNotice } from "../services/enrollmentNotices";
 
@@ -100,7 +100,6 @@ export const createAccountRoutes = (
           );
 
           metricPulseAccountDeletionRequested(result.newlyScheduled ? "ok" : "already_pending");
-          metricPulseHostCancelled("ok");
 
           if (result.asked) {
             void runtime.runPromise(sendPendingEnrollmentNotice(accountId)).catch(() => undefined);

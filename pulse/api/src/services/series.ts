@@ -4,7 +4,20 @@ import { Db, type DbService } from "@pulse/db/service";
 import { insertManyViaJsonEach } from "@shared/db-utils";
 import { epochSecondsToInstant, toEpochSeconds } from "@shared/db-utils/instant";
 import type { Temporal } from "@shared/temporal";
-import { and, eq, gt, gte, isNull, lt, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  gt,
+  gte,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Data, Effect, Schema } from "effect";
 
@@ -664,6 +677,37 @@ export const updateSeries = (
     return { series: fresh, updated: updatedRows.length };
   }).pipe(Effect.withSpan("pulse.series.update"));
 
+/**
+ * True of a series the host's leave cancelled and nothing has changed since:
+ * an event the leave cancelled carries the second of the series' own last
+ * write. The leave writes both in one second, and {@link cancelSeries} moves
+ * the series on, so a series the host cancelled is never one of these.
+ */
+export const closedByLeave = (db: DbService["db"]): SQL | undefined =>
+  and(
+    eq(eventSeries.status, "cancelled"),
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(events)
+        .where(
+          and(
+            eq(events.seriesId, eventSeries.id),
+            eq(events.cancellationReason, "host_left"),
+            isNotNull(events.hardDeleteAt),
+            sql`${events.cancelledAt} = ${eventSeries.updatedAt}`,
+          ),
+        ),
+    ),
+  );
+
+/**
+ * Cancels a series and its future instances for the organiser.
+ *
+ * On a series already cancelled it takes over only the future instances a
+ * pending leave cancelled, and marks the series as the organiser's own cancel,
+ * so a restore brings neither back.
+ */
 export const cancelSeries = (
   id: string,
   requestingProfileId: string | null,
@@ -675,11 +719,6 @@ export const cancelSeries = (
     if (existing.createdByProfileId !== requestingProfileId) {
       metricSeriesCancelled("forbidden");
       return yield* Effect.fail(new NotEventOwner({ id }));
-    }
-
-    if (existing.status === "cancelled") {
-      metricSeriesCancelled("ok");
-      return { cancelled: 0 };
     }
 
     const now = currentTime();
@@ -696,22 +735,26 @@ export const cancelSeries = (
         and(
           eq(events.seriesId, id),
           gt(events.startTime, now),
-          or(ne(events.status, "cancelled"), eq(events.cancellationReason, "host_left")),
+          existing.status === "cancelled"
+            ? eq(events.cancellationReason, "host_left")
+            : or(ne(events.status, "cancelled"), eq(events.cancellationReason, "host_left")),
         ),
       )
       .returning({ id: events.id });
     const close = db
       .update(eventSeries)
       .set({ status: "cancelled", updatedAt: now })
-      .where(and(eq(eventSeries.id, id), ne(eventSeries.status, "cancelled")));
+      .where(
+        and(eq(eventSeries.id, id), or(ne(eventSeries.status, "cancelled"), closedByLeave(db))),
+      );
     const cancelled = yield* Effect.tryPromise({
       try: async () => {
         if (canBatch(db)) {
-          const [rows] = await db.batch([instances, close]);
+          const [, rows] = await db.batch([close, instances]);
           return rows.length;
         }
-        const rows = await instances;
         await close;
+        const rows = await instances;
         return rows.length;
       },
       catch: (cause) => new DatabaseError({ cause }),

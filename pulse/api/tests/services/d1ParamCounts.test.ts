@@ -64,7 +64,9 @@ describe("accountErasure.ts purgeAccount", () => {
     );
 
     const result = await Effect.runPromise(
-      purgeAccount("acc_host", [HOST], { deleteEverything: true }).pipe(Effect.provide(layer)),
+      purgeAccount("acc_host", [HOST], {
+        answers: { "pulse:events:all": { choice: "delete" } },
+      }).pipe(Effect.provide(layer)),
     );
     expect(result).toMatchObject({ purged: 1, alreadyProcessed: false });
 
