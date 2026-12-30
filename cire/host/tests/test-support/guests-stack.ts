@@ -194,10 +194,12 @@ async function jumpTo(
     await frames(2);
   }
   const found = find();
-  if (!found) throw new Error(`${n} is not drawn after 60 jumps`);
+  if (!found)
+    throw new Error(`number ${n} is not drawn after 60 tries: is the list whole and in order?`);
   return found;
 }
 
+/** Scroll to card `n`. The list must be whole and in number order, not searched. */
 export async function bringCard(n: number, above = 0): Promise<HTMLElement> {
   const found = await jumpTo(n, cards, cardNumber);
   window.scrollTo(0, scrollY + rect(found).top - editLine(found) + above);
@@ -210,6 +212,7 @@ export const saveBar = () =>
     .queryByRole("button", { name: /^(Save changes|Working…)$/ })
     ?.closest<HTMLElement>(".fixed") ?? null;
 
+/** Scroll to household `n`. The list must be whole and in number order, not searched. */
 export async function bringHousehold(n: number, below = 0): Promise<HTMLElement> {
   const group = await jumpTo(n, drawn, numberOf);
   window.scrollTo(0, scrollY + rect(group).top - rowLine(group) + below);

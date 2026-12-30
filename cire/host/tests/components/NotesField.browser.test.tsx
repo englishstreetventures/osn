@@ -129,7 +129,7 @@ async function still() {
       .map((a) => a.finished.catch(() => {})),
   );
   await new Promise((done) => setTimeout(done, 80));
-  // WARNING: a popover takes its place on the frame after it opens, and a busy machine may draw none in that time.
+  // WARNING: the list takes its place on the frame after it opens, and a busy machine may draw none in that time.
   await frames(2);
 }
 
