@@ -1323,12 +1323,22 @@ describe("SeatingView — the venue file", () => {
   });
 
   it("says to wait a minute when the rate limit refuses it", async () => {
+    const saved = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     fakeApi({ refuse: { method: "GET", status: 429, error: "Too many requests", url: /csv$/ } });
     await renderView({ canManage: true });
     fireEvent.click(screen.getByRole("button", { name: "Download seating CSV" }));
     expect(
       await screen.findByText("Too many downloads. Wait a minute and try again."),
     ).toBeTruthy();
+    expect(saved).not.toHaveBeenCalled();
+  });
+
+  it("sends a lapsed session to sign in when the file is refused for it", async () => {
+    fakeApi({ refuse: { method: "GET", status: 401, error: "unauthorized", url: /csv$/ } });
+    await renderView({ canManage: true });
+    fireEvent.click(screen.getByRole("button", { name: "Download seating CSV" }));
+    await waitFor(() => expect(redirectSpy).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("Could not download the seating chart. Try again.")).toBeNull();
   });
 });
 
