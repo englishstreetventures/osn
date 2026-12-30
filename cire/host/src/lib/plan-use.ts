@@ -1,4 +1,3 @@
-import { grouped } from "./grouped";
 import { isCount } from "./people-limit";
 import { isTier, type Tier } from "./tiers";
 
@@ -50,13 +49,16 @@ export function readPlanUse(value: unknown): PlanUse | null {
   return { tier, guests, people, limits: every };
 }
 
+const LIMIT_NAME = { guests: "guest", people: "people" } as const;
+
 /** What a wedding over its plan's limit reads, or `null` while it is not. It
- *  keeps everyone it has, and the API refuses the next one. */
+ *  keeps everyone it has, and the API refuses the next one. The counts stand
+ *  just above the line, so it names the limit and repeats no number. */
 export function overLimitMessage(
   kind: "guests" | "people",
   used: number,
   limit: number,
 ): string | null {
   if (used <= limit) return null;
-  return `This wedding has ${grouped(used)} ${kind}, more than its plan's limit of ${grouped(limit)}. Everyone keeps their place, but you can't add more.`;
+  return `This wedding is over its plan's ${LIMIT_NAME[kind]} limit. Everyone keeps their place, but you can't add more.`;
 }

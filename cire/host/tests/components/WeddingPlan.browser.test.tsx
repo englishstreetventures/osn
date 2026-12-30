@@ -286,7 +286,7 @@ describe("Settings, the plan", () => {
   it.each([
     ["owner-ivory", useOf("ivory", 62, 4), true, "Up to 1,000 guests and 40 people"],
     ["co-host-gold", useOf("gold", 214, 7), false, "An owner can upgrade this wedding."],
-    ["owner-over", useOf("ivory", 140, 9), true, "9 people, more than its plan's limit of 6"],
+    ["owner-over", useOf("ivory", 140, 9), true, "This wedding is over its plan's people limit."],
     ["owner-gold", useOf("gold", 214, 7), true, "214 of 500 guests"],
   ] as const)("is pictured at rest: %s", async (name, use, canManage, line) => {
     await openSettings(use, canManage);

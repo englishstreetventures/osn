@@ -147,9 +147,9 @@ describe("what is used", () => {
 
 describe("a wedding over its plan's limit", () => {
   const GUESTS =
-    "This wedding has 140 guests, more than its plan's limit of 100. Everyone keeps their place, but you can't add more.";
+    "This wedding is over its plan's guest limit. Everyone keeps their place, but you can't add more.";
   const PEOPLE =
-    "This wedding has 9 people, more than its plan's limit of 6. Everyone keeps their place, but you can't add more.";
+    "This wedding is over its plan's people limit. Everyone keeps their place, but you can't add more.";
 
   it.each([
     ["the guests", 140, 6, [GUESTS]],
@@ -159,7 +159,7 @@ describe("a wedding over its plan's limit", () => {
   ])("says so for %s", (_which, guests, people, said) => {
     show("ivory", { use: useOf("ivory", guests, people) });
     const lines = within(plan())
-      .queryAllByText(/more than its plan's limit/)
+      .queryAllByText(/over its plan's/)
       .map((line) => line.textContent);
     expect(lines).toEqual(said);
   });

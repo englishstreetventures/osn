@@ -163,7 +163,7 @@ onTierOutdated?: () => void;  // OrganiserApp passes () => void raiseTier(weddin
 
 1. The `Gem` icon and "This wedding is on Gold.", from `props.tier`, the tier the rest of the portal locks by.
 2. With `use`, two lines: "62 of 500 guests" and "4 of 15 people", the limits being `use.limits[props.tier]`. Under them, in the hint style: "The first two owners don't count as people." Numbers are grouped, as in "1,000", in the face's ordinary figures: its tabular ones would set "1 , 000". Without `use`, none of this.
-3. For each count over its limit, a line: "This wedding has 140 guests, more than its plan's limit of 100. Everyone keeps their place, but you can't add more."
+3. For each count over its limit, a line: "This wedding is over its plan's guest limit. Everyone keeps their place, but you can't add more."
 4. For an owner, each plan above the wedding's, lowest first, from `PLANS` in `@cire/ui/plans`: its name as an `h4`, "Up to 500 guests and 15 people" (only with `use`), its `inclusions`, and a `quiet` `sm` button "Upgrade to Gold". An Ivory owner sees Gold and Crimson.
 5. For an owner below Crimson, `UnlockCodeDialog`, as today.
 6. For anyone else below Crimson: "An owner can upgrade this wedding."

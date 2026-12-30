@@ -2666,9 +2666,10 @@ its own with the column's heading (`sideHeadingClass`), so one region is named
   read, so no bar or ring stands for them. They are the face's ordinary figures,
   as the Budget's amounts are: the tabular ones would set "1,000" as "1 , 000".
   Who does not count as a person is said in the secondary ink.
-- **Over a limit** is an `inline` `warn` `Notice` for each count, that everyone
-  keeps their place and no one can be added, at the prose measure. It raises no
-  alert: it is a state the page opens in.
+- **Over a limit** is an `inline` `warn` `Notice` for each count, at the prose
+  measure: "This wedding is over its plan's guest limit. Everyone keeps their
+  place, but you can't add more." It names the limit and no number, since the
+  counts stand just above it. It raises no alert: it is a state the page opens in.
 - **The plans above it**, an owner's alone, lowest first: the name as an `h4`
   in the working face at `base`, `font-medium`, a level under "Plan", its limits, what it adds as a list, and a `quiet` `sm` "Upgrade to Gold" that
   opens `UpgradeDialog`. None is marked as recommended, and none carries a price:
