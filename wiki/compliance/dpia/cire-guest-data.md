@@ -12,7 +12,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[cire-plus-ones]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # DPIA — Cire guest data (special-category dietary)
@@ -62,8 +62,8 @@ final sign-off now turns only on the residual retention gaps below.
   `submitted_via_link` is set. Ids only, kept as long as the row they sit on.
   The mark goes when the seat's account link goes (the guest's unlink, their
   removal from "Remove my Cire data", the deletion of the profile that made
-  it, or an account deletion's erasure), and a
-  reply sent while the link goes takes none; the cases where a mark outlives its link are englishstreetventures/osn#2689.
+  it, an account deletion's erasure, or a guest-list save that removes the
+  guest), and a reply sent while the link goes takes none.
   Deleting a member nulls the id on `rsvps` and `sessions`; on `rsvp_changes`
   it stays, with no foreign key, until the row ages out at 90 days
   ([[retention]]). Basis Art. 6(1)(f), wedding administration, as
