@@ -5,7 +5,8 @@ import { createSignal, createUniqueId, flush, Show } from "solid-js";
 
 /**
  * "Delete listing", last on the page. The first press puts the question in the
- * button's place, with what goes for good; only the press under it deletes.
+ * button's place, all of it scrolled into view, with what goes for good; only
+ * the press under it deletes.
  * `onDelete` answers with why it could not, or `null` once it has.
  */
 export default function DeleteListing(props: { onDelete: () => Promise<string | null> }) {
@@ -14,13 +15,15 @@ export default function DeleteListing(props: { onDelete: () => Promise<string | 
   const [problem, setProblem] = createSignal<string | null>(null);
   const titleId = createUniqueId();
   const bodyId = createUniqueId();
+  let card: HTMLElement | undefined;
   let title: HTMLHeadingElement | undefined;
   let opener: HTMLButtonElement | undefined;
 
   const ask = () => {
     setAsking(true);
     flush();
-    title?.focus();
+    title?.focus({ preventScroll: true });
+    card?.scrollIntoView({ block: "nearest" });
   };
 
   const keep = () => {
@@ -50,7 +53,8 @@ export default function DeleteListing(props: { onDelete: () => Promise<string | 
       }
     >
       <section
-        class={cardClass({ tone: "danger", fill: "none" })}
+        ref={card}
+        class={`${cardClass({ tone: "danger", fill: "none" })} scroll-mt-20 scroll-mb-6`}
         aria-labelledby={titleId}
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;
@@ -63,7 +67,7 @@ export default function DeleteListing(props: { onDelete: () => Promise<string | 
           id={titleId}
           tabindex="-1"
           aria-describedby={bodyId}
-          class="font-display text-text text-ui-lg leading-ui-tight focus-visible:outline-focus self-start rounded-sm font-light focus-visible:outline-2 focus-visible:outline-offset-2"
+          class="font-display text-text text-ui-lg leading-ui-tight self-start rounded-sm font-light"
         >
           Delete this listing?
         </h3>

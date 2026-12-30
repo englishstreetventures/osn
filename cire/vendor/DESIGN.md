@@ -339,6 +339,9 @@ after that says nothing until the next save.
 rest it is one `quietDanger` button. The first press puts a `danger` card with
 no fill there, its title focused, and the two answers under what goes: "Keep
 listing" (`quiet`), which Escape also gives, and "Delete listing" (`danger`).
+The page scrolls at once, with no slide, until all of the card is on screen
+between the top bar and the foot of the window; in a window the card is taller
+than, its title stands under the bar.
 A refusal is said in the card. Afterwards the page is a new organisation's
 empty form, focus is on the organisation's name, and a toast says "Listing
 deleted". While the delete is on its way, files still queued wait for its
