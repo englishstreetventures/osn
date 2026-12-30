@@ -1807,6 +1807,7 @@ const jobsOf = (runRef: Pick<WorkflowRun, "id" | "run_attempt">) =>
   ).jobs;
 
 const causeKey = (cause: Cause) => `${cause.kind} ${cause.key}`;
+const mayFlake = (key: string) => /^(?:test|cut) /.test(key);
 const isTransient = (cause: Cause) => cause.kind === "fault" || cause.kind === "quota";
 
 function readRun(source: WorkflowRun): Reading {
@@ -1970,9 +1971,14 @@ function fill(p: RedPass, entry: Entry, reading: Reading, source: WorkflowRun): 
   const { red } = p;
   entry.attempt = source.run_attempt;
   entry.endedAt = Date.parse(source.updated_at);
-  entry.earlier.push(...entry.causes.map(causeKey));
+  const before = entry.causes.map(causeKey);
+  const failing = new Set(reading.causes.map(causeKey));
+  const isKept = before.some((key) => mayFlake(key) && !failing.has(key));
+  entry.earlier.push(...before);
   entry.causes = reading.causes;
-  entry.excerpt = reading.excerpt;
+  entry.excerpt = isKept
+    ? `${reading.excerpt}\n\n== An earlier attempt\n${entry.excerpt}`.slice(0, EVIDENCE_CAP)
+    : reading.excerpt;
   entry.stage = "open";
   entry.stageAt = now;
   see(p, entry, reading.causes);
@@ -2704,9 +2710,8 @@ function listQuota(p: RedPass, entry: Entry): void {
 function countFlake(p: RedPass, entry: Entry): void {
   const { red } = p;
   const due: string[] = [];
-  for (const cause of entry.causes) {
-    const key = causeKey(cause);
-    if ((cause.kind !== "test" && cause.kind !== "cut") || entry.mains.includes(key)) continue;
+  for (const key of new Set([...entry.causes.map(causeKey), ...entry.earlier])) {
+    if (!mayFlake(key) || entry.mains.includes(key)) continue;
     const flake = (red.flakes[key] ??= { runs: [], issue: null, fixAt: 0 });
     if (!flake.runs.some((r) => r.run === entry.run)) flake.runs.push({ run: entry.run, at: now });
     flake.runs = flake.runs.filter((r) => now - r.at < 7 * DAY);
@@ -2719,7 +2724,8 @@ function countFlake(p: RedPass, entry: Entry): void {
   const filing = red.filings.find((f) => f.run === entry.run);
   if (filing) filing.keys.push(...due);
   else {
-    const folder = entry.causes.find((cause) => cause.folders.length > 0)?.folders[0] ?? "";
+    const failed = entry.causes.filter((cause) => due.includes(causeKey(cause)));
+    const folder = failed.find((cause) => cause.folders.length > 0)?.folders[0] ?? "";
     red.filings.push({ run: entry.run, pull: entry.pull, folder, at: now, keys: due, next: 0 });
   }
 }
