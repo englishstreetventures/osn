@@ -702,19 +702,27 @@ describe("a change whose answer is lost", () => {
   });
 
   it.each<[string, (built: ReturnType<typeof setup>) => Promise<void>]>([
-    ["the photos could not be read", async ({ next }) => (await next("GET ")).drop()],
+    [
+      "the photos could not be read",
+      async ({ next }) => {
+        await (await next("PATCH /photos/a")).answer(500, { error: "Internal error" });
+        await (await next("GET ")).drop();
+      },
+    ],
     [
       "it may be on its way still",
-      async ({ next }) => (await next("GET ")).answer(200, reads([photo("a", "The barn")])),
+      async ({ next }) => {
+        await (await next("PATCH /photos/a")).drop();
+        await (await next("GET ")).answer(200, reads([photo("a", "The barn")]));
+      },
     ],
-  ])("leaves a description to be put back while %s", async (_, read) => {
+  ])("leaves a description to be put back while %s", async (_, lose) => {
     const barn = photo("a", "The barn");
     const built = setup([barn]);
     const { store, next } = built;
     type(store, "a", "The pool");
     const first = store.describe(barn);
-    await (await next("PATCH /photos/a")).drop();
-    await read(built);
+    await lose(built);
     expect(await first).toBe(false);
 
     type(store, "a", "The barn");
