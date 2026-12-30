@@ -557,12 +557,11 @@ removal, the unlink on the invite (below), a guest's move to a household that
 already has the account
 ([[cire-guest-event-editor#5.2 Moving a guest to another household]]),
 the deletion of the profile that made
-the link ([[#Sign-in chain (click → cookie)]]) and an account deletion's erasure
-([[dsar#Cire (wedding-invite) data]]), so none of the five leaves a reply
-marked once its seat's link is gone. Marks left by link deletes before these
-cleared them, and by a host deleting the guest who sent a reply, still stay:
-englishstreetventures/osn#2689. A reply sent while a link goes takes no mark
-either: its write reads the link row in the same statement. Metric
+the link ([[#Sign-in chain (click → cookie)]]), an account deletion's erasure
+([[dsar#Cire (wedding-invite) data]]) and a guest-list save that removes the
+guest, so none of the six leaves a reply marked once its seat's link is gone. A
+reply sent while a link goes takes no mark either: its write reads the link row
+in the same statement. Metric
 `cire.guest_removal.requests{result: done | none | confirmation_required | unavailable | error}`;
 spans `cire.guest_removal.preview`, `cire.guest_removal.remove`,
 `cire.account_removal.guest_plan` and `cire.accountLink.removeForAccount`.

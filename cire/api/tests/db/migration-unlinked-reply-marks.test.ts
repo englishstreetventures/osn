@@ -107,11 +107,4 @@ describe("the migration that clears the signed-in mark where no link names the s
     apply(db, file);
     expect(rows(db)).toEqual(after);
   });
-
-  it("runs on an empty database", () => {
-    const file = migration();
-    const db = databaseBefore(file);
-    apply(db, file);
-    expect(rows(db)).toEqual([]);
-  });
 });

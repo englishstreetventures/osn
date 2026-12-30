@@ -73,6 +73,11 @@ function seedWedding(
 }
 
 function signedInReply(db: TestDb, guestId: string, sender: string, weddingId = W): void {
+  insertGuestAccountLink(db, {
+    guestId: sender,
+    osnAccountId: `acc_${sender}`,
+    osnProfileId: `usr_${sender}`,
+  });
   db.insert(rsvps)
     .values({
       id: `rsvp_${guestId}`,
@@ -147,11 +152,6 @@ describe("a guest-list save that removes a guest who sent a reply", () => {
   it("clears the signed-in mark on another member's reply, and no other sender's", async () => {
     const db = createDb(":memory:");
     seedWedding(db, W, { Smith: ["g_Ana", "g_Ben", "g_Cy"] });
-    insertGuestAccountLink(db, {
-      guestId: "g_Ana",
-      osnAccountId: "acc_a",
-      osnProfileId: "usr_a",
-    });
     signedInReply(db, "g_Ben", "g_Ana");
     signedInReply(db, "g_Cy", "g_Cy");
 

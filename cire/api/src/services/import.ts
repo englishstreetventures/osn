@@ -1912,17 +1912,12 @@ export function applyImport(
       removals.push(leaveSeatsStatement(db, { weddingId, guestIds }, now));
     }
     const removedGuests = plan.guestRemoves.filter((gr) => gr.cascaded !== true).map((gr) => gr.id);
+    const removedHere = sql`${and(inArray(guests.id, jsonEachIn(removedGuests)), guestsHousehold)}`;
     if (removedGuests.length > 0) {
       const theirs = (column: typeof guests.id | typeof guests.familyId) =>
-        db
-          .select({ id: column })
-          .from(guests)
-          .where(and(inArray(guests.id, jsonEachIn(removedGuests)), guestsHousehold));
+        db.select({ id: column }).from(guests).where(removedHere);
       removals.push(
-        clearViaLinkSentBy(
-          db,
-          sql`${and(inArray(guests.id, jsonEachIn(removedGuests)), guestsHousehold)}`,
-        ),
+        clearViaLinkSentBy(db, removedHere),
         db
           .delete(sessions)
           .where(
@@ -1951,11 +1946,7 @@ export function applyImport(
       );
     }
     if (removedGuests.length > 0) {
-      removals.push(
-        db
-          .delete(guests)
-          .where(and(inArray(guests.id, jsonEachIn(removedGuests)), guestsHousehold)),
-      );
+      removals.push(db.delete(guests).where(removedHere));
     }
     const guestMoves = plan.guestMoves ?? [];
     const movedInto = new Set(guestMoves.map((m) => m.familyId));
