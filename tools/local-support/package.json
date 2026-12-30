@@ -1,0 +1,42 @@
+{
+  "name": "@tools/local-support",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Musubi support Worker, the bundle the musubi stack deploys, run in workerd through Miniflare with stand-ins for Cloudflare Access and the email binding, for local development and tests",
+  "license": "UNLICENSED",
+  "author": "English Street Ventures Pty Ltd",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/englishstreetventures/osn.git"
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "portless",
+    "dev:app": "dev-env bun run src/main.ts",
+    "start": "bun run src/main.ts",
+    "typecheck": "bun check --no-script",
+    "test:d1": "bun test tests/d1"
+  },
+  "dependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.85",
+    "@effect/platform-bun": "4.1.7",
+    "@musubi/infra": "workspace:*",
+    "@musubi/support": "workspace:*",
+    "effect": "4.1.7",
+    "jose": "6.2.19",
+    "miniflare": "^4.20260730.0"
+  },
+  "devDependencies": {
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/sdk-metrics": "2.12.1",
+    "@shared/dev-urls": "workspace:*",
+    "@shared/temporal": "workspace:*",
+    "@shared/typescript-config": "workspace:*",
+    "jsdom": "^31.0.1",
+    "typescript": "7.1.0-beta"
+  },
+  "portless": {
+    "name": "support.musubi",
+    "script": "dev:app"
+  }
+}
