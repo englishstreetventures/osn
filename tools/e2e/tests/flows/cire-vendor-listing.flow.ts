@@ -17,7 +17,7 @@ import { holdOrganiserSession, writeWedding } from "../support/organiser-session
 test.use({ locale: "en-GB" });
 
 const FLOW = "cire-vendor-listing";
-const VENDOR_LOCALE = "en-AU";
+const VENDOR_LOCALE = "en-NZ";
 
 const WEDDING = {
   id: "wed_e2e_vendor_listing",
@@ -280,11 +280,11 @@ test("cire-vendor-listing", async ({ page, context, browser, flow }) => {
   });
   const listingId = first.id;
   flow.check("before the first save there is no way to add a photo", 0, first.pickerBefore);
-  flow.check("a vendor reading in Australia is offered prices in", "AUD", first.currency);
+  flow.check("a vendor reading in New Zealand is offered prices in", "NZD", first.currency);
   flow.check("cire-api saves the listing", 200, first.status);
   flow.check(
     "with its package's price in cents",
-    "Full day 120000 AUD from",
+    "Full day 120000 NZD from",
     queryOne<{ held: string }>(
       DB_FILES.cire,
       `SELECT name || ' ' || price_minor || ' ' || currency || ' ' || price_kind AS held
@@ -419,7 +419,7 @@ test("cire-vendor-listing", async ({ page, context, browser, flow }) => {
   flow.check("it shows two photos, the cover first", "600 px, then 640 px", opened.photos);
   flow.check(
     "and the package, its price told from other dollars",
-    `${PACKAGE.name}, From A$1,200.00`,
+    `${PACKAGE.name}, From NZ$1,200.00`,
     opened.sells,
   );
 
@@ -516,8 +516,8 @@ test("cire-vendor-listing", async ({ page, context, browser, flow }) => {
     await shoot(reader, FLOW, "listing-deleted.png");
     return { status, photos: await reader.locator("[data-photo]").count() };
   });
-  flow.check("one question, and cire-api deletes it", 200, gone.status);
-  flow.check("the form is empty and the photos are gone from the page", 0, gone.photos);
+  flow.check("cire-api deletes the listing", 200, gone.status);
+  flow.check("no photo is left on the page", 0, gone.photos);
   flow.check(
     "no row of the listing is left",
     "0 listing, 0 photos, 0 packages, 0 categories, 0 claims, 0 days",
