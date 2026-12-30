@@ -650,10 +650,25 @@ holds on a Mac can fail there:
   and takes one picture, then reads each part from it, as `around` in
   [`mark-shape.ts`](../../cire/ui/tests/test-support/mark-shape.ts) does. A
   picture for each state runs out of time on a busy machine.
+- **A wait by the clock may hold no frame at all.** UI SDK puts a popover down
+  once at its own width, and moves it to its place on the next frame, before
+  anything is painted. A busy page can go 80 ms without drawing one, so a test
+  that then reads where the panel is reads the first place, which can be past
+  the window's edge. Wait for frames before reading a place: `frames` in
+  [`reveal.ts`](../../cire/host/tests/test-support/reveal.ts), as `still` in
+  [`NotesField.browser.test.tsx`](../../cire/host/tests/components/NotesField.browser.test.tsx)
+  does.
+- **Jump down a long list, do not page down it.** Paging draws every row on
+  the way, and the time grows with the load beside it. `bringHousehold` and
+  `bringCard` in [`guests-stack.ts`](../../cire/host/tests/test-support/guests-stack.ts)
+  work out where a numbered row is and scroll there. `revealWhere` pages from
+  the top, for a row that only its content tells apart.
 
 *Measured 2026-12-26 — CI run 51914035068, `Browser tests (cire-host)`: eight tests in `ModuleSidebar.card` and `ModuleSidebar.keyboard` ran 1.2 to 5.2 s longer than on `main`, each beside a failing save-bar case of `GuestsStack.cards` (200 households, 1280 to 3440px wide); at 3440px the picture hit its 4,979 ms limit. The same cases took 3.7 s failing and 0.15 s passing on a Mac. In 15 runs of `main` no test in those two files ran long*
 
 *Measured 2026-12-30 — `StatusMark.browser.test.tsx` on a 10-core Mac: with 12 pictures it ran out of its 15 seconds in one run at a load near 250; with one picture of the same 36 circles it passed in each of 4 runs at loads from about 100 to 260*
+
+*Measured 2026-12-30 — "keeps the open menu's household drawn" in `GuestsStack.households.browser.test.tsx`, which goes to three households: paging, 9.3 to 16.8 s in `Browser tests (cire-host-1)` (CI runs 52644508312, 52644723889, 52659212075 and 52659423178); jumping, 1.2 s in each of 6 runs on a 10-core Mac, three at once*
 
 To slow a Mac's Chromium to the runner's pace, a throwaway browser command can
 send `Emulation.setCPUThrottlingRate` through
