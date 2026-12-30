@@ -45,7 +45,7 @@ A price is a whole number of its currency's smallest unit. Text is a list of cha
 | `amount:read` | `readAmount` ([`package-amount.ts`](../../cire/vendor/src/lib/package-amount.ts)), with its four refusals: nothing typed, no plain number, too many decimals, too high |
 | `amount:shown` | `amountText`, in the same file: what the form's box shows for a stored price |
 | `amount:printed` | The digits and point of `priceWords` ([`package-price.ts`](../../cire/places/src/package-price.ts)), which the couple's portal and the vendor's preview print |
-| `decimals_of` | `priceDecimals`, in the same file: ISO 4217's decimals, or two for a code on no list |
+| `decimals_of` | `decimalsOf` ([`amount.ts`](../../cire/places/src/amount.ts)): ISO 4217's decimals, or two for a code on no list |
 | `currency_in`, `open`, `save` | `createPackageDrafts` ([`ListingPackages.tsx`](../../cire/vendor/src/components/ListingPackages.tsx)): the form's one currency, what each box opens with, and `read()`, which a save sends |
 
 ## The laws
@@ -67,7 +67,7 @@ A price is a whole number of its currency's smallest unit. Text is a list of cha
 | `untouched_form_saves` | Prices in one currency and in range are never refused by an untouched save | same | same |
 | `other_currency_asked_for_again` | Prices in two currencies are not saved until the vendor writes again the ones not in the form's | `draftOf` opens an amount in another currency empty, and `read()` answers `null` for an empty amount | "is not saved while a price is in another currency" |
 
-Each law holds for any number of decimals and any limit, so for the code's 0, 2 and 3 decimals and its limit of 9,000,000,000,000. Which decimals a currency has is a fact and not a law: `cire/places/tests/package-price.test.ts` holds the table to ISO 4217, and the agreement test holds the two for a code on no list.
+Each law holds for any number of decimals and any limit, so for the code's 0, 2 and 3 decimals and its limit of 9,000,000,000,000. Which decimals a currency has is a fact and not a law: `cire/places/tests/amount.test.ts` holds the table to ISO 4217, and the agreement test holds the two for a code on no list.
 
 The agreement test is [`package-price.test.ts`](../../cire/vendor/tests/laws/package-price.test.ts) for the functions and [`package-price-form.dom.test.tsx`](../../cire/vendor/tests/laws/package-price-form.dom.test.tsx) for the form, which it opens on a stored listing and reads back untouched, 1,500 drawn listings among them, and saves whole twice. The amounts it tries ([`package-price-amounts.ts`](../../cire/vendor/tests/laws/package-price-amounts.ts)) are the first thousand, both ends of the range, each side of every power of ten and of two, amounts whose division is not exact in binary, and 6,000 drawn from a fixed seed, a thousand of them just under the limit, for each number of decimals.
 

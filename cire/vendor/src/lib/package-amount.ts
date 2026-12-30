@@ -1,4 +1,4 @@
-import { priceDecimals } from "@cire/places";
+import { decimalsOf } from "@cire/places/amount";
 
 const MAX_AMOUNT = 9_000_000_000_000;
 
@@ -6,14 +6,14 @@ const PLAIN = /^(?:\d+\.?\d*|\.\d+)$/;
 
 /** An amount in minor units as it is typed: `amountText(120050, "AUD")` → `"1200.50"`, and `"1200"` for a whole one. */
 export function amountText(minor: number, currency: string): string {
-  const decimals = priceDecimals(currency);
+  const decimals = decimalsOf(currency);
   const major = minor / 10 ** decimals;
   return Number.isInteger(major) ? String(major) : major.toFixed(decimals);
 }
 
 /** An amount as {@link readAmount} takes one, with the decimals the currency has: `"1200.50"`, or `"1200"` in yen. */
 export function exampleAmount(currency: string): string {
-  const decimals = priceDecimals(currency);
+  const decimals = decimalsOf(currency);
   return decimals === 0 ? "1200" : (1200.5).toFixed(decimals);
 }
 
@@ -33,7 +33,7 @@ export function readAmount(
       problem: `Write the amount like ${exampleAmount(currency)}, with no commas or symbols.`,
     };
   }
-  const decimals = priceDecimals(currency);
+  const decimals = decimalsOf(currency);
   const [whole = "", fraction = ""] = typed.split(".");
   if (fraction.length > decimals) {
     return {
