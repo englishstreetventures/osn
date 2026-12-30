@@ -9,6 +9,7 @@ import ListingPackages, {
 } from "../../src/components/ListingPackages";
 import { haptic } from "../../src/lib/touch-feedback";
 import type { ListingPackage } from "../../src/lib/vendor-store";
+import { dragTo } from "../test-support/drag";
 
 vi.mock("../../src/lib/touch-feedback", () => ({ haptic: vi.fn() }));
 
@@ -181,6 +182,13 @@ describe("the list of packages", () => {
     expect(drafts.read()?.map(({ name }) => name)).toEqual(["Dinner", "Barn", "Band"]);
     expect(haptic).toHaveBeenCalledExactlyOnceWith("commit");
     await waitFor(() => expect(screen.getByText(/Barn.*position 2 of 3/i)).toBeInTheDocument());
+  });
+
+  it("ticks once for a package dragged to another place", () => {
+    open(three());
+    change(() => dragTo(button(/^Reorder Barn,/), 2));
+    expect(typed()).toEqual(["Dinner", "Band", "Barn"]);
+    expect(haptic).toHaveBeenCalledExactlyOnceWith("commit");
   });
 });
 
