@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { decimalsOf } from "../src/amount";
 import { fromStripeAmount, giftAmounts, readGift, toStripeAmount } from "../src/gift-amount";
 import { CURRENCY_CODES } from "../src/index";
+import { AUD_RATES, NO_RATE } from "./aud-rates";
 import {
   LEAST_CHARGE,
   MOST_DIGITS,
@@ -32,6 +33,17 @@ describe("the amounts a gift can be", () => {
     expect(amounts.offered.map((minor) => whole(minor, currency))).toEqual(offered);
     expect(whole(amounts.least, currency)).toBe(least);
     expect(whole(amounts.most, currency)).toBe(most);
+  });
+
+  it("bring the first offer nearest to A$50, in every currency with a rate", () => {
+    const rated = CURRENCY_CODES.filter((currency) => !NO_RATE.includes(currency));
+    const wrong = rated.filter(
+      (currency) =>
+        whole(giftAmounts(currency).offered[0], currency) !==
+        50 * 10 ** Math.round(Math.log10(AUD_RATES[currency] ?? Number.NaN)),
+    );
+    expect(rated.length).toBeGreaterThan(150);
+    expect(wrong).toEqual([]);
   });
 
   it("are whole minor units Stripe can charge, in every currency", () => {

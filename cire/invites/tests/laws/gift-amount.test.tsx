@@ -42,8 +42,8 @@ function panel() {
 const figureIn = (words: string | null | undefined) =>
   (words ?? "").replace(/^\D*/, "").replace(/[^\d.]|\.$/g, "");
 
-const GROUPS = Array.from({ length: 16 }, (_, group) =>
-  CURRENCY_CODES.filter((_code, at) => at % 16 === group),
+const GROUPS = Array.from({ length: 52 }, (_, group) =>
+  CURRENCY_CODES.filter((_code, at) => at % 52 === group),
 ).map((codes) => [codes.join(" "), codes] as const);
 
 describe("the gift page and the model", () => {

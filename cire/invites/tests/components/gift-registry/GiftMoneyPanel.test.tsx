@@ -1,4 +1,4 @@
-import { GIFT_TEXT_LENGTH } from "@cire/places/gift-amount";
+import { MAX_GIFT_TEXT_CHARS } from "@cire/places/gift-amount";
 import { resetToasts, Toaster } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
@@ -218,7 +218,7 @@ describe("the amount a guest types", () => {
     fireEvent.submit(container.querySelector("form") as HTMLFormElement);
     await Promise.resolve();
     expect(calls).toHaveLength(0);
-    expect(field.maxLength).toBe(GIFT_TEXT_LENGTH);
+    expect(field.maxLength).toBe(MAX_GIFT_TEXT_CHARS);
 
     type("75");
     expect(button.disabled).toBe(false);
@@ -232,6 +232,12 @@ describe("the amount a guest types", () => {
     expect(type("75")).toMatch(/^You’ll give \S*75\.00\.$/);
     expect(type("12.345")).toMatch(/^You’ll give \S*12\.35\.$/);
     expect(type("5.000")).toMatch(/^You’ll give \S*5\.00\.$/);
+  });
+
+  it("tells a screen reader when what will be given changes", () => {
+    const { field } = another(renderPanel().container);
+    const help = document.getElementById(field.getAttribute("aria-describedby") ?? "");
+    expect(help?.getAttribute("aria-live")).toBe("polite");
   });
 
   it("says why an amount cannot be given, and what can", () => {

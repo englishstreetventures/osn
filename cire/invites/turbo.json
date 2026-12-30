@@ -2,7 +2,7 @@
   "$schema": "https://turbo.build/schema.json",
   "extends": ["//"],
   "tasks": {
-    // tests/laws/gift-amount.test.ts runs the amounts a guest types through the
+    // tests/laws/gift-amount.test.tsx runs the amounts a guest types through the
     // compiled model of the gift-amount laws, which @cire/api holds, with the
     // helpers its own agreement test uses. Named here, a change to any of them
     // re-runs the suite and the type check rather than replaying a cached green.

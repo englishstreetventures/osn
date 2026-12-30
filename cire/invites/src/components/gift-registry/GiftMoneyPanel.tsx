@@ -1,5 +1,5 @@
 import { decimalsOf } from "@cire/places/amount";
-import { GIFT_TEXT_LENGTH, giftAmounts, readGift } from "@cire/places/gift-amount";
+import { MAX_GIFT_TEXT_CHARS, giftAmounts, readGift } from "@cire/places/gift-amount";
 import Button, { buttonClass } from "@cire/ui/button";
 import Eyebrow from "@cire/ui/eyebrow";
 import Reveal from "@cire/ui/reveal";
@@ -157,10 +157,10 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
   const [busy, setBusy] = createSignal(false);
 
   const amounts = createMemo(() => giftAmounts(props.currency));
-  const wholeUnits = (minor: number) => String(minor / 10 ** decimalsOf(props.currency));
+  const inWholeUnits = (minor: number) => String(minor / 10 ** decimalsOf(props.currency));
   const amountText = createMemo(() => {
     const chosen = preset();
-    return chosen === null ? customText() : wholeUnits(amounts().offered[chosen] ?? 0);
+    return chosen === null ? customText() : inWholeUnits(amounts().offered[chosen] ?? 0);
   });
   const gift = createMemo(() => readGift(amountText(), props.currency));
 
@@ -388,7 +388,7 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
                 aria-describedby={amountHelpId}
                 type="text"
                 inputmode="decimal"
-                maxlength={GIFT_TEXT_LENGTH}
+                maxlength={MAX_GIFT_TEXT_CHARS}
                 value={customText()}
                 onInput={(event) => setCustomText(event.currentTarget.value)}
               />
@@ -396,6 +396,7 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
             <p
               id={amountHelpId}
               data-gift-money-amount-help
+              aria-live="polite"
               class="font-body text-text-muted text-ui-sm leading-ui-normal mt-2 min-h-5"
             >
               {amountHelp()}

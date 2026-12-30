@@ -1,4 +1,4 @@
-import { GIFT_TEXT_LENGTH } from "@cire/places/gift-amount";
+import { MAX_GIFT_TEXT_CHARS } from "@cire/places/gift-amount";
 import { Effect, Schema, SchemaTransformation } from "effect";
 
 import { REGISTRY_IMAGE_KEY } from "../services/invite-assets";
@@ -213,13 +213,11 @@ export const GiftKindSchema = Schema.Literals(["claim", "contribution"]);
  * Body of a guest's "give money" request. `amount` is the text the guest typed
  * and `currency` the one their page showed it in: the route turns the two into
  * minor units with `readGift`, so no browser decides what is charged. The rest
- * is optional, and both free-text fields are bounded here rather than at Stripe:
- * they ride along as checkout METADATA, which Stripe caps at 500 characters per
- * value and rejects — as a 400 the guest would meet in the middle of paying —
- * anything longer.
+ * is optional. The note and the name stay on the gift's row and never go to
+ * Stripe.
  */
 export const ContributeBody = Schema.Struct({
-  amount: Schema.String.check(Schema.isMaxLength(GIFT_TEXT_LENGTH)),
+  amount: Schema.String.check(Schema.isMaxLength(MAX_GIFT_TEXT_CHARS)),
   currency: Currency,
   /** Giving to one of the couple's cash funds, rather than in general. */
   itemId: Schema.NullOr(Schema.String.check(Schema.isMaxLength(64))).pipe(

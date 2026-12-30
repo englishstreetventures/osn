@@ -50,12 +50,12 @@ export function formatMinor(
   currency: string,
   options: MoneyFormatOptions = {},
 ): string {
-  const exponent = decimalsOf(currency);
+  const decimals = decimalsOf(currency);
   const wholeUnits =
-    options.wholeUnits === "exact" ? minor % 10 ** exponent === 0 : (options.wholeUnits ?? false);
-  const units = minor / 10 ** exponent;
+    options.wholeUnits === "exact" ? minor % 10 ** decimals === 0 : (options.wholeUnits ?? false);
+  const units = minor / 10 ** decimals;
   return (
-    formatterFor(currency, wholeUnits)?.format(units) ?? units.toFixed(wholeUnits ? 0 : exponent)
+    formatterFor(currency, wholeUnits)?.format(units) ?? units.toFixed(wholeUnits ? 0 : decimals)
   );
 }
 
@@ -86,9 +86,9 @@ export function parseMinor(text: string, currency: string): number | null {
   return minor;
 }
 
-function unitsToMinor(units: number, exponent: number): number {
+function unitsToMinor(units: number, decimals: number): number {
   const text = String(units);
-  return text.includes("e") ? Math.round(units * 10 ** exponent) : roundedMinor(text, exponent);
+  return text.includes("e") ? Math.round(units * 10 ** decimals) : roundedMinor(text, decimals);
 }
 
 /**
@@ -114,8 +114,8 @@ export function belowSmallestUnitError(text: string, currency: string): string |
  * both and would silently come up empty.
  */
 export function minorToInput(minor: number, currency: string): string {
-  const exponent = decimalsOf(currency);
-  return (minor / 10 ** exponent).toFixed(exponent);
+  const decimals = decimalsOf(currency);
+  return (minor / 10 ** decimals).toFixed(decimals);
 }
 
 /** {@link minorToInput} without cents that are all nought: "1200", and "1200.50". */
