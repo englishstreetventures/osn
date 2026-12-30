@@ -1,5 +1,15 @@
 # @cire/host
 
+## 0.106.18
+
+### Patch Changes
+
+- 588f6fe: Nothing changes on screen. Cire now sends and reads only your wedding's month,
+  and no longer passes an exact date beside it.
+
+  For developers: `@cire/db` stops declaring `weddings.wedding_date`; the column
+  and its triggers stay in the database.
+
 ## 0.106.17
 
 ### Patch Changes
