@@ -71,7 +71,7 @@ describe("ListingEditor", () => {
     renderEditor();
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Could not load your listing. Please refresh.");
+    expect(alert).toHaveTextContent("Could not load your listing. Reload the page.");
     expect(screen.queryByRole("textbox", { name: /^name/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /save listing/i })).not.toBeInTheDocument();
     expect(screen.queryByText("Loading listing…")).not.toBeInTheDocument();

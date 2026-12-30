@@ -25,6 +25,7 @@ import type { JSX } from "@solidjs/web";
 import {
   type Accessor,
   createEffect,
+  createSignal,
   createUniqueId,
   flush,
   For,
@@ -34,6 +35,7 @@ import {
 } from "solid-js";
 
 import { type ListingPhotos, MAX_PHOTO_ALT, MAX_PHOTOS, PHOTOS_FULL } from "../lib/listing-photos";
+import { shortName } from "../lib/short-name";
 import { haptic } from "../lib/touch-feedback";
 import { type ListingPhoto, photoUrl } from "../lib/vendor-store";
 
@@ -106,6 +108,17 @@ export default function ListingPhotosEditor(props: { photos: ListingPhotos; busi
     if (!store.deletedHere()) haptic(how);
   };
 
+  const [said, setSaid] = createSignal("");
+  const say = (words: string) => {
+    setSaid("");
+    flush();
+    setSaid(words);
+  };
+  const adding = () => {
+    const waiting = store.waiting();
+    return waiting > 0 ? `Adding ${waiting} ${waiting === 1 ? "photo" : "photos"}…` : "";
+  };
+
   let list: HTMLDivElement | undefined;
   let picker: HTMLInputElement | undefined;
   let line: HTMLSpanElement | undefined;
@@ -113,6 +126,8 @@ export default function ListingPhotosEditor(props: { photos: ListingPhotos; busi
   const reorder = createSortableList({
     ids,
     labelFor: (id) => `photo ${placeOf(id)}`,
+    movedName: (id, from) =>
+      shortName(store.photos()[placeOf(id) - 1]?.altText ?? "", `Photo ${from + 1}`),
     noun: "photo",
     onMove: (from, to) => {
       void store.move(from, to).then((saved) => {
@@ -138,19 +153,36 @@ export default function ListingPhotosEditor(props: { photos: ListingPhotos; busi
   const choose = async (input: HTMLInputElement) => {
     const files = [...(input.files ?? [])];
     input.value = "";
-    buzz((await store.add(files)) ? "commit" : "reject");
+    setSaid("");
+    const added = await store.add(files);
+    buzz(added === files.length ? "commit" : "reject");
+    if (added === 0) return;
+    const what = added === 1 ? "Photo added" : `${added} photos added`;
+    say(`${what}. ${count()} of ${MAX_PHOTOS}.`);
   };
 
   const remove = async (id: string) => {
     const place = placeOf(id);
     const row = list?.querySelector(`[data-photo="${CSS.escape(id)}"]`);
-    buzz((await store.remove(id)) ? "commit" : "reject");
+    setSaid("");
+    const removed = await store.remove(id);
+    buzz(removed ? "commit" : "reject");
     flush();
+    if (removed) say(`Photo ${place} removed. ${count() === 0 ? "None" : count()} left.`);
     if (placeOf(id) > 0) return;
     const held = document.activeElement;
     if (held !== null && held !== document.body && !row?.contains(held)) return;
     const rows = list?.querySelectorAll<HTMLElement>("[data-photo]") ?? [];
     (rows[Math.min(place, rows.length) - 1]?.querySelector("button") ?? picker)?.focus();
+  };
+
+  const describe = async (photo: ListingPhoto) => {
+    const saved = await store.describe(photo);
+    if (!saved) buzz("reject");
+    flush();
+    const now = store.photos().find(({ id }) => id === photo.id);
+    if (!saved || now === undefined || now.altText === photo.altText) return;
+    say(`Description of photo ${placeOf(photo.id)} saved.`);
   };
 
   const row = (photo: Accessor<ListingPhoto>, index: Accessor<number>) => {
@@ -200,11 +232,7 @@ export default function ListingPhotosEditor(props: { photos: ListingPhotos; busi
                     {...field}
                     value={store.words(photo())}
                     onInput={(e) => store.type(id, e.currentTarget.value)}
-                    onBlur={() =>
-                      void store.describe(photo()).then((saved) => {
-                        if (!saved) buzz("reject");
-                      })
-                    }
+                    onBlur={() => void describe(photo())}
                     maxlength={MAX_PHOTO_ALT}
                     autocomplete="off"
                   />
@@ -267,11 +295,7 @@ export default function ListingPhotosEditor(props: { photos: ListingPhotos; busi
         )}
       </Show>
 
-      <output class="sr-only">
-        {store.waiting() > 0
-          ? `Adding ${store.waiting()} ${store.waiting() === 1 ? "photo" : "photos"}…`
-          : ""}
-      </output>
+      <output class="sr-only">{[said(), adding()].filter(Boolean).join(" ")}</output>
 
       <div ref={list} class="flex flex-col gap-2 empty:hidden">
         <Show when={count() > 0}>

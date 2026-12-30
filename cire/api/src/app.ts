@@ -436,10 +436,11 @@ export interface AppOptions {
   internalRevokeLimiter?: RateLimiterBackend;
   /**
    * The bearer an operator presents to erase a payout account holder's Cire
-   * data, all but the held seat (`POST /internal/erase-cire-data`). Built
-   * from `CIRE_OPERATOR_ERASURE_SECRET`, which the operator puts on the Worker
-   * for a run and deletes after. Absent, or shorter than 32 characters ⇒ the
-   * route answers 503.
+   * data, all but the held seat (`POST /internal/erase-cire-data`), or to delete
+   * a vendor's listing (`POST /internal/delete-vendor-listing`). Built from
+   * `CIRE_OPERATOR_ERASURE_SECRET`, which the operator puts on the Worker
+   * for a run and deletes after. Absent, or shorter than 32 characters ⇒ both
+   * answer 503.
    */
   operatorErasureSecret?: RunSecret;
   /** Override the operator erasure's rate limiter (useful for testing). */
@@ -1026,6 +1027,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         deletionRecords,
         signals: weddingSignals,
         aiExpected: ai.expected,
+        directoryService: vendorDirectoryService,
+        assets,
       }),
     )
     .use(

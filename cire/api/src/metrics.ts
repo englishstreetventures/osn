@@ -256,12 +256,14 @@ export type GuestRemovalResult =
   | "unavailable"
   | "error";
 /**
- * How an operator's call to erase a payout account holder's Cire data ended:
- * all erased but the held seats, part erased (the operator calls again),
- * refused for an unanswered wedding, for a profile osn-api does not know or
- * for profiles of two accounts, refused a caller without the secret, off with
- * no secret set, osn-api unavailable, a bad body, the record not written, or
- * failed.
+ * How an operator's call to erase a payout account holder's Cire data, or to
+ * delete a vendor's listing, ended. `done`, `unauthorised` (a caller without the
+ * secret), `disabled` (no secret set), `invalid` (a bad body), `not_recorded`
+ * and `error` are either's. An erasure alone ends part done, with the operator
+ * to call again (`not_finished`), refused for an unanswered wedding
+ * (`open_actions`), for a profile osn-api does not know or for profiles of two
+ * accounts, or with osn-api `unavailable`; a listing's delete alone for a
+ * listing that is not there or whose claim waits.
  */
 export type OperatorErasureResult =
   | "done"
@@ -269,6 +271,8 @@ export type OperatorErasureResult =
   | "open_actions"
   | "unknown_account"
   | "several_accounts"
+  | "unknown_listing"
+  | "claim_waiting"
   | "unauthorised"
   | "disabled"
   | "unavailable"
@@ -1551,7 +1555,7 @@ const guestRemovalRequests = createCounter<GuestRemovalAttrs>({
 const operatorErasureRequests = createCounter<OperatorErasureAttrs>({
   name: CIRE_METRICS.operatorErasureRequests,
   description:
-    "Operators' calls to erase a payout account holder's Cire data, all but the held seat, by outcome",
+    "Operators' calls to erase a payout account holder's Cire data, all but the held seat, or to delete a vendor's listing, by outcome",
   unit: "{request}",
 });
 
@@ -2411,7 +2415,7 @@ export type VendorListingDeletedResult = "ok" | "refused" | "error";
 const vendorListingDeleted = createCounter<{ result: VendorListingDeletedResult }>({
   name: CIRE_METRICS.vendorListingDeleted,
   description:
-    "Deletes of a listing by its organisation, past the vendor's gate, by how they ended",
+    "Deletes of a listing by its organisation or an operator, past the gate, by how they ended",
   unit: "{delete}",
 });
 

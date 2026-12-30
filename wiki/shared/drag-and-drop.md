@@ -236,7 +236,9 @@ exactly why they belong in a package:
 4. **Every move is announced** through a polite `role="status"` live region
    ("Ceremony moved to position 2 of 3"), and each grip's `aria-label` carries its
    current position with an `aria-describedby` hint pointing at the shared
-   instructions. The announcement **clears before it sets** — a live region only
+   instructions. An item is announced by its label, read in its new place; a list
+   whose labels are places gives `movedName`, which also gets the index the item
+   left. The announcement **clears before it sets** — a live region only
    speaks when its text changes, and walking one row down the list repeatedly
    produces the same sentence every time, so setting it straight would make the
    second press silent. `clearAnnouncement()` is for undo/discard, which rewind

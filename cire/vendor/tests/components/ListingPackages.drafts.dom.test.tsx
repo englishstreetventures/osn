@@ -105,6 +105,74 @@ describe("the packages a save answers with", () => {
   });
 });
 
+describe("whether the form changed the packages", () => {
+  const changed = (drafts: PackageDrafts) => drafts.changed(drafts.read()!);
+  const rename = (drafts: PackageDrafts, name: string) =>
+    change(() => drafts.rows()[0]!.setName(name));
+
+  it("is no until something in them differs from what it opened with, and no again once put back", () => {
+    const drafts = open([pack(at(90_000))]);
+    expect(changed(drafts)).toBe(false);
+    rename(drafts, "Barn");
+    expect(changed(drafts)).toBe(true);
+    rename(drafts, " Barn day hire ");
+    expect(changed(drafts)).toBe(false);
+    change(() => drafts.setCurrency("NZD"));
+    expect(changed(drafts)).toBe(true);
+  });
+
+  it("is yes for any written before the API has said what it holds", () => {
+    const drafts = open(undefined);
+    change(() => drafts.add().setName("Dinner"));
+    expect(changed(drafts)).toBe(true);
+  });
+
+  it("goes by the last save that carried them, though more was typed as it went", () => {
+    const drafts = open([pack()]);
+    rename(drafts, "Barn");
+    const sent = drafts.read()!;
+    rename(drafts, "Barn day hire");
+    change(() => drafts.take([pack({ name: "Barn" })], sent));
+    expect(changed(drafts)).toBe(true);
+    rename(drafts, "Barn");
+    expect(changed(drafts)).toBe(false);
+  });
+
+  it("goes by what the form shows, when a save that carried none answers a colleague's", () => {
+    const drafts = open([pack()]);
+    const sent = drafts.read()!;
+    rename(drafts, "Barn");
+    change(() => drafts.take([pack({ name: "Dinner" })], sent));
+    expect(typed()).toEqual(["Barn"]);
+    rename(drafts, "Barn day hire");
+    expect(changed(drafts)).toBe(false);
+  });
+});
+
+describe("a package's name", () => {
+  it.each([
+    ["is missing", "  ", "Give this package a name."],
+    [
+      "has a character that cannot be seen",
+      "Barn\u200B hire",
+      "This has characters we can't store. Please type it again.",
+    ],
+  ])("that %s keeps the save back, and says why beside its field", (_, name, words) => {
+    const drafts = open([pack(), pack({ name })]);
+    expect(screen.queryByText(words)).toBeNull();
+    let sent: unknown;
+    change(() => {
+      sent = drafts.read();
+    });
+    expect(sent).toBeNull();
+    expect(screen.getByText(words)).toBeInTheDocument();
+    expect(nameFields()[1]).toHaveAttribute("aria-invalid", "true");
+    expect(nameFields()[0]).not.toHaveAttribute("aria-invalid", "true");
+    change(() => drafts.rows()[1]!.setName("Barn hire"));
+    expect(screen.queryByText(words)).toBeNull();
+  });
+});
+
 describe("the currency of a first package", () => {
   it.each([
     ["en-NZ", "NZD"],

@@ -49,15 +49,15 @@ describe("a package's price", () => {
   );
 
   it.each([
-    ["4.500", "EUR", "Prices in EUR have up to 2 decimals, like 1200.50."],
-    ["12.000", "EUR", "Prices in EUR have up to 2 decimals, like 1200.50."],
-    ["1.2345", "KWD", "Prices in KWD have up to 3 decimals, like 1200.500."],
-    ["1200.50", "JPY", "Prices in JPY have no decimals."],
-    ["1.200", "JPY", "Prices in JPY have no decimals."],
-    ["1e3", "AUD", "Write the price like 1200.50, with no commas or symbols."],
-    ["0x10", "AUD", "Write the price like 1200.50, with no commas or symbols."],
-    ["-5", "AUD", "Write the price like 1200.50, with no commas or symbols."],
-    ["90000000001", "AUD", "That price is too high."],
+    ["4.500", "EUR", "Amounts in EUR have up to 2 decimals, like 1200.50."],
+    ["12.000", "EUR", "Amounts in EUR have up to 2 decimals, like 1200.50."],
+    ["1.2345", "KWD", "Amounts in KWD have up to 3 decimals, like 1200.500."],
+    ["1200.50", "JPY", "Amounts in JPY have no decimals."],
+    ["1.200", "JPY", "Amounts in JPY have no decimals."],
+    ["1e3", "AUD", "Write the amount like 1200.50, with no commas or symbols."],
+    ["0x10", "AUD", "Write the amount like 1200.50, with no commas or symbols."],
+    ["-5", "AUD", "Write the amount like 1200.50, with no commas or symbols."],
+    ["90000000001", "AUD", "That amount is too high."],
   ])(
     "of “%s” in %s is refused with its reason, and nothing is sent",
     async (typed, currency, words) => {
@@ -105,7 +105,7 @@ describe("a package's price", () => {
     save();
 
     await waitFor(() =>
-      expect(second).toHaveAccessibleDescription("Write a price, or choose “No price”."),
+      expect(second).toHaveAccessibleDescription("Write an amount, or choose “No price”."),
     );
     expect(second).toHaveFocus();
     expect(sentTo("PUT /listing")).toEqual([]);

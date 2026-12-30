@@ -22,7 +22,7 @@ import { ownerNoticeMarkersFor } from "./lib/owner-notice-markers";
 import { registryOutboundLimiters } from "./lib/registry-limiters";
 import { resendEmailConfig, workerEmailLayer } from "./lib/resend-email";
 import { runSecretOf } from "./lib/run-secret";
-import { vendorPhotoLimiters } from "./lib/vendor-limiters";
+import { vendorPhotoLimiter } from "./lib/vendor-limiters";
 import { siteOriginOptions } from "./lib/web-origin";
 import { runCire } from "./observability";
 import { createRealtimeRoute, type RealtimeRoute } from "./routes/realtime";
@@ -322,7 +322,7 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
   Object.assign(appOptions, siteOriginOptions(origins));
   if (sessionEdgeLimiter) appOptions.claimSessionLimiter = sessionEdgeLimiter;
   Object.assign(appOptions, registryLimiters);
-  Object.assign(appOptions, vendorPhotoLimiters(env, isDeployedTier(env)));
+  Object.assign(appOptions, vendorPhotoLimiter(env, isDeployedTier(env)));
   if (registryGuestEdgeLimiter) appOptions.registryGuestLimiter = registryGuestEdgeLimiter;
   if (env.REALTIME_HUB) appOptions.realtimeHub = env.REALTIME_HUB;
   if (!env.REALTIME_HUB && isDeployedTier(env)) {

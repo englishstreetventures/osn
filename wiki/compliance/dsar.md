@@ -10,6 +10,8 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
+  - "[[cire-vendors]]"
+  - "[[dsa]]"
 last-reviewed: 2026-12-30
 ---
 
@@ -29,6 +31,7 @@ runbook, two regimes, because the operational steps overlap.
 | `DELETE /account` (pulse-api, Flow B) | Leave Pulse without losing OSN | `@pulse/api` — soft delete + hosted-event 14-day cancellation window, after a passkey step-up (`pulse_app_delete`; a passkey added by an emailed link, an authenticator code or recovery counts once it is 72 hours old, [[account-deletion#Leaving one app takes a passkey]]) | 7 d (account) / 14 d (events) |
 | `DELETE /api/organiser/account` (cire-api, Flow B) | A host removes their Cire data without losing OSN: "Remove my Cire data" in the portal's account menu | `@cire/api` — the account erasure's `host` scope, after a passkey step-up confirmed on Musubi, with the same 72-hour hold ([[cire-auth#A host removes their Cire data]]). Then refused, 409 `holds_payout_account`, while a profile of the account holds the Stripe account a live wedding's money gifts are paid into, as an owner beside another owner ([[#Art. 17 — Right of erasure]]) | Immediate once confirmed, unless refused for a payout account; the person clears that refusal themselves |
 | `POST /internal/erase-cire-data` (cire-api) | The operator, for a person who asked by email to erase their Cire data and has not handed on a wedding's payout account by the time the answer is due | `@cire/api` — the account erasure's `all_but_payout` scope, behind a bearer secret the operator puts on the Worker for one run ([[#Erasing a payout account's holder by email]]) | Before the request's deadline |
+| `POST /internal/delete-vendor-listing` (cire-api) | The operator, for a vendor who asked by email to have their listing removed, because nobody has claimed it or they cannot sign in | `@cire/api` — the vendor portal's own delete, behind the same bearer secret ([[#Deleting a vendor's listing by email]]) | 30 d (GDPR) / 45 d (CCPA) |
 | `privacy@englishstventures.com`, named on every privacy notice (`LEGAL_ENTITY.privacyEmail`) | Anyone via email | The operator's privacy inbox, hosted by Hostinger ([[subprocessors]]) | 30 d (GDPR) / 45 d (CCPA) |
 | Authorised agent | Third party with notarised authority | Same email + verification | Same; verification adds days, log it |
 | Post | No one is pointed to it: the legal pages publish no postal address, by the owner's decision. A letter that arrives anyway is still a request | Whoever opens it forwards it to the privacy inbox, where it is handled as an email request | 30 d (GDPR) / 45 d (CCPA), from the day the letter arrived |
@@ -784,6 +787,119 @@ their profile ids.
 The answer names weddings, so it stays in the operator's terminal: never paste
 it into an issue, a pull request or a CI log. The route's own log lines and
 its counter, `cire.operator_erasure.requests`, carry counts and outcomes only.
+
+#### Vendor listings
+
+No account export holds a vendor's listing, so a vendor's request comes by
+email. The three procedures below are the owner's to run on production, under
+their own Cloudflare login; an agent never does. Run each command from the
+repository root, starting it with a space so fish keeps it out of the shell's
+history.
+
+**Access and portability (Arts. 15 and 20).** Verify that the request comes from
+the address on the listing, or from an admin of the organisation that owns it.
+Gather, from cire's production database by the listing's id:
+
+- the `directory_vendors` row, and its `directory_vendor_categories`;
+- its `directory_vendor_photos` rows, with the two objects each names in
+  `cire-assets` (`image_key` and `card_image_key`): the pictures themselves go in
+  the answer, beside the words the vendor wrote for each;
+- its `directory_vendor_packages`;
+- its `vendor_availability`, the calendar;
+- its `vendor_claims`: the address each claim link was made for, when it was made
+  and used, and never `token_hash`.
+
+Leave out other people's data (Art. 15(4)): a profile id in the listing's claim
+columns is given only to the person it names. The messages a vendor's staff wrote
+to couples are in each writer's own account export (`zap.c2b_messages[]`). Fetch
+an object with
+`bunx wrangler r2 object get cire-assets/<key> --remote --file <name>.webp`.
+
+#### Deleting a vendor's listing by email
+
+`POST /internal/delete-vendor-listing` on cire-api
+([`internal-operator-erasure.ts`](../../cire/api/src/routes/internal-operator-erasure.ts))
+runs the delete the vendor portal runs
+([[cire-vendors#Deleting a listing]]): its deletion record first, then the listing
+with its photos, packages, categories, calendar and claim links, its enquiries
+closed, then the photos' objects. Never delete the row by hand: only the route
+writes the record that lets a replay take the listing again after a restore. Point
+an admin who can sign in to **Delete listing** in the portal instead.
+
+1. **Find the listing**, by the address on it. Save the request's address in
+   `~/cire-erasure.address` and turn it into hex as step 1 of
+   [[#Erasing a payout account's holder by email]] does, then:
+
+   ```bash
+    bunx wrangler d1 execute cire-db --remote --env production --config cire/api/wrangler.toml --command "SELECT id, name, listed, owner_org_id, review_org_id FROM directory_vendors WHERE hex(lower(email)) = '<the hex>'"
+   ```
+
+   No row: ask the person to write from the address the listing shows, or verify
+   them as step 3 of [[#Step-by-step for a written request]] says. For a listing an
+   organisation owns, the request comes from that address or from an admin of the
+   organisation.
+2. **Settle a claim that waits.** When `review_org_id` is set, decide the claim
+   first ([[cire-vendors#Operator review of claims]]): confirm it, and its
+   organisation can delete the listing itself, or reject it and go on.
+3. **Put a fresh secret on the Worker**, with the commands of step 2 of
+   [[#Erasing a payout account's holder by email]].
+4. **Call it**, with the id from step 1:
+
+   ```bash
+    curl -sS -w '\n%{http_code}\n' -X POST https://api.cireweddings.com/internal/delete-vendor-listing -H @$HOME/cire-erasure.header -H 'content-type: application/json' -d '{"listingId":"dv_…"}'
+   ```
+
+   | Answer | What it means |
+   |---|---|
+   | 200 `{"deleted":true}` | Done |
+   | 400 `invalid_request` | The id is not a listing's: check it |
+   | 401, or 429 | The bearer is not the secret on the Worker: make the header file again, after a minute for a 429 |
+   | 404 `listing_not_found` | No such listing, or it was claimed while the call ran: do step 1 again |
+   | 409 `listing_awaiting_confirmation` | A claim waits: step 2 |
+   | 503 `deletion_not_recorded` | The record could not be written, and nothing was deleted: call again |
+   | 503 `unavailable` | No secret on the Worker: step 3 |
+   | 500 `internal_error`, or no answer | Do step 1 again: call again if the listing is still there |
+5. **Take the secret off**, the same day, as step 4 of
+   [[#Erasing a payout account's holder by email]] says.
+6. **Answer the person**: the listing is gone, with its photos, packages and
+   calendar. Each couple keeps their own copy of the business's contact details
+   and their enquiry, and a chat stays, as the vendors' notice says. The delete
+   does not cancel Cire Vendor Pro: when the organisation pays for it, settle that
+   with them.
+7. **Log the run** as step 8 of [[#Step-by-step for a written request]] says, with
+   no business name ([[access-control#Internal admin actions on user data]]).
+
+#### Taking a person's photo off a vendor's listing
+
+A listing's photo can show people who are not the vendor's: a couple, their guests
+or a child. Cire's notices tell them to write to the privacy address, saying which
+vendor and which photo. The photo is held on legitimate interests ([[data-map]]),
+so such a request is an objection and an erasure request (Arts. 21 and 17), and a
+report under the DSA's Art. 16 ([[dsa]]). It is met by taking the photo off. No
+account is needed to ask, and no proof of identity is asked for: the person says
+which photo, and who in it they are or act for.
+
+1. **Find the photo.** Open the vendor's listing in the host portal's Browse, find
+   the photo the person describes, and copy its picture's address. The photo's id
+   is the `dvp_…` before the `?`. When more than one photo could be meant, ask them.
+2. **Delete its row, then its two objects**, which the first command names:
+
+   ```bash
+    bunx wrangler d1 execute cire-db --remote --env production --config cire/api/wrangler.toml --command "DELETE FROM directory_vendor_photos WHERE id = 'dvp_…' RETURNING directory_vendor_id, image_key, card_image_key"
+    bunx wrangler r2 object delete cire-assets/<image_key> --remote
+    bunx wrangler r2 object delete cire-assets/<card_image_key> --remote
+   ```
+
+   The photo stops opening at once; a browser that has shown it can keep its own
+   copy for up to an hour. After a restore of `cire-db` the row can come back, with
+   no picture ([[backup-dr#Failure modes and mitigations]]).
+3. **Tell the vendor**, at the listing's address: which photo went, that a person
+   shown in it asked, and that they can write back if they disagree. Do not say
+   who asked.
+4. **Answer the person**: the photo is off, and a vendor's own site or social
+   pages are the vendor's to change.
+5. **Log it** as step 8 of [[#Step-by-step for a written request]] says, naming
+   neither.
 
 ### Art. 18 — Restriction of processing
 

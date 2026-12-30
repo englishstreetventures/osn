@@ -177,7 +177,7 @@ const STATES: Record<string, (width: number) => Promise<unknown>> = {
     });
     fireEvent.input(screen.getAllByLabelText("Amount")[1]!, { target: { value: "1200.50" } });
     fireEvent.click(screen.getByRole("button", { name: "Save listing" }));
-    await screen.findByText("Prices in JPY have no decimals.");
+    await screen.findByText("Amounts in JPY have no decimals.");
   },
 };
 

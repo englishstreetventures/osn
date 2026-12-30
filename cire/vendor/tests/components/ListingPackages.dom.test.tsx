@@ -81,9 +81,9 @@ describe("a listing's packages, for an admin", () => {
   );
 
   it.each([
-    ["1,200.50", "AUD", "Write the price like 1200.50, with no commas or symbols."],
-    ["1,200", "JPY", "Write the price like 1200, with no commas or symbols."],
-    ["", "AUD", "Write a price, or choose “No price”."],
+    ["1,200.50", "AUD", "Write the amount like 1200.50, with no commas or symbols."],
+    ["1,200", "JPY", "Write the amount like 1200, with no commas or symbols."],
+    ["", "AUD", "Write an amount, or choose “No price”."],
   ] as const)(
     "refuses “%s” in %s beside the field, and sends nothing",
     async (typed, currency, words) => {

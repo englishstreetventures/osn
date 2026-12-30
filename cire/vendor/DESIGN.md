@@ -294,7 +294,8 @@ gap needs.
   photos. Remove one to add another."; both hold the same room.
 - Each chosen file holds a hollow row at the end of the list until its photo
   takes it, so nothing moves when one arrives. "Adding 3 photos…" is for a
-  screen reader.
+  screen reader, and so is what changed once it is saved, one line for a set of
+  files: "Photo added. 4 of 12."
 - What could not be done is one small `danger` notice under the picker, a line
   each: the files refused first, by name, then the changes that failed. A
   refused file's line stays until the vendor picks again with nothing on its
@@ -304,7 +305,9 @@ gap needs.
 - A colleague's change is a notice of its own in `warn`, over the photos as they
   now are. It goes when the vendor starts a change.
 - An order shows at once and a description on leaving its field. One that could
-  not be saved is put back, and the notice says so.
+  not be saved is put back, and the notice says so. When nobody can tell whether
+  a change was saved, the notice says that and to reload the page, and a
+  description stays in its field.
 - The photos outlive the view for the visit. Files on their way still land when
   the vendor goes to another organisation, a description being typed is saved,
   and what was refused is there on coming back.

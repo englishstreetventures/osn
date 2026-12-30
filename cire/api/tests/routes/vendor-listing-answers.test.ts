@@ -24,7 +24,7 @@ import { DbService } from "../../src/db";
 import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { createDirectoryService } from "../../src/services/directory";
-import { appRequest, beforeStatement } from "../test-helpers";
+import { afterBatch, appRequest } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -37,7 +37,6 @@ const ORG = "org_fern";
 const LISTING = "dv_fern";
 const WEDDING = "wed_mine";
 const COUNTER = "cire.vendor.listing_deleted.count";
-const READS_THE_CAUSE = /^select "id", "review_org_id" from "directory_vendors"/;
 const NOW = Temporal.Instant.from("2026-06-20T04:00:00.000Z");
 
 let auth: OsnTestAuth;
@@ -255,7 +254,7 @@ describe("what the other listing routes answer", () => {
   it("answers a save that names no listing with the claim that refused it, though the claim is approved before the answer", async () => {
     const { db, send } = setup();
     addListing(db, { reviewOrgId: ORG });
-    beforeStatement(db, READS_THE_CAUSE, () => {
+    afterBatch(db, () => {
       db.update(directoryVendors).set({ ownerOrgId: ORG, reviewOrgId: null }).run();
     });
     const save = { name: "Fern Studio", categories: ["photography"] };

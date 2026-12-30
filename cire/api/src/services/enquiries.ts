@@ -700,6 +700,24 @@ const recordUnclaimedEmail = (
     ),
   );
 
+const uncountRefusedEmail = (enquiryId: string): Effect.Effect<void, never, DbService> =>
+  Effect.gen(function* () {
+    const db = yield* DbService;
+    yield* dbQuery(() =>
+      db
+        .update(vendorEnquiries)
+        .set({ emailAttempts: 0 })
+        .where(and(eq(vendorEnquiries.id, enquiryId), eq(vendorEnquiries.routing, "thread")))
+        .run(),
+    );
+  }).pipe(
+    Effect.catchDefect((cause) =>
+      Effect.logError(
+        "[enquiries] that an email to a listing nobody owns was refused could not be stored",
+      ).pipe(Effect.annotateLogs({ enquiryId, reason: String(cause) })),
+    ),
+  );
+
 /** What the daily hand-off needs to tell a vendor about an enquiry it delivered. */
 export interface VendorMail {
   /** Never fails; answers what became of the email. */
@@ -1795,6 +1813,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
 
         const owned = listing.ownerOrgId !== null;
         const zap = owned ? deps.zap : null;
+        const unownedTo = owned ? null : listing.email || listing.leadForwardEmail;
         const now = Temporal.Now.instant();
         const row: EnquiryRow = {
           id: `enq_${crypto.randomUUID()}`,
@@ -1808,7 +1827,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           emailDueAt: null,
           emailCarriesAddress: false,
           emailedAt: null,
-          emailAttempts: 0,
+          emailAttempts: unownedTo ? 1 : 0,
           emailFailedAt: null,
           handoffUntil: zap ? handoffClaimUntil(now) : null,
           unclaimedEmailedAt: null,
@@ -1820,7 +1839,6 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           createdAt: now,
           updatedAt: now,
         };
-        const unownedTo = owned ? null : listing.email || listing.leadForwardEmail;
         const stored = yield* insertUnlessStored(row, listing, input, Boolean(unownedTo));
         if (stored) return stored;
         if (owned && !zap) yield* logUndelivered(row.id, "vendor chat not configured");
@@ -1869,6 +1887,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           input.claimLink,
         );
         yield* settleEmail(outcome, { enquiryId: row.id, emailAt: now });
+        if (outcome === "refused") yield* uncountRefusedEmail(row.id);
         if (outcome !== "taken") return newEnquiry(row, listing);
         const unclaimedEmailedAt = yield* recordUnclaimedEmail(row.id);
         return newEnquiry({ ...row, unclaimedEmailedAt }, listing);

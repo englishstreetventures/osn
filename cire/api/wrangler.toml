@@ -445,11 +445,12 @@ ZAP_API_URL = "https://zap.cireweddings.com"
 # Absent or shorter than 32 characters ⇒ POST /internal/revoke-organiser-sessions
 # answers 503 (disabled).
 # The operator's erasure of a payout account holder's Cire data (POST
-# /internal/erase-cire-data) takes a bearer the operator puts for one run and
-# deletes after (wiki/compliance/dsar.md, the payout-account paragraph):
+# /internal/erase-cire-data) and delete of a vendor's listing (POST
+# /internal/delete-vendor-listing) take a bearer the operator puts for one run
+# and deletes after (wiki/compliance/dsar.md):
 #   bunx wrangler secret put CIRE_OPERATOR_ERASURE_SECRET --env production
 #   bunx wrangler secret delete CIRE_OPERATOR_ERASURE_SECRET --env production
-# Absent or shorter than 32 characters ⇒ the route answers 503.
+# Absent or shorter than 32 characters ⇒ both routes answer 503.
 # The operator's replay of the deletion records after a restore of cire-db
 # (POST /internal/deletion-records/replay) takes a bearer the operator puts for
 # one run and deletes after (wiki/compliance/backup-dr.md):

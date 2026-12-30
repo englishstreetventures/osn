@@ -32,7 +32,7 @@ import type { EmailOutcome } from "../../src/services/enquiries";
 import { createAssetsStub } from "../../src/services/invite-assets";
 import type { OsnOrganiserEmailLookup } from "../../src/services/osn-bridge";
 import { type ZapChatClient, ZapChatRejected } from "../../src/services/zap-bridge";
-import { appRequest, beforeStatement } from "../test-helpers";
+import { afterBatch, appRequest } from "../test-helpers";
 import { fakeBillingBinding, vendorProAnswer } from "../test-helpers/billing-binding";
 import { fakeZapChats } from "../test-helpers/fake-zap";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -615,6 +615,53 @@ describe("an enquiry whose listing is deleted while its first send fails", () =>
   });
 });
 
+describe("an enquiry sent to a listing nobody owned, once its new owner deletes it", () => {
+  const closedAfter = async (built: Built) => {
+    expect((await built.write()).status).toBe(201);
+    expect(built.emails).toHaveLength(1);
+    built.db
+      .update(directoryVendors)
+      .set({ ownerOrgId: ORG })
+      .where(eq(directoryVendors.id, LISTING))
+      .run();
+    expect((await built.remove()).status).toBe(200);
+    const [enquiry] = await built.inbox();
+    expect(enquiry).toMatchObject({ status: "closed" });
+    return enquiry!.closedAfter;
+  };
+
+  it.each<[string, Seams, string]>([
+    ["the mail service took its email", {}, "email"],
+    ["nobody could answer for its email", { emailFails: "api_unreachable" }, "email_unsure"],
+    ["the mail service refused its email", { emailFails: "rate_limited" }, "nothing"],
+  ])("reads as it stood when %s", async (_, seams, reads) => {
+    const built = setup({}, { ownerOrgId: null });
+    Object.assign(built.seams, seams);
+    expect(await closedAfter(built)).toBe(reads);
+  });
+
+  it("reads as unsure when the Worker stops before the mail service answers", async () => {
+    const built = setup({}, { ownerOrgId: null });
+    const isOut = Promise.withResolvers<void>();
+    built.seams.onEmail = () => {
+      isOut.resolve();
+      return new Promise(() => {});
+    };
+    void built.write();
+    await isOut.promise;
+    built.db
+      .update(directoryVendors)
+      .set({ ownerOrgId: ORG })
+      .where(eq(directoryVendors.id, LISTING))
+      .run();
+    expect((await built.remove()).status).toBe(200);
+    expect((await built.inbox())[0]).toMatchObject({
+      status: "closed",
+      closedAfter: "email_unsure",
+    });
+  });
+});
+
 const OPENS_A_CHAT: [string, (built: Built) => Promise<Record<string, unknown> | null>][] = [
   [
     "the couple's send",
@@ -670,7 +717,6 @@ describe("a chat Zap opened while the listing was deleted", () => {
 });
 
 const PACKAGE = { name: "Stale", description: null, price: null };
-const READS_THE_CAUSE = /^select "id", "review_org_id" from "directory_vendors"/;
 
 describe("a save of a listing's form", () => {
   it("that names a deleted listing makes no new one", async () => {
@@ -736,7 +782,7 @@ describe("a save of a listing's form", () => {
 
   it("that believed there was none is told there was one, when that one goes before the answer", async () => {
     const built = setup();
-    beforeStatement(built.db, READS_THE_CAUSE, () => {
+    afterBatch(built.db, () => {
       built.db.delete(directoryVendors).where(eq(directoryVendors.id, LISTING)).run();
     });
     expect(await built.save({ listingId: null })).toEqual({
@@ -748,7 +794,7 @@ describe("a save of a listing's form", () => {
 
   it("that names a listing is refused for its claim, when that claim is approved before the answer", async () => {
     const built = setup({}, { reviewOrgId: ORG });
-    beforeStatement(built.db, READS_THE_CAUSE, () => {
+    afterBatch(built.db, () => {
       built.db
         .update(directoryVendors)
         .set({ ownerOrgId: ORG, reviewOrgId: null })
@@ -761,6 +807,33 @@ describe("a save of a listing's form", () => {
     });
     expect(everything(built.db).listings[0]).toMatchObject({ ownerOrgId: ORG, name: LISTING });
   });
+
+  it.each([
+    ["names the listing", { listingId: LISTING }],
+    ["believes there is none", { listingId: null }],
+    ["does not say", {}],
+  ])(
+    "that %s is refused for the claim that waited, when that claim is turned down before the answer",
+    async (_, says) => {
+      const built = setup({}, { reviewOrgId: ORG });
+      afterBatch(built.db, () => {
+        built.db
+          .update(directoryVendors)
+          .set({ reviewOrgId: null })
+          .where(eq(directoryVendors.id, LISTING))
+          .run();
+      });
+      expect(await built.save(says)).toEqual({
+        status: 409,
+        body: { error: "listing_awaiting_confirmation" },
+      });
+      expect(everything(built.db).listings[0]).toMatchObject({
+        name: LISTING,
+        ownerOrgId: null,
+        reviewOrgId: null,
+      });
+    },
+  );
 
   it.each([
     ["names the listing", { listingId: LISTING }],

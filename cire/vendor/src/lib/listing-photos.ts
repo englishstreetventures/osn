@@ -1,11 +1,14 @@
+import { hasHiddenCharacter } from "@cire/dietary";
 import { type Accessor, createSignal } from "solid-js";
 
 import {
+  AnswerLostError,
   type AuthFetch,
   claimIsWaiting,
   deleteListing,
   fetchListing,
   type ListingPhoto,
+  mayBeStored,
   needsAdmin,
   photoApi,
   refusedAs,
@@ -25,6 +28,9 @@ export const PHOTOS_FULL = "You can have 12 photos. Remove one to add another.";
 const MONTH_SPENT =
   "We can't take more photos this month. Everything else on your listing still saves.";
 const CHANGED = "Someone else at your organisation changed the photos.";
+const CHANGED_BY_ANYONE = "The photos had changed.";
+const NOT_STORABLE =
+  "That description has characters we can't store, so it has been put back. Please type it again.";
 const TOO_FAST = "Too many requests. Wait a minute, then try again.";
 const NOT_AN_ADMIN = "Only an admin of this organisation can change the photos.";
 const CLAIM_WAITS = "You can't change the photos until we confirm your claim on this listing.";
@@ -57,14 +63,17 @@ export interface ListingPhotos {
   readonly news: Accessor<string | null>;
   /** The photo being removed, or `null`. */
   readonly removing: Accessor<string | null>;
-  /** False when a file was not added. */
-  readonly add: (files: readonly File[]) => Promise<boolean>;
+  /** How many of the files were added. */
+  readonly add: (files: readonly File[]) => Promise<number>;
   /** Put a photo in another place. False when that could not be saved, and it was put back. */
   readonly move: (from: number, to: number) => Promise<boolean>;
   /** A photo's description as its field shows it: what is typed, or else what is saved. */
   readonly words: (photo: ListingPhoto) => string;
   readonly type: (id: string, text: string) => void;
-  /** Save what was typed for a photo. False when it could not be, and what is saved shows again. */
+  /**
+   * Save what was typed for a photo. False when it could not be, and what is
+   * saved shows again; or when nobody can tell, and what was typed stays.
+   */
   readonly describe: (photo: ListingPhoto) => Promise<boolean>;
   readonly remove: (id: string) => Promise<boolean>;
   /** Where the photos stand as a request that answers with them goes out, for {@link ListingPhotos.take}. */
@@ -109,13 +118,17 @@ interface ListingPhotosOptions {
 
 const quoted = (name: string) => `“${name}”`;
 
-function notAdded(files: readonly File[]): string {
+function namesOf(files: readonly File[]): string {
   const names = files.slice(0, 3).map(({ name }) => quoted(name));
   const more = files.length - names.length;
   const all = more > 0 ? [...names, `${more} more`] : names;
-  const listed = all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)}` : all[0];
-  return `${listed} ${files.length === 1 ? "wasn't" : "weren't"} added.`;
+  return all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)}` : all[0]!;
 }
+
+const notAdded = (files: readonly File[]) =>
+  `${namesOf(files)} ${files.length === 1 ? "wasn't" : "weren't"} added.`;
+
+const cannotTell = (what: string) => `We can't tell whether ${what}. Reload the page to see.`;
 
 const stopWords = (err: unknown): string | null => {
   if (refusedAs(err, "photo_limit")) return PHOTOS_FULL;
@@ -149,11 +162,28 @@ const inOrder = (photos: readonly ListingPhoto[], ids: readonly string[] | null)
   );
 };
 
+const idsOf = (photos: readonly ListingPhoto[]) => photos.map(({ id }) => id);
+const sameIds = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((id, at) => id === b[at]);
+
+interface Change {
+  what: string;
+  send: () => Promise<readonly ListingPhoto[]>;
+  landed: () => boolean | null;
+  failed: () => string | null;
+  unsure: () => string | null;
+}
+
 /**
  * One listing's photos. Every write waits for the one before it, and each
  * answers with all of the photos, so the last answer is what the API holds.
  * An order shows at once; the newest one waiting is the only one sent, and one
  * that fails gives way to the order the API holds.
+ *
+ * A write whose answer is lost may have been stored, so the photos are read
+ * before anything is said of it, and what they show decides. When they cannot
+ * be read, the words say that nobody can tell, and until they are, a change
+ * found in them is put down to nobody.
  *
  * An upload names the organisation, not the listing, so one on its way as this
  * listing ended may land on the next: the photos that take this one's place
@@ -182,10 +212,15 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
   let strayed = false;
   let deletion: Promise<boolean> | null = null;
   let goneMeanwhile = false;
+  let deleteUnsure = false;
+  let isUnsure = false;
+  let unsureUploads = 0;
 
   const photos = () => inOrder(saved(), wanted());
   const hold = (next: readonly ListingPhoto[]) => {
     known = next;
+    isUnsure = false;
+    unsureUploads = 0;
     changes++;
     setSaved(next);
   };
@@ -206,9 +241,17 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
     else unsaid = how !== "deleted";
   };
   const foundGone = () => {
-    if (deletion === null) end("gone");
+    if (deletion === null) end(deleteUnsure ? "deleted" : "gone");
     else goneMeanwhile = true;
   };
+
+  async function isGone() {
+    try {
+      return (await fetchListing(authFetch, orgId)).listing?.id !== listingId;
+    } catch {
+      return goneMeanwhile ? true : null;
+    }
+  }
 
   async function deleteHere() {
     let how: ListingEnd | null = null;
@@ -218,10 +261,19 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
       return true;
     } catch (err) {
       if (refusedAs(err, "listing_not_found")) {
-        how = "deletedFirst";
-        return false;
+        how = deleteUnsure ? "deleted" : "deletedFirst";
+        return deleteUnsure;
       }
-      if (goneMeanwhile) how = "gone";
+      if (mayBeStored(err)) {
+        const gone = await isGone();
+        deleteUnsure = gone === null;
+        if (gone === null) throw new AnswerLostError();
+        if (gone) {
+          how = "deleted";
+          return true;
+        }
+      }
+      if (goneMeanwhile) how = deleteUnsure ? "deleted" : "gone";
       throw err;
     } finally {
       deletion = null;
@@ -265,30 +317,55 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
     return true;
   }
 
+  const changedWords = () => (isUnsure ? CHANGED_BY_ANYONE : CHANGED);
   async function readAgain() {
+    const changed = changedWords();
     try {
       if (!(await read())) return;
       failed("read", null);
-      setNews(`${CHANGED} Here they are now.`);
+      setNews(`${changed} Here they are now.`);
     } catch {
-      failed("read", [`${CHANGED} Reload the page to see them.`]);
+      failed("read", [`${changed} Reload the page to see them.`]);
     }
   }
 
   const stray = options.before?.stray() ?? null;
   if (stray !== null) void inTurn(() => stray.then(read)).catch(() => {});
 
-  async function change(
-    what: string,
-    write: () => Promise<readonly ListingPhoto[]>,
-    wordsFor: () => string | null,
-  ): Promise<boolean> {
+  async function settle({ what, landed, failed: whyNot, unsure }: Change): Promise<boolean> {
+    const changed = changedWords();
+    const tell = (words: string | null) => {
+      if (words !== null) failed(what, [words]);
+    };
     try {
-      hold(await write());
+      if (!(await read())) return false;
+    } catch {
+      isUnsure = true;
+      tell(unsure());
+      return false;
+    }
+    const isThere = landed();
+    if (isThere === true) {
+      failed(what, null);
+      return true;
+    }
+    if (isThere === false) tell(whyNot());
+    else {
+      want(null);
+      setNews(`${changed} Here they are now.`);
+    }
+    return false;
+  }
+
+  async function change(one: Change): Promise<boolean> {
+    const { what } = one;
+    try {
+      hold(await one.send());
       failed(what, null);
       return true;
     } catch (err) {
-      const words = wordsFor();
+      if (mayBeStored(err)) return settle(one);
+      const words = one.failed();
       const why = stopWords(err);
       if (refusedAs(err, "listing_not_found")) foundGone();
       else if (refusedAs(err, "photos_changed") || refusedAs(err, "photo_not_found")) {
@@ -302,17 +379,40 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
 
   let refused: string[] = [];
   let stops = new Map<string, readonly File[]>();
+  let doubtful: readonly File[] = [];
   const tellRefused = () =>
-    setRefusals([...refused, ...[...stops].flatMap(([words, files]) => [words, notAdded(files)])]);
+    setRefusals([
+      ...refused,
+      ...[...stops].flatMap(([words, files]) => [words, notAdded(files)]),
+      ...(doubtful.length === 0
+        ? []
+        : [cannotTell(`${namesOf(doubtful)} ${doubtful.length === 1 ? "was" : "were"} added`)]),
+    ]);
   const stop = (words: string, files: readonly File[]) =>
     stops.set(words, [...(stops.get(words) ?? []), ...files]);
 
+  async function hasArrived(): Promise<boolean | null | undefined> {
+    const before = new Set(idsOf(known));
+    const others = unsureUploads;
+    try {
+      if (!(await read())) return undefined;
+    } catch {
+      isUnsure = true;
+      unsureUploads = others + 1;
+      return null;
+    }
+    const arrived = known.filter(({ id }) => !before.has(id)).length;
+    if (arrived === 0) return false;
+    return arrived > others ? true : null;
+  }
+
   async function add(files: readonly File[]) {
-    if (files.length === 0) return true;
+    if (files.length === 0) return 0;
     startChange();
     if (pending.length === 0) {
       refused = [];
       stops = new Map();
+      doubtful = [];
     }
     const sendable = files.filter((file) => {
       const words = unsendable(file);
@@ -340,7 +440,13 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
               return false;
             }
             const words = stopWords(err);
-            if (words === null) refused.push(fileWords(err, file.name));
+            if (mayBeStored(err)) {
+              const isThere = await hasArrived();
+              if (isThere === undefined) return false;
+              if (isThere === true) landed++;
+              else if (isThere === false) refused.push(fileWords(err, file.name));
+              else doubtful = [...doubtful, file];
+            } else if (words === null) refused.push(fileWords(err, file.name));
             else {
               done = claimIsWaiting(err) ? pending : pending.filter((one) => sending.includes(one));
               stop(words, done);
@@ -355,14 +461,14 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
         }),
       ),
     );
-    return landed === files.length;
+    return landed;
   }
 
   let orderWaits = false;
   let sent: Promise<boolean> = Promise.resolve(true);
   function move(from: number, to: number) {
     startChange();
-    const ids = inOrder(known, order).map(({ id }) => id);
+    const ids = idsOf(inOrder(known, order));
     ids.splice(to, 0, ...ids.splice(from, 1));
     want(ids);
     if (orderWaits) return sent;
@@ -371,12 +477,23 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
       orderWaits = false;
       const sending = order;
       if (sending === null) return false;
-      const now = inOrder(known, sending).map(({ id }) => id);
-      const ok = await change(
-        "order",
-        () => photoApi.order(authFetch, orgId, now),
-        () => (order === sending ? "Couldn't save the new order. It has been put back." : null),
-      );
+      const now = idsOf(inOrder(known, sending));
+      const unlessNewer = (words: string) => {
+        if (order !== sending) return null;
+        want(null);
+        return words;
+      };
+      const ok = await change({
+        what: "order",
+        send: () => photoApi.order(authFetch, orgId, now),
+        landed: () => {
+          const there = idsOf(known);
+          if (sameIds(there, now)) return true;
+          return sameIds(there.toSorted(), now.toSorted()) ? false : null;
+        },
+        failed: () => unlessNewer("Couldn't save the new order. It has been put back."),
+        unsure: () => unlessNewer(cannotTell("the new order was saved")),
+      });
       if (order === sending) want(null);
       return ok;
     });
@@ -402,21 +519,35 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
       return true;
     }
     startChange();
+    if (hasHiddenCharacter(words)) {
+      failed(`unstorable:${id}`, [NOT_STORABLE]);
+      letGo();
+      return false;
+    }
+    let keepsTyped = false;
     const done = inTurn(() =>
-      change(
-        `describe:${id}`,
-        () => photoApi.describe(authFetch, orgId, id, words),
-        () => {
+      change({
+        what: `describe:${id}`,
+        send: () => photoApi.describe(authFetch, orgId, id, words),
+        landed: () => {
+          const now = known.find((photo) => photo.id === id);
+          return now === undefined ? null : now.altText === words;
+        },
+        failed: () => {
           letGo();
           return "Couldn't save that description. It has been put back.";
         },
-      ),
+        unsure: () => {
+          keepsTyped = true;
+          return cannotTell("that description was saved");
+        },
+      }),
     );
     const sending = { text: words, done };
     describing.set(id, sending);
     const ok = await done;
     if (describing.get(id) === sending) describing.delete(id);
-    letGo();
+    if (!keepsTyped) letGo();
     return ok;
   }
 
@@ -425,11 +556,13 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
     setRemoving(id);
     const place = photos().findIndex((photo) => photo.id === id) + 1;
     const ok = await inTurn(() =>
-      change(
-        `remove:${id}`,
-        () => photoApi.remove(authFetch, orgId, id),
-        () => `Couldn't remove photo ${place}. It is still on your listing.`,
-      ),
+      change({
+        what: `remove:${id}`,
+        send: () => photoApi.remove(authFetch, orgId, id),
+        landed: () => !idsOf(known).includes(id),
+        failed: () => `Couldn't remove photo ${place}. It is still on your listing.`,
+        unsure: () => cannotTell(`photo ${place} was removed`),
+      }),
     );
     setRemoving(null);
     if (ok && stops.delete(PHOTOS_FULL)) tellRefused();

@@ -731,6 +731,23 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     expect(mail.sent).toHaveLength(1);
   });
 
+  it("counts a waiting enquiry's own emails from its first, whatever was sent before its listing had an owner", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    const [id] = buffer(db, "dv_free", 1);
+    db.update(vendorEnquiries).set({ emailAttempts: 1 }).where(eq(vendorEnquiries.id, id!)).run();
+    const { gate } = gated("no");
+    const mail = delivery("address", true);
+    await captureLogs(() => sweepWith(db, fakeZap().client, { gate, emailOnly: mail.emailOnly }));
+    expect(mail.refused).toHaveLength(1);
+    expect(enquiry(db, id!)).toMatchObject({
+      routing: "email",
+      emailAttempts: 1,
+      emailFailedAt: null,
+    });
+    expect(enquiry(db, id!).emailDueAt).not.toBeNull();
+  });
+
   it("hands a subscriber's buffered enquiry to its vendor", async () => {
     const db = db0();
     listing(db, "dv_paid", VENDOR, null);

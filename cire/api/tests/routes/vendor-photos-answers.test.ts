@@ -9,13 +9,13 @@ import type { AppOptions } from "../../src/app";
 import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { setExecutionCtx } from "../../src/lib/execution-ctx";
-import { vendorPhotoLimiters } from "../../src/lib/vendor-limiters";
+import { vendorPhotoLimiter } from "../../src/lib/vendor-limiters";
 import { createAssetsStub } from "../../src/services/invite-assets";
 import type {
   ImagesBindingLike,
   ImageTransformHandle,
 } from "../../src/services/invite-image-transform";
-import { appRequest } from "../test-helpers";
+import { appRequest, beforeStatement } from "../test-helpers";
 import { captureLogs, captureScrubbed } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -109,6 +109,17 @@ async function ask({ app }: Setup, method: string, path: string, body?: BodyInit
     "content-type": "application/json",
   };
   return appRequest(app, path, { method, headers, ...(body === undefined ? null : { body }) });
+}
+
+async function onAWorker(method: string, path: string, body?: BodyInit) {
+  const request = new Request(`http://localhost${path}`, {
+    method,
+    headers: { authorization: `Bearer ${await auth.sign(ADMIN)}`, origin: ORIGIN },
+    ...(body === undefined ? null : { body }),
+  });
+  const held: Promise<unknown>[] = [];
+  setExecutionCtx(request, { waitUntil: (work) => void held.push(work) });
+  return { request, held };
 }
 
 const answerOf = async (asked: Promise<Response>) => {
@@ -243,6 +254,32 @@ describe("what a write to a listing's photos answers and counts", () => {
     }
   });
 
+  it.each([
+    ["a line break", "A long\ntable"],
+    ["a tab", "A long\ttable"],
+    ["a zero-width space", "A long\u200Btable"],
+    ["a right-to-left override", "A long \u202Eelbat"],
+    ["a letter that draws as blank", "\u3164"],
+  ])("refuses a description that holds %s, and keeps the one it had", async (_what, words) => {
+    const built = setup();
+    addListing(built.db, LISTING);
+    const photo = addPhoto(built);
+    const asked = () => ask(built, "PATCH", `${PHOTOS}/${photo}`, describing(words));
+    expect(await answerOf(asked())).toEqual({ status: 400, error: "Missing or invalid fields" });
+    const [kept] = built.db.select().from(directoryVendorPhotos).all();
+    expect(kept!.altText).toBe("");
+  });
+
+  it("takes a description with an emoji built from joiners, and letters of any script", async () => {
+    const built = setup();
+    addListing(built.db, LISTING);
+    const photo = addPhoto(built);
+    const words = "Family 👨\u200D👩\u200D👧, می\u200Cخواهم, crème brûlée";
+    expect((await ask(built, "PATCH", `${PHOTOS}/${photo}`, describing(words))).status).toBe(200);
+    const [kept] = built.db.select().from(directoryVendorPhotos).all();
+    expect(kept!.altText).toBe(words);
+  });
+
   it("answers 404 to an organisation with no listing, and makes it no picture", async () => {
     const images = imagesStub();
     const built = setup({ images });
@@ -325,10 +362,7 @@ describe("what a write to a listing's photos answers and counts", () => {
     const built = setup();
     addListing(built.db, LISTING);
     const photo = addPhoto(built);
-    const request = new Request(`http://localhost${PHOTOS}/${photo}`, {
-      method: "DELETE",
-      headers: { authorization: `Bearer ${await auth.sign(ADMIN)}`, origin: ORIGIN },
-    });
+    const { request, held } = await onAWorker("DELETE", `${PHOTOS}/${photo}`);
     const { promise: r2Answers, resolve: answerR2 } = Promise.withResolvers<void>();
     const remove = built.assets.delete.bind(built.assets);
     Object.assign(built.assets, {
@@ -337,30 +371,152 @@ describe("what a write to a listing's photos answers and counts", () => {
         await remove(keys as string);
       },
     });
-    const handedOver: Promise<unknown>[] = [];
-    setExecutionCtx(request, { waitUntil: (work) => void handedOver.push(work) });
     expect((await built.app.handle(request)).status).toBe(200);
     expect(built.assets._store.size).toBe(2);
-    expect(handedOver).toHaveLength(1);
+    expect(held).toHaveLength(1);
     answerR2();
-    await Promise.all(handedOver);
+    await Promise.all(held);
     expect(built.assets._store.size).toBe(0);
   });
+
+  it("finishes a removal whose caller hangs up, on a Worker, its objects included", async () => {
+    const built = setup();
+    addListing(built.db, LISTING);
+    const photo = addPhoto(built);
+    const { request, held } = await onAWorker("DELETE", `${PHOTOS}/${photo}`);
+    const { promise: heldAtWrite, resolve: writes } = Promise.withResolvers<number>();
+    beforeStatement(built.db, /^delete from "directory_vendor_photos"/i, () => writes(held.length));
+    const answering = built.app.handle(request);
+    expect(await heldAtWrite).toBe(1);
+    await held[0];
+    expect(built.db.select().from(directoryVendorPhotos).all()).toEqual([]);
+    expect(built.assets._store.size).toBe(0);
+    await answering;
+  });
+
+  it.each([
+    { photos: 1, change: "stands", meanwhile: () => {} },
+    {
+      photos: 0,
+      change: "is deleted",
+      meanwhile: (db: TestDb) => void db.delete(directoryVendors).run(),
+    },
+  ])(
+    "finishes an upload whose caller hangs up, on a Worker, while the listing $change",
+    async ({ photos, meanwhile }) => {
+      const built = setup();
+      addListing(built.db, LISTING);
+      const { request, held } = await onAWorker("POST", PHOTOS, PNG);
+      const { promise: heldAtFirstObject, resolve: stores } = Promise.withResolvers<number>();
+      const put = built.assets.put.bind(built.assets);
+      Object.assign(built.assets, {
+        put: (...args: Parameters<typeof put>) => {
+          stores(held.length);
+          meanwhile(built.db);
+          return put(...args);
+        },
+      });
+      const answering = built.app.handle(request);
+      expect(await heldAtFirstObject).toBe(1);
+      await held[0];
+      expect(built.db.select().from(directoryVendorPhotos).all()).toHaveLength(photos);
+      expect(built.assets._store.size).toBe(2 * photos);
+      await answering;
+    },
+  );
+
+  it("stores a photo's two pictures at the same time", async () => {
+    const built = setup();
+    addListing(built.db, LISTING);
+    const put = built.assets.put.bind(built.assets);
+    const { promise: bothStoring, resolve: both } = Promise.withResolvers<void>();
+    let storing = 0;
+    Object.assign(built.assets, {
+      put: async (...args: Parameters<typeof put>) => {
+        storing += 1;
+        if (storing === 2) both();
+        await bothStoring;
+        return put(...args);
+      },
+    });
+    expect((await ask(built, "POST", PHOTOS, PNG)).status).toBe(201);
+    expect(built.assets._store.size).toBe(2);
+  });
+
+  it.each([1, 2])(
+    "keeps neither picture when number %i cannot be stored, though the other lands after it failed",
+    async (refused) => {
+      const built = setup();
+      addListing(built.db, LISTING);
+      const put = built.assets.put.bind(built.assets);
+      const { promise: failed, resolve: fails } = Promise.withResolvers<void>();
+      const { promise: landing, resolve: land } = Promise.withResolvers<void>();
+      let puts = 0;
+      Object.assign(built.assets, {
+        put: async (...args: Parameters<typeof put>) => {
+          puts += 1;
+          if (puts === refused) {
+            fails();
+            throw new Error("R2 is down");
+          }
+          await landing;
+          return put(...args);
+        },
+      });
+      const answering = answerOf(ask(built, "POST", PHOTOS, PNG));
+      await failed;
+      await new Promise((next) => setImmediate(next));
+      land();
+      expect(await answering).toEqual({ status: 503, error: "photo_unavailable" });
+      expect(puts).toBe(2);
+      expect(built.assets._store.size).toBe(0);
+      expect(built.db.select().from(directoryVendorPhotos).all()).toEqual([]);
+    },
+  );
+
+  it("looks up the listing while the file is still arriving", async () => {
+    const built = setup();
+    addListing(built.db, LISTING);
+    const { promise: lookedUp, resolve: looksUp } = Promise.withResolvers<void>();
+    beforeStatement(built.db, /org_spent/, () => looksUp());
+    const { promise: arrives, resolve: finish } = Promise.withResolvers<void>();
+    const slow = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        await arrives;
+        controller.enqueue(PNG);
+        controller.close();
+      },
+    });
+    const { request } = await onAWorker("POST", PHOTOS, slow);
+    const answering = built.app.handle(request);
+    await lookedUp;
+    finish();
+    expect((await answering).status).toBe(201);
+  });
+
+  it.each([
+    ["is empty", new Uint8Array(0), 400, "Missing or invalid fields"],
+    ["is over 5 MB", new Uint8Array(5 * 1024 * 1024 + 1), 413, "image_too_large"],
+    ["is no picture", text("no picture"), 415, "unsupported_image_type"],
+  ])(
+    "answers for a file that %s before it answers for the listing",
+    async (_what, file, status, error) => {
+      const built = setup();
+      expect(await answerOf(ask(built, "POST", PHOTOS, file))).toEqual({ status, error });
+      built.db.$client.exec("DROP TABLE directory_vendor_photos");
+      expect(await answerOf(ask(built, "POST", PHOTOS, file))).toEqual({ status, error });
+    },
+  );
 
   it("logs an object that will not go through the redacting logger, on a Worker", async () => {
     const built = setup();
     addListing(built.db, LISTING);
     const photo = addPhoto(built);
     Object.assign(built.assets, { delete: () => Promise.reject(new Error("R2 is away")) });
-    const request = new Request(`http://localhost${PHOTOS}/${photo}`, {
-      method: "DELETE",
-      headers: { authorization: `Bearer ${await auth.sign(ADMIN)}`, origin: ORIGIN },
-    });
-    const handedOver: Promise<unknown>[] = [];
-    setExecutionCtx(request, { waitUntil: (work) => void handedOver.push(work) });
+    const { request, held } = await onAWorker("DELETE", `${PHOTOS}/${photo}`);
     const { logs, scrubbed } = await captureScrubbed("reason", async () => {
       expect((await built.app.handle(request)).status).toBe(200);
-      await Promise.all(handedOver);
+      await Promise.all(held);
     });
     expect(logs).toContain("r2 cleanup chunk failed");
     expect(logs).not.toContain("R2 is away");
@@ -379,11 +535,11 @@ describe("what a write to a listing's photos answers and counts", () => {
   });
 
   it("gives a local Worker no limiter of its own when the binding is missing", () => {
-    expect(vendorPhotoLimiters({}, false)).toEqual({});
+    expect(vendorPhotoLimiter({}, false)).toEqual({});
   });
 
   it("names the missing binding in the log of a deployed Worker that refuses for want of it", async () => {
-    const limiter = vendorPhotoLimiters({}, true).vendorPhotoLimiter!;
+    const limiter = vendorPhotoLimiter({}, true).vendorPhotoLimiter!;
     const logs = await captureLogs(() =>
       expect(limiter.check(ADMIN)).rejects.toThrow("VENDOR_PHOTO_RATE_LIMITER"),
     );

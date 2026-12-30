@@ -1,3 +1,4 @@
+import { hasHiddenCharacter } from "@cire/dietary";
 import { CURRENCY_CODES, currencyOf, type PriceKind, priceWords } from "@cire/places";
 import Button from "@cire/ui/button";
 import ReorderControls, { reorderRowClass } from "@cire/ui/reorder-controls";
@@ -18,6 +19,8 @@ import { Textarea } from "@shared/ui/ui/textarea";
 import { type Accessor, createSignal, flush, For, Show, untrack } from "solid-js";
 
 import { amountText, exampleAmount, readAmount } from "../lib/package-amount";
+import { samePackages } from "../lib/same-packages";
+import { shortName } from "../lib/short-name";
 import { haptic } from "../lib/touch-feedback";
 import type { ListingPackage } from "../lib/vendor-store";
 import Required from "./Required";
@@ -29,6 +32,13 @@ const KINDS = [
   { value: "per_person", label: "Per person" },
   { value: "fixed", label: "Fixed price" },
 ] as const satisfies readonly { value: PriceKind; label: string }[];
+
+const nameProblem = (name: string): string | null => {
+  if (name === "") return "Give this package a name.";
+  return hasHiddenCharacter(name)
+    ? "This has characters we can't store. Please type it again."
+    : null;
+};
 
 function regionsCurrency(): string {
   try {
@@ -76,18 +86,6 @@ function draftOf(from: ListingPackage | null, currency: string): Draft {
 const currencyIn = (packages: readonly ListingPackage[] | undefined) =>
   packages?.find(({ price }) => price !== null)?.price?.currency;
 
-const same = (a: readonly ListingPackage[], b: readonly ListingPackage[]) => {
-  const words = (all: readonly ListingPackage[]) =>
-    JSON.stringify(
-      all.map(({ name, description, price }) => [
-        name,
-        description,
-        price && [price.amountMinor, price.currency, price.kind],
-      ]),
-    );
-  return words(a) === words(b);
-};
-
 /** A listing's packages as the form holds them, typed and not yet saved. */
 export interface PackageDrafts {
   readonly rows: Accessor<readonly Draft[]>;
@@ -99,15 +97,24 @@ export interface PackageDrafts {
   readonly remove: (id: string) => void;
   readonly move: (from: number, to: number) => void;
   /**
-   * What a save sends: `null` when a name is missing or an amount cannot be
-   * read, and `undefined`, which leaves the saved ones alone, while no answer
-   * of the API's has carried packages and none has been written here.
+   * The packages as the form holds them: `null` when a name is missing or
+   * cannot be stored or an amount cannot be read, and `undefined` while no
+   * answer of the API's has carried packages and none has been written here.
    */
   readonly read: () => ListingPackage[] | null | undefined;
-  /** Take the packages a save answered with, unless the form has moved on from what was sent. */
+  /**
+   * Whether these differ from the ones the form was made from: those it opened
+   * with, or a save's answer since. A save leaves out packages that do not, so
+   * a colleague's change to them stands.
+   */
+  readonly changed: (packages: readonly ListingPackage[]) => boolean;
+  /**
+   * Take the packages a save answered with, unless the form has moved on from
+   * what it held as the save went.
+   */
   readonly take: (
     answer: readonly ListingPackage[] | undefined,
-    sent: readonly ListingPackage[] | undefined,
+    held: readonly ListingPackage[] | undefined,
   ) => void;
 }
 
@@ -117,22 +124,22 @@ export interface PackageDrafts {
  * again.
  */
 export function createPackageDrafts(from: readonly ListingPackage[] | undefined): PackageDrafts {
-  let known = from !== undefined;
-  const saved = currencyIn(from) ?? regionsCurrency();
+  let base = from;
+  const first = currencyIn(from) ?? regionsCurrency();
   const [rows, setRows] = createSignal<readonly Draft[]>(
-    (from ?? []).map((one) => draftOf(one, saved)),
+    (from ?? []).map((one) => draftOf(one, first)),
   );
-  const [currency, setCurrency] = createSignal(saved);
+  const [currency, setCurrency] = createSignal(first);
   const [checked, setChecked] = createSignal<ReadonlySet<string>>(new Set());
 
   const read = (): ListingPackage[] | null | undefined => {
     const all = rows();
-    if (!known && all.length === 0) return undefined;
+    if (base === undefined && all.length === 0) return undefined;
     const packages: ListingPackage[] = [];
     for (const row of all) {
       const name = row.name().trim();
       const kind = row.kind();
-      if (name === "") return null;
+      if (nameProblem(name) !== null) return null;
       let price: ListingPackage["price"] = null;
       if (kind !== "") {
         const amount = readAmount(row.amount(), currency());
@@ -144,10 +151,14 @@ export function createPackageDrafts(from: readonly ListingPackage[] | undefined)
     return packages;
   };
 
+  const changed = (packages: readonly ListingPackage[]) =>
+    base === undefined || !samePackages(packages, base);
+
   return {
     rows,
     currency,
     setCurrency,
+    changed,
     checked: (id) => checked().has(id),
     add: () => {
       const row = draftOf(null, currency());
@@ -166,11 +177,13 @@ export function createPackageDrafts(from: readonly ListingPackage[] | undefined)
       setChecked(new Set(packages === null ? rows().map(({ id }) => id) : []));
       return packages;
     },
-    take: (answer, sent) => {
+    take: (answer, held) => {
       if (answer === undefined) return;
-      known = true;
+      const sent = changed(held ?? []);
       const now = read();
-      if (now === null || !same(now ?? [], sent ?? []) || same(answer, sent ?? [])) return;
+      const movedOn = now === null || !samePackages(now ?? [], held ?? []);
+      if (sent || !movedOn) base = answer;
+      if (movedOn || samePackages(answer, held ?? [])) return;
       const theirs = currencyIn(answer) ?? currency();
       setRows(answer.map((one) => draftOf(one, theirs)));
       setCurrency(theirs);
@@ -178,18 +191,28 @@ export function createPackageDrafts(from: readonly ListingPackage[] | undefined)
   };
 }
 
-const names = new Intl.DisplayNames(["en"], { type: "currency" });
-const printable = new Set(Intl.supportedValuesOf("currency"));
-const LISTED = CURRENCY_CODES.filter((code) => printable.has(code))
-  .map((code) => ({ code, name: names.of(code) ?? code }))
-  .toSorted((a, b) => a.name.localeCompare(b.name, "en"));
+interface NamedCurrency {
+  code: string;
+  name: string;
+}
+
+function nameCurrencies(): NamedCurrency[] {
+  const names = new Intl.DisplayNames(["en"], { type: "currency" });
+  const printable = new Set(Intl.supportedValuesOf("currency"));
+  return CURRENCY_CODES.filter((code) => printable.has(code))
+    .map((code) => ({ code, name: names.of(code) ?? code }))
+    .toSorted((a, b) => a.name.localeCompare(b.name, "en"));
+}
+
+let named: NamedCurrency[] | undefined;
+const currencies = () => (named ??= nameCurrencies());
 
 function CurrencyField(props: { drafts: PackageDrafts }) {
   const chosen = () => props.drafts.currency();
   const listed = () =>
-    LISTED.some(({ code }) => code === chosen())
-      ? LISTED
-      : [{ code: chosen(), name: chosen() }, ...LISTED];
+    currencies().some(({ code }) => code === chosen())
+      ? currencies()
+      : [{ code: chosen(), name: chosen() }, ...currencies()];
   return (
     <Field label="Prices in" class="mt-1.5 @2xl/frame:max-w-1/2">
       {(field) => (
@@ -221,18 +244,21 @@ export default function ListingPackages(props: { drafts: PackageDrafts }) {
   const count = () => drafts.rows().length;
   const ids = () => drafts.rows().map(({ id }) => id);
   const placeOf = (id: string | number) => ids().indexOf(String(id));
-  const nameOf = (id: string | number) => {
-    const typed = drafts.rows()[placeOf(id)]?.name().trim() ?? "";
-    if (typed === "") return `package ${placeOf(id) + 1}`;
-    return typed.length > 40 ? `${typed.slice(0, 39).trimEnd()}…` : typed;
-  };
+  const nameOr = (id: string | number, without: string) =>
+    shortName(drafts.rows()[placeOf(id)]?.name() ?? "", without);
+  const nameOf = (id: string | number) => nameOr(id, `package ${placeOf(id) + 1}`);
+  const [removed, setRemoved] = createSignal("");
 
   let section: HTMLDivElement | undefined;
   const reorder = createSortableList({
     ids,
     labelFor: nameOf,
+    movedName: (id, from) => nameOr(id, `Package ${from + 1}`),
     noun: "package",
-    onMove: drafts.move,
+    onMove: (from, to) => {
+      setRemoved("");
+      drafts.move(from, to);
+    },
     onPhase: (phase) => haptic(phase),
   });
 
@@ -242,14 +268,18 @@ export default function ListingPackages(props: { drafts: PackageDrafts }) {
   };
 
   const add = () => {
+    setRemoved("");
     const { id } = drafts.add();
     focusOn(`[data-package="${id}"] input`);
   };
 
   const remove = (id: string) => {
     const at = placeOf(id);
+    const name = nameOr(id, `Package ${at + 1}`);
+    reorder.clearAnnouncement();
     drafts.remove(id);
     flush();
+    setRemoved(`${name} removed. ${count() === 0 ? "None" : count()} left.`);
     const next = ids()[Math.min(at, count() - 1)];
     focusOn(next === undefined ? "[data-add]" : `[data-package="${next}"] button`);
   };
@@ -265,7 +295,7 @@ export default function ListingPackages(props: { drafts: PackageDrafts }) {
       const now = amount();
       return checked() && priced() && "problem" in now ? now.problem : null;
     };
-    const nameWrong = () => checked() && draft.name().trim() === "";
+    const nameWrong = () => (checked() ? nameProblem(draft.name().trim()) : null);
     const hint = () => {
       const kind = draft.kind();
       if (kind === "") return "Couples see no price.";
@@ -307,7 +337,7 @@ export default function ListingPackages(props: { drafts: PackageDrafts }) {
                 <Required />
               </>
             }
-            errors={nameWrong() ? ["Give this package a name."] : []}
+            errors={nameWrong() === null ? [] : [nameWrong()!]}
           >
             {(field) => (
               <Input
@@ -389,9 +419,9 @@ export default function ListingPackages(props: { drafts: PackageDrafts }) {
               </SortableProvider>
             </ol>
             <p {...reorder.hintProps()}>{reorder.hintText}</p>
-            <p {...reorder.liveRegionProps()}>{reorder.announcement()}</p>
           </DragDropProvider>
         </Show>
+        <p {...reorder.liveRegionProps()}>{removed() || reorder.announcement()}</p>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Button
             type="button"

@@ -2,19 +2,29 @@ import { flush } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 
 import { createListingPhotos, type ListingPhotos } from "../../src/lib/listing-photos";
-import type { ListingPhoto } from "../../src/lib/vendor-store";
+import { AnswerLostError, type ListingPhoto } from "../../src/lib/vendor-store";
 
 const MB = 1024 * 1024;
 const CHANGED = "Someone else at your organisation changed the photos.";
 const FULL = "You can have 12 photos. Remove one to add another.";
 const NOT_ORDERED = "Couldn't save the new order. It has been put back.";
+const NOT_STORABLE =
+  "That description has characters we can't store, so it has been put back. Please type it again.";
 const NOT_DESCRIBED = "Couldn't save that description. It has been put back.";
+const NOT_REMOVED = "Couldn't remove photo 2. It is still on your listing.";
+const NOT_ADDED = "We couldn't add “a.jpg” just now. Please try again shortly.";
+const UNSURE_ORDERED = "We can't tell whether the new order was saved. Reload the page to see.";
+const UNSURE_DESCRIBED =
+  "We can't tell whether that description was saved. Reload the page to see.";
+const UNSURE_REMOVED = "We can't tell whether photo 2 was removed. Reload the page to see.";
+const UNSURE_ADDED = "We can't tell whether “a.jpg” was added. Reload the page to see.";
 
 interface Asked {
   route: string;
   headers: Headers;
   body: unknown;
   answer: (status: number, body: unknown) => Promise<void>;
+  drop: () => Promise<void>;
 }
 
 const photo = (id: string, altText = ""): ListingPhoto => ({ id, altText });
@@ -36,7 +46,7 @@ const settle = async () => {
 function setup(photos: readonly ListingPhoto[] = three, news: string | null = null) {
   const asked: Asked[] = [];
   const authFetch = (input: RequestInfo | URL, init: RequestInit = {}) =>
-    new Promise<Response>((resolve) => {
+    new Promise<Response>((resolve, reject) => {
       const path = new URL(String(input), "https://api.test").pathname.split("/listing").at(-1);
       asked.push({
         route: `${init.method ?? "GET"} ${path}`,
@@ -44,6 +54,10 @@ function setup(photos: readonly ListingPhoto[] = three, news: string | null = nu
         body: typeof init.body === "string" ? JSON.parse(init.body) : init.body,
         answer: async (status, body) => {
           resolve(Response.json(body, { status }));
+          await settle();
+        },
+        drop: async () => {
+          reject(new TypeError("Failed to fetch"));
           await settle();
         },
       });
@@ -93,7 +107,7 @@ describe("before anything is changed", () => {
 
   it("does nothing for a pick of no files", async () => {
     const { store, asked } = setup(three, CHANGED);
-    expect(await store.add([])).toBe(true);
+    expect(await store.add([])).toBe(0);
     flush();
     expect(store.news()).toBe(CHANGED);
     expect(asked).toEqual([]);
@@ -111,7 +125,7 @@ describe("a pick", () => {
     const second = await next("POST /photos");
     expect(second.headers.get("content-type")).toBe("application/octet-stream");
     await second.answer(201, { photos: [photo("a"), photo("b")] });
-    expect(await added).toBe(true);
+    expect(await added).toBe(2);
     expect(ids(store)).toEqual(["a", "b"]);
     expect(store.problems()).toEqual([]);
     expect(store.stray()).toBeNull();
@@ -127,7 +141,8 @@ describe("a pick", () => {
     store.tell({ ended: vi.fn(), claimWaits });
     const added = store.add([file("a.jpg")]);
     await (await next("POST /photos")).answer(status, body);
-    expect(await added).toBe(false);
+    await (await next("GET ")).answer(200, reads(three));
+    expect(await added).toBe(0);
     expect(store.problems()).toEqual([
       "We couldn't add “a.jpg” just now. Please try again shortly.",
     ]);
@@ -152,7 +167,7 @@ describe("a pick", () => {
     const later = store.add([file("b")]);
     await (await next("POST /photos")).answer(429, { error: "Too many requests" });
     await (await next("POST /photos")).answer(201, { photos: [...three, photo("d")] });
-    expect(await later).toBe(true);
+    expect(await later).toBe(1);
     expect(store.problems().at(-1)).toBe("“a” wasn't added.");
   });
 
@@ -183,7 +198,7 @@ describe("a pick", () => {
     const added = store.add([file("a")]);
     await (await next("PATCH /photos/p0")).answer(200, { photos: some(12) });
     await (await next("POST /photos")).answer(409, { error: "photo_limit" });
-    expect(await added).toBe(false);
+    expect(await added).toBe(0);
     expect(asked).toEqual([]);
     expect(store.problems()).toEqual([FULL, "“a” wasn't added."]);
   });
@@ -192,7 +207,7 @@ describe("a pick", () => {
     const { store, next } = setup();
     const added = store.add([file("a")]);
     await (await next("POST /photos")).answer(409, { error: "listing_awaiting_confirmation" });
-    expect(await added).toBe(false);
+    expect(await added).toBe(0);
   });
 });
 
@@ -239,14 +254,15 @@ describe("photos a colleague changed", () => {
     await read.answer(500, { error: "Internal error" });
     expect(built.store.news()).toBeNull();
     await (await built.next("PATCH /photos/b")).answer(500, { error: "Internal error" });
+    await (await built.next("GET ")).answer(500, { error: "Internal error" });
     expect(built.store.problems()).toEqual([
       `${CHANGED} Reload the page to see them.`,
-      NOT_DESCRIBED,
+      UNSURE_DESCRIBED,
     ]);
     await (await built.next("DELETE /photos/c")).answer(404, { error: "photo_not_found" });
     await (await built.next("GET ")).answer(200, reads([photo("a"), photo("b")]));
-    expect(built.store.problems()).toEqual([NOT_DESCRIBED]);
-    expect(built.store.news()).toBe(`${CHANGED} Here they are now.`);
+    expect(built.store.problems()).toEqual([UNSURE_DESCRIBED]);
+    expect(built.store.news()).toBe("The photos had changed. Here they are now.");
   });
 
   it("drop an order that was still waiting", async () => {
@@ -271,6 +287,7 @@ describe("an order", () => {
     flush();
     expect(ids(store)).toEqual(["b", "c", "a"]);
     await (await next("PUT /photos")).answer(500, { error: "Internal error" });
+    await (await next("GET ")).answer(200, reads(three));
     expect(await moved).toBe(false);
     expect(ids(store)).toEqual(["a", "b", "c"]);
     expect(store.problems()).toEqual([NOT_ORDERED]);
@@ -284,6 +301,7 @@ describe("an order", () => {
     const second = store.move(0, 1);
     const third = store.move(2, 0);
     await first.answer(500, { error: "Internal error" });
+    await (await next("GET ")).answer(200, reads(three));
     expect(store.problems()).toEqual([]);
     expect(ids(store)).toEqual(["a", "c", "b"]);
     const last = await next("PUT /photos");
@@ -336,6 +354,8 @@ describe("a description", () => {
       // oxlint-disable-next-line no-await-in-loop
       await asked.answer(status, { photos: [photo("a", "The barn"), photo("b"), photo("c")] });
       // oxlint-disable-next-line no-await-in-loop
+      if (status === 500) await (await next("GET ")).answer(200, reads(three));
+      // oxlint-disable-next-line no-await-in-loop
       expect(await saved).toBe(status === 200);
     }
   });
@@ -355,6 +375,34 @@ describe("a description", () => {
     expect(asked).toEqual([]);
   });
 
+  it("with a character that cannot be seen is not sent, and says so until the next change", async () => {
+    const { store, asked, next } = setup();
+    type(store, "a", "The\u200B barn");
+    expect(await store.describe(photo("a", "The table"))).toBe(false);
+    flush();
+    expect(asked).toEqual([]);
+    expect(store.problems()).toEqual([NOT_STORABLE]);
+    expect(store.words(photo("a", "The table"))).toBe("The table");
+
+    type(store, "a", "The barn");
+    void store.describe(photo("a", "The table"));
+    flush();
+    expect(store.problems()).toEqual([]);
+    expect((await next("PATCH /photos/a")).body).toEqual({ altText: "The barn" });
+  });
+
+  it("with a character that cannot be seen stays said when the one before it is saved", async () => {
+    const { store, next } = setup();
+    type(store, "a", "The barn");
+    void store.describe(photo("a"));
+    const saving = await next("PATCH /photos/a");
+    type(store, "a", "The\tbarn");
+    expect(await store.describe(photo("a"))).toBe(false);
+    await saving.answer(200, { photos: [photo("a", "The barn"), photo("b"), photo("c")] });
+    expect(store.problems()).toEqual([NOT_STORABLE]);
+    expect(store.words(store.photos()[0]!)).toBe("The barn");
+  });
+
   it("that failed stays said when another photo's is saved behind it", async () => {
     const { store, next } = setup();
     type(store, "a", "The barn");
@@ -362,6 +410,7 @@ describe("a description", () => {
     void store.describe(photo("a"));
     void store.describe(photo("b"));
     await (await next("PATCH /photos/a")).answer(500, { error: "Internal error" });
+    await (await next("GET ")).answer(200, reads(three));
     await (await next("PATCH /photos/b")).answer(200, { photos: three });
     expect(store.problems()).toEqual([NOT_DESCRIBED]);
   });
@@ -375,11 +424,12 @@ describe("a removal", () => {
     flush();
     expect(store.removing()).toBe("c");
     await (await next("DELETE /photos/b")).answer(500, { error: "Internal error" });
+    await (await next("GET ")).answer(200, reads(three));
     await (await next("DELETE /photos/c")).answer(200, { photos: [photo("a"), photo("b")] });
     expect(await Promise.all([kept, gone])).toEqual([false, true]);
     flush();
     expect(store.removing()).toBeNull();
-    expect(store.problems()).toEqual(["Couldn't remove photo 2. It is still on your listing."]);
+    expect(store.problems()).toEqual([NOT_REMOVED]);
   });
 });
 
@@ -400,7 +450,7 @@ describe("the photos another request answered with", () => {
     void busy.remove("a");
     const during = busy.mark();
     busy.take([photo("x")], before);
-    await (await then("DELETE /photos/a")).answer(500, { error: "Internal error" });
+    await (await then("DELETE /photos/a")).answer(403, { error: "forbidden" });
     busy.take([photo("y")], during);
     flush();
     expect(ids(busy)).toEqual(["a"]);
@@ -422,5 +472,244 @@ describe("a delete", () => {
     await (await next("DELETE /dv_fern")).answer(status, body);
     expect(await deleted).toBe(first);
     expect(ended).toHaveBeenCalledExactlyOnceWith(how);
+  });
+});
+
+interface Lost {
+  start: (store: ListingPhotos) => Promise<boolean | number>;
+  route: string;
+  landed: readonly ListingPhoto[];
+  done: boolean | number;
+  notDone: boolean | number;
+  not: string;
+  unsure: string;
+}
+
+const LOST: Record<string, Lost> = {
+  "a file": {
+    start: (store) => store.add([file("a.jpg")]),
+    route: "POST /photos",
+    landed: [...three, photo("new")],
+    done: 1,
+    notDone: 0,
+    not: NOT_ADDED,
+    unsure: UNSURE_ADDED,
+  },
+  "an order": {
+    start: (store) => store.move(0, 2),
+    route: "PUT /photos",
+    landed: [photo("b"), photo("c"), photo("a")],
+    done: true,
+    notDone: false,
+    not: NOT_ORDERED,
+    unsure: UNSURE_ORDERED,
+  },
+  "a description": {
+    start: (store) => {
+      type(store, "b", "The table");
+      return store.describe(photo("b"));
+    },
+    route: "PATCH /photos/b",
+    landed: [photo("a"), photo("b", "The table"), photo("c")],
+    done: true,
+    notDone: false,
+    not: NOT_DESCRIBED,
+    unsure: UNSURE_DESCRIBED,
+  },
+  "a removal": {
+    start: (store) => store.remove("b"),
+    route: "DELETE /photos/b",
+    landed: [photo("a"), photo("c")],
+    done: true,
+    notDone: false,
+    not: NOT_REMOVED,
+    unsure: UNSURE_REMOVED,
+  },
+};
+
+describe.each(Object.entries(LOST))("%s whose answer is lost", (_, lost) => {
+  const lose = async (how: "fault" | "drop" = "fault") => {
+    const built = setup();
+    const done = lost.start(built.store);
+    const asked = await built.next(lost.route);
+    await (how === "drop" ? asked.drop() : asked.answer(500, { error: "Internal error" }));
+    return { ...built, done, read: await built.next("GET ") };
+  };
+
+  it.each(["fault", "drop"] as const)(
+    "is done when the photos show it, after a %s",
+    async (how) => {
+      const { store, done, read, asked } = await lose(how);
+      await read.answer(200, reads(lost.landed));
+      expect(await done).toBe(lost.done);
+      flush();
+      expect(store.photos()).toEqual(lost.landed);
+      expect(store.problems()).toEqual([]);
+      expect(store.news()).toBeNull();
+      expect(asked).toEqual([]);
+    },
+  );
+
+  it("says that it failed when the photos do not", async () => {
+    const { store, done, read } = await lose();
+    await read.answer(200, reads(three));
+    expect(await done).toBe(lost.notDone);
+    flush();
+    expect(store.photos()).toEqual(three);
+    expect(store.problems()).toEqual([lost.not]);
+  });
+
+  it("says that it can't tell when the photos cannot be read, and blames nobody after", async () => {
+    const { store, done, read, next } = await lose();
+    await read.answer(500, { error: "Internal error" });
+    expect(await done).toBe(lost.notDone);
+    flush();
+    expect(ids(store)).toEqual(["a", "b", "c"]);
+    expect(store.problems()).toEqual([lost.unsure]);
+
+    void store.move(0, 1);
+    await (await next("PUT /photos")).answer(409, { error: "photos_changed" });
+    await (await next("GET ")).answer(200, reads(lost.landed));
+    expect(store.photos()).toEqual(lost.landed);
+    expect(store.news()).toBe("The photos had changed. Here they are now.");
+  });
+
+  it("ends the listing when that is what has gone", async () => {
+    const { store, done, read } = await lose();
+    const ended = vi.fn();
+    store.tell({ ended, claimWaits: vi.fn() });
+    await read.answer(200, { listing: null, canEdit: true });
+    expect(await done).toBe(lost.notDone);
+    expect(ended).toHaveBeenCalledExactlyOnceWith("gone");
+    expect(store.problems()).toEqual([]);
+  });
+});
+
+describe("a change whose answer is lost", () => {
+  it("is a colleague's doing when the photos it was for have changed", async () => {
+    const { store, next } = setup();
+    type(store, "b", "The table");
+    void store.describe(photo("b"));
+    await (await next("PATCH /photos/b")).answer(500, { error: "Internal error" });
+    await (await next("GET ")).answer(200, reads([photo("a"), photo("c")]));
+    expect(store.news()).toBe(`${CHANGED} Here they are now.`);
+    expect(store.problems()).toEqual([]);
+
+    void store.move(0, 1);
+    await (await next("PUT /photos")).answer(500, { error: "Internal error" });
+    await (await next("GET ")).answer(200, reads(three));
+    expect(ids(store)).toEqual(["a", "b", "c"]);
+    expect(store.news()).toBe(`${CHANGED} Here they are now.`);
+  });
+
+  it("keeps a description in its field when nobody can tell, to be sent again", async () => {
+    const { store, next } = setup();
+    type(store, "b", "The table");
+    const first = store.describe(photo("b"));
+    await (await next("PATCH /photos/b")).drop();
+    await (await next("GET ")).drop();
+    expect(await first).toBe(false);
+    flush();
+    expect(store.words(photo("b"))).toBe("The table");
+    const again = store.describe(photo("b"));
+    expect((await next("PATCH /photos/b")).body).toEqual({ altText: "The table" });
+    void again;
+  });
+
+  it("names every file nobody can tell of in one line, and still sends the rest", async () => {
+    const { store, next } = setup();
+    const added = store.add([file("a.jpg"), file("b.jpg"), file("c.jpg")]);
+    for (let n = 0; n < 2; n++) {
+      // oxlint-disable-next-line no-await-in-loop
+      await (await next("POST /photos")).drop();
+      // oxlint-disable-next-line no-await-in-loop
+      await (await next("GET ")).drop();
+    }
+    await (await next("POST /photos")).answer(201, { photos: [...three, photo("n")] });
+    expect(await added).toBe(1);
+    expect(store.problems()).toEqual([
+      "We can't tell whether “a.jpg” and “b.jpg” were added. Reload the page to see.",
+    ]);
+    expect(store.waiting()).toBe(0);
+  });
+
+  it("does not take one file's photo for the next one's", async () => {
+    const { store, next } = setup();
+    const added = store.add([file("a.jpg"), file("b.jpg")]);
+    await (await next("POST /photos")).drop();
+    await (await next("GET ")).drop();
+    await (await next("POST /photos")).answer(500, { error: "Internal error" });
+    await (await next("GET ")).answer(200, reads([...three, photo("n")]));
+    expect(await added).toBe(0);
+    expect(ids(store)).toEqual(["a", "b", "c", "n"]);
+    expect(store.problems()).toEqual([
+      "We can't tell whether “a.jpg” and “b.jpg” were added. Reload the page to see.",
+    ]);
+  });
+
+  it.each([
+    [403, "forbidden"],
+    [400, "Missing or invalid fields"],
+  ])("is not one that was refused: a %i reads nothing again", async (status, error) => {
+    const { store, asked, next } = setup();
+    void store.remove("b");
+    await (await next("DELETE /photos/b")).answer(status, { error });
+    expect(asked).toEqual([]);
+    expect(store.problems()[0]).toBe(NOT_REMOVED);
+  });
+});
+
+describe("a delete whose answer is lost", () => {
+  const lose = async () => {
+    const built = setup();
+    const ended = vi.fn();
+    built.store.tell({ ended, claimWaits: vi.fn() });
+    const deleted = built.store.deleteListing();
+    await (await built.next("DELETE /dv_fern")).answer(500, { error: "Could not delete listing" });
+    return { ...built, ended, deleted, read: await built.next("GET ") };
+  };
+
+  it.each<[string, unknown]>([
+    ["is gone", { listing: null, canEdit: true }],
+    ["has another in its place", reads([], "dv_anew")],
+  ])("is done when the listing %s", async (_, body) => {
+    const { ended, deleted, read } = await lose();
+    await read.answer(200, body);
+    expect(await deleted).toBe(true);
+    expect(ended).toHaveBeenCalledExactlyOnceWith("deleted");
+  });
+
+  it("failed when the listing is still there, and a later one is judged by itself", async () => {
+    const { store, ended, deleted, read, next } = await lose();
+    const failed = deleted.catch((err: unknown) => err);
+    await read.answer(200, reads(three));
+    expect(await failed).toMatchObject({ message: "Could not delete listing" });
+    expect(ended).not.toHaveBeenCalled();
+    const again = store.deleteListing();
+    await (await next("DELETE /dv_fern")).answer(404, { error: "listing_not_found" });
+    expect(await again).toBe(false);
+    expect(ended).toHaveBeenCalledExactlyOnceWith("deletedFirst");
+  });
+
+  it("is the vendor's own when a second delete finds the listing gone", async () => {
+    const { store, ended, deleted, read, next } = await lose();
+    const unsure = deleted.catch((err: unknown) => err);
+    await read.drop();
+    expect(await unsure).toBeInstanceOf(AnswerLostError);
+    expect(ended).not.toHaveBeenCalled();
+    const again = store.deleteListing();
+    await (await next("DELETE /dv_fern")).answer(404, { error: "listing_not_found" });
+    expect(await again).toBe(true);
+    expect(ended).toHaveBeenCalledExactlyOnceWith("deleted");
+  });
+
+  it("is the vendor's own when another request finds the listing gone", async () => {
+    const { store, ended, deleted, read, next } = await lose();
+    const unsure = deleted.catch((err: unknown) => err);
+    await read.drop();
+    expect(await unsure).toBeInstanceOf(AnswerLostError);
+    void store.remove("b");
+    await (await next("DELETE /photos/b")).answer(404, { error: "listing_not_found" });
+    expect(ended).toHaveBeenCalledExactlyOnceWith("deleted");
   });
 });

@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import ListingEditor from "../../src/components/ListingEditor";
 import { haptic } from "../../src/lib/touch-feedback";
-import { holdNext, refuseNext, resetHeld } from "../test-support/held-listing-api";
-import { api, photo, resetApi, sentTo, stored } from "../test-support/listing-api";
+import { holdNext, loseNext, refuseNext, resetHeld } from "../test-support/held-listing-api";
+import { aPackage, api, photo, resetApi, sentTo, stored } from "../test-support/listing-api";
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { heldListingFetch: authFetch } = await import("../test-support/held-listing-api");
@@ -129,16 +129,133 @@ describe("deleting the listing", () => {
   });
 });
 
+describe("a delete whose answer is lost", () => {
+  it("is a delete still, once the listing is seen to have gone", async () => {
+    api.listing = stored({ name: "Rosewood" });
+    const { onGone } = open();
+    loseNext("DELETE /listing");
+    await remove();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledExactlyOnceWith("Listing deleted"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(await nameField()).toHaveValue("");
+    expect(onGone).toHaveBeenCalledOnce();
+  });
+
+  it("says that it can't tell when nothing can be read, and blames nobody on the next try", async () => {
+    api.listing = stored({ name: "Rosewood" });
+    open();
+    await nameField();
+    loseNext("DELETE /listing");
+    refuseNext("GET /listing", 500, "Internal error");
+    await remove();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We can't tell whether your listing was deleted. Reload the page to see.",
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    fireEvent.click(await button("Delete listing"));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledExactlyOnceWith("Listing deleted"));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("a first save whose answer is lost", () => {
+  const typeFirst = async () => {
+    fireEvent.input(await nameField(), { target: { value: "Rosewood Barn" } });
+    fireEvent.click(screen.getByLabelText("Venue"));
+  };
+
+  it("is a save still once the listing is read, and keeps what was typed since", async () => {
+    open();
+    await typeFirst();
+    loseNext("PUT /listing");
+    const read = holdNext("GET /listing");
+    await save(1);
+    const words = screen.getByRole("textbox", { name: "Description" });
+    fireEvent.input(words, { target: { value: "By the river" } });
+    await read();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledExactlyOnceWith("Listing saved"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(words).toHaveValue("By the river");
+    expect(await screen.findByLabelText("Add photos")).toBeInTheDocument();
+    await save(2);
+    expect(lastSaved()).toMatchObject({
+      listingId: api.listing!.id,
+      description: "By the river",
+    });
+  });
+
+  it("says that it can't tell when nothing can be read, and the next save goes to that listing", async () => {
+    open();
+    await typeFirst();
+    loseNext("PUT /listing");
+    refuseNext("GET /listing", 500, "Internal error");
+    await save(1);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We can't tell whether your listing was saved. Reload the page to see.",
+    );
+    fireEvent.input(await nameField(), { target: { value: "Rosewood Barn and Garden" } });
+    await waitFor(async () => expect(await button("Save listing")).toBeEnabled());
+    fireEvent.click(await button("Save listing"));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledExactlyOnceWith("Listing saved"));
+    expect(api.listing!.name).toBe("Rosewood Barn and Garden");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
 describe("a save of the listing", () => {
-  it("sends the packages the last one answered with, none of them included", async () => {
+  const packageName = () => screen.findByRole("textbox", { name: /^Package name/ });
+  const saved = (count: number) =>
+    waitFor(() => expect(toast.success).toHaveBeenCalledTimes(count));
+
+  it("carries the packages only when the form changed them", async () => {
+    api.listing = stored({ packages: [aPackage()] });
+    open();
+    fireEvent.input(await nameField(), { target: { value: "Rosewood Barn" } });
+    await save(1);
+    expect(lastSaved()).toMatchObject({ name: "Rosewood Barn" });
+    expect(lastSaved()).not.toHaveProperty("packages");
+    await saved(1);
+
+    fireEvent.input(await packageName(), { target: { value: "Garden ceremony" } });
+    await save(2);
+    expect(lastSaved()).toMatchObject({ packages: [{ name: "Garden ceremony" }] });
+    await saved(2);
+
+    await save(3);
+    expect(lastSaved()).not.toHaveProperty("packages");
+    await saved(3);
+
+    fireEvent.click(await button("Remove Garden ceremony"));
+    await save(4);
+    expect(lastSaved()).toMatchObject({ packages: [] });
+  });
+
+  it("carries none for a new listing with none", async () => {
     open();
     fireEvent.input(await nameField(), { target: { value: "Rosewood Barn" } });
     fireEvent.click(screen.getByLabelText("Venue"));
     await save(1);
     expect(lastSaved()).not.toHaveProperty("packages");
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Listing saved"));
+    await saved(1);
     await save(2);
-    expect(lastSaved()).toMatchObject({ packages: [] });
+    expect(lastSaved()).not.toHaveProperty("packages");
+  });
+
+  it("keeps the packages a colleague changed since, and shows them", async () => {
+    api.listing = stored({ packages: [aPackage()] });
+    open();
+    expect(await packageName()).toHaveValue("Barn day hire");
+    const theirs = [
+      aPackage({ name: "Dinner", price: { amountMinor: 9000, currency: "NZD", kind: "fixed" } }),
+    ];
+    api.listing.packages = theirs;
+    await save(1);
+    await saved(1);
+    expect(api.listing).toMatchObject({ packages: [{ name: "Dinner" }] });
+    await waitFor(async () => expect(await packageName()).toHaveValue("Dinner"));
+    expect(screen.getByRole("combobox", { name: "Prices in" })).toHaveValue("NZD");
+    await save(2);
+    expect(lastSaved()).not.toHaveProperty("packages");
   });
 
   it("takes down what a photo had found, that the listing was gone", async () => {

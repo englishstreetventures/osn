@@ -1,5 +1,5 @@
 import { type AuthFetch, redirectToLogin } from "./api";
-import { invalidateDirectoryPage } from "./directory-store";
+import { markDirectoryListingGone } from "./directory-store";
 import type { EnquiryListItem } from "./enquiries-store";
 import { isDeleting, settleDelete } from "./undo-delete";
 import { ensureVendors, markListingGone, type VendorRow } from "./vendors-store";
@@ -77,7 +77,7 @@ export async function settleListingDeletes(weddingId: string, listingId: string)
  */
 export function noteVendorLeftCire(weddingId: string, listingId: string): void {
   markListingGone(weddingId, listingId);
-  invalidateDirectoryPage(weddingId);
+  markDirectoryListingGone(weddingId, listingId);
 }
 
 /** Read the vendors again when the list is marked stale, for a view that only draws them. */
