@@ -130,6 +130,7 @@ describe("GET /api/auth/oidc/start", () => {
     expect(authorizeUrl.searchParams.get("state")).toBeTruthy();
     expect(authorizeUrl.searchParams.get("nonce")).toBeTruthy();
     expect(authorizeUrl.searchParams.get("redirect_uri")).not.toContain("return_to");
+    expect(authorizeUrl.searchParams.has("max_age")).toBe(false);
 
     const cookie = res.headers.getSetCookie().find((c) => c.startsWith("__Host-pulse_oidc_tx="));
     expect(cookie).toContain("HttpOnly");
@@ -146,15 +147,18 @@ describe("GET /api/auth/oidc/start", () => {
       `?return_to=${encodeURIComponent(RETURN_TO)}&prompt=create`,
     );
     expect(created.authorizeUrl.searchParams.get("prompt")).toBe("create");
+    expect(created.authorizeUrl.searchParams.has("max_age")).toBe(false);
 
     const pick = await startLogin(
       app,
       `?return_to=${encodeURIComponent(RETURN_TO)}&prompt=select_account`,
     );
     expect(pick.authorizeUrl.searchParams.get("prompt")).toBe("select_account");
+    expect(pick.authorizeUrl.searchParams.has("max_age")).toBe(false);
 
     const silent = await startLogin(app, `?return_to=${encodeURIComponent(RETURN_TO)}&prompt=none`);
     expect(silent.authorizeUrl.searchParams.get("prompt")).toBeNull();
+    expect(silent.authorizeUrl.searchParams.has("max_age")).toBe(false);
   });
 
   it("400s a return_to outside the allowlist rather than starting a login", async () => {

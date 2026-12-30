@@ -18,7 +18,7 @@ import { refreshPublicKeyForKid, resolvePublicKeyForKid } from "./jwks-cache";
  * first-party-only `osn_profile_id` claim, which `extractClaims` does not carry.
  *
  * Signature:
- *   verifyIdToken(token, jwksUrl, { issuer, audience, nonce?, testKey? })
+ *   verifyIdToken(token, jwksUrl, { issuer, audience, nonce?, earliestAuthTime?, testKey? })
  *
  * - `issuer`   — REQUIRED. The ID token's `iss` must match exactly. Unlike the
  *                access-token path (where `iss` is optional for X2 rollout
@@ -29,14 +29,17 @@ import { refreshPublicKeyForKid, resolvePublicKeyForKid } from "./jwks-cache";
  *                missing or mismatched `nonce` is a hard failure: this is the
  *                only thing binding the token to OUR authorize request rather
  *                than a replayed one.
+ * - `earliestAuthTime` — set when the authorize request carried `max_age`: an
+ *                `auth_time` before it, past the clock tolerance, or a missing
+ *                one, is a hard failure.
  * - `testKey`  — injected verifying key for tests (skips the JWKS fetch).
  *
  * Returns `null` for any failure — never throws, never says which check failed.
  *
  * Amplification defence: mirrors `extractClaims`. Only a signature
  * mismatch against a successfully-resolved key triggers the one-shot JWKS
- * refresh; expiry, wrong `aud`/`iss`, and a bad `nonce` are terminal, because a
- * fresh key cannot change any of them.
+ * refresh; expiry, wrong `aud`/`iss`, a bad `nonce` and an old `auth_time` are
+ * terminal, because a fresh key cannot change any of them.
  */
 
 export type IdTokenClaims = {
@@ -67,6 +70,8 @@ export type VerifyIdTokenOptions = {
   audience: string;
   /** The `nonce` we sent on the authorize request; enforced when set. */
   nonce?: string;
+  /** The earliest `auth_time` to take, seconds since epoch; enforced when set. */
+  earliestAuthTime?: number | undefined;
   /** Injected verifying key for tests (skips JWKS fetch). */
   testKey?: CryptoKey;
   /** Allowed JWS algorithms. Defaults to `["ES256"]`. */
@@ -104,6 +109,14 @@ async function verifyWithKey(
       return { kind: "terminal" };
     }
 
+    const authTime = typeof payload["auth_time"] === "number" ? payload["auth_time"] : null;
+    if (
+      options.earliestAuthTime !== undefined &&
+      (authTime === null || authTime < options.earliestAuthTime - CLOCK_TOLERANCE_SECONDS)
+    ) {
+      return { kind: "terminal" };
+    }
+
     return {
       kind: "ok",
       claims: {
@@ -114,7 +127,7 @@ async function verifyWithKey(
         handle: stringOrNull(payload["preferred_username"]),
         displayName: stringOrNull(payload["name"]),
         avatarUrl: stringOrNull(payload["picture"]),
-        authTime: typeof payload["auth_time"] === "number" ? payload["auth_time"] : null,
+        authTime,
       },
     };
   } catch (err) {
