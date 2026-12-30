@@ -455,27 +455,23 @@ function bindRefused(
   });
 }
 
-function saveRefused(
+interface HeldListing {
+  id: string;
+  reviewOrgId: string | null;
+}
+
+const whySaveRefused = (
+  held: readonly HeldListing[],
   orgId: string,
   listingId: string | null | undefined,
-): Effect.Effect<never, ListingAwaitingConfirmation | ListingGone | ListingExists, DbService> {
-  return Effect.gen(function* () {
-    const db = yield* DbService;
-    const listings = yield* dbQuery(() =>
-      db
-        .select({ id: directoryVendors.id, reviewOrgId: directoryVendors.reviewOrgId })
-        .from(directoryVendors)
-        .where(ownedOrPending(orgId))
-        .all(),
-    );
-    const claimWaits = listings.some((one) => one.reviewOrgId === orgId);
-    const own = listings.find((one) => one.reviewOrgId !== orgId)?.id;
-    if (claimWaits || listingId === undefined || listingId === own) {
-      return yield* Effect.fail(new ListingAwaitingConfirmation());
-    }
-    return yield* Effect.fail(listingId === null ? new ListingExists() : new ListingGone());
-  });
-}
+): ListingAwaitingConfirmation | ListingGone | ListingExists => {
+  const claimWaits = held.some((one) => one.reviewOrgId === orgId);
+  const own = held.find((one) => one.reviewOrgId !== orgId)?.id;
+  if (claimWaits || listingId === undefined || listingId === own) {
+    return new ListingAwaitingConfirmation();
+  }
+  return listingId === null ? new ListingExists() : new ListingGone();
+};
 
 const wellFormed = (text: string) => text.replace(/\p{Surrogate}/gu, "\ufffd");
 
@@ -639,10 +635,18 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
                 insertPackages,
               ]
             : []),
+          db
+            .select({ id: directoryVendors.id, reviewOrgId: directoryVendors.reviewOrgId })
+            .from(directoryVendors)
+            .where(ownedOrPending(orgId)),
         ];
         const results = yield* dbQuery(() => commitBatchResults(db, statements));
         const [saved] = results[0] as (DvRow & Pick<ListingDto, "photos" | "packages">)[];
-        if (!saved) return yield* saveRefused(orgId, listingId);
+        if (!saved) {
+          return yield* Effect.fail(
+            whySaveRefused(results.at(-1) as HeldListing[], orgId, listingId),
+          );
+        }
 
         return {
           ...toDto(saved, categories),
