@@ -25,7 +25,7 @@ import { dirname, join } from "node:path";
 
 setDefaultTimeout(60_000);
 
-const SCRIPT = new URL("../merge-desk.ts", import.meta.url).pathname;
+const SCRIPT = new URL("../index.ts", import.meta.url).pathname;
 const REPO = "englishstreetventures/osn";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -41,7 +41,7 @@ const path = args.find((a) => a.startsWith("repos/"));
 const url = new URL("https://x/" + path);
 const out = (v) => console.log(JSON.stringify(v));
 if (fix.refuse && url.pathname.includes(fix.refuse)) { console.error("HTTP 502"); process.exit(1); }
-if (url.pathname.endsWith("/contents/scripts/merge-desk.ts")) {
+if (url.pathname.endsWith("/contents/tools/merge-desk/index.ts")) {
   if (!fix.script) { console.error("HTTP 404"); process.exit(1); }
   if (args.includes("-H")) process.stdout.write(fix.script);
   else out({ sha: fix.scriptSha });

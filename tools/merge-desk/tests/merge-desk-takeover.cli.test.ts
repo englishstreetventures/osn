@@ -1080,7 +1080,7 @@ describe.concurrent("what the test review found", () => {
     const d = await orphan();
     const folder = join(d.bare, "heavy-tests");
     const env = { ...process.env, OSN_HEAVY_DIR: folder, OSN_HEAVY_POLL_MS: "60000" };
-    const heavy = new URL("../heavy.ts", import.meta.url).pathname;
+    const heavy = new URL("../../../scripts/heavy.ts", import.meta.url).pathname;
     const start = () =>
       Bun.spawn([process.execPath, heavy, "run", "sleep", "60"], {
         env,

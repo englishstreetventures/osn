@@ -870,6 +870,14 @@ describe("PR3: ci.yml runs the unit, scripts and browser tiers once, and the who
     );
   });
 
+  test("the Scripts job runs the merge desk's tests, which Build & Test leaves out, through test-with-retry.sh", () => {
+    throughTheWrapper(
+      "script-tests",
+      /\bbun test \.\/tools\/merge-desk\/(\s|$)/,
+      'bash scripts/test-with-retry.sh 2 300 "Merge desk" bun test ./tools/merge-desk/',
+    );
+  });
+
   test("each browser leg runs its turbo `test:browser` through test-with-retry.sh, at most two runs of seven minutes, with no `--force`, streaming each test and the logs of failed tests only", () => {
     throughTheWrapper(
       "browser",
@@ -882,7 +890,7 @@ describe("PR3: ci.yml runs the unit, scripts and browser tiers once, and the who
   test.each([
     [
       "build-test",
-      `bash scripts/test-with-retry.sh 2 480 "Build & Test" bun run test --filter='!@cire/api' --filter='!@cire/invites' --summarize --log-order=stream`,
+      `bash scripts/test-with-retry.sh 2 480 "Build & Test" bun run test --filter='!@cire/api' --filter='!@cire/invites' --filter='!@tools/merge-desk' --summarize --log-order=stream`,
     ],
     [
       "cire-api-tests",
@@ -1047,7 +1055,7 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
       const name = workspaceName(dir);
       expect(name).toBe(`@${dir}`);
       const own = dir.replace("/", "-");
-      const excluded = ["cire/api", "cire/invites"]
+      const excluded = ["cire/api", "cire/invites", "tools/merge-desk"]
         .map((one) => `--filter='!${workspaceName(one)}'`)
         .join(" ");
       const runsOf = (id: string) => stepsOf(ci.jobs[id]).map((step) => step.run ?? "");

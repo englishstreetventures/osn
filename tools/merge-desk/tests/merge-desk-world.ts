@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-export const SCRIPT = new URL("../merge-desk.ts", import.meta.url).pathname;
+export const SCRIPT = new URL("../index.ts", import.meta.url).pathname;
 export const REPO = "englishstreetventures/osn";
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
