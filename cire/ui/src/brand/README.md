@@ -1,8 +1,7 @@
 # Cire's marks
 
 The one home of the brand's artwork, drawn from the designer's final vector
-files. Both take the colour of the surface they sit on, so any one of the
-designer's colour versions will do as a source.
+files.
 
 | File           | What it draws                                 | Who reads it                                                                                               |
 | -------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -14,7 +13,9 @@ designer's colour versions will do as a source.
 `monogram.svg` is the designer's **Icon**. `lockup.svg` is the lettering of the
 **Alternative Logo**, without its monogram: that one sets a large CIRE over a
 smaller WEDDINGS, to stand beside the monogram. The designer's **Wordmark** sets
-both words at one size and is much wider, so it does not fit the bars.
+both words at one size and is much wider, so it does not fit the bars. Any of the
+designer's colour versions will do as a source, since a drawing here takes the
+colour of the surface it sits on.
 
 1. Save each new drawing over the file of the same name. A drawing is `svg`, `g`
    and `path` tags only, with a `viewBox` cropped to the artwork, no `width` or
