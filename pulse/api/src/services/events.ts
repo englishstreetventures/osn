@@ -228,22 +228,26 @@ const statusHolds = (to: WrittenStatus, now: Temporal.Instant): SQL | undefined 
 };
 
 const storedEvents = (
-  ids: readonly string[],
+  copies: readonly Event[],
   now: Temporal.Instant,
 ): Effect.Effect<Map<string, Event>, DatabaseError, Db> =>
   Effect.gen(function* () {
-    if (ids.length === 0) return new Map();
+    if (copies.length === 0) return new Map();
     const { db } = yield* Db;
     const rows = yield* Effect.tryPromise({
       try: (): Promise<Event[]> =>
         db
           .select()
           .from(events)
-          .where(inArray(events.id, jsonEachIn(ids))) as Promise<Event[]>,
+          .where(inArray(events.id, jsonEachIn(copies.map((copy) => copy.id)))) as Promise<Event[]>,
       catch: (cause) => new DatabaseError({ cause }),
     });
+    const readPublic = new Set(
+      copies.flatMap((copy) => (copy.visibility === "public" ? copy.id : [])),
+    );
+    const shown = rows.filter((row) => row.visibility === "public" || !readPublic.has(row.id));
     return new Map(
-      rows.map((row) => [
+      shown.map((row) => [
         row.id,
         deriveStatus(row, now) === "maybe_finished"
           ? { ...row, status: "maybe_finished" as const }
@@ -257,7 +261,9 @@ const storedEvents = (
  *
  * The write matches only a row that still has the status the copy was read with
  * and times that still put it in the new one. When it matches nothing, another
- * request changed the event since the read: the answer is the row as stored.
+ * request changed the event since the read: the answer is the row as stored,
+ * or the copy itself when the event has turned private since it was read, since
+ * the caller's visibility check passed the copy and not the row.
  */
 export const applyTransition = (event: Event): Effect.Effect<Event, DatabaseError, Db> => {
   const now = currentTime();
@@ -282,7 +288,7 @@ export const applyTransition = (event: Event): Effect.Effect<Event, DatabaseErro
           .returning({ id: events.id }),
       catch: (cause) => new DatabaseError({ cause }),
     });
-    if (written.length === 0) return (yield* storedEvents([event.id], now)).get(event.id) ?? event;
+    if (written.length === 0) return (yield* storedEvents([event], now)).get(event.id) ?? event;
     metricEventStatusTransition(previous, derived);
     return { ...event, status: derived, updatedAt: now };
   }).pipe(
@@ -301,7 +307,7 @@ export const applyTransition = (event: Event): Effect.Effect<Event, DatabaseErro
  * and issues ONE `UPDATE events SET status = ? WHERE id IN (…)` per group,
  * under the same conditions on the stored status and times — at most a
  * handful of writes per page regardless of N, and one read for every row that
- * no write matched.
+ * no write matched, answered by the same rule.
  *
  * Semantics are identical to mapping `applyTransition` over the rows:
  *   - terminal / unchanged rows are returned as-is,
@@ -374,7 +380,8 @@ export const applyTransitions = (
         ),
       { concurrency: "unbounded" },
     );
-    const missed = [...groups.values()].flatMap((g) => g.ids).filter((id) => !written.has(id));
+    const sent = new Set([...groups.values()].flatMap((g) => g.ids));
+    const missed = rows.filter((row) => sent.has(row.id) && !written.has(row.id));
     return project(written, yield* storedEvents(missed, now));
   });
 };
