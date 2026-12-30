@@ -1,6 +1,7 @@
 import { deflateSync } from "node:zlib";
 
 import { defineBrowserCommand } from "@vitest/browser-playwright";
+import type { BrowserContext } from "playwright";
 
 /**
  * Browser commands available to `*.browser.test.ts(x)` files.
@@ -45,6 +46,7 @@ type RealtimeSocket = { send(frame: string): void; close(code?: number, reason?:
 type RealtimeServer = { port: number; stop(closeActiveConnections?: boolean): void };
 type BunRuntime = { serve(options: unknown): RealtimeServer };
 
+let pixelRatio: Awaited<ReturnType<BrowserContext["newCDPSession"]>> | undefined;
 const realtimeSockets = new Set<RealtimeSocket>();
 let realtimeServer: RealtimeServer | undefined;
 
@@ -99,6 +101,52 @@ export const stopRealtimeServer = defineBrowserCommand<[]>(async () => {
 });
 
 /**
+ * Draw the page at `ratio` device pixels to a CSS pixel until it is called with
+ * 1, as a Retina screen or a phone does. Call it after `page.viewport`, which
+ * puts the ratio back.
+ */
+export const setPixelRatio = defineBrowserCommand<[number]>(async (ctx, ratio) => {
+  pixelRatio ??= await ctx.page.context().newCDPSession(ctx.page);
+  const size = ctx.page.viewportSize() ?? { width: 1280, height: 720 };
+  await pixelRatio.send("Emulation.setDeviceMetricsOverride", {
+    ...size,
+    deviceScaleFactor: ratio,
+    mobile: false,
+  });
+  if (ratio !== 1) return;
+  await pixelRatio.detach();
+  pixelRatio = undefined;
+});
+
+const LISTING_PHOTOS = "**/api/vendor/photos/**";
+
+/**
+ * Answer cire-api's route for a listing's photo with a drawn one, 4:3 and as
+ * wide as the copy asked for: 800 pixels, or 1,600 for `size=full`, and never
+ * wider than the vendor's file, `widest`. The copy `refuse` names is a 404.
+ * `null` takes the route away again.
+ */
+export const serveListingPhotos = defineBrowserCommand<
+  [{ widest: number; refuse?: "card" | "full" } | null]
+>(async (ctx, photos) => {
+  await ctx.page.unroute(LISTING_PHOTOS);
+  if (photos === null) return;
+  await ctx.page.route(LISTING_PHOTOS, async (route) => {
+    const isFull = new URL(route.request().url()).searchParams.get("size") === "full";
+    if (photos.refuse === (isFull ? "full" : "card")) return route.fulfill({ status: 404 });
+    const width = Math.min(photos.widest, isFull ? 1600 : 800);
+    const height = (width * 3) / 4;
+    const row = Buffer.concat([Buffer.of(0), Buffer.alloc(width * 3, Buffer.of(95, 125, 78))]);
+    const raw = Buffer.concat(Array.from({ length: height }, () => row));
+    return route.fulfill({
+      status: 200,
+      contentType: "image/png",
+      body: pngOf(width, height, raw),
+    });
+  });
+});
+
+/**
  * Answer every request to `https://photos.example/<name>.png` with a generated
  * stand-in photo: a soft two-tone portrait of a head and shoulders, its hue
  * picked from the name.
@@ -137,9 +185,13 @@ function standInPhoto(name: string): Buffer {
       raw[at + 3 + x * 3] = b;
     }
   }
+  return pngOf(size, size, raw);
+}
+
+function pngOf(width: number, height: number, raw: Buffer): Buffer {
   const header = Buffer.alloc(13);
-  header.writeUInt32BE(size, 0);
-  header.writeUInt32BE(size, 4);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
   header.set([8, 2, 0, 0, 0], 8);
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -190,6 +242,10 @@ declare module "vitest/browser" {
       forcedColors?: "active" | "none";
       media?: "print" | "screen" | null;
     }) => Promise<void>;
+    setPixelRatio: (ratio: number) => Promise<void>;
+    serveListingPhotos: (
+      photos: { widest: number; refuse?: "card" | "full" } | null,
+    ) => Promise<void>;
     servePhotos: () => Promise<void>;
     startRealtimeServer: () => Promise<{ port: number }>;
     pushRealtime: (frame: string) => Promise<void>;
