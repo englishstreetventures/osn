@@ -19,6 +19,8 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { beforeEach, vi } from "vitest";
 
+import { iso, moment, nowMs } from "../helpers/time";
+
 vi.mock("../../src/metrics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/metrics")>()),
   metricPulseEnrollmentNotice: vi.fn(),
@@ -90,7 +92,7 @@ const seedPulseData = (): Effect.Effect<{ eventId: string }, never, Db> =>
     const { db } = yield* Db;
     const event = yield* seedEvent({
       title: "Hosted",
-      startTime: new Date(Date.now() + 86_400_000),
+      startTime: moment(nowMs() + 86_400_000),
       createdByProfileId: PROFILE_ID,
     });
     yield* Effect.promise(() =>
@@ -115,7 +117,7 @@ const seedPulseData = (): Effect.Effect<{ eventId: string }, never, Db> =>
         channel: "email",
         body: "hello",
         sentByProfileId: PROFILE_ID,
-        sentAt: new Date(),
+        sentAt: moment(),
       }),
     );
     yield* Effect.promise(() =>
@@ -341,7 +343,7 @@ describe("pulse account-erasure: the leave notice when another write lands mid-s
       Effect.runPromise(effect.pipe(Effect.provide(Layer.succeed(Db, { db: h.db }))));
     return { db, h, run };
   };
-  const now = () => Math.floor(Date.now() / 1_000);
+  const now = () => Math.floor(nowMs() / 1_000);
 
   it("counts the leave it deleted as abandoned, though a new ask lands after the delete", async () => {
     const { db, h, run } = harness();
@@ -772,7 +774,7 @@ describe("pulse account-erasure: one account, two profiles", () => {
 
 describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
   const DAY = 86_400;
-  const soon = () => new Date(Date.now() + DAY * 1_000);
+  const soon = () => moment(nowMs() + DAY * 1_000);
 
   const eventRow = (id: string) =>
     Effect.gen(function* () {
@@ -784,7 +786,7 @@ describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
   const seedSeries = (id: string, createdByProfileId = PROFILE_ID) =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const now = new Date();
+      const now = moment();
       yield* Effect.promise(() =>
         db.insert(eventSeries).values({
           id,
@@ -814,7 +816,7 @@ describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
           db.insert(pulseProfileAccounts).values({ profileId: PROFILE_ID, accountId: ACCOUNT_ID }),
         );
         yield* seedNotice(ACCOUNT_ID, "joined");
-        const before = Math.floor(Date.now() / 1_000);
+        const before = Math.floor(nowMs() / 1_000);
 
         const result = yield* accountErasure.purgeAccount(ACCOUNT_ID, [PROFILE_ID]);
         expect(yield* noticeOf(ACCOUNT_ID)).toBeUndefined();
@@ -961,7 +963,7 @@ describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
     const event = await run(
       seedEvent({ title: "Left", startTime: soon(), createdByProfileId: PROFILE_ID }),
     );
-    const leftUntil = Math.floor(Date.now() / 1_000) + 3 * DAY;
+    const leftUntil = Math.floor(nowMs() / 1_000) + 3 * DAY;
 
     const batch = h.hold(/^delete from "event_rsvps"/);
     const purge = run(accountErasure.purgeAccount(ACCOUNT_ID, [PROFILE_ID]));
@@ -1029,8 +1031,8 @@ describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
           eventId,
           artistName: "DJ Test",
           role: "headliner",
-          slotStart: new Date(),
-          slotEnd: new Date(Date.now() + 3_600_000),
+          slotStart: moment(),
+          slotEnd: moment(nowMs() + 3_600_000),
         }),
       );
       const result = yield* accountErasure.purgeAccount(ACCOUNT_ID, [PROFILE_ID], {
@@ -1047,7 +1049,7 @@ describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
     Effect.gen(function* () {
       const finished = yield* seedEvent({
         title: "Done",
-        startTime: new Date(Date.now() - DAY * 1_000),
+        startTime: moment(nowMs() - DAY * 1_000),
         status: "finished",
         createdByProfileId: PROFILE_ID,
       });
@@ -1091,8 +1093,8 @@ describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
           token: "hash-1",
           osnProfileId: PROFILE_ID,
           osnSub: "sub",
-          expiresAt: new Date(Date.now() + DAY * 1_000),
-          createdAt: new Date(),
+          expiresAt: moment(nowMs() + DAY * 1_000),
+          createdAt: moment(),
         }),
       );
       expect(yield* Effect.promise(() => db.select().from(pulseWebSessions))).toHaveLength(2);
@@ -1119,7 +1121,7 @@ describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
       for (let i = 0; i < 260; i += 1) {
         yield* seedEvent({
           title: `Week ${i}`,
-          startTime: new Date(Date.now() + (i + 1) * 7 * DAY * 1_000),
+          startTime: moment(nowMs() + (i + 1) * 7 * DAY * 1_000),
           createdByProfileId: PROFILE_ID,
           seriesId: "srs_long",
         });
@@ -1145,14 +1147,14 @@ describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
 
 describe("pulse account-erasure: previewDeletion", () => {
   const DELETES_AT = 1_900_000_000;
-  const soon = (days: number) => new Date(Date.now() + days * 86_400_000);
+  const soon = (days: number) => moment(nowMs() + days * 86_400_000);
 
   it.effect(
     "lists one action per series and per other upcoming event, soonest first, cancel by default",
     () =>
       Effect.gen(function* () {
         const { db } = yield* Db;
-        const now = new Date();
+        const now = moment();
         yield* Effect.promise(() =>
           db.insert(eventSeries).values({
             id: "srs_1",
@@ -1203,10 +1205,7 @@ describe("pulse account-erasure: previewDeletion", () => {
         const actions = yield* accountErasure.previewDeletion([PROFILE_ID], DELETES_AT);
 
         expect(actions.map((a) => [a.id, a.label])).toEqual([
-          [
-            `pulse:event:${picnic.id}`,
-            `You host "Picnic", starting ${soon(1).toISOString().slice(0, 10)}.`,
-          ],
+          [`pulse:event:${picnic.id}`, `You host "Picnic", starting ${iso(soon(1)).slice(0, 10)}.`],
           ["pulse:series:srs_1", 'You host 2 upcoming events of "Weekly run".'],
         ]);
         for (const action of actions) {
@@ -1310,11 +1309,11 @@ describe("pulse account-erasure: cancellation + sweepers", () => {
     const layer = Layer.succeed(Db, { db: h.db });
     const run = <A, E>(effect: Effect.Effect<A, E, Db>) =>
       Effect.runPromise(effect.pipe(Effect.provide(layer)));
-    const now = Math.floor(Date.now() / 1_000);
+    const now = Math.floor(nowMs() / 1_000);
     const event = await run(
       seedEvent({
         title: "Kept",
-        startTime: new Date(Date.now() + 86_400_000),
+        startTime: moment(nowMs() + 86_400_000),
         createdByProfileId: PROFILE_ID,
       }),
     );
@@ -1344,7 +1343,7 @@ describe("pulse account-erasure: cancellation + sweepers", () => {
       yield* seedPulseData();
       yield* accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID });
       const { db } = yield* Db;
-      const past = Math.floor(Date.now() / 1_000) - 10;
+      const past = Math.floor(nowMs() / 1_000) - 10;
       yield* Effect.promise(() =>
         db
           .update(pulseDeletionJobs)
@@ -1382,7 +1381,7 @@ describe("pulse account-erasure: cancellation + sweepers", () => {
     await write.reached;
     await db
       .update(pulseDeletionJobs)
-      .set({ hardDeleteAt: Math.floor(Date.now() / 1_000) - 1 })
+      .set({ hardDeleteAt: Math.floor(nowMs() / 1_000) - 1 })
       .where(eq(pulseDeletionJobs.profileId, PROFILE_ID));
     write.release();
     expect(await cancel).toEqual({ cancelled: false });
@@ -1475,7 +1474,7 @@ describe("pulse account-erasure: events the host had already cancelled", () => {
       const { db } = yield* Db;
       const event = yield* seedEvent({
         title: "Called off",
-        startTime: new Date(Date.now() + 86_400_000),
+        startTime: moment(nowMs() + 86_400_000),
         createdByProfileId: PROFILE_ID,
       });
       yield* Effect.promise(() =>
@@ -1500,9 +1499,9 @@ describe("pulse account-erasure: events the host had already cancelled", () => {
       Effect.gen(function* () {
         const id = yield* hostedCancelled();
         const { eventId: liveId } = yield* seedPulseData();
-        const before = Math.floor(Date.now() / 1_000);
+        const before = Math.floor(nowMs() / 1_000);
         yield* accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID });
-        const after = Math.floor(Date.now() / 1_000);
+        const after = Math.floor(nowMs() / 1_000);
         const scheduled = yield* row(id);
         const hostLeft = yield* row(liveId);
         expect(hostLeft.cancellationReason).toBe("host_left");
@@ -1531,7 +1530,7 @@ describe("pulse account-erasure: events the host had already cancelled", () => {
         const id = yield* hostedCancelled();
         yield* accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID });
         const scheduled = yield* row(id);
-        yield* accountErasure.runEventCancellationSweep({ nowMs: Date.now() });
+        yield* accountErasure.runEventCancellationSweep({ nowMs: nowMs() });
         expect((yield* row(id))?.id).toBe(id);
         yield* accountErasure.runEventCancellationSweep({
           nowMs: (scheduled.hardDeleteAt! - 1) * 1_000,
@@ -1553,7 +1552,7 @@ describe("pulse account-erasure: events the host had already cancelled", () => {
         Effect.gen(function* () {
           const event = yield* seedEvent({
             title: "Someone else's",
-            startTime: new Date(Date.now() + 86_400_000),
+            startTime: moment(nowMs() + 86_400_000),
             createdByProfileId: "usr_other",
           });
           yield* Effect.promise(() =>
@@ -1611,7 +1610,7 @@ describe("pulse account-erasure: one pass over the host's events", () => {
       const { eventId: liveId } = yield* seedPulseData();
       const ownCancel = yield* seedEvent({
         title: "Called off",
-        startTime: new Date(Date.now() + 86_400_000),
+        startTime: moment(nowMs() + 86_400_000),
         createdByProfileId: PROFILE_ID,
       });
       yield* Effect.promise(() =>
@@ -1622,7 +1621,7 @@ describe("pulse account-erasure: one pass over the host's events", () => {
       );
       const finished = yield* seedEvent({
         title: "Done",
-        startTime: new Date(Date.now() - 2 * 86_400_000),
+        startTime: moment(nowMs() - 2 * 86_400_000),
         createdByProfileId: PROFILE_ID,
         status: "finished",
       });

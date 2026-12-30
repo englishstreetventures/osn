@@ -1,19 +1,21 @@
 import { expect, it } from "@effect/vitest";
 import { eventLineup, events, venues } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
+import type { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import { listAllVenues, listEventLineup, listVenueEvents } from "../../src/services/venues";
 import { createTestLayer } from "../helpers/db";
+import { moment, nowMs } from "../helpers/time";
 
 const provide = <A, E>(effect: Effect.Effect<A, E, Db>) =>
   effect.pipe(Effect.provide(createTestLayer()));
 
-const future = (offsetDays: number) => new Date(Date.now() + offsetDays * 86_400_000);
+const future = (offsetDays: number) => moment(nowMs() + offsetDays * 86_400_000);
 
 const seedVenue = Effect.gen(function* () {
   const { db } = yield* Db;
-  const now = new Date();
+  const now = moment();
   yield* Effect.promise(() =>
     db.insert(venues).values({
       id: "the-club",
@@ -30,11 +32,15 @@ const seedVenue = Effect.gen(function* () {
 
 const seedEvent = (
   id: string,
-  overrides: { startTime: Date; venueId: string | null; visibility?: "public" | "private" },
+  overrides: {
+    startTime: Temporal.Instant;
+    venueId: string | null;
+    visibility?: "public" | "private";
+  },
 ) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    const now = new Date();
+    const now = moment();
     yield* Effect.promise(() =>
       db.insert(events).values({
         id,
@@ -49,7 +55,13 @@ const seedEvent = (
     );
   });
 
-const seedSlot = (eventId: string, artistName: string, slotStart: Date, slotEnd: Date, i: number) =>
+const seedSlot = (
+  eventId: string,
+  artistName: string,
+  slotStart: Temporal.Instant,
+  slotEnd: Temporal.Instant,
+  i: number,
+) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
     yield* Effect.promise(() =>
@@ -61,7 +73,7 @@ const seedSlot = (eventId: string, artistName: string, slotStart: Date, slotEnd:
         slotStart,
         slotEnd,
         orderIndex: i,
-        createdAt: new Date(),
+        createdAt: moment(),
       }),
     );
   });
@@ -113,7 +125,7 @@ it.effect("listAllVenues no-bbox path is bounded even with no caller limit", () 
   provide(
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const now = new Date();
+      const now = moment();
       const rows = Array.from({ length: 130 }, (_, i) => ({
         id: `v${String(i).padStart(3, "0")}`,
         orgHandle: "org-a",
@@ -135,7 +147,7 @@ it.effect(
     provide(
       Effect.gen(function* () {
         const { db } = yield* Db;
-        const now = new Date();
+        const now = moment();
         const rows = Array.from({ length: 130 }, (_, i) => ({
           id: `v${String(i).padStart(3, "0")}`,
           orgHandle: "org-a",
@@ -158,7 +170,7 @@ it.effect("listAllVenues clamps a caller-supplied limit to the server ceiling", 
   provide(
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const now = new Date();
+      const now = moment();
       const rows = Array.from({ length: 120 }, (_, i) => ({
         id: `v${i}`,
         orgHandle: "org-a",
@@ -178,7 +190,7 @@ it.effect("listAllVenues bbox filters to rows inside the box and excludes rows o
   provide(
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const now = new Date();
+      const now = moment();
       yield* Effect.promise(() =>
         db.insert(venues).values([
           {
@@ -226,7 +238,7 @@ it.effect("listAllVenues projects only the thin pin fields", () =>
   provide(
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const now = new Date();
+      const now = moment();
       yield* Effect.promise(() =>
         db.insert(venues).values({
           id: "v1",
@@ -270,22 +282,22 @@ it.effect("listEventLineup orders slots by slotStart asc", () =>
       yield* seedSlot(
         "evt_lineup",
         "Late",
-        new Date("2030-06-08T01:00:00.000Z"),
-        new Date("2030-06-08T02:30:00.000Z"),
+        moment("2030-06-08T01:00:00.000Z"),
+        moment("2030-06-08T02:30:00.000Z"),
         2,
       );
       yield* seedSlot(
         "evt_lineup",
         "Opener",
-        new Date("2030-06-07T22:00:00.000Z"),
-        new Date("2030-06-07T23:30:00.000Z"),
+        moment("2030-06-07T22:00:00.000Z"),
+        moment("2030-06-07T23:30:00.000Z"),
         0,
       );
       yield* seedSlot(
         "evt_lineup",
         "Mid",
-        new Date("2030-06-07T23:30:00.000Z"),
-        new Date("2030-06-08T01:00:00.000Z"),
+        moment("2030-06-07T23:30:00.000Z"),
+        moment("2030-06-08T01:00:00.000Z"),
         1,
       );
 

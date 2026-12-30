@@ -17,8 +17,8 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
-import { epochSecondsToInstant, toEpochSeconds } from "@cire/db/instant";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
+import { epochSecondsToInstant, toEpochSeconds } from "@shared/db-utils/instant";
 import { Temporal } from "@shared/temporal";
 import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { and, asc, count, eq, inArray, lt, ne, not, or, sql } from "drizzle-orm";

@@ -22,6 +22,7 @@
     "@osn/db": "workspace:*",
     "@pulse/db": "workspace:*",
     "@shared/dev-urls": "workspace:*",
+    "@shared/temporal": "workspace:*",
     "drizzle-orm": "1.0.0-rc.6"
   },
   "devDependencies": {

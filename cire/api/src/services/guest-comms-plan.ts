@@ -7,8 +7,8 @@ import {
   type GuestMailKind,
   weddings,
 } from "@cire/db";
-import { toEpochSeconds } from "@cire/db/instant";
 import { jsonEachIn } from "@shared/db-utils";
+import { toEpochSeconds } from "@shared/db-utils/instant";
 import type { Temporal } from "@shared/temporal";
 import { and, asc, eq, inArray, not, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";

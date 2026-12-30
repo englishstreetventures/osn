@@ -1,3 +1,5 @@
+import { instant } from "@shared/db-utils/instant";
+import { Temporal } from "@shared/temporal";
 import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core";
 
 /**
@@ -19,9 +21,9 @@ import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core";
  */
 export const pulseAccountOnboarding = sqliteTable("pulse_account_onboarding", {
   accountId: text("account_id").primaryKey(),
-  completedAt: integer("completed_at", { mode: "timestamp" })
+  completedAt: instant("completed_at")
     .notNull()
-    .$defaultFn(() => new Date()),
+    .$defaultFn(() => Temporal.Now.instant()),
   /** JSON-encoded `string[]` of selected interest categories, capped at 8 entries. */
   interests: text("interests").notNull().default("[]"),
   notificationsOptIn: integer("notifications_opt_in", { mode: "boolean" }).notNull().default(false),
@@ -63,9 +65,9 @@ export const pulseProfileAccounts = sqliteTable(
   {
     profileId: text("profile_id").primaryKey(),
     accountId: text("account_id").notNull(),
-    fetchedAt: integer("fetched_at", { mode: "timestamp" })
+    fetchedAt: instant("fetched_at")
       .notNull()
-      .$defaultFn(() => new Date()),
+      .$defaultFn(() => Temporal.Now.instant()),
   },
   (t) => [index("pulse_profile_accounts_account_idx").on(t.accountId)],
 );

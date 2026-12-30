@@ -4,6 +4,8 @@ import { jsonEachIn } from "@shared/db-utils";
 import { eq, inArray } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 
+import { currentTime } from "../lib/clock";
+
 class DatabaseError extends Data.TaggedError("DatabaseError")<{
   readonly cause: unknown;
 }> {}
@@ -112,7 +114,7 @@ export const getAttendanceVisibilityBatch = (
 export const ensurePulseProfile = (profileId: string): Effect.Effect<void, DatabaseError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    const now = new Date();
+    const now = currentTime();
     yield* Effect.tryPromise({
       try: () =>
         db
@@ -138,7 +140,7 @@ export const updateSettings = (
     yield* ensurePulseProfile(profileId);
 
     const { db } = yield* Db;
-    const now = new Date();
+    const now = currentTime();
     yield* Effect.tryPromise({
       try: () =>
         db

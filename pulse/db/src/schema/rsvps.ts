@@ -1,4 +1,6 @@
-import { sqliteTable, text, integer, index, unique } from "drizzle-orm/sqlite-core";
+import { instant } from "@shared/db-utils/instant";
+import { Temporal } from "@shared/temporal";
+import { sqliteTable, text, index, unique } from "drizzle-orm/sqlite-core";
 
 import { events } from "./events";
 
@@ -15,12 +17,12 @@ export const eventRsvps = sqliteTable(
       .default("going"),
     invitedByProfileId: text("invited_by_profile_id"),
     shareSourceFirst: text("share_source_first"),
-    shareSourceFirstSeenAt: integer("share_source_first_seen_at", { mode: "timestamp" }),
+    shareSourceFirstSeenAt: instant("share_source_first_seen_at"),
     shareSourceLast: text("share_source_last"),
-    shareSourceLastSeenAt: integer("share_source_last_seen_at", { mode: "timestamp" }),
-    createdAt: integer("created_at", { mode: "timestamp" })
+    shareSourceLastSeenAt: instant("share_source_last_seen_at"),
+    createdAt: instant("created_at")
       .notNull()
-      .$defaultFn(() => new Date()),
+      .$defaultFn(() => Temporal.Now.instant()),
   },
   (t) => [
     unique("event_rsvps_pair_idx").on(t.eventId, t.profileId),

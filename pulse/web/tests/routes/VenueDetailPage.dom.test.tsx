@@ -1,3 +1,5 @@
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, waitFor } from "@tools/solid-testing";
 import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -65,8 +67,8 @@ const EVENT_UPCOMING = {
   id: "evt_friday",
   title: "Friday Residency",
   description: "Vinyl only",
-  startTime: new Date(Date.now() + 2 * 86_400_000).toISOString(),
-  endTime: new Date(Date.now() + 2 * 86_400_000 + 7 * 3600_000).toISOString(),
+  startTime: epochMillisecondsToIso(epochMilliseconds() + 2 * 86_400_000),
+  endTime: epochMillisecondsToIso(epochMilliseconds() + 2 * 86_400_000 + 7 * 3600_000),
   status: "upcoming" as const,
   imageUrl: "https://example.com/friday.jpg",
   category: "nightlife",
@@ -155,7 +157,7 @@ describe("VenueDetailPage", () => {
       id: "evt_past",
       title: "Last Friday",
       status: "finished" as const,
-      startTime: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+      startTime: epochMillisecondsToIso(epochMilliseconds() - 2 * 86_400_000),
     };
     fetchVenue.mockResolvedValue(VENUE);
     fetchVenueEvents.mockImplementation((_org, _venue, scope) =>

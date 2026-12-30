@@ -1,5 +1,5 @@
 import { weddingHosts, weddings } from "@cire/db";
-import { toEpochSeconds } from "@cire/db/instant";
+import { toEpochSeconds } from "@shared/db-utils/instant";
 import { Temporal } from "@shared/temporal";
 import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";

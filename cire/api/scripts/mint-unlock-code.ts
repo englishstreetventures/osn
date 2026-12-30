@@ -1,5 +1,5 @@
-import { toEpochSeconds } from "@cire/db/instant";
 import { generateRecoveryCode, hashRecoveryCode } from "@shared/crypto/recovery";
+import { toEpochSeconds } from "@shared/db-utils/instant";
 import { Temporal } from "@shared/temporal";
 
 import { isCalendarDay } from "../src/lib/calendar-day";

@@ -1,7 +1,10 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { Avatar, AvatarFallback, AvatarImage } from "@shared/ui/ui/avatar";
 import { Show } from "solid-js";
 
 import { Icon } from "../components/Icon";
+import { formatDayLabel, formatRailDate } from "../lib/calendar";
+import { clockLabel } from "../lib/local-time";
 import type { EventItem } from "../lib/types";
 
 interface CategoryTable {
@@ -37,32 +40,6 @@ function initials(name: string): string {
     .slice(0, 2);
 }
 
-function fmtDate(d: Date) {
-  return {
-    mo: d.toLocaleString("en-US", { month: "short" }).toUpperCase(),
-    day: d.getDate(),
-    dow: d.toLocaleString("en-US", { weekday: "short" }).toUpperCase(),
-  };
-}
-
-function fmtTime(d: Date) {
-  let h = d.getHours();
-  const m = d.getMinutes();
-  const ampm = h >= 12 ? "PM" : "AM";
-  h = h % 12 || 12;
-  return `${h}:${m.toString().padStart(2, "0")} ${ampm}`;
-}
-
-function fmtDay(d: Date) {
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const diff = Math.round((d.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-  if (diff === 0) return "Today";
-  if (diff === 1) return "Tomorrow";
-  if (diff > 0 && diff < 7) return d.toLocaleString("en-US", { weekday: "long" });
-  return d.toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric" });
-}
-
 export function ExploreCard(props: {
   event: EventItem;
   series?: { id: string; title: string } | null;
@@ -72,10 +49,10 @@ export function ExploreCard(props: {
   onMouseLeave?: () => void;
 }) {
   const e = () => props.event;
-  const date = () => new Date(e().startTime);
-  const dateParts = () => fmtDate(date());
-  const time = () => fmtTime(date());
-  const dayLabel = () => fmtDay(date());
+  const start = () => isoToEpochMilliseconds(e().startTime);
+  const dateParts = () => formatRailDate(start());
+  const time = () => clockLabel(start());
+  const dayLabel = () => formatDayLabel(start());
   const ph = () => CATEGORY_PH[e().category ?? ""] ?? "ph-4";
   const glyph = () => CATEGORY_GLYPH[e().category ?? ""] ?? "\u25C9";
 
@@ -150,11 +127,11 @@ export function ExploreCard(props: {
               class="text-ui-xs font-semibold tracking-widest uppercase"
               style={{ color: "var(--pulse-accent-strong)" }}
             >
-              {dateParts().mo}
+              {dateParts().month}
             </div>
             <div class="mt-0.5 text-lg leading-none font-semibold">{dateParts().day}</div>
             <div class="text-muted-foreground text-ui-xs mt-0.5 tracking-wider uppercase">
-              {dateParts().dow}
+              {dateParts().weekday}
             </div>
           </div>
 

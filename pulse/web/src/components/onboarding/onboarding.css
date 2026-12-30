@@ -141,7 +141,8 @@
  * ------------------------------------------------------------------------- */
 
 .onb-step-enter {
-  animation: onb-step-in var(--ui-dur-base, 200ms) var(--ui-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
+  animation: onb-step-in var(--ui-dur-base, 200ms)
+    var(--ui-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
 }
 
 @keyframes onb-step-in {

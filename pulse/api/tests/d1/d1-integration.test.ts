@@ -24,6 +24,7 @@ import {
 import { Db } from "@pulse/db/service";
 import { createSchemaSql } from "@pulse/db/testing";
 import { createD1Db, insertManyViaJsonEach } from "@shared/db-utils";
+import type { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { Miniflare } from "miniflare";
@@ -38,6 +39,7 @@ import {
 } from "../../src/services/accountErasure";
 import { cancelSeries, createSeries } from "../../src/services/series";
 import { webSessionService, type WebIdentity } from "../../src/services/webSession";
+import { iso, moment, nowMs } from "../helpers/time";
 
 /* eslint-disable no-await-in-loop */
 
@@ -117,11 +119,11 @@ describe("pulse/api account erasure over real D1 (Miniflare)", () => {
   });
 
   it("cancelErasure clears the job via the async batch path", async () => {
-    const now = new Date();
+    const now = moment();
     const hosted = (id: string) => ({
       id,
       title: id,
-      startTime: new Date(now.getTime() + 86_400_000),
+      startTime: moment(now.epochMilliseconds + 86_400_000),
       status: "upcoming" as const,
       visibility: "public" as const,
       guestListVisibility: "public" as const,
@@ -172,7 +174,7 @@ describe("pulse/api account erasure over real D1 (Miniflare)", () => {
   });
 
   it("purges an account that hosted more than 100 events", async () => {
-    const now = new Date();
+    const now = moment();
     const hosted = Array.from({ length: 150 }, (_, i) => ({
       id: `evt_bulk_${i}`,
       title: `Event ${i}`,
@@ -204,7 +206,7 @@ describe("pulse/api account erasure over real D1 (Miniflare)", () => {
         {
           title: "Kept and gone",
           rrule: "FREQ=WEEKLY;COUNT=2",
-          dtstart: new Date(Date.now() + 2 * 86_400_000).toISOString(),
+          dtstart: iso(nowMs() + 2 * 86_400_000),
         },
         { createdByProfileId: "usr_keep", createdByName: "Keeper", createdByAvatar: null },
       ),
@@ -245,7 +247,7 @@ describe("pulse/api account erasure over real D1 (Miniflare)", () => {
         {
           title: "Grouped",
           rrule: "FREQ=WEEKLY;COUNT=3",
-          dtstart: new Date(Date.now() + 2 * 86_400_000).toISOString(),
+          dtstart: iso(nowMs() + 2 * 86_400_000),
         },
         { createdByProfileId: "usr_group", createdByName: "Grouper", createdByAvatar: null },
       ),
@@ -255,7 +257,7 @@ describe("pulse/api account erasure over real D1 (Miniflare)", () => {
       [`pulse:series:${series.id}`, 'You host 3 upcoming events of "Grouped".'],
     ]);
 
-    const now = new Date(Date.now() + 86_400_000);
+    const now = moment(nowMs() + 86_400_000);
     await rawDb.run(
       insertManyViaJsonEach(
         events,
@@ -299,7 +301,7 @@ describe("pulse/api series cancel over real D1 (Miniflare)", () => {
         {
           title: "Weekly on D1",
           rrule: "FREQ=WEEKLY;COUNT=3",
-          dtstart: new Date(Date.now() + 2 * 86_400_000).toISOString(),
+          dtstart: iso(nowMs() + 2 * 86_400_000),
         },
         { createdByProfileId: "usr_series", createdByName: "Series Host", createdByAvatar: null },
       ),
@@ -329,10 +331,10 @@ describe("pulse/api series cancel over real D1 (Miniflare)", () => {
 });
 
 describe("pulse/api web session revokes over real D1 (Miniflare)", () => {
-  const START = Date.UTC(2030, 0, 1);
-  const at = (seconds: number): Date => {
-    const now = new Date(START + seconds * 1_000);
-    setSystemTime(now);
+  const START = moment("2030-01-01T00:00:00Z").epochMilliseconds;
+  const at = (seconds: number): Temporal.Instant => {
+    const now = moment(START + seconds * 1_000);
+    setSystemTime(now.epochMilliseconds);
     return now;
   };
   const who = (osnProfileId: string): WebIdentity => ({
@@ -379,7 +381,7 @@ describe("pulse/api web session revokes over real D1 (Miniflare)", () => {
       .select()
       .from(pulseWebSessions)
       .where(eq(pulseWebSessions.id, `pwr_${PROFILES[0]!}`));
-    expect(mark!.createdAt).toEqual(new Date(START + 60_000));
-    expect(mark!.expiresAt).toEqual(new Date(START + 3_660_000));
+    expect(mark!.createdAt).toEqual(moment(START + 60_000));
+    expect(mark!.expiresAt).toEqual(moment(START + 3_660_000));
   });
 });

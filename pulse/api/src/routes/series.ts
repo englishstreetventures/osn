@@ -5,6 +5,7 @@ import { Effect, Layer, ManagedRuntime } from "effect";
 import { Elysia, t } from "elysia";
 
 import { makeCallerResolver } from "../lib/caller";
+import { toIso } from "../lib/clock";
 import { creatorFor } from "../lib/creator";
 import { DEFAULT_VERIFICATION, type OsnTokenVerification } from "../lib/jwks";
 import { checkWriteRateLimit, createDefaultWriteRateLimiter } from "../lib/rate-limit";
@@ -32,11 +33,11 @@ const errorResponse = t.Object({ error: t.String() });
 
 const serializeSeries = (s: EventSeries) => ({
   ...s,
-  dtstart: s.dtstart.toISOString(),
-  until: s.until ? s.until.toISOString() : null,
-  materializedThrough: s.materializedThrough.toISOString(),
-  createdAt: s.createdAt.toISOString(),
-  updatedAt: s.updatedAt.toISOString(),
+  dtstart: toIso(s.dtstart),
+  until: s.until ? toIso(s.until) : null,
+  materializedThrough: toIso(s.materializedThrough),
+  createdAt: toIso(s.createdAt),
+  updatedAt: toIso(s.updatedAt),
 });
 
 const seriesResponseSchema = t.Object({

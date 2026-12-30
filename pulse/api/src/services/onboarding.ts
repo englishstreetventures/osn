@@ -6,9 +6,12 @@ import {
 } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { commitBatch, commitBatchResults, rowsChanged } from "@shared/db-utils";
+import { epochSecondsToInstant, toEpochSeconds } from "@shared/db-utils/instant";
+import type { Temporal } from "@shared/temporal";
 import { and, eq, exists, sql } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 
+import { currentTime } from "../lib/clock";
 import {
   metricOnboardingCompleted,
   metricOnboardingProfileAccountResolved,
@@ -66,7 +69,7 @@ const CompleteOnboardingSchema = Schema.Struct({
 });
 
 export interface OnboardingStatus {
-  completedAt: Date | null;
+  completedAt: Temporal.Instant | null;
   interests: readonly InterestCategory[];
   notificationsOptIn: boolean;
   eventRemindersOptIn: boolean;
@@ -133,8 +136,8 @@ export const resolveAccountId = (
     const results = yield* Effect.tryPromise({
       try: () =>
         commitBatchResults(db, [
-          mapProfile(db, profileId, accountId, new Date()),
-          askJoinedOnArrival(db, accountId, profileId, Math.floor(Date.now() / 1_000)),
+          mapProfile(db, profileId, accountId, currentTime()),
+          askJoinedOnArrival(db, accountId, profileId, toEpochSeconds(currentTime())),
         ]),
       catch: (cause) => new DatabaseError({ cause }),
     });
@@ -246,7 +249,7 @@ export const completeOnboarding = (
       return rowToStatus(existing[0]);
     }
 
-    const now = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const now = epochSecondsToInstant(toEpochSeconds(currentTime()));
     const interestsJson = JSON.stringify(validated.interests);
     yield* Effect.tryPromise({
       try: () =>
@@ -263,7 +266,7 @@ export const completeOnboarding = (
               locationPerm: validated.locationPerm,
             })
             .onConflictDoNothing(),
-          askJoinedOnOnboarding(db, accountId, profileId, Math.floor(now.getTime() / 1_000)),
+          askJoinedOnOnboarding(db, accountId, profileId, toEpochSeconds(now)),
           db.delete(pulseAccountOnboarding).where(
             and(
               eq(pulseAccountOnboarding.accountId, accountId),

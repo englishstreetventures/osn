@@ -12,6 +12,7 @@ import { getAttendanceVisibilityBatch } from "../../src/services/pulseUsers";
 import { inviteGuests } from "../../src/services/rsvps";
 import { materializeInstances, parseRRule } from "../../src/services/series";
 import { type Captured, createCapturingTestLayer, seedEvent } from "../helpers/db";
+import { iso, moment, nowMs } from "../helpers/time";
 
 function findStatement(captured: Captured[], ...needles: string[]): Captured {
   const matches = captured.filter((c) =>
@@ -27,8 +28,8 @@ function findStatement(captured: Captured[], ...needles: string[]): Captured {
 describe("series.ts materializeInstances", () => {
   it("inserts 200 instances (31 cols/row, 6200 params if bound per column) with 1 bound param", async () => {
     const { layer, captured } = createCapturingTestLayer();
-    const now = new Date();
-    const dtstart = new Date(now.getTime() + 7 * 86_400_000);
+    const now = moment();
+    const dtstart = moment(now.epochMilliseconds + 7 * 86_400_000);
     const series: EventSeries = {
       id: "srs_test",
       title: "Weekly Yoga",
@@ -88,7 +89,7 @@ describe("accountErasure.ts purgeAccount", () => {
         (i) =>
           seedEvent({
             title: `Event ${i}`,
-            startTime: new Date(Date.now() + 86_400_000).toISOString(),
+            startTime: iso(nowMs() + 86_400_000),
             createdByProfileId: HOST,
           }),
         { discard: true },
@@ -125,7 +126,7 @@ describe("accountErasure.ts purgeAccount", () => {
     await Effect.runPromise(
       seedEvent({
         title: "Hosted",
-        startTime: new Date(Date.now() + 86_400_000).toISOString(),
+        startTime: iso(nowMs() + 86_400_000),
         createdByProfileId: profileIds[0]!,
       }).pipe(Effect.provide(layer)),
     );
@@ -150,7 +151,7 @@ describe("accountExport.ts collectExport", () => {
     await Effect.runPromise(
       seedEvent({
         title: "Hosted by the last profile",
-        startTime: new Date(Date.now() + 86_400_000).toISOString(),
+        startTime: iso(nowMs() + 86_400_000),
         createdByProfileId: profileIds[149]!,
       }).pipe(Effect.provide(layer)),
     );
@@ -203,7 +204,7 @@ describe("rsvps.ts inviteGuests", () => {
     const event = await Effect.runPromise(
       seedEvent({
         title: "Big Party",
-        startTime: new Date(Date.now() + 86_400_000).toISOString(),
+        startTime: iso(nowMs() + 86_400_000),
         joinPolicy: "guest_list",
         createdByProfileId: "usr_organiser",
       }).pipe(Effect.provide(layer)),
@@ -261,7 +262,7 @@ describe("events.ts applyTransitions", () => {
         (i) =>
           seedEvent({
             title: `Event ${i}`,
-            startTime: new Date(Date.now() - 60_000).toISOString(),
+            startTime: iso(nowMs() - 60_000),
             status: "upcoming",
           }),
         { concurrency: "unbounded" },

@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { Card } from "@shared/ui/ui/card";
 import { useParams } from "@solidjs/router";
 import { createMemo, For, latest, Show } from "solid-js";
@@ -5,6 +6,7 @@ import { createMemo, For, latest, Show } from "solid-js";
 import { Icon } from "../../../components/Icon";
 import { VenueEventCarousel } from "../../../components/VenueEventCarousel";
 import { VenueLineupTimeline } from "../../../components/VenueLineupTimeline";
+import { timeLabel } from "../../../lib/local-time";
 import { createRead } from "../../../lib/read";
 import {
   computeOpenStatus,
@@ -37,18 +39,19 @@ function pickFeaturedEvent(events: VenueEvent[]): VenueEvent | null {
   if (ongoing) return ongoing;
   const upcoming = events
     .filter((e) => e.status === "upcoming")
-    .toSorted((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
+    .toSorted((a, b) => isoToEpochMilliseconds(a.startTime) - isoToEpochMilliseconds(b.startTime));
   if (upcoming.length > 0) return upcoming[0]!;
   return (
     events
       .filter((e) => e.status === "finished")
-      .toSorted((a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime())[0] ??
-    events[0]!
+      .toSorted(
+        (a, b) => isoToEpochMilliseconds(b.startTime) - isoToEpochMilliseconds(a.startTime),
+      )[0] ?? events[0]!
   );
 }
 
 function formatNightDate(iso: string, timezone: string): string {
-  return new Date(iso).toLocaleDateString(undefined, {
+  return timeLabel(isoToEpochMilliseconds(iso), {
     timeZone: timezone,
     weekday: "long",
     day: "numeric",
@@ -100,7 +103,9 @@ export function VenueDetailPage() {
     if (!all) return [];
     return all
       .filter((e) => e.status === "upcoming" || e.status === "ongoing")
-      .toSorted((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
+      .toSorted(
+        (a, b) => isoToEpochMilliseconds(a.startTime) - isoToEpochMilliseconds(b.startTime),
+      );
   });
 
   const lineupSource = createMemo(() => {

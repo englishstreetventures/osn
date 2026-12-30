@@ -8,8 +8,11 @@ import {
 } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { jsonEachIn } from "@shared/db-utils";
+import { epochSecondsToInstant } from "@shared/db-utils/instant";
 import { eq, inArray } from "drizzle-orm";
 import { Data, Effect } from "effect";
+
+import { toIso } from "../lib/clock";
 
 /**
  * Pulse-side DSAR account export (GDPR Art. 15, the right of access).
@@ -39,7 +42,7 @@ export class PulseExportDbError extends Data.TaggedError("PulseExportDbError")<{
 export interface RsvpExportRecord {
   readonly eventId: string;
   readonly status: EventRsvp["status"];
-  readonly createdAt: Date;
+  readonly createdAt: string;
   /** Omitted entirely when the arrival carried no share source. */
   readonly shareSourceFirst?: string;
 }
@@ -48,14 +51,14 @@ export interface RsvpExportRecord {
 export interface HostedEventExportRecord {
   readonly id: string;
   readonly title: string;
-  readonly startTime: Date;
-  readonly createdAt: Date;
+  readonly startTime: string;
+  readonly createdAt: string;
 }
 
 /** One close-friends edge the account owns (`pulse.close_friends`). */
 export interface CloseFriendExportRecord {
   readonly friendId: string;
-  readonly createdAt: Date;
+  readonly createdAt: string;
 }
 
 /**
@@ -65,13 +68,13 @@ export interface CloseFriendExportRecord {
 export interface EnrolmentExportRecord {
   readonly state: EnrollmentState;
   /** When Pulse asked. */
-  readonly requestedAt: Date;
+  readonly requestedAt: string;
   /**
    * When osn-api answered a call made 15 minutes or more after the ask, which
    * settles it; null until then, though an earlier call may already have
    * delivered the state.
    */
-  readonly sentAt: Date | null;
+  readonly sentAt: string | null;
 }
 
 /**
@@ -104,8 +107,8 @@ const enrolmentLines = (accountId: string): Effect.Effect<ExportLine[], PulseExp
       section: "pulse.enrolment",
       record: {
         state: row.state,
-        requestedAt: new Date(row.requestedAt * 1_000),
-        sentAt: row.sentAt === null ? null : new Date(row.sentAt * 1_000),
+        requestedAt: toIso(epochSecondsToInstant(row.requestedAt)),
+        sentAt: row.sentAt === null ? null : toIso(epochSecondsToInstant(row.sentAt)),
       },
     }));
   });
@@ -169,7 +172,7 @@ export const collectExport = (
 
     const lines: ExportLine[] = [];
     for (const r of rsvps) {
-      const base = { eventId: r.eventId, status: r.status, createdAt: r.createdAt };
+      const base = { eventId: r.eventId, status: r.status, createdAt: toIso(r.createdAt) };
       const record: RsvpExportRecord =
         r.shareSourceFirst == null ? base : { ...base, shareSourceFirst: r.shareSourceFirst };
       lines.push({ section: "pulse.rsvps", record });
@@ -177,13 +180,18 @@ export const collectExport = (
     for (const e of hosted) {
       lines.push({
         section: "pulse.events_hosted",
-        record: { id: e.id, title: e.title, startTime: e.startTime, createdAt: e.createdAt },
+        record: {
+          id: e.id,
+          title: e.title,
+          startTime: toIso(e.startTime),
+          createdAt: toIso(e.createdAt),
+        },
       });
     }
     for (const cf of closeFriends) {
       lines.push({
         section: "pulse.close_friends",
-        record: { friendId: cf.friendId, createdAt: cf.createdAt },
+        record: { friendId: cf.friendId, createdAt: toIso(cf.createdAt) },
       });
     }
     lines.push(...enrolment);

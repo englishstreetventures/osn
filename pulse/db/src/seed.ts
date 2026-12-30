@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { Effect, Data } from "effect";
 
 import { events, eventRsvps, eventSeries, venues, eventLineup } from "./schema";
@@ -33,6 +34,11 @@ const U = {
   sam: { id: "usr_seed_sam", name: "Sam Oduya" },
 } as const;
 
+const at = (ms: number): Temporal.Instant => Temporal.Instant.fromEpochMilliseconds(ms);
+
+const atUtcHour = (ms: number, hour: number): Temporal.Instant =>
+  at(ms).toZonedDateTimeISO("UTC").withPlainTime({ hour }).toInstant();
+
 class SeedError extends Data.TaggedError("SeedError")<{ cause: unknown }> {}
 
 /**
@@ -41,7 +47,7 @@ class SeedError extends Data.TaggedError("SeedError")<{ cause: unknown }> {}
  * Both venues sit under the same fictional org so the seed exercises
  * the "one collective, two rooms" case.
  */
-export function buildSeedVenues(now: Date): NewVenue[] {
+export function buildSeedVenues(now: Temporal.Instant): NewVenue[] {
   return [
     {
       id: "ven_pf",
@@ -114,8 +120,8 @@ export function buildSeedVenues(now: Date): NewVenue[] {
  * lineup-rich next-night view. Times are deliberately UTC-anchored —
  * the venue's `timezone` field drives display.
  */
-export function buildSeedVenueEvents(now: Date): NewEvent[] {
-  const ms = now.getTime();
+export function buildSeedVenueEvents(now: Temporal.Instant): NewEvent[] {
+  const ms = now.epochMilliseconds;
   const dMs = (n: number) => ms + n * 86_400_000;
 
   const clubNight = (
@@ -124,9 +130,8 @@ export function buildSeedVenueEvents(now: Date): NewEvent[] {
     title: string,
     extras: Partial<NewEvent> = {},
   ): NewEvent => {
-    const start = new Date(dMs(dayOffset));
-    start.setUTCHours(3, 0, 0, 0);
-    const end = new Date(start.getTime() + 7 * 3_600_000);
+    const start = atUtcHour(dMs(dayOffset), 3);
+    const end = at(start.epochMilliseconds + 7 * 3_600_000);
     return {
       id,
       title,
@@ -188,8 +193,8 @@ export function buildSeedVenueEvents(now: Date): NewEvent[] {
  * resident → support → headliner → resident progression so the
  * timeline component renders a representative shape.
  */
-export function buildSeedLineup(now: Date): NewEventLineupSlot[] {
-  const ms = now.getTime();
+export function buildSeedLineup(now: Temporal.Instant): NewEventLineupSlot[] {
+  const ms = now.epochMilliseconds;
   const dMs = (n: number) => ms + n * 86_400_000;
 
   const night = (
@@ -197,11 +202,10 @@ export function buildSeedLineup(now: Date): NewEventLineupSlot[] {
     dayOffset: number,
     artists: { name: string; role: NewEventLineupSlot["role"] }[],
   ): NewEventLineupSlot[] => {
-    const base = new Date(dMs(dayOffset));
-    base.setUTCHours(3, 0, 0, 0);
+    const base = atUtcHour(dMs(dayOffset), 3);
     return artists.map((a, i) => {
-      const start = new Date(base.getTime() + i * 90 * 60_000);
-      const end = new Date(start.getTime() + 90 * 60_000);
+      const start = at(base.epochMilliseconds + i * 90 * 60_000);
+      const end = at(start.epochMilliseconds + 90 * 60_000);
       return {
         id: `lnp_seed_${eventId}_${i + 1}`,
         eventId,
@@ -248,12 +252,12 @@ export function buildSeedLineup(now: Date): NewEventLineupSlot[] {
  * Builds the seed event rows relative to the given `now`.
  * Exported so tests can assert on the data without hitting a real DB.
  */
-export function buildSeedEvents(now: Date): NewEvent[] {
-  const ms = now.getTime();
+export function buildSeedEvents(now: Temporal.Instant): NewEvent[] {
+  const ms = now.epochMilliseconds;
   const hMs = (n: number) => ms + n * 3_600_000;
   const dMs = (n: number) => ms + n * 86_400_000;
-  const h = (n: number) => new Date(hMs(n));
-  const d = (n: number) => new Date(dMs(n));
+  const h = (n: number) => at(hMs(n));
+  const d = (n: number) => at(dMs(n));
 
   const evt = (
     id: string,
@@ -282,7 +286,7 @@ export function buildSeedEvents(now: Date): NewEvent[] {
       longitude: -73.9875,
       category: "music",
       startTime: d(-3),
-      endTime: new Date(dMs(-3) + 3 * 3_600_000),
+      endTime: at(dMs(-3) + 3 * 3_600_000),
       status: "finished",
       priceAmount: 1800,
       priceCurrency: "USD",
@@ -296,7 +300,7 @@ export function buildSeedEvents(now: Date): NewEvent[] {
       longitude: -118.2608,
       category: "music",
       startTime: d(-5),
-      endTime: new Date(dMs(-5) + 4 * 3_600_000),
+      endTime: at(dMs(-5) + 4 * 3_600_000),
       status: "finished",
     }),
 
@@ -332,8 +336,8 @@ export function buildSeedEvents(now: Date): NewEvent[] {
       latitude: 40.7473,
       longitude: -74.0027,
       category: "wellness",
-      startTime: new Date(ms - 45 * 60_000),
-      endTime: new Date(ms + 75 * 60_000),
+      startTime: at(ms - 45 * 60_000),
+      endTime: at(ms + 75 * 60_000),
       status: "ongoing",
     }),
     evt("evt_seed_ongoing4", U.dana, {
@@ -358,7 +362,7 @@ export function buildSeedEvents(now: Date): NewEvent[] {
       longitude: -122.4034,
       category: "tech",
       startTime: d(2),
-      endTime: new Date(dMs(2) + 3 * 3_600_000),
+      endTime: at(dMs(2) + 3 * 3_600_000),
       status: "upcoming",
       priceAmount: 2500,
       priceCurrency: "USD",
@@ -372,7 +376,7 @@ export function buildSeedEvents(now: Date): NewEvent[] {
       longitude: -122.4862,
       category: "fitness",
       startTime: d(5),
-      endTime: new Date(dMs(5) + 2 * 3_600_000),
+      endTime: at(dMs(5) + 2 * 3_600_000),
       status: "upcoming",
     }),
     evt("evt_seed_upcoming3", U.alice, {
@@ -384,7 +388,7 @@ export function buildSeedEvents(now: Date): NewEvent[] {
       longitude: -118.2437,
       category: "social",
       startTime: d(8),
-      endTime: new Date(dMs(8) + 4 * 3_600_000),
+      endTime: at(dMs(8) + 4 * 3_600_000),
       status: "upcoming",
       priceAmount: 1500,
       priceCurrency: "USD",
@@ -398,7 +402,7 @@ export function buildSeedEvents(now: Date): NewEvent[] {
       longitude: -73.9563,
       category: "art",
       startTime: d(12),
-      endTime: new Date(dMs(12) + 3 * 3_600_000),
+      endTime: at(dMs(12) + 3 * 3_600_000),
       status: "upcoming",
     }),
     evt("evt_seed_upcoming5", U.me, {
@@ -411,7 +415,7 @@ export function buildSeedEvents(now: Date): NewEvent[] {
       longitude: -74.002,
       category: "film",
       startTime: d(18),
-      endTime: new Date(dMs(18) + 2.5 * 3_600_000),
+      endTime: at(dMs(18) + 2.5 * 3_600_000),
       status: "upcoming",
       priceAmount: 1200,
       priceCurrency: "USD",
@@ -425,7 +429,7 @@ export function buildSeedEvents(now: Date): NewEvent[] {
       longitude: -73.9907,
       category: "social",
       startTime: d(3),
-      endTime: new Date(dMs(3) + 4 * 3_600_000),
+      endTime: at(dMs(3) + 4 * 3_600_000),
       status: "upcoming",
     }),
     evt("evt_seed_upcoming7", U.faye, {
@@ -437,7 +441,7 @@ export function buildSeedEvents(now: Date): NewEvent[] {
       longitude: -73.9465,
       category: "fitness",
       startTime: d(4),
-      endTime: new Date(dMs(4) + 2 * 3_600_000),
+      endTime: at(dMs(4) + 2 * 3_600_000),
       status: "upcoming",
     }),
     evt("evt_seed_upcoming8", U.priya, {
@@ -449,7 +453,7 @@ export function buildSeedEvents(now: Date): NewEvent[] {
       longitude: -122.4148,
       category: "tech",
       startTime: d(6),
-      endTime: new Date(dMs(6) + 3 * 3_600_000),
+      endTime: at(dMs(6) + 3 * 3_600_000),
       status: "upcoming",
     }),
     evt("evt_seed_upcoming9", U.george, {
@@ -461,7 +465,7 @@ export function buildSeedEvents(now: Date): NewEvent[] {
       longitude: -118.3009,
       category: "food",
       startTime: d(7),
-      endTime: new Date(dMs(7) + 5 * 3_600_000),
+      endTime: at(dMs(7) + 5 * 3_600_000),
       status: "upcoming",
       priceAmount: 3500,
       priceCurrency: "USD",
@@ -480,12 +484,10 @@ export function buildSeedEvents(now: Date): NewEvent[] {
  *  - srs_seed_book_club: MONTHLY, owned by Alice, 6 first-Thursday
  *    instances. First is `finished`, rest `upcoming`, none overridden.
  */
-export function buildSeedSeries(now: Date): NewEventSeries[] {
+export function buildSeedSeries(now: Temporal.Instant): NewEventSeries[] {
   const dayMs = 86_400_000;
-  const yogaStart = new Date(now.getTime() - 21 * dayMs);
-  yogaStart.setUTCHours(18, 0, 0, 0);
-  const bookStart = new Date(now.getTime() - 30 * dayMs);
-  bookStart.setUTCHours(19, 0, 0, 0);
+  const yogaStart = atUtcHour(now.epochMilliseconds - 21 * dayMs, 18);
+  const bookStart = atUtcHour(now.epochMilliseconds - 30 * dayMs, 19);
 
   return [
     {
@@ -507,7 +509,7 @@ export function buildSeedSeries(now: Date): NewEventSeries[] {
       rrule: "FREQ=WEEKLY;BYDAY=TU;COUNT=8",
       dtstart: yogaStart,
       until: null,
-      materializedThrough: new Date(yogaStart.getTime() + 7 * 8 * dayMs),
+      materializedThrough: at(yogaStart.epochMilliseconds + 7 * 8 * dayMs),
       timezone: "America/New_York",
       status: "active",
       chatId: null,
@@ -536,7 +538,7 @@ export function buildSeedSeries(now: Date): NewEventSeries[] {
       rrule: "FREQ=MONTHLY;COUNT=6",
       dtstart: bookStart,
       until: null,
-      materializedThrough: new Date(bookStart.getTime() + 30 * 6 * dayMs),
+      materializedThrough: at(bookStart.epochMilliseconds + 30 * 6 * dayMs),
       timezone: "America/Los_Angeles",
       status: "active",
       chatId: null,
@@ -554,22 +556,20 @@ export function buildSeedSeries(now: Date): NewEventSeries[] {
  * assert without hitting a real DB, and so the seed script inserts a
  * predictable fixture set.
  */
-export function buildSeedSeriesInstances(now: Date): NewEvent[] {
+export function buildSeedSeriesInstances(now: Temporal.Instant): NewEvent[] {
   const dayMs = 86_400_000;
-  const yogaStart = new Date(now.getTime() - 21 * dayMs);
-  yogaStart.setUTCHours(18, 0, 0, 0);
-  const bookStart = new Date(now.getTime() - 30 * dayMs);
-  bookStart.setUTCHours(19, 0, 0, 0);
+  const yogaStart = atUtcHour(now.epochMilliseconds - 21 * dayMs, 18);
+  const bookStart = atUtcHour(now.epochMilliseconds - 30 * dayMs, 19);
 
   const yogaInstances: NewEvent[] = Array.from({ length: 8 }, (_, i) => {
-    const start = new Date(yogaStart.getTime() + i * 7 * dayMs);
-    const end = new Date(start.getTime() + 75 * 60_000);
+    const start = at(yogaStart.epochMilliseconds + i * 7 * dayMs);
+    const end = at(start.epochMilliseconds + 75 * 60_000);
     const status: NewEvent["status"] =
       i === 4
         ? "cancelled"
-        : end.getTime() < now.getTime()
+        : end.epochMilliseconds < now.epochMilliseconds
           ? "finished"
-          : start.getTime() <= now.getTime()
+          : start.epochMilliseconds <= now.epochMilliseconds
             ? "ongoing"
             : "upcoming";
     const override = i === 2;
@@ -603,10 +603,10 @@ export function buildSeedSeriesInstances(now: Date): NewEvent[] {
   });
 
   const bookInstances: NewEvent[] = Array.from({ length: 6 }, (_, i) => {
-    const start = new Date(bookStart);
-    start.setUTCMonth(start.getUTCMonth() + i);
-    const end = new Date(start.getTime() + 120 * 60_000);
-    const status: NewEvent["status"] = end.getTime() < now.getTime() ? "finished" : "upcoming";
+    const start = bookStart.toZonedDateTimeISO("UTC").add({ months: i }).toInstant();
+    const end = at(start.epochMilliseconds + 120 * 60_000);
+    const status: NewEvent["status"] =
+      end.epochMilliseconds < now.epochMilliseconds ? "finished" : "upcoming";
     return {
       id: `evt_seed_book_m${i + 1}`,
       title: "Book Club",
@@ -661,7 +661,7 @@ export function buildSeedRsvps(): NewEventRsvp[] {
     eventId,
     profileId,
     status,
-    createdAt: new Date(),
+    createdAt: Temporal.Now.instant(),
   });
 
   return [
@@ -769,7 +769,7 @@ export function buildSeedRsvps(): NewEventRsvp[] {
 
 const seed = Effect.gen(function* () {
   const { db } = yield* Db;
-  const now = new Date();
+  const now = Temporal.Now.instant();
 
   yield* Effect.tryPromise({
     try: () => db.insert(venues).values(buildSeedVenues(now)).onConflictDoNothing(),

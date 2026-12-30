@@ -2,6 +2,7 @@ import { Logger, ManagedRuntime, References } from "effect";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { BLOCK_BUDGET_MS, makeArcKeyKeeper, type KeyTimes } from "../../src/lib/worker-arc-keys";
+import { nowMs } from "../helpers/time";
 
 const HOUR_MS = 3_600_000;
 const MINUTE_MS = 60_000;
@@ -145,7 +146,7 @@ it("holds a request whose key ends within an ARC token's life until a new key re
   expect(graph.register).toHaveBeenCalledTimes(2);
   expect(held.done).toBe(false);
 
-  graph.attempts[1]!.resolve(timesAt(Date.now()));
+  graph.attempts[1]!.resolve(timesAt(nowMs()));
   await flush();
   expect(held.done).toBe(true);
 

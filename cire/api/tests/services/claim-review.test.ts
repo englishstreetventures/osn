@@ -8,7 +8,7 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
-import { epochSecondsToInstant } from "@cire/db/instant";
+import { epochSecondsToInstant } from "@shared/db-utils/instant";
 import type { SendEmailInput } from "@shared/email";
 import { Temporal } from "@shared/temporal";
 import { and, eq, sql } from "drizzle-orm";

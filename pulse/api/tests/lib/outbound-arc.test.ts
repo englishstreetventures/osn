@@ -1,6 +1,8 @@
 import { Logger, References } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { iso, nowMs } from "../helpers/time";
+
 const crypto = vi.hoisted(() => ({
   generateArcKeyPair: vi.fn(),
   exportKeyToJwk: vi.fn(),
@@ -28,7 +30,7 @@ function osnApi(answer: (n: number) => Answer) {
   const sent: Registration[] = [];
   const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
     const n = sent.length;
-    sent.push({ ...(JSON.parse(String(init?.body)) as Registration), sentAt: Date.now() });
+    sent.push({ ...(JSON.parse(String(init?.body)) as Registration), sentAt: nowMs() });
     const a = answer(n);
     if (a instanceof Error) throw a;
     if (typeof a === "number") return new Response("{}", { status: a });
@@ -163,7 +165,7 @@ describe("rotation", () => {
         text: "pulse-api: leave-app ARC key rotated",
         annotations: {
           service: "pulse-api",
-          expires_at: new Date(sent[1]!.sentAt + 24 * HOUR).toISOString(),
+          expires_at: iso(sent[1]!.sentAt + 24 * HOUR),
         },
       },
     ]);

@@ -14,7 +14,7 @@ export function CalendarTimeline(props: { entries: CalendarEntry[]; onChanged: (
     <div class="cal-timeline">
       <For each={groups()}>
         {(group) => {
-          const rail = formatRailDate(group.date);
+          const rail = formatRailDate(group.start);
           return (
             <div class="cal-day">
               <div class="cal-day__rail">

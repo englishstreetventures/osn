@@ -1,10 +1,12 @@
 import { events, eventRsvps, type Event, type EventRsvp } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { insertManyViaJsonEach, jsonEachIn } from "@shared/db-utils";
+import { toEpochSeconds } from "@shared/db-utils/instant";
 import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { Data, Effect, Schema } from "effect";
 
+import { currentTime } from "../lib/clock";
 import { MAX_EVENT_GUESTS } from "../lib/limits";
 import { ShareSourceSchema, type ShareSource } from "../lib/shareSource";
 import {
@@ -244,7 +246,7 @@ export const upsertRsvp = (
     }
 
     const { db } = yield* Db;
-    const now = new Date();
+    const now = currentTime();
 
     const isOrganiser = event.createdByProfileId === profileId;
     const incomingSource: ShareSource | undefined =
@@ -281,7 +283,7 @@ export const upsertRsvp = (
       }
     }
 
-    const nowSec = Math.floor(now.getTime() / 1_000);
+    const nowSec = toEpochSeconds(now);
     const updates: SQLiteUpdateSetSource<typeof eventRsvps> = { status: validated.status };
     if (incomingSource !== undefined) {
       updates.shareSourceFirst = sql`CASE WHEN ${eventRsvps.shareSourceFirst} IS NULL THEN ${incomingSource} ELSE ${eventRsvps.shareSourceFirst} END`;
@@ -308,7 +310,7 @@ export const upsertRsvp = (
       if (
         row.shareSourceFirst === incomingSource &&
         seenAt !== null &&
-        Math.floor(seenAt.getTime() / 1_000) === nowSec
+        toEpochSeconds(seenAt) === nowSec
       ) {
         metricRsvpAttributionFirst(incomingSource);
       }
@@ -367,7 +369,7 @@ export const inviteGuests = (
       return { invited: 0 };
     }
 
-    const now = new Date();
+    const now = currentTime();
     const rows = toInvite.map((uid) => ({
       id: genRsvpId(),
       eventId,

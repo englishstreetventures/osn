@@ -11,6 +11,7 @@ import {
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { Elysia } from "elysia";
 
+import { currentTime, toIso } from "../lib/clock";
 import {
   buildOidcTxCookies,
   buildWebSessionCookies,
@@ -234,7 +235,7 @@ export const createAuthRoutes = (
           );
         }
 
-        const began = new Date();
+        const began = currentTime();
         const result = await completeLogin(oidc, {
           code: typeof query["code"] === "string" ? query["code"] : null,
           state: typeof query["state"] === "string" ? query["state"] : null,
@@ -335,7 +336,7 @@ export const createAuthRoutes = (
           handle: session.handle,
           displayName: session.displayName,
           avatarUrl: session.avatarUrl,
-          expiresAt: session.expiresAt.toISOString(),
+          expiresAt: toIso(session.expiresAt),
         };
       },
     )

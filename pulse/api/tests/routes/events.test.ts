@@ -2,6 +2,8 @@ import { makeAccessTokenSigner, type AccessTokenSigner } from "@shared/crypto/te
 import { Effect } from "effect";
 import { describe, it, expect, beforeEach, beforeAll, vi } from "vitest";
 
+import { iso, moment, nowMs } from "../helpers/time";
+
 vi.mock("../../src/services/graphBridge", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/services/graphBridge")>()),
   getProfileDisplays: vi.fn(),
@@ -292,7 +294,7 @@ describe("events routes", () => {
   });
 
   it("GET /events?status=upcoming filters results", async () => {
-    const STARTED = new Date(Date.now() - 60_000);
+    const STARTED = moment(nowMs() - 60_000);
     await post(app, "/events", { title: "Upcoming Event", startTime: FUTURE }, aliceToken);
     await Effect.runPromise(
       seedEvent({ title: "Ongoing Event", startTime: STARTED, status: "ongoing" }).pipe(
@@ -313,12 +315,12 @@ describe("events routes", () => {
   });
 
   it("POST /events returns 422 when duration exceeds the max", async () => {
-    const start = new Date("2030-06-01T10:00:00.000Z");
-    const end = new Date(start.getTime() + 49 * 60 * 60 * 1000);
+    const start = moment("2030-06-01T10:00:00.000Z");
+    const end = moment(start.epochMilliseconds + 49 * 60 * 60 * 1000);
     const res = await post(
       app,
       "/events",
-      { title: "Too long", startTime: start.toISOString(), endTime: end.toISOString() },
+      { title: "Too long", startTime: iso(start), endTime: iso(end) },
       aliceToken,
     );
     expect(res.status).toBe(422);
@@ -430,7 +432,7 @@ describe("events routes", () => {
             displayName,
             avatarUrl: null,
           },
-          new Date(),
+          moment(),
         )
         .pipe(Effect.provide(layer)),
     );

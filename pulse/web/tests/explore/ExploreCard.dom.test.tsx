@@ -1,5 +1,6 @@
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup } from "@tools/solid-testing";
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 
 import { ExploreCard } from "../../src/explore/ExploreCard";
 import { makeEvent } from "../helpers/events";
@@ -20,7 +21,28 @@ const baseEvent = makeEvent({
 });
 
 describe("ExploreCard", () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it("calls an event later the same day Today, and one after midnight Tomorrow", () => {
+    vi.useFakeTimers({
+      toFake: ["Date", "Temporal"],
+      now: isoToEpochMilliseconds("2030-06-01T09:00"),
+    });
+    const label = (local: string) => {
+      const startTime = epochMillisecondsToIso(isoToEpochMilliseconds(local));
+      const { container, unmount } = render(() => (
+        <ExploreCard event={{ ...baseEvent, startTime }} />
+      ));
+      const text = container.textContent;
+      unmount();
+      return text;
+    };
+    expect(label("2030-06-01T23:30")).toContain("Today");
+    expect(label("2030-06-02T00:30")).toContain("Tomorrow");
+  });
 
   it("omits host row when createdByName is absent", () => {
     const event = { ...baseEvent, createdByName: null };

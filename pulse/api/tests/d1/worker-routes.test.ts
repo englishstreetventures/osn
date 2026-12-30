@@ -12,6 +12,7 @@ import {
   type Request as MiniflareRequest,
 } from "miniflare";
 
+import { iso, nowMs } from "../helpers/time";
 import { buildPulseApi, modulesOf, sharedPulseApi, type BuiltWorker } from "./build";
 
 setDefaultTimeout(60_000);
@@ -234,7 +235,7 @@ describe.each(["dev", "production"] as const)("pulse-api's AOT bundle on workerd
         async () => (await send(booted.mf, "POST", "/events/", { body: "[]", token })).status,
       ),
     );
-    const startTime = new Date(Date.now() + 86_400_000).toISOString();
+    const startTime = iso(nowMs() + 86_400_000);
     created = await send(booted.mf, "POST", "/events/", {
       body: JSON.stringify({ title: "K11 event", startTime, category: "music" }),
       token,

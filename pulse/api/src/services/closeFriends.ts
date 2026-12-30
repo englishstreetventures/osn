@@ -4,6 +4,7 @@ import { jsonEachIn } from "@shared/db-utils";
 import { and, eq, inArray } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
+import { currentTime } from "../lib/clock";
 import {
   metricCloseFriendAdded,
   metricCloseFriendRemoved,
@@ -59,7 +60,7 @@ export const addCloseFriend = (
       try: () =>
         db
           .insert(pulseCloseFriends)
-          .values({ id: genId(), profileId, friendId, createdAt: new Date() })
+          .values({ id: genId(), profileId, friendId, createdAt: currentTime() })
           .onConflictDoNothing()
           .returning({ id: pulseCloseFriends.id }),
       catch: (cause) => new DatabaseError({ cause }),

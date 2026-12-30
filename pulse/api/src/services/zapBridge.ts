@@ -45,6 +45,7 @@ export const provisionEventChat = (
     }
 
     const chatId = "chat_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+    // oxlint-disable-next-line house/no-date -- drizzle takes a Date
     const now = new Date();
     yield* Effect.tryPromise({
       try: () =>
@@ -115,6 +116,7 @@ export const addEventChatMember = (
           chatId,
           profileId: profileId,
           role: "member",
+          // oxlint-disable-next-line house/no-date -- drizzle takes a Date
           joinedAt: new Date(),
         }),
       catch: (cause) => new ZapBridgeError({ cause }),

@@ -19,6 +19,7 @@ import {
 } from "../../src/services/onboarding";
 import { createTestLayer, createTestLayerWithDb } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
+import { moment, nowMs } from "../helpers/time";
 
 vi.mock("../../src/services/graphBridge", () => ({
   GraphBridgeError: class GraphBridgeError {
@@ -240,7 +241,7 @@ describe("getOnboardingStatus", () => {
         locationPerm: "denied",
       });
       const status = yield* getOnboardingStatus("usr_alice");
-      expect(status.completedAt).toBeInstanceOf(Date);
+      expect(nowMs() - status.completedAt!.epochMilliseconds).toBeLessThan(60_000);
       expect(status.interests).toEqual(["music", "food"]);
       expect(status.notificationsOptIn).toBe(true);
       expect(status.eventRemindersOptIn).toBe(false);
@@ -405,7 +406,7 @@ describe("completeOnboarding", () => {
         try: () =>
           db.insert(pulseAccountOnboarding).values({
             accountId: "acc_alice",
-            completedAt: new Date(Math.floor(Date.now() / 1000) * 1000),
+            completedAt: moment(Math.floor(nowMs() / 1000) * 1000),
             interests: '["music"]',
             notificationsOptIn: true,
             eventRemindersOptIn: true,
@@ -441,7 +442,7 @@ describe("completeOnboarding", () => {
       });
 
       const status = yield* getOnboardingStatus("usr_second_profile");
-      expect(status.completedAt).toBeInstanceOf(Date);
+      expect(nowMs() - status.completedAt!.epochMilliseconds).toBeLessThan(60_000);
       expect(status.interests).toEqual(["music"]);
     }).pipe(Effect.provide(createTestLayer())),
   );

@@ -1,9 +1,11 @@
 import { useAuth } from "@shared/rp-auth/solid";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { Badge } from "@shared/ui/ui/badge";
 import { Card } from "@shared/ui/ui/card";
 import { useParams } from "@solidjs/router";
 import { createSignal, For, latest, Show } from "solid-js";
 
+import { localClock, timeLabel } from "../../lib/local-time";
 import { createRead } from "../../lib/read";
 import { fetchSeries, fetchSeriesInstances } from "../../lib/series";
 import type { SeriesInstance, SeriesSummary } from "../../lib/series";
@@ -65,9 +67,11 @@ function InstanceRow(props: { instance: SeriesInstance }) {
           class="text-ui-xs font-medium tracking-wider uppercase"
           style="color: var(--pulse-accent-strong, currentColor)"
         >
-          {new Date(i.startTime).toLocaleString(undefined, { month: "short" })}
+          {timeLabel(isoToEpochMilliseconds(i.startTime), { month: "short" })}
         </span>
-        <span class="text-xl leading-none font-semibold">{new Date(i.startTime).getDate()}</span>
+        <span class="text-xl leading-none font-semibold">
+          {localClock(isoToEpochMilliseconds(i.startTime))?.dayOfMonth}
+        </span>
       </div>
       <div class="min-w-0 flex-1">
         <div class="mb-1 flex items-center gap-2">

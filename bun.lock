@@ -96,6 +96,7 @@
       "name": "@cire/db",
       "version": "0.55.0",
       "dependencies": {
+        "@shared/db-utils": "workspace:*",
         "@shared/temporal": "workspace:*",
         "drizzle-orm": "1.0.0-rc.6",
         "effect": "4.1.7",
@@ -601,6 +602,7 @@
         "@shared/openapi-tools": "workspace:*",
         "@shared/osn-auth-client": "workspace:*",
         "@shared/rate-limit": "workspace:*",
+        "@shared/temporal": "workspace:*",
         "@zap/db": "workspace:*",
         "drizzle-orm": "1.0.0-rc.6",
         "effect": "4.1.7",
@@ -624,6 +626,7 @@
       "version": "0.20.42",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
+        "@shared/temporal": "workspace:*",
         "drizzle-orm": "1.0.0-rc.6",
         "effect": "4.1.7",
       },
@@ -687,6 +690,7 @@
         "@shared/design-tokens": "workspace:*",
         "@shared/legal": "workspace:*",
         "@shared/rp-auth": "workspace:*",
+        "@shared/temporal": "workspace:*",
         "@shared/toast": "workspace:*",
         "@shared/ui": "workspace:*",
         "@solidjs/router": "^2.0.1",
@@ -1079,6 +1083,7 @@
         "@osn/db": "workspace:*",
         "@pulse/db": "workspace:*",
         "@shared/dev-urls": "workspace:*",
+        "@shared/temporal": "workspace:*",
         "drizzle-orm": "1.0.0-rc.6",
       },
       "devDependencies": {

@@ -22,6 +22,7 @@ import {
   seedEvent,
   statementKinds,
 } from "../helpers/db";
+import { nowMs } from "../helpers/time";
 
 vi.mock("../../src/services/graphBridge", () => ({
   GraphBridgeError: class GraphBridgeError {
@@ -110,8 +111,8 @@ it.effect("upsertRsvp persists shareSource as both first- and last-touch on firs
     });
     expect(rsvp.shareSourceFirst).toBe("instagram");
     expect(rsvp.shareSourceLast).toBe("instagram");
-    expect(rsvp.shareSourceFirstSeenAt).toBeInstanceOf(Date);
-    expect(rsvp.shareSourceLastSeenAt).toBeInstanceOf(Date);
+    expect(nowMs() - rsvp.shareSourceFirstSeenAt!.epochMilliseconds).toBeLessThan(60_000);
+    expect(rsvp.shareSourceLastSeenAt).toEqual(rsvp.shareSourceFirstSeenAt);
   }).pipe(Effect.provide(createTestLayer())),
 );
 
@@ -132,20 +133,19 @@ it.effect("upsertRsvp fills in shareSourceFirst on a row that arrived without at
   Effect.gen(function* () {
     const event = yield* seedEvent({ title: "Party", startTime: "2030-06-01T10:00:00.000Z" });
     yield* upsertRsvp(event.id, "usr_bob", { status: "going" });
-    const before = Math.floor(Date.now() / 1_000);
+    const before = Math.floor(nowMs() / 1_000);
     const updated = yield* upsertRsvp(event.id, "usr_bob", {
       status: "going",
       shareSource: "whatsapp",
     });
-    const after = Math.floor(Date.now() / 1_000);
+    const after = Math.floor(nowMs() / 1_000);
     expect(updated.shareSourceFirst).toBe("whatsapp");
     expect(updated.shareSourceLast).toBe("whatsapp");
     const { db } = yield* Db;
     const [row] = yield* Effect.promise(() =>
       db.select().from(eventRsvps).where(eq(eventRsvps.id, updated.id)),
     );
-    expect(row.shareSourceFirstSeenAt).toBeInstanceOf(Date);
-    const seenAt = Math.floor(row.shareSourceFirstSeenAt!.getTime() / 1_000);
+    const seenAt = Math.floor(row.shareSourceFirstSeenAt!.epochMilliseconds / 1_000);
     expect(seenAt).toBeGreaterThanOrEqual(before);
     expect(seenAt).toBeLessThanOrEqual(after);
   }).pipe(Effect.provide(createTestLayer())),

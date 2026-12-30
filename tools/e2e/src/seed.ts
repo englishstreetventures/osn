@@ -20,6 +20,7 @@ import {
 import { applySchema as applyOsnSchema } from "@osn/db/testing";
 import { eventSeries, events, venues } from "@pulse/db/schema";
 import { applySchema as applyPulseSchema } from "@pulse/db/testing";
+import { Temporal } from "@shared/temporal";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
 import {
@@ -445,8 +446,8 @@ export function seedPulse(path: string): void {
       applyPulseSchema(sqlite);
       const db = drizzle({ client: sqlite });
       const { host, event, series, venue } = PULSE_SEED;
-      const at = new Date(CLOCK_T0);
-      const start = new Date(event.start);
+      const at = Temporal.Instant.fromEpochMilliseconds(CLOCK_T0);
+      const start = Temporal.Instant.from(event.start);
       db.insert(venues)
         .values({
           id: venue.id,
@@ -476,7 +477,7 @@ export function seedPulse(path: string): void {
           title: event.title,
           venueId: venue.id,
           startTime: start,
-          endTime: new Date(event.end),
+          endTime: Temporal.Instant.from(event.end),
           status: "finished",
           seriesId: series.id,
           createdByProfileId: host.profileId,

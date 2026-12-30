@@ -18,10 +18,11 @@ import {
   updateSeries,
 } from "../../src/services/series";
 import { createCapturingTestLayer, createTestLayer, statementKinds } from "../helpers/db";
+import { iso, moment, nowMs } from "../helpers/time";
 
 const ALICE = { createdByProfileId: "usr_alice", createdByName: "Alice", createdByAvatar: null };
 const BOB = { createdByProfileId: "usr_bob", createdByName: "Bob", createdByAvatar: null };
-const futureIso = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+const futureIso = (days: number) => iso(nowMs() + days * 86_400_000);
 
 const provide = <A, E>(effect: Effect.Effect<A, E, any>) =>
   effect.pipe(Effect.provide(createTestLayer()));
@@ -57,7 +58,7 @@ it.effect("parseRRule rejects BYDAY with MONTHLY", () =>
 
 it.effect("parseRRule rejects UNTIL before dtstart when dtstart is known", () =>
   Effect.gen(function* () {
-    const dtstart = new Date("2030-06-04T18:00:00.000Z");
+    const dtstart = moment("2030-06-04T18:00:00.000Z");
     const err = yield* Effect.flip(
       parseRRule("FREQ=WEEKLY;UNTIL=2030-01-01T00:00:00.000Z", dtstart),
     );
@@ -68,9 +69,9 @@ it.effect("parseRRule rejects UNTIL before dtstart when dtstart is known", () =>
 
 it.effect("parseRRule accepts UNTIL at or after dtstart", () =>
   Effect.gen(function* () {
-    const dtstart = new Date("2030-06-04T18:00:00.000Z");
+    const dtstart = moment("2030-06-04T18:00:00.000Z");
     const same = yield* parseRRule("FREQ=WEEKLY;UNTIL=2030-06-04T18:00:00.000Z", dtstart);
-    expect(same.until?.toISOString()).toBe("2030-06-04T18:00:00.000Z");
+    expect(iso(same.until!)).toBe("2030-06-04T18:00:00.000Z");
     const later = yield* parseRRule("FREQ=WEEKLY;UNTIL=2031-06-04T18:00:00.000Z", dtstart);
     expect(later.until).not.toBeNull();
   }),
@@ -87,11 +88,11 @@ it.effect("expandRRule WEEKLY produces N instances 7 days apart", () =>
   Effect.succeed(undefined).pipe(
     Effect.flatMap(() =>
       Effect.sync(() => {
-        const dtstart = new Date("2030-06-04T18:00:00.000Z");
+        const dtstart = moment("2030-06-04T18:00:00.000Z");
         const parsed = { freq: "WEEKLY" as const, interval: 1, byDay: null, count: 4, until: null };
-        const dates = expandRRule(parsed, dtstart, new Date("2100-01-01"));
+        const dates = expandRRule(parsed, dtstart, moment("2100-01-01"));
         expect(dates).toHaveLength(4);
-        expect(dates[1]!.getTime() - dates[0]!.getTime()).toBe(7 * 86_400_000);
+        expect(dates[1]!.epochMilliseconds - dates[0]!.epochMilliseconds).toBe(7 * 86_400_000);
       }),
     ),
   ),
@@ -99,28 +100,64 @@ it.effect("expandRRule WEEKLY produces N instances 7 days apart", () =>
 
 it.effect("expandRRule MONTHLY walks by month", () =>
   Effect.sync(() => {
-    const dtstart = new Date("2030-06-01T18:00:00.000Z");
+    const dtstart = moment("2030-06-01T18:00:00.000Z");
     const parsed = { freq: "MONTHLY" as const, interval: 1, byDay: null, count: 3, until: null };
-    const dates = expandRRule(parsed, dtstart, new Date("2100-01-01"));
-    expect(dates).toHaveLength(3);
-    expect(dates[1]!.getUTCMonth()).toBe((dates[0]!.getUTCMonth() + 1) % 12);
+    const dates = expandRRule(parsed, dtstart, moment("2100-01-01"));
+    expect(dates.map((d) => iso(d))).toEqual([
+      "2030-06-01T18:00:00.000Z",
+      "2030-07-01T18:00:00.000Z",
+      "2030-08-01T18:00:00.000Z",
+    ]);
+  }),
+);
+
+it.effect("expandRRule MONTHLY skips a month without the day, and counts only what it emits", () =>
+  Effect.sync(() => {
+    const dtstart = moment("2030-01-31T18:00:00.000Z");
+    const rule = { freq: "MONTHLY" as const, interval: 1, byDay: null, count: 4, until: null };
+    const far = moment("2100-01-01");
+    const days = (r: typeof rule, through = far) =>
+      expandRRule(r, dtstart, through).map((d) => iso(d).slice(0, 10));
+    expect(days(rule)).toEqual(["2030-01-31", "2030-03-31", "2030-05-31", "2030-07-31"]);
+    expect(days(rule, moment("2030-04-30T23:00:00Z"))).toEqual(["2030-01-31", "2030-03-31"]);
+    expect(
+      expandRRule({ ...rule, interval: 12, count: 2 }, moment("2028-02-29T10:00:00Z"), far).map(
+        (d) => iso(d),
+      ),
+    ).toEqual(["2028-02-29T10:00:00.000Z", "2032-02-29T10:00:00.000Z"]);
+  }),
+);
+
+it.effect("expandRRule WEEKLY keeps the time of day over a month's end, on the days named", () =>
+  Effect.sync(() => {
+    const rule = { freq: "WEEKLY" as const, interval: 2, byDay: [0, 3], count: 4, until: null };
+    expect(
+      expandRRule(rule, moment("2030-01-30T23:30:15.000Z"), moment("2100-01-01")).map((d) =>
+        iso(d),
+      ),
+    ).toEqual([
+      "2030-01-30T23:30:15.000Z",
+      "2030-02-10T23:30:15.000Z",
+      "2030-02-13T23:30:15.000Z",
+      "2030-02-24T23:30:15.000Z",
+    ]);
   }),
 );
 
 it.effect("expandRRule returns nothing when the window ends before dtstart", () =>
   Effect.sync(() => {
-    const dtstart = new Date("2030-06-04T18:00:00.000Z");
+    const dtstart = moment("2030-06-04T18:00:00.000Z");
     for (const freq of ["WEEKLY", "MONTHLY"] as const) {
       const parsed = { freq, interval: 1, byDay: null, count: 10, until: null };
-      expect(expandRRule(parsed, dtstart, new Date("2030-01-01T00:00:00.000Z"))).toEqual([]);
+      expect(expandRRule(parsed, dtstart, moment("2030-01-01T00:00:00.000Z"))).toEqual([]);
     }
   }),
 );
 
 it.effect("expandRRule emits a full COUNT even when week 0 emits nothing", () =>
   Effect.sync(() => {
-    const dtstart = new Date("2030-06-08T18:00:00.000Z");
-    expect(dtstart.getUTCDay()).toBe(6);
+    const dtstart = moment("2030-06-08T18:00:00.000Z");
+    expect(dtstart.toZonedDateTimeISO("UTC").dayOfWeek).toBe(6);
     const parsed = {
       freq: "WEEKLY" as const,
       interval: 1,
@@ -128,9 +165,9 @@ it.effect("expandRRule emits a full COUNT even when week 0 emits nothing", () =>
       count: MAX_SERIES_INSTANCES,
       until: null,
     };
-    const dates = expandRRule(parsed, dtstart, new Date("2100-01-01"));
+    const dates = expandRRule(parsed, dtstart, moment("2100-01-01"));
     expect(dates).toHaveLength(MAX_SERIES_INSTANCES);
-    expect(dates[0]!.getTime()).toBeGreaterThan(dtstart.getTime());
+    expect(dates[0]!.epochMilliseconds).toBeGreaterThan(dtstart.epochMilliseconds);
   }),
 );
 
@@ -259,9 +296,9 @@ it.effect("cancelSeries stamps cancelledAt and the organiser reason on each inst
         { title: "W", rrule: "FREQ=WEEKLY;COUNT=2", dtstart: futureIso(2) },
         ALICE,
       );
-      const before = Math.floor(Date.now() / 1_000);
+      const before = Math.floor(nowMs() / 1_000);
       yield* cancelSeries(series.id, "usr_alice");
-      const after = Math.floor(Date.now() / 1_000);
+      const after = Math.floor(nowMs() / 1_000);
       const rows = yield* Effect.promise(() =>
         db.select().from(events).where(eq(events.seriesId, series.id)),
       );
@@ -336,7 +373,7 @@ it.effect("cancelSeries leaves an instance the organiser cancelled on its own un
         db.select().from(events).where(eq(events.seriesId, series.id)).limit(1),
       );
       yield* updateEvent(first.id, { status: "cancelled" }, "usr_alice");
-      const written = new Date(1_000_000);
+      const written = moment(1_000_000);
       yield* Effect.promise(() =>
         db.update(events).set({ updatedAt: written }).where(eq(events.id, first.id)),
       );
@@ -349,7 +386,7 @@ it.effect("cancelSeries leaves an instance the organiser cancelled on its own un
       const [after] = yield* Effect.promise(() =>
         db.select().from(events).where(eq(events.id, first.id)),
       );
-      expect(after.updatedAt.getTime()).toBe(written.getTime());
+      expect(after.updatedAt.epochMilliseconds).toBe(written.epochMilliseconds);
       expect(after.cancelledAt).toBe(own.cancelledAt);
       expect(after.cancellationReason).toBe("organiser");
     }),

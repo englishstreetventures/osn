@@ -1,3 +1,5 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Card } from "@shared/ui/ui/card";
 import { For, Show } from "solid-js";
 
@@ -5,7 +7,7 @@ import { createRead } from "../lib/read";
 import { fetchCommsSummary } from "../lib/rsvps";
 
 function formatRelative(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
+  const diff = epochMilliseconds() - isoToEpochMilliseconds(iso);
   if (diff < 60_000) return "just now";
   if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
   if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;

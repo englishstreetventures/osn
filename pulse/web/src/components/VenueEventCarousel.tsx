@@ -1,8 +1,10 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { Badge } from "@shared/ui/ui/badge";
 import { Card } from "@shared/ui/ui/card";
 import { createSignal, For, onSettled, Show } from "solid-js";
 
 import { formatPrice } from "../lib/formatPrice";
+import { timeLabel } from "../lib/local-time";
 import type { VenueEvent } from "../lib/venues";
 
 interface Props {
@@ -11,7 +13,7 @@ interface Props {
 }
 
 function formatCardDate(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
+  return timeLabel(isoToEpochMilliseconds(iso), {
     weekday: "short",
     day: "numeric",
     month: "short",

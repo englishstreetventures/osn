@@ -1,6 +1,7 @@
 import { Effect, type ManagedRuntime } from "effect";
 
 import { ARC_TOKEN_LIFE_MS } from "./arc-key-life";
+import { currentTime } from "./clock";
 
 /** When a registered key ends and when it is replaced, Unix ms. */
 export interface KeyTimes {
@@ -109,7 +110,7 @@ export function makeArcKeyKeeper(
   }));
 
   return async (logs, waitUntil) => {
-    const now = Date.now();
+    const now = currentTime().epochMilliseconds;
     const waits: Promise<void>[] = [];
     for (const state of states) {
       if (state.skipped) continue;

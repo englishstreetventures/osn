@@ -1,10 +1,14 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Step6Finish } from "../../../src/components/onboarding/Step6Finish";
 
 describe("Step6Finish", () => {
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
 
   it("falls back to the generic headline when displayName is null", () => {
     const { container } = render(() => (
@@ -37,7 +41,10 @@ describe("Step6Finish", () => {
   });
 
   it("renders a date stamp containing today's day-of-month", () => {
-    const today = new Date();
+    vi.useFakeTimers({
+      toFake: ["Date", "Temporal"],
+      now: isoToEpochMilliseconds("2030-06-05T12:00"),
+    });
     const { container } = render(() => (
       <Step6Finish
         displayName={null}
@@ -48,6 +55,10 @@ describe("Step6Finish", () => {
       />
     ));
     const svg = container.querySelector("svg");
-    expect(svg?.textContent).toContain(String(today.getDate()));
+    expect([...svg!.querySelectorAll("text")].map((t) => t.textContent?.trim())).toEqual([
+      "WED",
+      "5",
+      "June",
+    ]);
   });
 });

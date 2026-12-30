@@ -8,6 +8,7 @@ import {
 } from "@pulse/db/schema";
 import { Db, type DbService } from "@pulse/db/service";
 import { rowsChanged } from "@shared/db-utils";
+import type { Temporal } from "@shared/temporal";
 import { and, asc, eq, exists, gt, isNull, lte, ne, not, notExists, sql } from "drizzle-orm";
 import { alias, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { Cause, Clock, Data, Effect, Option } from "effect";
@@ -86,7 +87,12 @@ export const accountNotErased = (db: Handle, accountId: string) =>
  * Stores `profileId`'s `pulse_profile_accounts` row, which marks a profile that
  * uses Pulse, unless Pulse has erased `accountId`. An existing row stays.
  */
-export const mapProfile = (db: Handle, profileId: string, accountId: string, fetchedAt: Date) =>
+export const mapProfile = (
+  db: Handle,
+  profileId: string,
+  accountId: string,
+  fetchedAt: Temporal.Instant,
+) =>
   db
     .insert(pulseProfileAccounts)
     .select(

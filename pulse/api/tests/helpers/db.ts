@@ -3,8 +3,11 @@ import { Database } from "bun:sqlite";
 import { events, pulseCloseFriends, type Event } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { applySchema } from "@pulse/db/testing";
+import type { Temporal } from "@shared/temporal";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { Effect, Layer } from "effect";
+
+import { moment } from "./time";
 
 export function createTestLayer() {
   return createTestLayerWithDb().layer;
@@ -56,14 +59,17 @@ export function createCapturingTestLayer(
 export const statementKinds = (captured: readonly Captured[]): string[] =>
   captured.map((c) => c.sql.trimStart().split(/\s/, 1)[0]!.toLowerCase());
 
+const toMoment = (when: string | Temporal.Instant): Temporal.Instant =>
+  typeof when === "string" ? moment(when) : when;
+
 /**
  * Insert an event directly into the DB, bypassing service-layer validation.
  * Used by tests that need events with past startTime (e.g. transition tests).
  */
 export interface SeedEventInput {
   title: string;
-  startTime: string | Date;
-  endTime?: string | Date;
+  startTime: string | Temporal.Instant;
+  endTime?: string | Temporal.Instant;
   status?: "upcoming" | "ongoing" | "maybe_finished" | "finished" | "cancelled";
   category?: string;
   createdByProfileId?: string;
@@ -101,7 +107,7 @@ export const seedCloseFriend = (
           id: "pcf_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12),
           profileId,
           friendId,
-          createdAt: new Date(),
+          createdAt: moment(),
         })
         .onConflictDoNothing(),
     );
@@ -111,7 +117,7 @@ export const seedEvent = (input: SeedEventInput): Effect.Effect<Event, never, Db
   Effect.gen(function* () {
     const { db } = yield* Db;
     const id = "evt_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-    const now = new Date();
+    const now = moment();
     const row: Event = {
       id,
       title: input.title,
@@ -122,8 +128,8 @@ export const seedEvent = (input: SeedEventInput): Effect.Effect<Event, never, Db
       latitude: input.latitude ?? null,
       longitude: input.longitude ?? null,
       category: input.category ?? null,
-      startTime: new Date(input.startTime),
-      endTime: input.endTime ? new Date(input.endTime) : null,
+      startTime: toMoment(input.startTime),
+      endTime: input.endTime ? toMoment(input.endTime) : null,
       status: input.status ?? "upcoming",
       imageUrl: null,
       priceAmount: input.priceAmount ?? null,

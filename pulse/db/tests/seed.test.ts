@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 
+import { Temporal } from "@shared/temporal";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { describe, it, expect } from "vitest";
 
@@ -20,28 +21,28 @@ function createTestDb() {
 
 describe("buildSeedEvents", () => {
   it("finished events: startTime and endTime are both in the past", () => {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const finished = buildSeedEvents(now).filter((r) => r.status === "finished");
     for (const r of finished) {
-      expect(r.startTime.getTime()).toBeLessThan(now.getTime());
-      expect(r.endTime!.getTime()).toBeLessThan(now.getTime());
+      expect(r.startTime.epochMilliseconds).toBeLessThan(now.epochMilliseconds);
+      expect(r.endTime!.epochMilliseconds).toBeLessThan(now.epochMilliseconds);
     }
   });
 
   it("ongoing events: startTime is in the past, endTime is in the future", () => {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const ongoing = buildSeedEvents(now).filter((r) => r.status === "ongoing");
     for (const r of ongoing) {
-      expect(r.startTime.getTime()).toBeLessThan(now.getTime());
-      expect(r.endTime!.getTime()).toBeGreaterThan(now.getTime());
+      expect(r.startTime.epochMilliseconds).toBeLessThan(now.epochMilliseconds);
+      expect(r.endTime!.epochMilliseconds).toBeGreaterThan(now.epochMilliseconds);
     }
   });
 
   it("upcoming events: startTime is in the future", () => {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const upcoming = buildSeedEvents(now).filter((r) => r.status === "upcoming");
     for (const r of upcoming) {
-      expect(r.startTime.getTime()).toBeGreaterThan(now.getTime());
+      expect(r.startTime.epochMilliseconds).toBeGreaterThan(now.epochMilliseconds);
     }
   });
 });
@@ -49,7 +50,7 @@ describe("buildSeedEvents", () => {
 describe("seed idempotency", () => {
   it("inserting twice does not duplicate rows", async () => {
     const db = createTestDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const seedData = buildSeedEvents(now);
 
     await db.insert(schema.events).values(seedData).onConflictDoNothing();
@@ -74,7 +75,7 @@ describe("buildSeedRsvps", () => {
 describe("RSVP seed idempotency", () => {
   it("inserting RSVPs twice does not duplicate rows", async () => {
     const db = createTestDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db.insert(schema.eventSeries).values(buildSeedSeries(now)).onConflictDoNothing();
     const allEvents = [...buildSeedEvents(now), ...buildSeedSeriesInstances(now)];
     await db.insert(schema.events).values(allEvents).onConflictDoNothing();
@@ -91,7 +92,7 @@ describe("RSVP seed idempotency", () => {
 describe("series seed idempotency", () => {
   it("inserting series + instances twice does not duplicate rows", async () => {
     const db = createTestDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     const series = buildSeedSeries(now);
     const instances = buildSeedSeriesInstances(now);
 

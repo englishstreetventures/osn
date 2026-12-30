@@ -5,6 +5,7 @@ import { Effect, Layer, ManagedRuntime } from "effect";
 import { Elysia, t } from "elysia";
 
 import { validateBbox } from "../lib/bbox";
+import { toIso } from "../lib/clock";
 import type { OsnTokenVerification } from "../lib/jwks";
 import { metricEventAccessDenied } from "../metrics";
 import { loadVisibleEvent } from "../services/eventAccess";
@@ -24,8 +25,8 @@ const toPublicVenueEvent = (e: Event) => ({
   id: e.id,
   title: e.title,
   description: e.description,
-  startTime: e.startTime.toISOString(),
-  endTime: e.endTime ? e.endTime.toISOString() : null,
+  startTime: toIso(e.startTime),
+  endTime: e.endTime ? toIso(e.endTime) : null,
   status: e.status,
   imageUrl: e.imageUrl,
   category: e.category,
@@ -58,8 +59,8 @@ const publicVenueEventSchema = t.Object({
 
 const serializeVenue = (v: Venue) => ({
   ...v,
-  createdAt: v.createdAt.toISOString(),
-  updatedAt: v.updatedAt.toISOString(),
+  createdAt: toIso(v.createdAt),
+  updatedAt: toIso(v.updatedAt),
 });
 
 const venueSchema = t.Object({
@@ -86,9 +87,9 @@ const venueSchema = t.Object({
 
 const serializeLineupSlot = (s: EventLineupSlot) => ({
   ...s,
-  slotStart: s.slotStart.toISOString(),
-  slotEnd: s.slotEnd.toISOString(),
-  createdAt: s.createdAt.toISOString(),
+  slotStart: toIso(s.slotStart),
+  slotEnd: toIso(s.slotEnd),
+  createdAt: toIso(s.createdAt),
 });
 
 const lineupSlotSchema = t.Object({

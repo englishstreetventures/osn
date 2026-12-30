@@ -1,3 +1,5 @@
+import { instant } from "@shared/db-utils/instant";
+import { Temporal } from "@shared/temporal";
 import { sqliteTable, text, integer, real, index } from "drizzle-orm/sqlite-core";
 
 /**
@@ -38,9 +40,9 @@ export const eventSeries = sqliteTable(
     allowInterested: integer("allow_interested", { mode: "boolean" }).notNull().default(true),
     commsChannels: text("comms_channels").notNull().default('["email"]'),
     rrule: text("rrule").notNull(),
-    dtstart: integer("dtstart", { mode: "timestamp" }).notNull(),
-    until: integer("until", { mode: "timestamp" }),
-    materializedThrough: integer("materialized_through", { mode: "timestamp" }).notNull(),
+    dtstart: instant("dtstart").notNull(),
+    until: instant("until"),
+    materializedThrough: instant("materialized_through").notNull(),
     timezone: text("timezone").notNull().default("UTC"),
     status: text("status", { enum: ["active", "ended", "cancelled"] })
       .notNull()
@@ -49,12 +51,12 @@ export const eventSeries = sqliteTable(
     createdByProfileId: text("created_by_profile_id").notNull(),
     createdByName: text("created_by_name"),
     createdByAvatar: text("created_by_avatar"),
-    createdAt: integer("created_at", { mode: "timestamp" })
+    createdAt: instant("created_at")
       .notNull()
-      .$defaultFn(() => new Date()),
-    updatedAt: integer("updated_at", { mode: "timestamp" })
+      .$defaultFn(() => Temporal.Now.instant()),
+    updatedAt: instant("updated_at")
       .notNull()
-      .$defaultFn(() => new Date()),
+      .$defaultFn(() => Temporal.Now.instant()),
   },
   (t) => [index("event_series_created_by_idx").on(t.createdByProfileId)],
 );

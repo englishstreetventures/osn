@@ -203,8 +203,11 @@ describe("house/no-date, as the repository configures it", () => {
     "cire/invites/__house-no-date-probe.ts",
     "cire/ui/__house-no-date-probe.ts",
     "cire/vendor/__house-no-date-probe.ts",
+    "pulse/api/src/__house-no-date-probe.ts",
+    "pulse/db/src/__house-no-date-probe.ts",
+    "pulse/web/src/__house-no-date-probe.ts",
   ];
-  const listedPath = "pulse/api/src/__house-no-date-probe.ts";
+  const listedPath = "zap/api/src/__house-no-date-probe.ts";
   const probe = "export const ms = Date.now();\n";
   let tree = "";
   let hits: Diagnostic[] = [];

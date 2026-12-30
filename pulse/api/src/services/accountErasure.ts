@@ -21,6 +21,7 @@ import {
   jsonEachIn,
   rowsChanged,
 } from "@shared/db-utils";
+import { epochSecondsToInstant, toEpochSeconds } from "@shared/db-utils/instant";
 import type {
   DeletionCompletedResult,
   DeletionCompletedSource,
@@ -43,6 +44,7 @@ import {
 } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
+import { currentTime, momentAt, toIso } from "../lib/clock";
 import {
   metricPulseAccountDeletionCompleted,
   metricPulseEnrollmentNotice,
@@ -127,7 +129,7 @@ export const requestErasure = (
   Effect.gen(function* () {
     const { profileId, accountId, reason = "user_request" } = input;
     const { db } = yield* Db;
-    const now = Math.floor(Date.now() / 1_000);
+    const now = toEpochSeconds(currentTime());
 
     const existing = yield* Effect.tryPromise({
       try: () =>
@@ -160,7 +162,7 @@ export const requestErasure = (
               cancellationReason: sql`CASE WHEN ${events.status} = 'cancelled' THEN ${events.cancellationReason} ELSE 'host_left' END`,
               hardDeleteAt: eventCancelHardDeleteAt,
               status: "cancelled",
-              updatedAt: new Date(),
+              updatedAt: currentTime(),
             })
             .where(
               and(
@@ -176,7 +178,7 @@ export const requestErasure = (
             hardDeleteAt,
             reason,
           }),
-          mapProfile(db, profileId, accountId, new Date(now * 1_000)),
+          mapProfile(db, profileId, accountId, epochSecondsToInstant(now)),
           askLeft(db, profileId, accountId, now),
           db
             .delete(pulseDeletionJobs)
@@ -263,7 +265,7 @@ export const cancelErasure = (
           .limit(1),
       catch: (cause) => new PulseErasureDbError({ cause }),
     });
-    const now = Math.floor(Date.now() / 1_000);
+    const now = toEpochSeconds(currentTime());
     const job = existing[0];
     if (!job || job.hardDeleteAt <= now) return { cancelled: false } as const;
     const beforeDeadline = gt(pulseDeletionJobs.hardDeleteAt, now);
@@ -278,7 +280,7 @@ export const cancelErasure = (
               cancelledAt: sql`CASE WHEN ${events.cancellationReason} = 'host_left' THEN NULL ELSE ${events.cancelledAt} END`,
               cancellationReason: sql`CASE WHEN ${events.cancellationReason} = 'host_left' THEN NULL ELSE ${events.cancellationReason} END`,
               hardDeleteAt: null,
-              updatedAt: new Date(),
+              updatedAt: currentTime(),
             })
             .where(
               and(
@@ -374,7 +376,7 @@ export const runHardDeleteSweep = (
   Effect.gen(function* () {
     const { db } = yield* Db;
     const batchSize = opts.batchSize ?? 100;
-    const nowSec = Math.floor((opts.nowMs ?? Date.now()) / 1_000);
+    const nowSec = toEpochSeconds(momentAt(opts.nowMs ?? currentTime().epochMilliseconds));
 
     const ready = yield* Effect.tryPromise({
       try: () =>
@@ -524,7 +526,7 @@ export const runEventCancellationSweep = (
   Effect.gen(function* () {
     const { db } = yield* Db;
     const batchSize = opts.batchSize ?? 100;
-    const nowSec = Math.floor((opts.nowMs ?? Date.now()) / 1_000);
+    const nowSec = toEpochSeconds(momentAt(opts.nowMs ?? currentTime().epochMilliseconds));
 
     const ready = yield* Effect.tryPromise({
       try: () =>
@@ -576,7 +578,7 @@ export const runLeaveSweeps = (
       ),
     );
     yield* webSessionService
-      .sweepExpired(new Date(opts.nowMs ?? Date.now()))
+      .sweepExpired(momentAt(opts.nowMs ?? currentTime().epochMilliseconds))
       .pipe(Effect.catchTag("WebSessionWriteError", () => Effect.void));
     yield* runHardDeleteSweep(opts);
     yield* runEventCancellationSweep(opts);
@@ -613,12 +615,12 @@ const MAX_TITLE_IN_LABEL = 200;
 const quoted = (title: string): string =>
   `"${title.length > MAX_TITLE_IN_LABEL ? `${title.slice(0, MAX_TITLE_IN_LABEL)}…` : title}"`;
 
-const dayOf = (date: Date): string => date.toISOString().slice(0, 10);
+const dayOf = (seconds: number): string => toIso(epochSecondsToInstant(seconds)).slice(0, 10);
 
 const upcomingHostedGroups = (profileIds: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    const firstStart = sql<Date>`min(${events.startTime})`.mapWith(events.startTime);
+    const firstStart = sql<number>`min(${events.startTime})`.mapWith(Number);
     return yield* Effect.tryPromise({
       try: () =>
         db
@@ -838,7 +840,7 @@ export const purgeAccount = (
 
     if (profileIds.length === 0) {
       yield* Effect.tryPromise({
-        try: () => commitBatch(db, [...accountRows, ledger(Math.floor(Date.now() / 1_000))]),
+        try: () => commitBatch(db, [...accountRows, ledger(toEpochSeconds(currentTime()))]),
         catch: (cause) => new PulseErasureDbError({ cause }),
       });
       return { purged: 0, alreadyProcessed: false, kept: [] };
@@ -854,7 +856,7 @@ export const purgeAccount = (
         choiceOf(answers, event) === "cancel";
       (keep ? keptIds : deletedIds).push(event.id);
     }
-    const now = Math.floor(Date.now() / 1_000);
+    const now = toEpochSeconds(currentTime());
     const keepUntil = now + EVENT_CANCELLATION_WINDOW_SECONDS;
 
     const goes = or(
@@ -878,7 +880,7 @@ export const purgeAccount = (
               cancellationReason: "host_left",
               hardDeleteAt: keepUntil,
               seriesId: null,
-              updatedAt: new Date(now * 1_000),
+              updatedAt: epochSecondsToInstant(now),
             })
             .where(
               and(

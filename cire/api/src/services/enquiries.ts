@@ -1,7 +1,7 @@
 import { directoryVendors, vendorEnquiries, vendors, weddingHosts, weddings } from "@cire/db";
-import { epochSecondsToInstant, toEpochSeconds } from "@cire/db/instant";
 import { detailRows, type EnquiryDetails } from "@cire/dietary/enquiry-details";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
+import { epochSecondsToInstant, toEpochSeconds } from "@shared/db-utils/instant";
 import type { EmailError, EmailTemplateData, SendEmailInput } from "@shared/email";
 import type { EnquiryNewEmailOnlyData, EnquiryNewThreadData } from "@shared/email/templates";
 import { Temporal } from "@shared/temporal";

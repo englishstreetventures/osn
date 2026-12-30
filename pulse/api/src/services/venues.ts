@@ -4,6 +4,7 @@ import { Db } from "@pulse/db/service";
 import { and, asc, desc, eq, gte, lt, lte, type SQL } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
+import { currentTime } from "../lib/clock";
 import { metricVenueDetail, metricVenueEventsListed, metricVenueLineupListed } from "../metrics";
 import { applyTransitions, DatabaseError } from "./events";
 
@@ -149,7 +150,7 @@ export const listVenueEvents = (
 
     const venue = yield* getVenue(orgHandle, venueHandle);
 
-    const now = new Date();
+    const now = currentTime();
     const scope = opts.scope ?? "upcoming";
     const limit = opts.limit ? Math.min(Math.max(1, opts.limit), 200) : 50;
 

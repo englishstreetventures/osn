@@ -1,5 +1,5 @@
-import { epochSecondsToInstant, toEpochSeconds } from "@cire/db/instant";
 import { guestMailbox } from "@cire/guest-email";
+import { epochSecondsToInstant, toEpochSeconds } from "@shared/db-utils/instant";
 import type { Temporal } from "@shared/temporal";
 
 import { deriveKey } from "./derive-key";

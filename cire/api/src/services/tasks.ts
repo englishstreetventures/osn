@@ -6,7 +6,7 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
-import { toEpochSeconds } from "@cire/db/instant";
+import { toEpochSeconds } from "@shared/db-utils/instant";
 import { Temporal } from "@shared/temporal";
 import { and, asc, eq, exists, isNotNull, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";

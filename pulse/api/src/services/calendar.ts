@@ -1,4 +1,7 @@
 import type { Event } from "@pulse/db/schema";
+import type { Temporal } from "@shared/temporal";
+
+import { currentTime, toIso } from "../lib/clock";
 
 const encoder = new TextEncoder();
 
@@ -27,21 +30,8 @@ function escape(value: string): string {
     .replace(/;/g, "\\;");
 }
 
-function pad(n: number) {
-  return String(n).padStart(2, "0");
-}
-
-function formatDate(date: Date): string {
-  return (
-    date.getUTCFullYear().toString() +
-    pad(date.getUTCMonth() + 1) +
-    pad(date.getUTCDate()) +
-    "T" +
-    pad(date.getUTCHours()) +
-    pad(date.getUTCMinutes()) +
-    pad(date.getUTCSeconds()) +
-    "Z"
-  );
+function formatDate(at: Temporal.Instant): string {
+  return toIso(at).replace(/[-:]|\.\d{3}/g, "");
 }
 
 /**
@@ -68,7 +58,7 @@ export function buildIcs(event: Event): string {
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",
     `UID:pulse-event-${event.id}`,
-    `DTSTAMP:${formatDate(new Date())}`,
+    `DTSTAMP:${formatDate(currentTime())}`,
     `DTSTART:${formatDate(event.startTime)}`,
   ];
   if (event.endTime) lines.push(`DTEND:${formatDate(event.endTime)}`);

@@ -10,7 +10,7 @@ import {
   weddingInviteCustomisations,
   weddings,
 } from "@cire/db";
-import { epochSecondsToInstant, toEpochSeconds } from "@cire/db/instant";
+import { epochSecondsToInstant, toEpochSeconds } from "@shared/db-utils/instant";
 import { Temporal } from "@shared/temporal";
 import {
   and,

@@ -1,3 +1,5 @@
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { useLocation } from "@solidjs/router";
 import { cleanup } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
@@ -107,7 +109,7 @@ describe("OnboardingGate", () => {
   it("fetches at most once per session even when the user navigates between routes", async () => {
     vi.useFakeTimers();
     const fetched = answerWith({
-      completedAt: new Date().toISOString(),
+      completedAt: epochMillisecondsToIso(epochMilliseconds()),
       interests: [],
       notificationsOptIn: false,
       eventRemindersOptIn: false,
@@ -177,7 +179,7 @@ describe("OnboardingGate", () => {
   it("does NOT redirect when onboarding is already complete", async () => {
     vi.useFakeTimers();
     const fetched = answerWith({
-      completedAt: new Date().toISOString(),
+      completedAt: epochMillisecondsToIso(epochMilliseconds()),
       interests: ["music"],
       notificationsOptIn: true,
       eventRemindersOptIn: true,

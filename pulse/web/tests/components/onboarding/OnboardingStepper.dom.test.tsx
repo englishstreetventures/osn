@@ -1,3 +1,5 @@
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -45,7 +47,7 @@ describe("OnboardingStepper", () => {
     mockReqNotifications.mockReset();
     mockToastError.mockReset();
     mockComplete.mockResolvedValue({
-      completedAt: new Date().toISOString(),
+      completedAt: epochMillisecondsToIso(epochMilliseconds()),
       interests: [],
       notificationsOptIn: false,
       eventRemindersOptIn: false,

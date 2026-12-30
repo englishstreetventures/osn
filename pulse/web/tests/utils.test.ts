@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { describe, it, expect } from "vitest";
 
 import {
@@ -13,8 +14,9 @@ import {
 
 describe("toDatetimeLocal", () => {
   it("output matches YYYY-MM-DDTHH:mm format", () => {
-    const d = new Date("2030-06-15T14:37:00.000Z");
-    expect(toDatetimeLocal(d)).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+    expect(toDatetimeLocal(isoToEpochMilliseconds("2030-06-15T14:37:00.000Z"))).toMatch(
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/,
+    );
   });
 });
 
@@ -141,8 +143,6 @@ describe("deriveEndFromDuration", () => {
   });
 
   it("adds exactly N hours to start and returns a datetime-local string", () => {
-    const start = "2030-06-01T10:00";
-    const expected = toDatetimeLocal(new Date(new Date(start).getTime() + 2 * 60 * 60 * 1000));
-    expect(deriveEndFromDuration(start, 2)).toBe(expected);
+    expect(deriveEndFromDuration("2030-06-01T10:00", 2)).toBe("2030-06-01T12:00");
   });
 });

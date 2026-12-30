@@ -12,6 +12,7 @@ import {
   seedEvent,
 } from "../helpers/db";
 import { appHolds, HOLDS, osnArc, SERVICE_SECRET } from "../helpers/osn-arc";
+import { moment, nowMs } from "../helpers/time";
 
 let arc: Awaited<ReturnType<typeof osnArc>>;
 
@@ -169,7 +170,7 @@ describe("internal routes — the account deletion", () => {
     const event = await Effect.runPromise(
       seedEvent({
         title: "Picnic",
-        startTime: new Date(Date.now() + 86_400_000),
+        startTime: moment(nowMs() + 86_400_000),
         createdByProfileId: PROFILE,
       }).pipe(Effect.provide(layer)),
     );
@@ -194,14 +195,14 @@ describe("internal routes — the account deletion", () => {
     const kept = await Effect.runPromise(
       seedEvent({
         title: "Kept",
-        startTime: new Date(Date.now() + 86_400_000),
+        startTime: moment(nowMs() + 86_400_000),
         createdByProfileId: PROFILE,
       }).pipe(Effect.provide(layer)),
     );
     const gone = await Effect.runPromise(
       seedEvent({
         title: "Gone",
-        startTime: new Date(Date.now() + 86_400_000),
+        startTime: moment(nowMs() + 86_400_000),
         createdByProfileId: PROFILE,
       }).pipe(Effect.provide(layer)),
     );
@@ -243,8 +244,8 @@ describe("internal routes — the account deletion", () => {
             token: "hash-1",
             osnProfileId: PROFILE,
             osnSub: "sub",
-            expiresAt: new Date(Date.now() + 86_400_000),
-            createdAt: new Date(),
+            expiresAt: moment(nowMs() + 86_400_000),
+            createdAt: moment(),
           }),
         );
       }).pipe(Effect.provide(layer)),
@@ -316,7 +317,7 @@ const seedRsvp = (
         profileId,
         status: extra.status ?? "going",
         shareSourceFirst: extra.shareSourceFirst ?? null,
-        createdAt: new Date(),
+        createdAt: moment(),
       }),
     );
   });
@@ -392,6 +393,11 @@ describe("internal routes — ARC-gated account-export", () => {
 
     const cf = lines.find((l) => l.section === "pulse.close_friends");
     expect(cf.record.friendId).toBe("usr_friend");
+
+    expect(hosted.record.startTime).toBe("2030-06-01T10:00:00.000Z");
+    for (const written of [rsvp, hosted, cf]) {
+      expect(written.record.createdAt).toMatch(/T\d{2}:\d{2}:\d{2}\.000Z$/);
+    }
 
     expect(lines.filter((l) => l.section === "pulse.enrolment")).toEqual([
       {

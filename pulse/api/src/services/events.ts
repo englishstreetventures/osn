@@ -2,10 +2,13 @@ import { events, eventRsvps } from "@pulse/db/schema";
 import type { Event } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { jsonEachIn } from "@shared/db-utils";
+import { toEpochSeconds } from "@shared/db-utils/instant";
+import type { Temporal } from "@shared/temporal";
 import { and, asc, eq, gte, inArray, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { Data, Effect, Schema } from "effect";
 
+import { MomentFromString, after, currentTime, startOfToday } from "../lib/clock";
 import {
   MAX_PRICE_MAJOR,
   SUPPORTED_CURRENCIES,
@@ -74,8 +77,6 @@ const CommsChannelsSchema = Schema.Array(CommsChannelSchema).check(
   ),
 );
 
-const DateFromISOString = Schema.DateFromString;
-
 const ValidUrl = Schema.String.check(Schema.makeFilter((s) => URL.parse(s) !== null));
 
 const LatitudeSchema = Schema.Number.check(Schema.isBetween({ minimum: -90, maximum: 90 }));
@@ -115,8 +116,8 @@ const InsertEventSchema = Schema.Struct({
   latitude: Schema.optional(LatitudeSchema),
   longitude: Schema.optional(LongitudeSchema),
   category: Schema.optional(CategoryString),
-  startTime: DateFromISOString,
-  endTime: Schema.optional(DateFromISOString),
+  startTime: MomentFromString,
+  endTime: Schema.optional(MomentFromString),
   status: Schema.optional(StatusEnum),
   imageUrl: Schema.optional(ValidUrl),
   visibility: Schema.optional(VisibilityEnum),
@@ -142,8 +143,8 @@ const UpdateEventSchema = Schema.Struct({
   latitude: Schema.optional(LatitudeSchema),
   longitude: Schema.optional(LongitudeSchema),
   category: Schema.optional(CategoryString),
-  startTime: Schema.optional(DateFromISOString),
-  endTime: Schema.optional(DateFromISOString),
+  startTime: Schema.optional(MomentFromString),
+  endTime: Schema.optional(MomentFromString),
   status: Schema.optional(StatusEnum),
   imageUrl: Schema.optional(ValidUrl),
   visibility: Schema.optional(VisibilityEnum),
@@ -182,16 +183,16 @@ interface ListEventsParams {
   maxLng?: number;
 }
 
-const deriveStatus = (event: Event, now: Date): Event["status"] => {
+const deriveStatus = (event: Event, now: Temporal.Instant): Event["status"] => {
   if (event.status === "cancelled" || event.status === "finished") return event.status;
-  const started = event.startTime <= now;
+  const started = event.startTime.epochMilliseconds <= now.epochMilliseconds;
   if (!started) return "upcoming";
 
   if (event.endTime !== null) {
-    return event.endTime <= now ? "finished" : "ongoing";
+    return event.endTime.epochMilliseconds <= now.epochMilliseconds ? "finished" : "ongoing";
   }
 
-  const elapsedMs = now.getTime() - event.startTime.getTime();
+  const elapsedMs = now.epochMilliseconds - event.startTime.epochMilliseconds;
   if (elapsedMs >= AUTO_CLOSE_NO_END_TIME_MS) return "finished";
   if (elapsedMs >= MAYBE_FINISHED_AFTER_MS) return "maybe_finished";
   return "ongoing";
@@ -200,7 +201,7 @@ const deriveStatus = (event: Event, now: Date): Event["status"] => {
 const notTerminal = sql`${events.status} NOT IN ('cancelled', 'finished')`;
 
 export const applyTransition = (event: Event): Effect.Effect<Event, DatabaseError, Db> => {
-  const now = new Date();
+  const now = currentTime();
   const derived = deriveStatus(event, now);
   if (derived === event.status) return Effect.succeed(event);
 
@@ -252,7 +253,7 @@ export const applyTransition = (event: Event): Effect.Effect<Event, DatabaseErro
 export const applyTransitions = (
   rows: readonly Event[],
 ): Effect.Effect<Event[], DatabaseError, Db> => {
-  const now = new Date();
+  const now = currentTime();
   const derivedRows = rows.map((event) => ({ event, derived: deriveStatus(event, now) }));
 
   const groups = new Map<string, { from: Event["status"]; to: Event["status"]; ids: string[] }>();
@@ -391,9 +392,8 @@ export const listTodayEvents = (
 ): Effect.Effect<Event[], DatabaseError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    const now = new Date();
-    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const endOfDay = new Date(startOfDay.getTime() + 24 * 60 * 60 * 1000);
+    const startOfDay = startOfToday();
+    const endOfDay = after(startOfDay, 24 * 60 * 60 * 1000);
 
     const results = yield* Effect.tryPromise({
       try: (): Promise<Event[]> =>
@@ -460,8 +460,7 @@ export const listMyCalendarEvents = (
       options.limit != null && Number.isFinite(options.limit)
         ? Math.min(Math.max(1, options.limit), 100)
         : 50;
-    const now = new Date();
-    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const startOfDay = startOfToday();
 
     const [hostedRows, attendingRows] = yield* Effect.all(
       [
@@ -511,8 +510,8 @@ export const listMyCalendarEvents = (
 
     const merged = [...byId.values()]
       .toSorted((a, b) => {
-        const ta = a.event.startTime.getTime();
-        const tb = b.event.startTime.getTime();
+        const ta = a.event.startTime.epochMilliseconds;
+        const tb = b.event.startTime.epochMilliseconds;
         if (ta !== tb) return ta - tb;
         return a.event.id < b.event.id ? -1 : 1;
       })
@@ -565,16 +564,17 @@ export const createEvent = (
     );
 
     const id = "evt_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-    const now = new Date();
+    const now = currentTime();
 
-    if (validated.startTime.getTime() <= now.getTime()) {
+    if (validated.startTime.epochMilliseconds <= now.epochMilliseconds) {
       metricEventValidationFailure("create", "past_start_time");
       return yield* Effect.fail(new ValidationError({ cause: "startTime must be in the future" }));
     }
 
     if (
       validated.endTime &&
-      validated.endTime.getTime() - validated.startTime.getTime() > MAX_EVENT_DURATION_MS
+      validated.endTime.epochMilliseconds - validated.startTime.epochMilliseconds >
+        MAX_EVENT_DURATION_MS
     ) {
       metricEventValidationFailure("create", "duration_exceeds_max");
       return yield* Effect.fail(
@@ -600,7 +600,7 @@ export const createEvent = (
       ...priceFields,
     };
     if (rest.status === "cancelled") {
-      row.cancelledAt = Math.floor(now.getTime() / 1_000);
+      row.cancelledAt = toEpochSeconds(now);
       row.cancellationReason = "organiser";
     }
     if (commsChannels) row.commsChannels = JSON.stringify(commsChannels);
@@ -658,7 +658,10 @@ export const updateEvent = (
 
     const effectiveStart = validated.startTime ?? existing.startTime;
     const effectiveEnd = validated.endTime ?? existing.endTime;
-    if (effectiveEnd && effectiveEnd.getTime() - effectiveStart.getTime() > MAX_EVENT_DURATION_MS) {
+    if (
+      effectiveEnd &&
+      effectiveEnd.epochMilliseconds - effectiveStart.epochMilliseconds > MAX_EVENT_DURATION_MS
+    ) {
       metricEventValidationFailure("update", "duration_exceeds_max");
       return yield* Effect.fail(
         new ValidationError({
@@ -667,7 +670,7 @@ export const updateEvent = (
       );
     }
 
-    const now = new Date();
+    const now = currentTime();
     const { commsChannels, priceAmount, priceCurrency, ...rest } = validated;
     const priceFields =
       priceAmount != null && priceCurrency != null
@@ -684,7 +687,7 @@ export const updateEvent = (
     };
     if (commsChannels) update.commsChannels = JSON.stringify(commsChannels);
     if (validated.status === "cancelled") {
-      update.cancelledAt = sql`COALESCE(${events.cancelledAt}, ${Math.floor(now.getTime() / 1_000)})`;
+      update.cancelledAt = sql`COALESCE(${events.cancelledAt}, ${toEpochSeconds(now)})`;
       update.cancellationReason = "organiser";
     } else if (validated.status !== undefined) {
       update.cancelledAt = null;

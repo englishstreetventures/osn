@@ -3,6 +3,7 @@ import { Db } from "@pulse/db/service";
 import { desc, eq } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 
+import { currentTime } from "../lib/clock";
 import { metricCommsBlastSent } from "../metrics";
 import { EventNotFound } from "./events";
 
@@ -99,7 +100,7 @@ export const sendBlast = (
     }
 
     const { db } = yield* Db;
-    const now = new Date();
+    const now = currentTime();
     const rows: EventComm[] = validated.channels.map((channel) => ({
       id: genCommId(),
       eventId,

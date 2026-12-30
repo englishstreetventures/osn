@@ -3,9 +3,11 @@ import { Db } from "@pulse/db/service";
 import { generateToken, hashToken } from "@shared/crypto/tokens";
 import { commitBatchResults, jsonEachIn, rowsChanged } from "@shared/db-utils";
 import type { OsnIdentity } from "@shared/osn-auth-client/oidc-rp";
+import type { Temporal } from "@shared/temporal";
 import { and, eq, exists, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
+import { after, currentTime } from "../lib/clock";
 import {
   metricWebSessionCreated,
   metricWebSessionProfileRefreshed,
@@ -42,15 +44,15 @@ export type WebIdentity = OsnIdentity;
 
 interface CreatedWebSession {
   token: string;
-  expiresAt: Date;
+  expiresAt: Temporal.Instant;
 }
 
 export interface ValidatedWebSession extends WebIdentity {
   /** The row's id, for the profile refresh's write. Never sent to a client. */
   id: string;
   /** When the profile columns were last taken from OSN; null for never. */
-  profileCheckedAt: Date | null;
-  expiresAt: Date;
+  profileCheckedAt: Temporal.Instant | null;
+  expiresAt: Temporal.Instant;
 }
 
 function writeProfile<T>(write: () => PromiseLike<T>): Effect.Effect<void> {
@@ -77,15 +79,15 @@ export const webSessionService = {
    */
   create(
     identity: WebIdentity,
-    began: Date,
+    began: Temporal.Instant,
     ttlSeconds: number = DEFAULT_TTL_SECONDS,
   ): Effect.Effect<CreatedWebSession, WebSessionWriteError | WebSessionRevoked, Db> {
     return Effect.gen(function* () {
       const { db } = yield* Db;
       const token = generateToken();
       const tokenHash = yield* hashToken(token);
-      const now = new Date();
-      const expiresAt = new Date(now.getTime() + ttlSeconds * 1000);
+      const now = currentTime();
+      const expiresAt = after(now, ttlSeconds * 1000);
       const id = `pws_${crypto.randomUUID()}`;
       const revokedSince = db
         .select({ id: pulseWebSessions.id })
@@ -161,7 +163,7 @@ export const webSessionService = {
       if (!row) {
         return yield* Effect.fail(new WebSessionInvalid({ reason: "missing" }));
       }
-      if (row.expiresAt.getTime() <= Date.now()) {
+      if (row.expiresAt.epochMilliseconds <= currentTime().epochMilliseconds) {
         return yield* Effect.fail(new WebSessionInvalid({ reason: "expired" }));
       }
       return {
@@ -197,10 +199,10 @@ export const webSessionService = {
    */
   refreshProfile(
     session: ValidatedWebSession,
-    now: Date = new Date(),
+    now: Temporal.Instant = currentTime(),
   ): Effect.Effect<ValidatedWebSession, never, Db> {
     const checked = session.profileCheckedAt;
-    if (checked !== null && now.getTime() - checked.getTime() < PROFILE_FRESH_MS) {
+    if (checked !== null && now.epochMilliseconds - checked.epochMilliseconds < PROFILE_FRESH_MS) {
       return Effect.succeed(session);
     }
     return Effect.gen(function* () {
@@ -284,10 +286,10 @@ export const webSessionService = {
     return Effect.gen(function* () {
       if (osnProfileIds.length === 0) return 0;
       const { db } = yield* Db;
-      const now = new Date();
+      const now = currentTime();
       const createdAt = pulseWebSessions.createdAt.mapToDriverValue(now);
       const expiresAt = pulseWebSessions.expiresAt.mapToDriverValue(
-        new Date(now.getTime() + REVOKE_MARK_SECONDS * 1000),
+        after(now, REVOKE_MARK_SECONDS * 1000),
       );
       const [, ended] = yield* Effect.tryPromise({
         try: () =>
@@ -331,7 +333,9 @@ export const webSessionService = {
    * only *reports* expiry, so without this the table grows without bound. Run
    * by `accountErasure.runLeaveSweeps`. Returns the number of rows deleted.
    */
-  sweepExpired(now: Date = new Date()): Effect.Effect<number, WebSessionWriteError, Db> {
+  sweepExpired(
+    now: Temporal.Instant = currentTime(),
+  ): Effect.Effect<number, WebSessionWriteError, Db> {
     return Effect.gen(function* () {
       const { db } = yield* Db;
       const result = yield* Effect.tryPromise({

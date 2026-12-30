@@ -1,3 +1,5 @@
+import { instant } from "@shared/db-utils/instant";
+import { Temporal } from "@shared/temporal";
 import { sqliteTable, text, integer, real, index } from "drizzle-orm/sqlite-core";
 
 import { eventSeries } from "./eventSeries";
@@ -23,8 +25,8 @@ export const events = sqliteTable(
     latitude: real("latitude"),
     longitude: real("longitude"),
     category: text("category"),
-    startTime: integer("start_time", { mode: "timestamp" }).notNull(),
-    endTime: integer("end_time", { mode: "timestamp" }),
+    startTime: instant("start_time").notNull(),
+    endTime: instant("end_time"),
     status: text("status", {
       enum: ["upcoming", "ongoing", "maybe_finished", "finished", "cancelled"],
     })
@@ -57,12 +59,12 @@ export const events = sqliteTable(
     cancellationReason: text("cancellation_reason", {
       enum: ["host_left", "organiser", "admin"],
     }),
-    createdAt: integer("created_at", { mode: "timestamp" })
+    createdAt: instant("created_at")
       .notNull()
-      .$defaultFn(() => new Date()),
-    updatedAt: integer("updated_at", { mode: "timestamp" })
+      .$defaultFn(() => Temporal.Now.instant()),
+    updatedAt: instant("updated_at")
       .notNull()
-      .$defaultFn(() => new Date()),
+      .$defaultFn(() => Temporal.Now.instant()),
   },
   (t) => [
     index("events_start_time_idx").on(t.startTime),

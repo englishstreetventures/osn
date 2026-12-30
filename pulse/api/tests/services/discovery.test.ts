@@ -9,8 +9,9 @@ import {
   type DiscoveryLookups,
 } from "../../src/services/discovery";
 import { createTestLayer, seedEvent } from "../helpers/db";
+import { iso, moment, nowMs } from "../helpers/time";
 
-const FUTURE = (msOffset: number) => new Date(Date.now() + msOffset).toISOString();
+const FUTURE = (msOffset: number) => iso(nowMs() + msOffset);
 const PAST = "2020-01-01T10:00:00.000Z";
 
 const rsvp = (
@@ -26,7 +27,7 @@ const rsvp = (
         eventId,
         profileId,
         status,
-        createdAt: new Date(),
+        createdAt: moment(),
       }),
     );
   });
@@ -34,7 +35,7 @@ const rsvp = (
 const setAttendanceVisibility = (profileId: string, v: "connections" | "no_one") =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    const now = new Date();
+    const now = moment();
     yield* Effect.promise(() =>
       db
         .insert(pulseUsers)
@@ -496,7 +497,7 @@ it.effect("rejects partial cursor (startTime without id)", () =>
 const seedSeries = (id: string, title: string) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    const now = new Date();
+    const now = moment();
     yield* Effect.promise(() =>
       db.insert(eventSeries).values({
         id,
@@ -547,10 +548,10 @@ it.effect("series map is empty when no event in the page belongs to a series", (
 it.effect("cursor tiebreak orders by id when startTimes collide", () =>
   provide(
     Effect.gen(function* () {
-      const ts = new Date(Math.floor((Date.now() + 60_000) / 1000) * 1000);
+      const ts = moment(Math.floor((nowMs() + 60_000) / 1000) * 1000);
       const { db } = yield* Db;
       const { events: eventsTable } = yield* Effect.promise(() => import("@pulse/db/schema"));
-      const now = new Date();
+      const now = moment();
       yield* Effect.promise(() =>
         db.insert(eventsTable).values([
           {
@@ -573,7 +574,7 @@ it.effect("cursor tiebreak orders by id when startTimes collide", () =>
       );
       const first = yield* discoverEvents({ limit: 1 }, null, stubLookups());
       expect(first.events.map((e) => e.id)).toEqual(["evt_aaa"]);
-      expect(first.nextCursor).toEqual({ startTime: ts.toISOString(), id: "evt_aaa" });
+      expect(first.nextCursor).toEqual({ startTime: iso(ts), id: "evt_aaa" });
 
       const second = yield* discoverEvents(
         {

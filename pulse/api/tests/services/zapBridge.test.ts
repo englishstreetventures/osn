@@ -12,6 +12,7 @@ import { Effect, Layer } from "effect";
 import { describe, expect } from "vitest";
 
 import { provisionEventChat, addEventChatMember } from "../../src/services/zapBridge";
+import { moment } from "../helpers/time";
 
 function createDualTestLayer() {
   const pulseSqlite = new Database(":memory:");
@@ -53,12 +54,12 @@ const seedEvent = (
   id: string,
   createdByProfileId: string,
 ): Effect.Effect<void> => {
-  const now = new Date();
+  const now = moment();
   return Effect.promise(() =>
     pulseDb.insert(events).values({
       id,
       title: "Test Event",
-      startTime: new Date("2030-06-01T10:00:00.000Z"),
+      startTime: moment("2030-06-01T10:00:00.000Z"),
       createdByProfileId,
       createdAt: now,
       updatedAt: now,

@@ -1,6 +1,6 @@
 import { directoryVendors, vendorEnquiries, weddings } from "@cire/db";
-import { toEpochSeconds } from "@cire/db/instant";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
+import { toEpochSeconds } from "@shared/db-utils/instant";
 import { Temporal } from "@shared/temporal";
 import {
   and,

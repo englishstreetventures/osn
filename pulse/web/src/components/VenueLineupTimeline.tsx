@@ -1,6 +1,8 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { Card } from "@shared/ui/ui/card";
 import { For, Show } from "solid-js";
 
+import { timeLabel } from "../lib/local-time";
 import type { LineupSlot, LineupRole } from "../lib/venues";
 
 interface Props {
@@ -20,7 +22,7 @@ const ROLE_LABEL = {
 } satisfies Record<LineupRole, string>;
 
 function formatSlotTime(iso: string, timezone: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, {
+  return timeLabel(isoToEpochMilliseconds(iso), {
     timeZone: timezone,
     hour: "2-digit",
     minute: "2-digit",

@@ -1,7 +1,7 @@
 import { families, guestAccountLinks, guests, organiserSessions } from "@cire/db";
-import { toEpochSeconds } from "@cire/db/instant";
 import { parseGuestEmail } from "@cire/guest-email";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
+import { toEpochSeconds } from "@shared/db-utils/instant";
 import { Temporal } from "@shared/temporal";
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";

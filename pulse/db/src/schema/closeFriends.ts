@@ -1,4 +1,6 @@
-import { sqliteTable, text, integer, index, unique } from "drizzle-orm/sqlite-core";
+import { instant } from "@shared/db-utils/instant";
+import { Temporal } from "@shared/temporal";
+import { sqliteTable, text, index, unique } from "drizzle-orm/sqlite-core";
 
 /**
  * Pulse-scoped close friends.
@@ -24,9 +26,9 @@ export const pulseCloseFriends = sqliteTable(
     id: text("id").primaryKey(),
     profileId: text("profile_id").notNull(),
     friendId: text("friend_id").notNull(),
-    createdAt: integer("created_at", { mode: "timestamp" })
+    createdAt: instant("created_at")
       .notNull()
-      .$defaultFn(() => new Date()),
+      .$defaultFn(() => Temporal.Now.instant()),
   },
   (t) => [
     unique("pulse_close_friends_pair_idx").on(t.profileId, t.friendId),

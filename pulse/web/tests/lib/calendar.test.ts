@@ -1,3 +1,4 @@
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -7,7 +8,9 @@ import {
   type CalendarEntry,
 } from "../../src/lib/calendar";
 
-function entry(title: string, start: Date, end: Date | null = null): CalendarEntry {
+const at = isoToEpochMilliseconds;
+
+function entry(title: string, start: number, end: number | null = null): CalendarEntry {
   return {
     event: {
       id: `evt_${title}`,
@@ -16,8 +19,8 @@ function entry(title: string, start: Date, end: Date | null = null): CalendarEnt
       location: null,
       venue: null,
       category: null,
-      startTime: start.toISOString(),
-      endTime: end ? end.toISOString() : null,
+      startTime: epochMillisecondsToIso(start),
+      endTime: end === null ? null : epochMillisecondsToIso(end),
       status: "upcoming",
       imageUrl: null,
       createdByProfileId: "usr_x",
@@ -32,21 +35,21 @@ function entry(title: string, start: Date, end: Date | null = null): CalendarEnt
 describe("groupEntriesByDay", () => {
   it("buckets same-day entries together and keeps separate days apart", () => {
     const entries = [
-      entry("morning", new Date(2026, 4, 28, 9, 0)),
-      entry("evening", new Date(2026, 4, 28, 19, 0)),
-      entry("next-day", new Date(2026, 4, 29, 12, 0)),
+      entry("morning", at("2026-05-28T09:00")),
+      entry("evening", at("2026-05-28T19:00")),
+      entry("next-day", at("2026-05-29T12:00")),
     ];
-    const groups = groupEntriesByDay(entries, new Date(2026, 4, 28, 8, 0));
+    const groups = groupEntriesByDay(entries, at("2026-05-28T08:00"));
     expect(groups).toHaveLength(2);
     expect(groups[0]!.entries.map((e) => e.event.title)).toEqual(["morning", "evening"]);
     expect(groups[1]!.entries.map((e) => e.event.title)).toEqual(["next-day"]);
   });
 
   it("labels the first two days Today and Tomorrow", () => {
-    const nowDate = new Date(2026, 4, 28, 8, 0);
+    const now = at("2026-05-28T08:00");
     const groups = groupEntriesByDay(
-      [entry("a", new Date(2026, 4, 28, 9, 0)), entry("b", new Date(2026, 4, 29, 9, 0))],
-      nowDate,
+      [entry("a", at("2026-05-28T09:00")), entry("b", at("2026-05-29T09:00"))],
+      now,
     );
     expect(groups[0]!.label).toBe("Today");
     expect(groups[1]!.label).toBe("Tomorrow");
@@ -54,22 +57,22 @@ describe("groupEntriesByDay", () => {
 });
 
 describe("formatDayLabel", () => {
-  const now = new Date(2026, 4, 28, 8, 0);
+  const now = at("2026-05-28T08:00");
   it("returns Today / Tomorrow for the next two days", () => {
-    expect(formatDayLabel(new Date(2026, 4, 28, 20, 0), now)).toBe("Today");
-    expect(formatDayLabel(new Date(2026, 4, 29, 6, 0), now)).toBe("Tomorrow");
+    expect(formatDayLabel(at("2026-05-28T20:00"), now)).toBe("Today");
+    expect(formatDayLabel(at("2026-05-29T06:00"), now)).toBe("Tomorrow");
   });
 });
 
 describe("formatTimeRange", () => {
   it("formats a start-only time", () => {
-    expect(formatTimeRange(new Date(2026, 4, 28, 19, 0).toISOString(), null)).toBe("7 PM");
+    expect(formatTimeRange(epochMillisecondsToIso(at("2026-05-28T19:00")), null)).toBe("7 PM");
   });
   it("formats a start–end range with minutes", () => {
     expect(
       formatTimeRange(
-        new Date(2026, 4, 28, 19, 30).toISOString(),
-        new Date(2026, 4, 28, 21, 0).toISOString(),
+        epochMillisecondsToIso(at("2026-05-28T19:30")),
+        epochMillisecondsToIso(at("2026-05-28T21:00")),
       ),
     ).toBe("7:30 PM – 9 PM");
   });

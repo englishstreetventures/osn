@@ -1,3 +1,4 @@
+import { instant } from "@shared/db-utils/instant";
 import { sql } from "drizzle-orm";
 import {
   sqliteTable,
@@ -10,8 +11,6 @@ import {
   foreignKey,
   type AnySQLiteColumn,
 } from "drizzle-orm/sqlite-core";
-
-import { instant } from "./instant";
 
 export const BOOTSTRAP_WEDDING_ID = "wed_bootstrap";
 

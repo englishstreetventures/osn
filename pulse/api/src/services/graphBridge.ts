@@ -2,6 +2,7 @@ import { exportKeyToJwk, generateArcKeyPair, getOrCreateArcToken } from "@shared
 import { Data, Effect, Schema } from "effect";
 
 import { keyLifeMs, rotationPoint } from "../lib/arc-key-life";
+import { currentTime } from "../lib/clock";
 import { MAX_EVENT_GUESTS } from "../lib/limits";
 import { isLocalDevelopment, osnFetch } from "../lib/osn-api-url";
 
@@ -42,7 +43,7 @@ async function newKey(): Promise<KeyInit> {
     (Number.isFinite(bufferHours) && bufferHours > 0
       ? bufferHours
       : DEFAULT_ROTATION_BUFFER_HOURS) * HOUR_MS;
-  const now = Date.now();
+  const now = currentTime().epochMilliseconds;
   return {
     privateKey: pair.privateKey,
     publicKey: pair.publicKey,
@@ -167,7 +168,7 @@ export async function registerNewGraphKey(): Promise<
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
 function scheduleRotation(rotateAtMs: number): void {
-  const delay = Math.min(Math.max(rotateAtMs - Date.now(), 0), MAX_TIMER_MS);
+  const delay = Math.min(Math.max(rotateAtMs - currentTime().epochMilliseconds, 0), MAX_TIMER_MS);
   setTimeout(() => void rotateKey(), delay).unref?.();
 }
 

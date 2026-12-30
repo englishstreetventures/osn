@@ -4,6 +4,7 @@ import { jsonEachIn } from "@shared/db-utils";
 import { and, asc, eq, gt, gte, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 
+import { MomentFromString, currentTime, toIso } from "../lib/clock";
 import { SUPPORTED_CURRENCIES, toMinorUnits } from "../lib/currency";
 import {
   metricDiscoveryFilterApplied,
@@ -23,7 +24,6 @@ class DiscoveryError extends Data.TaggedError("DiscoveryError")<{
 }> {}
 
 const CategoryString = Schema.String.check(Schema.isMaxLength(100));
-const DateFromISOString = Schema.DateFromString;
 const Latitude = Schema.Number.check(Schema.isBetween({ minimum: -90, maximum: 90 }));
 const Longitude = Schema.Number.check(Schema.isBetween({ minimum: -180, maximum: 180 }));
 const RadiusKm = Schema.Number.check(Schema.isBetween({ minimum: 0.1, maximum: 500 }));
@@ -32,8 +32,8 @@ const CurrencySchema = Schema.Literals(SUPPORTED_CURRENCIES);
 
 const DiscoveryParamsSchema = Schema.Struct({
   category: Schema.optional(CategoryString),
-  from: Schema.optional(DateFromISOString),
-  to: Schema.optional(DateFromISOString),
+  from: Schema.optional(MomentFromString),
+  to: Schema.optional(MomentFromString),
   lat: Schema.optional(Latitude),
   lng: Schema.optional(Longitude),
   radiusKm: Schema.optional(RadiusKm),
@@ -41,7 +41,7 @@ const DiscoveryParamsSchema = Schema.Struct({
   currency: Schema.optional(CurrencySchema),
   priceMin: Schema.optional(PriceMajor),
   priceMax: Schema.optional(PriceMajor),
-  cursorStartTime: Schema.optional(DateFromISOString),
+  cursorStartTime: Schema.optional(MomentFromString),
   cursorId: Schema.optional(Schema.String),
   limit: Schema.optional(Schema.Number.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
 }).check(
@@ -132,7 +132,7 @@ export const discoverEvents = (
 
     filters.push(inArray(events.status, ["upcoming", "ongoing", "maybe_finished"] as const));
 
-    const now = new Date();
+    const now = currentTime();
     const fromTime = params.from ?? now;
     filters.push(gte(events.startTime, fromTime));
     if (params.to != null) {
@@ -247,7 +247,7 @@ export const discoverEvents = (
 
     const page = filtered.slice(0, limit);
     const last = page[page.length - 1];
-    const nextCursor = last ? { startTime: last.startTime.toISOString(), id: last.id } : null;
+    const nextCursor = last ? { startTime: toIso(last.startTime), id: last.id } : null;
 
     const seriesIds = [
       ...new Set(page.map((e) => e.seriesId).filter((id): id is string => id != null)),

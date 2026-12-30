@@ -1,6 +1,9 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 
 import { Icon } from "../components/Icon";
+import { clockLabel, localClock } from "../lib/local-time";
 import type { EventItem } from "../lib/types";
 import type { MapBounds, VenuePin } from "../lib/venues";
 
@@ -41,14 +44,6 @@ const CATEGORY_GLYPH: CategoryTable = {
   sports: "\u25C7",
   late: "\u263E",
 };
-
-function fmtTime(d: Date) {
-  let h = d.getHours();
-  const m = d.getMinutes();
-  const ampm = h >= 12 ? "PM" : "AM";
-  h = h % 12 || 12;
-  return `${h}:${m.toString().padStart(2, "0")} ${ampm}`;
-}
 
 function useIsDark() {
   const read = () =>
@@ -222,7 +217,8 @@ function HeatmapCanvas(props: {
     for (const e of events) {
       if (e.latitude == null || e.longitude == null) continue;
       const [x, y] = proj(e.latitude, e.longitude, w, h);
-      const eventHour = new Date(e.startTime).getHours();
+      const eventHour = localClock(isoToEpochMilliseconds(e.startTime))?.hour;
+      if (eventHour === undefined) continue;
       const diff = Math.abs(eventHour - hour);
       const timeFactor = Math.max(0, 1 - diff / 5);
       const weight = 15 * (0.3 + 0.7 * timeFactor);
@@ -366,7 +362,7 @@ export function ExploreMap(props: {
 }) {
   let wrapRef: HTMLDivElement | undefined;
   const [size, setSize] = createSignal({ w: 700, h: 900 });
-  const [hour, setHour] = createSignal(new Date().getHours());
+  const [hour, setHour] = createSignal(localClock(epochMilliseconds())!.hour);
   const [zoom] = createSignal(1);
   const [hoveredPin, setHoveredPin] = createSignal<{
     event: EventItem;
@@ -587,7 +583,8 @@ export function ExploreMap(props: {
                   class="text-muted-foreground text-ui-xs mt-0.5"
                   style={{ "font-family": "var(--font-mono)" }}
                 >
-                  {pin().event.venue ?? ""} · {fmtTime(new Date(pin().event.startTime))}
+                  {pin().event.venue ?? ""} ·{" "}
+                  {clockLabel(isoToEpochMilliseconds(pin().event.startTime))}
                 </div>
               </div>
               <Show when={linkedVenue()}>

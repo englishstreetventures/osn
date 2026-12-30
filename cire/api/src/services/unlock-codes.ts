@@ -1,6 +1,6 @@
 import { unlockCodeRedemptions, unlockCodes, weddings } from "@cire/db";
-import { toEpochSeconds } from "@cire/db/instant";
 import { hashRecoveryCode } from "@shared/crypto/recovery";
+import { toEpochSeconds } from "@shared/db-utils/instant";
 import { Temporal } from "@shared/temporal";
 import { and, eq, gt, inArray, isNull, lt, not, notExists, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";

@@ -12,6 +12,7 @@ import { Elysia, t } from "elysia";
 
 import { validateBbox } from "../lib/bbox";
 import { makeCallerResolver } from "../lib/caller";
+import { toIso } from "../lib/clock";
 import { creatorFor } from "../lib/creator";
 import { MAX_PRICE_MAJOR } from "../lib/currency";
 import { DEFAULT_VERIFICATION, type OsnTokenVerification } from "../lib/jwks";
@@ -87,7 +88,7 @@ const serializeRsvp = (row: RsvpWithProfile, isOrganiser: boolean) => ({
   status: row.status,
   invitedByProfileId: isOrganiser ? row.invitedByProfileId : null,
   isCloseFriend: row.isCloseFriend,
-  createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
+  createdAt: toIso(row.createdAt),
   profile: row.profile
     ? {
         id: row.profile.id,
@@ -109,20 +110,18 @@ const statusEnum = t.Optional(
 );
 
 /**
- * Converts a raw `events` row (drizzle hydrates `timestamp` columns to
- * `Date`) into its wire shape. Wire-identical to the prior behaviour —
- * `JSON.stringify` already rendered `Date` as an ISO string — but Elysia's
- * `response:` schema validates the pre-serialisation value, so `t.String({
- * format: "date-time" })` needs an actual string here, not a `Date`.
+ * Converts a raw `events` row into its wire shape. Elysia's `response:` schema
+ * checks the value before serialisation, so `t.String({ format: "date-time" })`
+ * needs text here, not the `Instant` the column reads as.
  * `cancelledAt`/`hardDeleteAt` are plain unix-second integers, not
- * timestamp columns, so they pass through unchanged.
+ * `instant` columns, so they pass through unchanged.
  */
 export const serializeEvent = (e: Event) => ({
   ...e,
-  startTime: e.startTime.toISOString(),
-  endTime: e.endTime ? e.endTime.toISOString() : null,
-  createdAt: e.createdAt.toISOString(),
-  updatedAt: e.updatedAt.toISOString(),
+  startTime: toIso(e.startTime),
+  endTime: e.endTime ? toIso(e.endTime) : null,
+  createdAt: toIso(e.createdAt),
+  updatedAt: toIso(e.updatedAt),
 });
 
 const messageResponse = t.Object({ message: t.String() });
@@ -212,11 +211,9 @@ const rsvpCountsResponseSchema = t.Object({
 
 const serializeRawRsvp = (row: EventRsvp) => ({
   ...row,
-  createdAt: row.createdAt.toISOString(),
-  shareSourceFirstSeenAt: row.shareSourceFirstSeenAt
-    ? row.shareSourceFirstSeenAt.toISOString()
-    : null,
-  shareSourceLastSeenAt: row.shareSourceLastSeenAt ? row.shareSourceLastSeenAt.toISOString() : null,
+  createdAt: toIso(row.createdAt),
+  shareSourceFirstSeenAt: row.shareSourceFirstSeenAt ? toIso(row.shareSourceFirstSeenAt) : null,
+  shareSourceLastSeenAt: row.shareSourceLastSeenAt ? toIso(row.shareSourceLastSeenAt) : null,
 });
 
 const rawRsvpResponseSchema = t.Object({
@@ -1046,11 +1043,7 @@ export const createEventsRoutes = (
           set.status = 404;
           return { message: "Event not found" } as const;
         }
-        const updatedAtMs =
-          event.updatedAt instanceof Date
-            ? event.updatedAt.getTime()
-            : new Date(event.updatedAt).getTime();
-        const etag = `W/"${event.id}-${updatedAtMs}"`;
+        const etag = `W/"${event.id}-${event.updatedAt.epochMilliseconds}"`;
         set.headers["cache-control"] = "private, no-cache";
         set.headers["etag"] = etag;
         const ifNoneMatch = headers["if-none-match"];
@@ -1119,8 +1112,8 @@ export const createEventsRoutes = (
             channel: b.channel,
             body: b.body,
             sentByProfileId: b.sentByProfileId,
-            sentAt: b.sentAt instanceof Date ? b.sentAt.toISOString() : b.sentAt,
-            createdAt: b.createdAt instanceof Date ? b.createdAt.toISOString() : b.createdAt,
+            sentAt: b.sentAt && toIso(b.sentAt),
+            createdAt: toIso(b.createdAt),
           })),
         };
       },
@@ -1194,7 +1187,7 @@ export const createEventsRoutes = (
             id: b.id,
             channel: b.channel,
             body: b.body,
-            sentAt: b.sentAt instanceof Date ? b.sentAt.toISOString() : b.sentAt,
+            sentAt: b.sentAt && toIso(b.sentAt),
           })),
         };
       },

@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -86,14 +87,14 @@ describe("computeOpenStatus", () => {
   };
 
   it("reports open during a slot that crosses midnight (Sat 02:00 NY)", () => {
-    const at = new Date("2030-06-08T06:00:00.000Z");
+    const at = isoToEpochMilliseconds("2030-06-08T06:00:00.000Z");
     const s = computeOpenStatus(hours, "America/New_York", at);
     expect(s.isOpen).toBe(true);
     expect(s.label).toContain("closes");
   });
 
   it("reports closed and proposes the next opening when outside any slot", () => {
-    const at = new Date("2030-06-07T18:00:00.000Z");
+    const at = isoToEpochMilliseconds("2030-06-07T18:00:00.000Z");
     const s = computeOpenStatus(hours, "America/New_York", at);
     expect(s.isOpen).toBe(false);
     expect(s.label.toLowerCase()).toMatch(/opens|closed/);

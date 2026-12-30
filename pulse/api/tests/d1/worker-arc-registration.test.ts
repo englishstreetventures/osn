@@ -12,6 +12,7 @@ import {
 } from "miniflare";
 
 import { BLOCK_BUDGET_MS } from "../../src/lib/worker-arc-keys";
+import { nowMs } from "../helpers/time";
 import { modulesOf, sharedPulseApi, type BuiltWorker } from "./build";
 
 const HOOK_TIMEOUT_MS = 120_000;
@@ -95,7 +96,7 @@ class OsnStandIn {
 
   private async register(request: MiniflareRequest): Promise<MiniflareResponse> {
     const body = (await request.json()) as Record<string, unknown>;
-    const lifeSeconds = Number(body["expiresAt"]) - Math.floor(Date.now() / 1_000);
+    const lifeSeconds = Number(body["expiresAt"]) - Math.floor(nowMs() / 1_000);
     const registration: Registration = {
       step: this.step,
       key: lifeSeconds > 30 * HOUR_S ? "leave-app" : "graph",
@@ -351,10 +352,10 @@ describe("pulse-api on workerd keeps its two ARC keys registered with osn-api", 
     await boot();
     osn.holding = true;
 
-    const started = Date.now();
+    const started = nowMs();
     const first = call("first request", "/health").then((status) => ({
       status,
-      elapsed: Date.now() - started,
+      elapsed: nowMs() - started,
       answered: osn.answered,
     }));
     await until("both registrations", () => osn.held.length === 2);

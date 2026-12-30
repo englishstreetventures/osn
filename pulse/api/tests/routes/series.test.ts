@@ -2,6 +2,8 @@ import { makeAccessTokenSigner, type AccessTokenSigner } from "@shared/crypto/te
 import { Effect } from "effect";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { iso, moment, nowMs } from "../helpers/time";
+
 vi.mock("../../src/services/graphBridge", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/services/graphBridge")>()),
   getProfileDisplays: vi.fn(),
@@ -23,7 +25,7 @@ beforeAll(async () => {
 
 const makeToken = (profileId: string) => signer.sign(profileId);
 
-const futureIso = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+const futureIso = (days: number) => iso(nowMs() + days * 86_400_000);
 
 const post = (
   app: ReturnType<typeof createSeriesRoutes>,
@@ -95,7 +97,7 @@ describe("series routes", () => {
             displayName: "Alice Old",
             avatarUrl: null,
           },
-          new Date(),
+          moment(),
         )
         .pipe(Effect.provide(layer)),
     );
@@ -226,7 +228,7 @@ describe("series routes", () => {
     const past = await Effect.runPromise(
       seedEvent({
         title: "W",
-        startTime: new Date(Date.now() - 7 * 86_400_000),
+        startTime: moment(nowMs() - 7 * 86_400_000),
         createdByProfileId: "usr_alice",
         seriesId: created.series.id,
       }).pipe(Effect.provide(layer)),

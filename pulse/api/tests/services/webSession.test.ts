@@ -2,10 +2,13 @@ import { it, expect } from "@effect/vitest";
 import { pulseWebSessions } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { hashToken } from "@shared/crypto/tokens";
+import type { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { beforeEach, describe, vi } from "vitest";
+
+import { moment, nowMs } from "../helpers/time";
 
 vi.mock("../../src/services/graphBridge", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/services/graphBridge")>()),
@@ -28,7 +31,7 @@ const identity: WebIdentity = {
 
 it.effect("create returns a token that is stored only as a hash", () =>
   Effect.gen(function* () {
-    const { token } = yield* webSessionService.create(identity, new Date());
+    const { token } = yield* webSessionService.create(identity, moment());
     expect(token.length).toBeGreaterThan(20);
 
     const { db } = yield* Db;
@@ -43,16 +46,16 @@ it.effect("create returns a token that is stored only as a hash", () =>
 
 it.effect("create honours the TTL it is given", () =>
   Effect.gen(function* () {
-    const before = Date.now();
-    const { expiresAt } = yield* webSessionService.create(identity, new Date(), 60);
-    expect(expiresAt.getTime()).toBeGreaterThanOrEqual(before + 60_000);
-    expect(expiresAt.getTime()).toBeLessThan(before + 60_000 + 5_000);
+    const before = nowMs();
+    const { expiresAt } = yield* webSessionService.create(identity, moment(), 60);
+    expect(expiresAt.epochMilliseconds).toBeGreaterThanOrEqual(before + 60_000);
+    expect(expiresAt.epochMilliseconds).toBeLessThan(before + 60_000 + 5_000);
   }).pipe(Effect.provide(createTestLayer())),
 );
 
 it.effect("validate resolves a live token to its login-time identity snapshot", () =>
   Effect.gen(function* () {
-    const { token } = yield* webSessionService.create(identity, new Date());
+    const { token } = yield* webSessionService.create(identity, moment());
     const session = yield* webSessionService.validate(token);
     expect(session.osnProfileId).toBe("usr_alice");
     expect(session.osnSub).toBe("pairwise-sub-for-pulse");
@@ -65,7 +68,7 @@ it.effect("validate resolves a live token to its login-time identity snapshot", 
 
 it.effect("validate fails `expired` for a lapsed token and leaves the row in place", () =>
   Effect.gen(function* () {
-    const { token } = yield* webSessionService.create(identity, new Date(), -1);
+    const { token } = yield* webSessionService.create(identity, moment(), -1);
     const err = yield* Effect.flip(webSessionService.validate(token));
     expect(err.reason).toBe("expired");
 
@@ -77,8 +80,8 @@ it.effect("validate fails `expired` for a lapsed token and leaves the row in pla
 
 it.effect("revoke drops only the session it names", () =>
   Effect.gen(function* () {
-    const first = yield* webSessionService.create(identity, new Date());
-    const second = yield* webSessionService.create(identity, new Date());
+    const first = yield* webSessionService.create(identity, moment());
+    const second = yield* webSessionService.create(identity, moment());
 
     yield* webSessionService.revoke(first.token);
 
@@ -91,9 +94,9 @@ it.effect("revoke drops only the session it names", () =>
 
 it.effect("sweepExpired deletes lapsed rows, counts them, and spares live ones", () =>
   Effect.gen(function* () {
-    yield* webSessionService.create(identity, new Date(), -1);
-    yield* webSessionService.create(identity, new Date(), -1);
-    const live = yield* webSessionService.create(identity, new Date());
+    yield* webSessionService.create(identity, moment(), -1);
+    yield* webSessionService.create(identity, moment(), -1);
+    const live = yield* webSessionService.create(identity, moment());
 
     const deleted = yield* webSessionService.sweepExpired();
     expect(deleted).toBe(2);
@@ -107,16 +110,16 @@ it.effect("sweepExpired deletes lapsed rows, counts them, and spares live ones",
 
 it.effect("sweepExpired at an earlier `now` leaves a not-yet-expired row alone", () =>
   Effect.gen(function* () {
-    yield* webSessionService.create(identity, new Date(), 60);
-    const deleted = yield* webSessionService.sweepExpired(new Date(Date.now() - 60_000));
+    yield* webSessionService.create(identity, moment(), 60);
+    const deleted = yield* webSessionService.sweepExpired(moment(nowMs() - 60_000));
     expect(deleted).toBe(0);
   }).pipe(Effect.provide(createTestLayer())),
 );
 
 describe("refreshProfile", () => {
   const lookup = vi.mocked(getProfileDisplays);
-  const T0 = new Date("2026-12-01T10:00:00.000Z");
-  const minutes = (n: number) => new Date(T0.getTime() + n * 60_000);
+  const T0 = moment("2026-12-01T10:00:00.000Z");
+  const minutes = (n: number) => moment(T0.epochMilliseconds + n * 60_000);
   const renamed: ProfileDisplay = {
     id: "usr_alice",
     handle: "alice2",
@@ -130,9 +133,9 @@ describe("refreshProfile", () => {
     lookup.mockReset();
   });
 
-  const sessionCheckedAt = (checkedAt: Date | null) =>
+  const sessionCheckedAt = (checkedAt: Temporal.Instant | null) =>
     Effect.gen(function* () {
-      const { token } = yield* webSessionService.create(identity, new Date());
+      const { token } = yield* webSessionService.create(identity, moment());
       const { db } = yield* Db;
       yield* Effect.promise(() => db.update(pulseWebSessions).set({ profileCheckedAt: checkedAt }));
       return yield* webSessionService.validate(token);
@@ -146,10 +149,10 @@ describe("refreshProfile", () => {
 
   it.effect("create stamps the checkpoint, so a fresh sign-in asks OSN nothing", () =>
     Effect.gen(function* () {
-      const before = Date.now();
-      const { token } = yield* webSessionService.create(identity, new Date());
+      const before = nowMs();
+      const { token } = yield* webSessionService.create(identity, moment());
       const session = yield* webSessionService.validate(token);
-      expect(session.profileCheckedAt?.getTime()).toBeGreaterThanOrEqual(
+      expect(session.profileCheckedAt?.epochMilliseconds).toBeGreaterThanOrEqual(
         Math.floor(before / 1000) * 1000,
       );
       const answer = yield* webSessionService.refreshProfile(session);
@@ -164,7 +167,7 @@ describe("refreshProfile", () => {
       const session = yield* sessionCheckedAt(T0);
       const answer = yield* webSessionService.refreshProfile(
         session,
-        new Date(T0.getTime() + 299_000),
+        moment(T0.epochMilliseconds + 299_000),
       );
       expect(answer.displayName).toBe("Alice");
       expect(lookup).not.toHaveBeenCalled();
@@ -195,7 +198,7 @@ describe("refreshProfile", () => {
   it.effect("refreshes a row from before the checkpoint column, and then asks no more", () =>
     Effect.gen(function* () {
       answers(renamed);
-      const { token } = yield* webSessionService.create(identity, new Date());
+      const { token } = yield* webSessionService.create(identity, moment());
       const { db } = yield* Db;
       yield* Effect.promise(() => db.update(pulseWebSessions).set({ profileCheckedAt: null }));
       const answer = yield* webSessionService.refreshProfile(
@@ -216,7 +219,7 @@ describe("refreshProfile", () => {
     () =>
       Effect.gen(function* () {
         lookup.mockReturnValue(Effect.fail(new GraphBridgeError({ cause: "down" })));
-        const { token } = yield* webSessionService.create(identity, new Date());
+        const { token } = yield* webSessionService.create(identity, moment());
         const { db } = yield* Db;
         yield* Effect.promise(() => db.update(pulseWebSessions).set({ profileCheckedAt: null }));
         yield* webSessionService.refreshProfile(yield* webSessionService.validate(token), T0);
@@ -249,7 +252,7 @@ describe("refreshProfile", () => {
   it.effect("keeps the stored columns when OSN fails, and waits five minutes to ask again", () =>
     Effect.gen(function* () {
       lookup.mockReturnValue(Effect.fail(new GraphBridgeError({ cause: "down" })));
-      const { token } = yield* webSessionService.create(identity, new Date());
+      const { token } = yield* webSessionService.create(identity, moment());
       const { db } = yield* Db;
       yield* Effect.promise(() => db.update(pulseWebSessions).set({ profileCheckedAt: T0 }));
       const answer = yield* webSessionService.refreshProfile(
@@ -264,7 +267,7 @@ describe("refreshProfile", () => {
       lookup.mockClear();
       yield* webSessionService.refreshProfile(
         yield* webSessionService.validate(token),
-        new Date(minutes(10).getTime() + 299_000),
+        moment(minutes(10).epochMilliseconds + 299_000),
       );
       expect(lookup).not.toHaveBeenCalled();
     }).pipe(Effect.provide(createTestLayer())),
@@ -352,7 +355,7 @@ describe("refreshProfile", () => {
   it.effect("never brings back a session signed out while OSN was answering", () =>
     Effect.gen(function* () {
       answers(renamed);
-      const { token } = yield* webSessionService.create(identity, new Date());
+      const { token } = yield* webSessionService.create(identity, moment());
       const { db } = yield* Db;
       yield* Effect.promise(() => db.update(pulseWebSessions).set({ profileCheckedAt: T0 }));
       const session = yield* webSessionService.validate(token);

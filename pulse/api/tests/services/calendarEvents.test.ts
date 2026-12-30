@@ -3,6 +3,7 @@ import { Database } from "bun:sqlite";
 import { it, expect } from "@effect/vitest";
 import { eventRsvps, events } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
+import { localTimeZone, Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { Effect, Layer } from "effect";
@@ -11,6 +12,7 @@ import { vi } from "vitest";
 import { listMyCalendarEvents } from "../../src/services/events";
 import { upsertRsvp } from "../../src/services/rsvps";
 import { createTestLayer, seedEvent } from "../helpers/db";
+import { iso, moment, nowMs } from "../helpers/time";
 
 const noSchemaLayer = () =>
   Layer.succeed(Db, { db: drizzle({ client: new Database(":memory:") }) });
@@ -18,9 +20,9 @@ const noSchemaLayer = () =>
 const VIEWER = "usr_me";
 const OTHER = "usr_alice";
 
-const now = Date.now();
-const inDays = (n: number) => new Date(now + n * 86_400_000).toISOString();
-const daysAgo = (n: number) => new Date(now - n * 86_400_000).toISOString();
+const now = nowMs();
+const inDays = (n: number) => iso(now + n * 86_400_000);
+const daysAgo = (n: number) => iso(now - n * 86_400_000);
 
 const seedRsvpRow = (eventId: string, profileId: string, status: "invited") =>
   Effect.gen(function* () {
@@ -31,7 +33,7 @@ const seedRsvpRow = (eventId: string, profileId: string, status: "invited") =>
         eventId,
         profileId,
         status,
-        createdAt: new Date(),
+        createdAt: moment(),
       }),
     );
   });
@@ -155,10 +157,13 @@ it.effect("returns a single entry when the viewer hosts AND RSVP'd their own eve
 it.effect("keeps myStatus/isHost paired to the right event when transitions interleave", () =>
   Effect.gen(function* () {
     vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-    vi.setSystemTime(new Date(2030, 5, 15, 12, 0, 0));
-    const at = Date.now();
-    const minutesAgo = (n: number) => new Date(at - n * 60_000).toISOString();
-    const daysAhead = (n: number) => new Date(at + n * 86_400_000).toISOString();
+    vi.setSystemTime(
+      Temporal.PlainDateTime.from("2030-06-15T12:00").toZonedDateTime(localTimeZone())
+        .epochMilliseconds,
+    );
+    const at = nowMs();
+    const minutesAgo = (n: number) => iso(at - n * 60_000);
+    const daysAhead = (n: number) => iso(at + n * 86_400_000);
 
     const upcomingGoing = yield* seedEvent({
       title: "Upcoming Going",

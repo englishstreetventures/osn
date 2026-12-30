@@ -1,4 +1,6 @@
-import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core";
+import { instant } from "@shared/db-utils/instant";
+import { Temporal } from "@shared/temporal";
+import { sqliteTable, text, index } from "drizzle-orm/sqlite-core";
 
 import { events } from "./events";
 
@@ -21,10 +23,10 @@ export const eventComms = sqliteTable(
     channel: text("channel", { enum: ["sms", "email"] }).notNull(),
     body: text("body").notNull(),
     sentByProfileId: text("sent_by_profile_id").notNull(),
-    sentAt: integer("sent_at", { mode: "timestamp" }),
-    createdAt: integer("created_at", { mode: "timestamp" })
+    sentAt: instant("sent_at"),
+    createdAt: instant("created_at")
       .notNull()
-      .$defaultFn(() => new Date()),
+      .$defaultFn(() => Temporal.Now.instant()),
   },
   (t) => [
     index("event_comms_event_idx").on(t.eventId),

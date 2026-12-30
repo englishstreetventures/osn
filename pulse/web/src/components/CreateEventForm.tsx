@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import { Button } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
@@ -12,7 +13,7 @@ import { createSignal, createMemo, For, Show } from "solid-js";
 import { api } from "../lib/api";
 import { formatPrice } from "../lib/formatPrice";
 import { LocationInput } from "../lib/LocationInput";
-import { toDatetimeLocal, isEndBeforeOrAtStart, deriveEndFromDuration } from "../lib/utils";
+import { toDatetimeLocal, toIso, isEndBeforeOrAtStart, deriveEndFromDuration } from "../lib/utils";
 
 const DURATION_PRESETS: ReadonlyArray<{ label: string; hours: number }> = [
   { label: "1h", hours: 1 },
@@ -33,7 +34,7 @@ const MAX_PRICE_MAJOR = 99999.99;
 
 export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => void }) {
   const [title, setTitle] = createSignal("");
-  const [startTime, setStartTime] = createSignal(toDatetimeLocal(new Date()));
+  const [startTime, setStartTime] = createSignal(toDatetimeLocal(epochMilliseconds()));
   const [endTime, setEndTime] = createSignal("");
   const [location, setLocation] = createSignal("");
   const [latitude, setLatitude] = createSignal<number | undefined>(undefined);
@@ -94,8 +95,8 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
       const includePrice = p !== null && !Number.isNaN(p) && p > 0;
       const { error } = await api.events.post({
         title: title(),
-        startTime: new Date(startTime()).toISOString(),
-        endTime: endTime() ? new Date(endTime()).toISOString() : undefined,
+        startTime: toIso(startTime()),
+        endTime: endTime() ? toIso(endTime()) : undefined,
         location: location() || undefined,
         latitude: latitude(),
         longitude: longitude(),

@@ -2,10 +2,13 @@ import { events, eventSeries } from "@pulse/db/schema";
 import type { Event, EventSeries, NewEvent, NewEventSeries } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { insertManyViaJsonEach } from "@shared/db-utils";
+import { toEpochSeconds } from "@shared/db-utils/instant";
+import type { Temporal } from "@shared/temporal";
 import { and, eq, gt, gte, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 
 import { canBatch } from "../lib/batch";
+import { MomentFromString, after, currentTime, parseMoment } from "../lib/clock";
 import {
   metricSeriesCancelled,
   metricSeriesCreated,
@@ -44,7 +47,7 @@ interface ParsedRRule {
   interval: number;
   byDay: number[] | null;
   count: number | null;
-  until: Date | null;
+  until: Temporal.Instant | null;
 }
 
 /**
@@ -61,7 +64,7 @@ interface ParsedRRule {
  */
 export const parseRRule = (
   input: string,
-  dtstart?: Date,
+  dtstart?: Temporal.Instant,
 ): Effect.Effect<ParsedRRule, SeriesRRuleInvalid> =>
   Effect.gen(function* () {
     const parts = input
@@ -160,10 +163,10 @@ export const parseRRule = (
       );
     }
 
-    let until: Date | null = null;
+    let until: Temporal.Instant | null = null;
     if (kv.UNTIL != null) {
-      const parsed = new Date(kv.UNTIL);
-      if (isNaN(parsed.getTime())) {
+      const parsed = parseMoment(kv.UNTIL);
+      if (parsed === null) {
         metricSeriesRruleRejected("parse_error");
         return yield* Effect.fail(
           new SeriesRRuleInvalid({
@@ -172,7 +175,7 @@ export const parseRRule = (
           }),
         );
       }
-      if (dtstart != null && parsed.getTime() < dtstart.getTime()) {
+      if (dtstart != null && parsed.epochMilliseconds < dtstart.epochMilliseconds) {
         metricSeriesRruleRejected("parse_error");
         return yield* Effect.fail(
           new SeriesRRuleInvalid({
@@ -198,61 +201,53 @@ export const parseRRule = (
   });
 
 /**
- * Expands an RRULE into concrete start timestamps, walking forward from
- * `dtstart` until `count` is hit or the date passes `until`/`maxThrough`.
+ * Expands an RRULE into concrete start times, walking forward from `dtstart`
+ * until `count` is hit or the time passes `until`/`maxThrough`.
  *
- * Timezone handling: for the reduced grammar, we expand in UTC — the
- * caller stores `dtstart` in UTC and the frontend renders in the
- * organiser-chosen `timezone`. Full DST-aware expansion is deferred
- * until full iCal RRULE lands (noted in the plan's open questions).
+ * A MONTHLY rule keeps the day of `dtstart`: a month that lacks that day has no
+ * instance and uses up none of `count`, as RFC 5545 has it.
+ *
+ * The rule expands in UTC, whole seconds. The caller stores `dtstart` in UTC
+ * and the frontend renders in the organiser-chosen `timezone`.
  */
-export const expandRRule = (rule: ParsedRRule, dtstart: Date, maxThrough: Date): Date[] => {
-  const hardCap = MAX_SERIES_INSTANCES;
-  const upper = rule.until
-    ? new Date(Math.min(rule.until.getTime(), maxThrough.getTime()))
-    : maxThrough;
-  const targetCount = rule.count ?? hardCap;
+export const expandRRule = (
+  rule: ParsedRRule,
+  dtstart: Temporal.Instant,
+  maxThrough: Temporal.Instant,
+): Temporal.Instant[] => {
+  const upper = Math.min(rule.until?.epochMilliseconds ?? Infinity, maxThrough.epochMilliseconds);
+  const targetCount = rule.count ?? MAX_SERIES_INSTANCES;
+  const first = dtstart.toZonedDateTimeISO("UTC");
+  const out: Temporal.Instant[] = [];
 
-  const out: Date[] = [];
-
-  if (upper.getTime() < dtstart.getTime()) return out;
+  if (upper < dtstart.epochMilliseconds) return out;
 
   if (rule.freq === "WEEKLY") {
-    const daysOfWeek = rule.byDay ?? [dtstart.getUTCDay()];
-    const weekStart = new Date(dtstart);
-    weekStart.setUTCDate(weekStart.getUTCDate() - weekStart.getUTCDay());
-    weekStart.setUTCHours(0, 0, 0, 0);
+    const today = first.dayOfWeek % 7;
+    const daysOfWeek = rule.byDay ?? [today];
+    const sunday = first.subtract({ days: today }).round({
+      smallestUnit: "second",
+      roundingMode: "floor",
+    });
 
-    let weekIdx = 0;
-    while (out.length < targetCount) {
+    for (let step = 0; step <= MAX_EXPANSION_STEPS; step++) {
       for (const dow of daysOfWeek) {
-        const candidate = new Date(weekStart);
-        candidate.setUTCDate(candidate.getUTCDate() + weekIdx * 7 * rule.interval + dow);
-        candidate.setUTCHours(
-          dtstart.getUTCHours(),
-          dtstart.getUTCMinutes(),
-          dtstart.getUTCSeconds(),
-          0,
-        );
-        if (candidate.getTime() < dtstart.getTime()) continue;
-        if (candidate.getTime() > upper.getTime()) return out;
+        const candidate = sunday.add({ days: step * 7 * rule.interval + dow }).toInstant();
+        if (candidate.epochMilliseconds < dtstart.epochMilliseconds) continue;
+        if (candidate.epochMilliseconds > upper) return out;
         out.push(candidate);
         if (out.length >= targetCount) return out;
       }
-      weekIdx++;
-      if (weekIdx > MAX_EXPANSION_STEPS) return out;
     }
     return out;
   }
 
-  let monthIdx = 0;
-  while (out.length < targetCount) {
-    const candidate = new Date(dtstart);
-    candidate.setUTCMonth(candidate.getUTCMonth() + monthIdx * rule.interval);
-    if (candidate.getTime() > upper.getTime()) return out;
-    out.push(candidate);
-    monthIdx++;
-    if (monthIdx > MAX_EXPANSION_STEPS) return out;
+  for (let step = 0; step <= MAX_EXPANSION_STEPS; step++) {
+    const month = first.add({ months: step * rule.interval });
+    if (month.epochMilliseconds > upper) return out;
+    if (month.day !== first.day) continue;
+    out.push(month.toInstant());
+    if (out.length >= targetCount) return out;
   }
   return out;
 };
@@ -270,7 +265,6 @@ const CommsChannelsSchema = Schema.Array(CommsChannelSchema).check(
   ),
 );
 
-const DateFromISOString = Schema.DateFromString;
 const ValidUrl = Schema.String.check(Schema.makeFilter((s) => URL.parse(s) !== null));
 
 const TitleString = Schema.NonEmptyString.check(Schema.isMaxLength(200));
@@ -301,7 +295,7 @@ const CreateSeriesSchema = Schema.Struct({
   allowInterested: Schema.optional(Schema.Boolean),
   commsChannels: Schema.optional(CommsChannelsSchema),
   rrule: RRuleString,
-  dtstart: DateFromISOString,
+  dtstart: MomentFromString,
   timezone: Schema.optional(TimezoneString),
 });
 
@@ -353,8 +347,8 @@ export const materializeInstances = (
     const { db } = yield* Db;
     const horizon =
       trigger === "create"
-        ? new Date(series.dtstart.getTime() + 365 * 24 * 3_600_000 * 5)
-        : new Date(Date.now() + 90 * 24 * 3_600_000);
+        ? after(series.dtstart, 365 * 24 * 3_600_000 * 5)
+        : after(currentTime(), 90 * 24 * 3_600_000);
     const starts = expandRRule(parsed, series.dtstart, horizon);
 
     if (starts.length === 0) {
@@ -362,7 +356,7 @@ export const materializeInstances = (
       return [];
     }
 
-    const now = new Date();
+    const now = currentTime();
     const rows: NewEvent[] = starts.map((start) => ({
       id: makeInstanceId(),
       title: series.title,
@@ -374,9 +368,7 @@ export const materializeInstances = (
       longitude: series.longitude,
       category: series.category,
       startTime: start,
-      endTime: series.durationMinutes
-        ? new Date(start.getTime() + series.durationMinutes * 60_000)
-        : null,
+      endTime: series.durationMinutes ? after(start, series.durationMinutes * 60_000) : null,
       status: "upcoming",
       imageUrl: series.imageUrl,
       priceAmount: null,
@@ -436,14 +428,14 @@ export const createSeries = (
       Effect.mapError((cause) => new ValidationError({ cause })),
     );
 
-    if (validated.dtstart.getTime() <= Date.now()) {
+    if (validated.dtstart.epochMilliseconds <= currentTime().epochMilliseconds) {
       return yield* Effect.fail(new ValidationError({ cause: "dtstart must be in the future" }));
     }
 
     const parsed = yield* parseRRule(validated.rrule, validated.dtstart);
 
     const id = makeSeriesId();
-    const now = new Date();
+    const now = currentTime();
     const { commsChannels, ...rest } = validated;
     const row: NewEventSeries = {
       ...rest,
@@ -507,7 +499,7 @@ export const listInstances = (
 
     yield* getSeries(seriesId);
 
-    const now = new Date();
+    const now = currentTime();
     const scope = opts.scope ?? "upcoming";
     const limit = opts.limit ? Math.min(Math.max(1, opts.limit), 500) : 100;
 
@@ -567,7 +559,7 @@ export const updateSeries = (
     );
 
     const scope = (validated.scope ?? "all_future") as "this_and_following" | "all_future";
-    const now = new Date();
+    const now = currentTime();
     const { commsChannels, scope: _scope, from, ...templateRest } = validated;
     const templateUpdate: Partial<NewEventSeries> = {
       ...templateRest,
@@ -672,8 +664,8 @@ export const cancelSeries = (
       return { cancelled: 0 };
     }
 
-    const now = new Date();
-    const nowSec = Math.floor(now.getTime() / 1_000);
+    const now = currentTime();
+    const nowSec = toEpochSeconds(now);
     const instances = db
       .update(events)
       .set({

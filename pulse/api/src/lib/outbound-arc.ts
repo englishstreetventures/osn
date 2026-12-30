@@ -2,6 +2,7 @@ import { exportKeyToJwk, generateArcKeyPair, getOrCreateArcToken } from "@shared
 import { Effect, Layer, ManagedRuntime } from "effect";
 
 import { keyLifeMs, rotationPoint } from "./arc-key-life";
+import { currentTime, momentAt, toIso } from "./clock";
 import { isLocalDevelopment, osnFetch } from "./osn-api-url";
 
 const SERVICE_ID = "pulse-api";
@@ -26,7 +27,7 @@ interface KeyInit {
 async function newKey(): Promise<KeyInit> {
   const pair = await generateArcKeyPair();
   const ttl = keyLifeMs(process.env.PULSE_LEAVE_ARC_KEY_TTL_HOURS, DEFAULT_KEY_TTL_HOURS);
-  const now = Date.now();
+  const now = currentTime().epochMilliseconds;
   return {
     privateKey: pair.privateKey,
     publicKey: pair.publicKey,
@@ -129,10 +130,10 @@ async function rotateKey(): Promise<void> {
     await register(secret, key);
     _keyInitPromise = Promise.resolve(key);
     _failedAttempts = 0;
-    schedule(key.rotateAt - Date.now());
+    schedule(key.rotateAt - currentTime().epochMilliseconds);
     report(
       Effect.logInfo("pulse-api: leave-app ARC key rotated").pipe(
-        Effect.annotateLogs({ expires_at: new Date(key.expiresAt).toISOString() }),
+        Effect.annotateLogs({ expires_at: toIso(momentAt(key.expiresAt)) }),
       ),
     );
   } catch (err) {
@@ -166,7 +167,7 @@ export async function registerLeaveAppKeyWithOsnApi(
   try {
     const key = await initKeys();
     await register(secret, key);
-    schedule(key.rotateAt - Date.now());
+    schedule(key.rotateAt - currentTime().epochMilliseconds);
     return "registered";
   } catch (err) {
     scheduleRetry(err);
