@@ -1,3 +1,5 @@
+import { decimalsOf } from "@cire/places/amount";
+
 import { CLAIMED_HINT } from "../components/claim-session";
 import {
   GIFT_READ,
@@ -202,11 +204,16 @@ export function fetchGiftRegistryHousehold(
  *
  * `fund-closed` is the 409 `fund_unavailable`: the fund the guest chose is no
  * longer on the couple's list. The page re-reads the list.
+ *
+ * `currency-changed` is the 409 `currency_changed`: the couple's list is in
+ * another currency than the one the amount was typed in. The page re-reads the
+ * list.
  */
 export type GiftContributionResult =
   | { kind: "ok"; url: string }
   | { kind: "unavailable" }
   | { kind: "fund-closed" }
+  | { kind: "currency-changed" }
   | { kind: "signed-out" }
   | { kind: "rate-limited"; retryAfterSeconds: number | null }
   | { kind: "invalid" }
@@ -215,8 +222,10 @@ export type GiftContributionResult =
 
 /** What a guest is giving, and what they want said with it. */
 interface GiftContributionBody {
-  /** Minor units of the wedding's currency. */
-  amountMinor: number;
+  /** The amount as typed, in whole units: the API works out what it comes to. */
+  amount: string;
+  /** The currency the page showed it in. */
+  currency: string;
   /** Giving to one of the couple's cash funds, rather than in general. */
   itemId?: string | null;
   message?: string | null;
@@ -248,9 +257,10 @@ export async function contributeGift(
     });
     if (res.status === 401) return { kind: "signed-out" };
     if (res.status === 409) {
-      return (await errorCode(res)) === "fund_unavailable"
-        ? { kind: "fund-closed" }
-        : { kind: "unavailable" };
+      const code = await errorCode(res);
+      if (code === "fund_unavailable") return { kind: "fund-closed" };
+      if (code === "currency_changed") return { kind: "currency-changed" };
+      return { kind: "unavailable" };
     }
     if (res.status === 400) return { kind: "invalid" };
     if (res.status === 403 && (await errorCode(res)) === PREVIEW_READ_ONLY) {
@@ -280,45 +290,6 @@ function isStripeCheckoutUrl(raw: string): boolean {
   } catch {
     return false;
   }
-}
-
-/**
- * The amounts a guest is offered before they type one, in MINOR units of the
- * wedding's currency.
- *
- * Deliberately currency-blind: 5 000 minor units is $50 in a two-exponent
- * currency and ¥5 000 in yen, and both are a sensible wedding gift. A
- * per-currency table would be a table nobody keeps current, and the guest can
- * always type their own.
- */
-export const GIFT_AMOUNT_PRESETS_MINOR = [5_000, 10_000, 20_000] as const;
-
-const MIN_GIFT_AMOUNT_MINOR = 500;
-const MAX_GIFT_AMOUNT_MINOR = 1_000_000;
-
-/**
- * Turn what a guest typed into minor units, or `null` if it is not a number the
- * server would accept.
- *
- * The box holds a MAJOR-unit amount, because that is what people type: "50",
- * not "5000". The exponent comes from the same `Intl` data `formatGiftPrice`
- * uses, so a yen gift of 5000 is 5000 minor units and a dollar gift of 50 is
- * 5000 — the one place that conversion lives.
- */
-export function parseGiftAmountMinor(raw: string, currency: string): number | null {
-  const trimmed = raw.trim();
-  if (trimmed === "") return null;
-  const major = Number(trimmed);
-  if (!Number.isFinite(major) || major <= 0) return null;
-  const minor = Math.round(major * 10 ** giftCurrencyExponent(currency));
-  if (!Number.isInteger(minor)) return null;
-  if (minor < MIN_GIFT_AMOUNT_MINOR || minor > MAX_GIFT_AMOUNT_MINOR) return null;
-  return minor;
-}
-
-function giftCurrencyExponent(currency: string): number {
-  const formatter = priceFormatter(currency);
-  return formatter?.resolvedOptions().maximumFractionDigits ?? 2;
 }
 
 /**
@@ -433,9 +404,15 @@ const priceFormatters = new Map<string, Intl.NumberFormat | null>();
 function priceFormatter(currency: string): Intl.NumberFormat | null {
   const hit = priceFormatters.get(currency);
   if (hit !== undefined) return hit;
+  const decimals = decimalsOf(currency);
   let built: Intl.NumberFormat | null = null;
   try {
-    built = new Intl.NumberFormat(undefined, { style: "currency", currency });
+    built = new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency,
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
   } catch {
     built = null;
   }
@@ -446,10 +423,10 @@ function priceFormatter(currency: string): Intl.NumberFormat | null {
 /**
  * Format a minor-unit price in the wedding's primary currency.
  *
- * The exponent is NOT always 2 and a fixed `/ 100` is wrong by 100× in both
- * directions: JPY has no minor unit at all (exponent 0, so 1000 minor units is
- * ¥1000), while KWD/BHD/JOD use 3. It is read back off the formatter this
- * module already builds, so asking for it never constructs a second one.
+ * The decimals are NOT always 2 and a fixed `/ 100` is wrong by 100× in both
+ * directions: JPY has no minor unit at all (1000 minor units is ¥1000), while
+ * KWD/BHD/JOD use 3. They come from `decimalsOf`, never from `Intl`: browsers
+ * disagree over them.
  *
  * `priceMinor` is `null` for an item with no price — an entirely ordinary state
  * ("anything from this shop"), so it returns `null` and the card renders no
@@ -457,12 +434,9 @@ function priceFormatter(currency: string): Intl.NumberFormat | null {
  */
 export function formatGiftPrice(priceMinor: number | null, currency: string): string | null {
   if (priceMinor === null || !Number.isFinite(priceMinor)) return null;
-  const formatter = priceFormatter(currency);
-  if (!formatter) {
-    return (priceMinor / 100).toFixed(2);
-  }
-  const exponent = formatter.resolvedOptions().maximumFractionDigits ?? 2;
-  return formatter.format(priceMinor / 10 ** exponent);
+  const decimals = decimalsOf(currency);
+  const units = priceMinor / 10 ** decimals;
+  return priceFormatter(currency)?.format(units) ?? units.toFixed(decimals);
 }
 
 /**
