@@ -119,6 +119,10 @@ export const claimIsDead = (err: unknown): boolean =>
 export const refusedAs = (err: unknown, code: string): boolean =>
   err instanceof Error && err.message === code;
 
+/** Whether the API refused a write because a claim on the listing waits to be confirmed. */
+export const claimIsWaiting = (err: unknown): boolean =>
+  refusedAs(err, "listing_awaiting_confirmation");
+
 /** An organisation's listing, if it has one, and whether the reader may change it. */
 export interface OrgListing {
   listing: Listing | null;

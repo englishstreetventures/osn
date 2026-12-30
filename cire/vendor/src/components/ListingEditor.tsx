@@ -30,6 +30,7 @@ import { OSN_ACCOUNT_URL } from "../lib/osn";
 import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
 import { haptic } from "../lib/touch-feedback";
 import {
+  claimIsWaiting,
   fetchListing,
   type Listing,
   type ListingInput,
@@ -50,6 +51,8 @@ import Required from "./Required";
 const NOT_AN_ADMIN =
   "Your changes weren't saved. Only an admin of this organisation can edit the listing.";
 
+const CLAIM_WAITS = "You can't change this listing until we confirm your claim on it.";
+const CLAIM_WAITS_TO_DELETE = "You can't delete this listing until we confirm your claim on it.";
 const LISTING_GONE =
   "Someone at your organisation deleted this listing, so nothing was saved. Save again to make a new one.";
 const LISTING_EXISTS =
@@ -59,6 +62,7 @@ const DELETED_FIRST =
 
 function saveProblem(err: unknown): string {
   if (needsAdmin(err)) return NOT_AN_ADMIN;
+  if (claimIsWaiting(err)) return CLAIM_WAITS;
   if (refusedAs(err, "listing_gone")) return LISTING_GONE;
   if (refusedAs(err, "listing_exists")) return LISTING_EXISTS;
   return friendlyError(err);
@@ -563,6 +567,9 @@ export default function ListingEditor(props: ListingEditorProps) {
     setLoaded({ value: { listing: null, canEdit: true } });
     props.onGone?.();
   };
+  const refocus = (held: Element | null) => {
+    if (held !== null && !held.isConnected) heading?.focus({ preventScroll: true });
+  };
   const ended = (how: ListingEnd) => {
     const held = document.activeElement;
     const isOurs = how === "deleted";
@@ -571,11 +578,17 @@ export default function ListingEditor(props: ListingEditorProps) {
     holdNone();
     flush();
     if (isOurs) heading?.focus();
-    else if (held !== null && !held.isConnected) heading?.focus({ preventScroll: true });
+    else refocus(held);
   };
   const claimWaits = () =>
     void readListing().then(
-      (value) => setLoaded({ value }),
+      (value) => {
+        if (!here) return;
+        const held = document.activeElement;
+        setLoaded({ value });
+        flush();
+        refocus(held);
+      },
       () => {},
     );
 
@@ -617,6 +630,7 @@ export default function ListingEditor(props: ListingEditorProps) {
         return true;
       },
       refused: (err) => {
+        if (claimIsWaiting(err)) claimWaits();
         if (listingId === null || !refusedAs(err, "listing_gone")) return saveProblem(err);
         store?.foundGone();
         if (store?.deletedHere()) return null;
@@ -636,6 +650,10 @@ export default function ListingEditor(props: ListingEditorProps) {
     } catch (err) {
       haptic("reject");
       if (needsAdmin(err)) return "Only an admin of this organisation can delete the listing.";
+      if (claimIsWaiting(err)) {
+        claimWaits();
+        return CLAIM_WAITS_TO_DELETE;
+      }
       return "We couldn't delete your listing. Please try again.";
     }
   };

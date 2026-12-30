@@ -2,6 +2,7 @@ import { type Accessor, createSignal } from "solid-js";
 
 import {
   type AuthFetch,
+  claimIsWaiting,
   deleteListing,
   fetchListing,
   type ListingPhoto,
@@ -106,8 +107,6 @@ interface ListingPhotosOptions {
   before: ListingPhotos | undefined;
 }
 
-const claimWaits = (err: unknown) => refusedAs(err, "listing_awaiting_confirmation");
-
 const quoted = (name: string) => `“${name}”`;
 
 function notAdded(files: readonly File[]): string {
@@ -123,7 +122,7 @@ const stopWords = (err: unknown): string | null => {
   if (refusedAs(err, "photo_budget_spent")) return MONTH_SPENT;
   if (refusedAs(err, "Too many requests")) return TOO_FAST;
   if (needsAdmin(err)) return NOT_AN_ADMIN;
-  if (claimWaits(err)) return CLAIM_WAITS;
+  if (claimIsWaiting(err)) return CLAIM_WAITS;
   return null;
 };
 
@@ -296,7 +295,7 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
         want(null);
         await readAgain();
       } else if (words !== null) failed(what, why === null ? [words] : [words, why]);
-      if (claimWaits(err)) screen?.claimWaits();
+      if (claimIsWaiting(err)) screen?.claimWaits();
       return false;
     }
   }
@@ -343,12 +342,12 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
             const words = stopWords(err);
             if (words === null) refused.push(fileWords(err, file.name));
             else {
-              done = claimWaits(err) ? pending : pending.filter((one) => sending.includes(one));
+              done = claimIsWaiting(err) ? pending : pending.filter((one) => sending.includes(one));
               stop(words, done);
             }
             if (words === PHOTOS_FULL && known.length < MAX_PHOTOS) await readAgain();
             tellRefused();
-            if (claimWaits(err)) screen?.claimWaits();
+            if (claimIsWaiting(err)) screen?.claimWaits();
           }
           strayed ||= ended !== null;
           wait(pending.filter((one) => !done.includes(one)));
