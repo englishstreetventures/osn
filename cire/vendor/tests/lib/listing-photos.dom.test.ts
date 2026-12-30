@@ -647,6 +647,18 @@ describe("a change whose answer is lost", () => {
     ]);
   });
 
+  it("adds the second of two files once the photos show two new ones, and can't tell of the first", async () => {
+    const { store, next } = setup();
+    const added = store.add([file("a.jpg"), file("b.jpg")]);
+    await (await next("POST /photos")).drop();
+    await (await next("GET ")).drop();
+    await (await next("POST /photos")).answer(500, { error: "Internal error" });
+    await (await next("GET ")).answer(200, reads([...three, photo("m"), photo("n")]));
+    expect(await added).toBe(1);
+    expect(ids(store)).toEqual(["a", "b", "c", "m", "n"]);
+    expect(store.problems()).toEqual([UNSURE_ADDED]);
+  });
+
   it.each([
     [403, "forbidden"],
     [400, "Missing or invalid fields"],

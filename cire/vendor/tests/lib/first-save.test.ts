@@ -85,7 +85,15 @@ describe("a first save", () => {
   it.each<[string, Partial<Listing>]>([
     ["name", { name: "Rosewood" }],
     ["categories", { categories: ["venue"] }],
-    ["price", { priceMinMinor: 1 }],
+    ["description", { description: "A barn by the road" }],
+    ["email address", { email: "hello@rosewood-barn.example" }],
+    ["phone number", { phone: "+61 2 5550 0100" }],
+    ["website", { website: "https://rosewood-barn.example" }],
+    ["Instagram name", { instagram: "rosewoodbarn" }],
+    ["location", { locationText: "Berry, New South Wales" }],
+    ["price band", { priceBand: "$$" }],
+    ["lowest price", { priceMinMinor: 1 }],
+    ["highest price", { priceMaxMinor: 900_000 }],
     ["packages", { packages: [] }],
   ])("that finds a listing with another %s is told a colleague made one", async (_, over) => {
     const { save } = setup(fault(), listed(made(TYPED, over)));
