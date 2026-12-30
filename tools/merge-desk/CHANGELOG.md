@@ -1,5 +1,11 @@
 # @tools/merge-desk
 
+## 1.0.1
+
+### Patch Changes
+
+- 95ff4ec: The merge desk counts a flaky test only when the test failed and then passed with no new commit. Two pull requests that each break one test no longer open an issue and start a session. When a run passes on its third attempt, every test an earlier attempt failed on counts.
+
 ## 1.0.0
 
 ### Major Changes

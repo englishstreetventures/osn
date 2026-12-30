@@ -1,6 +1,6 @@
 {
   "name": "@tools/merge-desk",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "The merge desk — finishes what a merge leaves behind, answers red CI and keeps the line of pull requests",
   "license": "UNLICENSED",
