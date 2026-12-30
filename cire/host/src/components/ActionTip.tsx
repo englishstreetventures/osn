@@ -68,12 +68,14 @@ function onPanel(target: EventTarget | null): boolean {
 }
 
 /**
- * The page's one tooltip panel. Mount it once.
+ * The page's one tooltip panel. Mount it once on each page that draws a
+ * `[data-tip]`: `ModuleShell` does, and so does a helper's run sheet.
  *
  * - A mouse or pen resting on a `[data-tip]` opens it after `OPEN_DELAY_MS`,
  *   at once within `SKIP_DELAY_MS` of the last one closing. It stays open while
  *   the pointer moves onto the panel and rests there, and closes when the
- *   pointer leaves both. A touch never opens it.
+ *   pointer leaves both, a control whose tip went off meanwhile included. A
+ *   touch never opens it.
  * - Keyboard focus on one opens it at once; blur closes it. A focus that comes
  *   with a pointer press does not open it.
  * - Escape, a pointer press anywhere, and activating the control (a click, or
@@ -114,10 +116,10 @@ export function TipLayer() {
 
   function show(el: HTMLElement, how: "pointer" | "focus", now: boolean) {
     cancel();
-    const text = el.dataset.tip;
-    if (!text) return;
+    if (!el.dataset.tip) return;
     const open = (delayed: boolean) => {
-      if (!el.isConnected) return;
+      const text = el.dataset.tip;
+      if (!el.isConnected || !text) return;
       via = how;
       const tip = { el, text, delayed };
       setDrawn(tip);
@@ -151,7 +153,8 @@ export function TipLayer() {
       if (e.pointerType === "touch") return;
       const to = e.relatedTarget as Node | null;
       const current = shown();
-      const el = onPanel(e.target) ? current?.el : tipOf(e.target);
+      const onCurrent = onPanel(e.target) || current?.el.contains(e.target as Node | null);
+      const el = onCurrent ? current?.el : tipOf(e.target);
       if (!el || el.contains(to) || onPanel(to)) return;
       if (current === null) cancel();
       else if (current.el === el && via === "pointer") hide();

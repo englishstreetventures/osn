@@ -96,7 +96,7 @@ describe("ChangePreview", () => {
   });
 
   it.each([
-    [1, "This deletes 1 household, with its guests, RSVPs and invite codes."],
+    [1, "This deletes 1 household, with its guests, RSVPs and invite code."],
     [2, "This deletes 2 households, with their guests, RSVPs and invite codes."],
   ])("says once what deleting %i of the households takes with it", (count, says) => {
     render(() => (

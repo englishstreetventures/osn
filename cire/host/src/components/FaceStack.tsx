@@ -5,7 +5,7 @@ import { For, Show } from "solid-js";
 export interface Face {
   id: string;
   avatarUrl?: string | null;
-  /** Shown under the pointer, in the shell's tooltip. */
+  /** Shown under the pointer, in the page's tooltip. */
   name?: string;
 }
 

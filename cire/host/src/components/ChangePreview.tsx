@@ -296,7 +296,7 @@ export function LinkedTasksChoice(props: {
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 const its = (n: number) => (n === 1 ? "its" : "their");
 const householdsGo = (n: number) =>
-  `This deletes ${count(n, "household")}, with ${its(n)} guests, RSVPs and invite codes.`;
+  `This deletes ${count(n, "household")}, with ${its(n)} guests, RSVPs and invite ${n === 1 ? "code" : "codes"}.`;
 
 /**
  * The events and households a spreadsheet deletes, and the one tick its import
@@ -360,11 +360,11 @@ export default function ChangePreview(props: ChangePreviewProps) {
   const linkedId = createUniqueId();
   const linked = () => props.plan.linkedTasks ?? [];
   const [removeLinked, setRemoveLinked] = createSignal(false);
-  const someHouseholds = () =>
+  const householdRemoves = () =>
     props.clears && props.clears.households > 0 ? 0 : props.plan.familyRemoves.length;
-  const goes = () => props.clears != null || someHouseholds() > 0;
+  const warnsOfDeletion = () => props.clears != null || householdRemoves() > 0;
   const describedBy = () =>
-    [goes() ? clearsId : null, linked().length > 0 ? linkedId : null]
+    [warnsOfDeletion() ? clearsId : null, linked().length > 0 ? linkedId : null]
       .filter((id) => id !== null)
       .join(" ") || undefined;
   const [attested, setAttested] = createSignal(false);
@@ -381,7 +381,7 @@ export default function ChangePreview(props: ChangePreviewProps) {
   return (
     <div class="border-border bg-bg/40 flex flex-col gap-4 rounded-sm border p-4">
       <h3 class="font-display text-gold-ink text-ui-md">Diff preview</h3>
-      <Show when={goes()}>
+      <Show when={warnsOfDeletion()}>
         <Notice tone="warn" id={clearsId}>
           <Show when={props.clears?.households}>
             {(every) => (
@@ -390,8 +390,8 @@ export default function ChangePreview(props: ChangePreviewProps) {
               </p>
             )}
           </Show>
-          <Show when={someHouseholds() > 0}>
-            <p>{householdsGo(someHouseholds())}</p>
+          <Show when={householdRemoves() > 0}>
+            <p>{householdsGo(householdRemoves())}</p>
           </Show>
           <Show when={props.clears?.events}>
             {(every) => (

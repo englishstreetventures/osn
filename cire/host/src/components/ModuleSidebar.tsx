@@ -1059,7 +1059,7 @@ export default function ModuleSidebar(props: {
   const [sliding, setSliding] = createSignal(false);
   const [fitting, setFitting] = createSignal(false);
   const [cardOpen, setCardOpen] = createSignal(false);
-  const railTips = () => collapsed() && !cardOpen();
+  const collapsedTips = () => collapsed() && !cardOpen();
   const navId = createUniqueId();
 
   const toggleRail = () => {
@@ -1205,7 +1205,7 @@ export default function ModuleSidebar(props: {
           placement="right-start"
           rowClass={`${rowClass()} ${rowLocked}`}
           dwell={!collapsed()}
-          tip={railTips()}
+          tip={collapsedTips()}
           onCardChange={setCardOpen}
           onUpgrade={(row) => offerUpgrade(lockOffer(mod), row)}
           canUpgrade={props.canManage}
@@ -1404,7 +1404,7 @@ export default function ModuleSidebar(props: {
             <div class="border-border mt-2 shrink-0 border-t pt-2">
               <div ref={footerPill.track} class="relative flex flex-col gap-0.5">
                 <RailPill style={footerPill.style()} />
-                <RailTip enabled={railTips()} label={planName()}>
+                <RailTip enabled={collapsedTips()} label={planName()}>
                   <TooltipTrigger
                     data-rail-plan=""
                     class={`${rowLayout} ${railRowText} ${collapsed() ? "" : "gap-3"} text-text-muted short:hidden cursor-default px-3`}

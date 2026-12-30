@@ -2,8 +2,8 @@ import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { cardClass } from "@cire/ui/card";
 import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { createSignal, flush } from "solid-js";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { TipLayer } from "../../src/components/ActionTip";
@@ -104,6 +104,54 @@ describe("LinkPill", () => {
     setWidth("40rem");
     await vi.waitFor(() => expect(website.dataset.tip).toBeUndefined());
     expect(word(website).width).toBeGreaterThan(10);
+  });
+
+  it("closes a circle's tip when the pointer leaves a pill whose word has come back", async () => {
+    const [width, setWidth] = createSignal("12rem");
+    render(() => (
+      <div style={{ padding: "80px" }}>
+        <Row width={width()}>{pills()}</Row>
+        <p>Elsewhere</p>
+        <TipLayer />
+      </div>
+    ));
+    const tip = () => document.querySelector("[data-tip-panel]")?.textContent ?? null;
+    const website = screen.getByRole("link", { name: /^Website/ });
+    await vi.waitFor(() => expect(website.dataset.tip).toBe("Website"));
+    await userEvent.hover(website);
+    await vi.waitFor(() => expect(tip()).toBe("Website"));
+
+    setWidth("40rem");
+    await vi.waitFor(() => expect(website.dataset.tip).toBeUndefined());
+    await userEvent.hover(screen.getByText("Elsewhere"));
+    await vi.waitFor(() => expect(tip()).toBeNull());
+  });
+
+  it("opens no tip for a pill whose word comes back while the pointer rests on it", async () => {
+    const [width, setWidth] = createSignal("12rem");
+    render(() => (
+      <div style={{ padding: "80px" }}>
+        <Row width={width()}>{pills()}</Row>
+        <TipLayer />
+      </div>
+    ));
+    const website = screen.getByRole("link", { name: /^Website/ });
+    await vi.waitFor(() => expect(website.dataset.tip).toBe("Website"));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    website.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+    expect(vi.getTimerCount()).toBe(1);
+    const unfolded = new Promise<void>((resolve) => {
+      new MutationObserver(() => resolve()).observe(website, { attributeFilter: ["data-tip"] });
+    });
+    setWidth("40rem");
+    await unfolded;
+    expect(website.dataset.tip).toBeUndefined();
+    vi.runAllTimers();
+    flush();
+    expect(document.querySelector("[data-tip-panel]")).toBeNull();
   });
 
   for (const theme of ["light", "dark"] as const) {

@@ -519,7 +519,7 @@ describe("a household's narrow menu left open", () => {
   });
 });
 
-it("draws the whole of a guest's email line at 360px, and hides none of it behind a hover", async () => {
+it("draws the whole of a guest's email line at 360px", async () => {
   await page.viewport(360, 800);
   const email = `${"maximiliana.wolfeschlegelstein.".repeat(3)}hausen@example.test`;
   const held = { email, emailSource: "guest", emailOptedOut: true };
