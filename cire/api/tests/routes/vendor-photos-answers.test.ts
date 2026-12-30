@@ -148,8 +148,11 @@ describe("what a write to a listing's photos answers and counts", () => {
     const built = setup();
     addListing(built.db, LISTING);
     const refused = await countedBy("add", "refused", async () => {
-      const answer = await answerOf(ask(built, "POST", PHOTOS, text("no picture")));
-      expect(answer).toEqual({ status: 415, error: "unsupported_image_type" });
+      const logs = await captureLogs(async () => {
+        const answer = await answerOf(ask(built, "POST", PHOTOS, text("no picture")));
+        expect(answer).toEqual({ status: 415, error: "unsupported_image_type" });
+      });
+      expect(logs).not.toContain("vendor photo unavailable");
     });
     expect(refused).toBe(1);
 
@@ -357,6 +360,15 @@ describe("what a write to a listing's photos answers and counts", () => {
 
   it("gives a local Worker no limiter of its own when the binding is missing", () => {
     expect(vendorPhotoLimiters({}, false)).toEqual({});
+  });
+
+  it("names the missing binding in the log of a deployed Worker that refuses for want of it", async () => {
+    const limiter = vendorPhotoLimiters({}, true).vendorPhotoLimiter!;
+    const logs = await captureLogs(() =>
+      expect(limiter.check(ADMIN)).rejects.toThrow("VENDOR_PHOTO_RATE_LIMITER"),
+    );
+    expect(logs).toContain("VENDOR_PHOTO_RATE_LIMITER binding missing in a deployed tier");
+    expect(logs).toContain("refusing the route rather than count per isolate");
   });
 });
 
