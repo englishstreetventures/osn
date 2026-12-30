@@ -13,7 +13,7 @@ import { eq } from "drizzle-orm";
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { Tier } from "../../src/services/tiers";
-import { appRequest, jsonBody, setTier } from "../test-helpers";
+import { appRequest, failStatements, jsonBody, setTier } from "../test-helpers";
 import { makeOsnTestAuth, type OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -312,6 +312,22 @@ describe("who may add and dismiss", () => {
       if (answer) expect(await jsonBody(res)).toEqual(answer);
     }
     expect(rows()).toEqual({ items: 0, dismissals: 0 });
+  });
+});
+
+describe("when the database fails", () => {
+  it.each([
+    ["adding", (t: ReturnType<typeof setup>) => t.add(["corkage"])],
+    ["dismissing", (t: ReturnType<typeof setup>) => t.dismiss("corkage")],
+  ] as const)("%s one answers a bare 500 and changes nothing", async (_what, press) => {
+    const t = setup();
+    const failing = failStatements(t.db, (sql) => sql.includes("budget_extra_dismissals"));
+    const res = await press(t);
+    failing.restore();
+    expect(failing.failed()).toBeGreaterThan(0);
+    expect(res.status).toBe(500);
+    expect(await jsonBody(res)).toEqual({ error: "Internal error" });
+    expect(t.rows()).toEqual({ items: 0, dismissals: 0 });
   });
 });
 
