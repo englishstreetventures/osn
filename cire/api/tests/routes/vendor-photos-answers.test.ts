@@ -178,6 +178,38 @@ describe("what a write to a listing's photos answers and counts", () => {
     expect(logs).toContain("directory_vendor_photos");
   });
 
+  it("keeps an upload under its listing, both sizes named as photos", async () => {
+    const built = setup();
+    addListing(built.db, LISTING);
+    expect((await ask(built, "POST", PHOTOS, PNG)).status).toBe(201);
+    const keys = [...built.assets._store.keys()];
+    expect(keys).toHaveLength(2);
+    for (const key of keys) expect(key).toMatch(/^assets\/dv_fern\/photo-[0-9a-f-]{36}$/);
+  });
+
+  it("tells a picture storage cannot give from a fault of its own, and logs each", async () => {
+    const assets = createAssetsStub();
+    const down = { ...assets, get: () => Promise.reject(new Error("storage is down")) };
+    const built = { ...setup({ assets: down }), assets };
+    addListing(built.db, LISTING);
+    const photo = addPhoto(built);
+    const read = async () => {
+      let answer: Awaited<ReturnType<typeof answerOf>> | undefined;
+      const logs = await captureLogs(async () => {
+        answer = await answerOf(ask(built, "GET", `/api/vendor/photos/${photo}`));
+      });
+      return { answer, logs };
+    };
+    const refused = await read();
+    expect(refused.answer).toEqual({ status: 503, error: "photo_unavailable" });
+    expect(refused.logs).toMatch(/vendor photo read failed\s*\{"reason":"fetch failed"\}/);
+
+    built.db.$client.exec("DROP TABLE directory_vendor_photos");
+    const broken = await read();
+    expect(broken.answer).toEqual({ status: 500, error: "Internal error" });
+    expect(broken.logs).toMatch(/vendor photo read failed\s*\{.*directory_vendor_photos/);
+  });
+
   it("answers 400 to an empty upload, to one that breaks off, and to JSON it cannot read", async () => {
     const built = setup();
     addListing(built.db, LISTING);
