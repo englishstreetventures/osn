@@ -490,6 +490,7 @@ export function cireProductionApis(input: {
       vars: {
         OSN_ENV: "production",
         WEB_ORIGIN: [hosts.cireInvites, hosts.cireHost, hosts.cireVendor].map(origin).join(","),
+        MARKETING_ORIGIN: origin(hosts.cireLanding),
         OSN_JWKS_URL: `${issuer}/.well-known/jwks.json`,
         OSN_ISSUER_URL: issuer,
         OSN_AUDIENCE: "osn-access",
@@ -702,6 +703,7 @@ export function cireDeclaration(input: {
       vars: {
         OSN_ENV: "dev",
         WEB_ORIGIN: [hosts.cireInvites, hosts.cireHost, hosts.cireVendor].map(origin).join(","),
+        MARKETING_ORIGIN: origin(hosts.cireLanding),
         OSN_JWKS_URL: `${issuer}/.well-known/jwks.json`,
         OSN_ISSUER_URL: issuer,
         OSN_AUDIENCE: "osn-access",

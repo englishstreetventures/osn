@@ -588,6 +588,61 @@ describe("the operator's erasure on the Worker", () => {
     expect(await callThroughWorker({})).toBe(503);
     expect(await callThroughWorker({ CIRE_OPERATOR_ERASURE_SECRET: SECRET })).toBe(401);
   });
+
+  it("links a kept item to the hosts' privacy notice on MARKETING_ORIGIN", async () => {
+    await DB.batch([
+      DB.prepare(
+        "INSERT INTO weddings (id, slug, display_name, created_at, updated_at, deleted_at, deleted_by_osn_profile_id) VALUES ('w_kept_link', 'kept-link', 'Kept Link', 0, 0, 1, 'usr_kept_link')",
+      ),
+      DB.prepare(
+        "INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES ('fam_kept_link', 'w_kept_link', 'CODE-KEPT-LINK', 'Family', 0, 0)",
+      ),
+      DB.prepare(
+        "INSERT INTO registry_contributions (id, wedding_id, family_id, status, amount_minor, currency, created_at, updated_at) VALUES ('rcon_kept_link', 'w_kept_link', 'fam_kept_link', 'disputed', 5000, 'AUD', 0, 0)",
+      ),
+    ]);
+    const freshBinding = {
+      prepare: (query: string) => DB.prepare(query),
+      batch: (statements: D1PreparedStatement[]) => DB.batch(statements),
+      withSession: (constraint: string) => DB.withSession(constraint),
+    };
+    const env = {
+      ...BASE_ENV,
+      DB: freshBinding,
+      DELETION_RECORDS: memoryDeletionRecordBucket(),
+      MARKETING_ORIGIN: "https://cireweddings.com",
+      CIRE_OPERATOR_ERASURE_SECRET: SECRET,
+      OSN_API_URL: "https://osn.example.test",
+      CIRE_API_ARC_PRIVATE_KEY: await exportKeyToJwk((await generateArcKeyPair()).privateKey),
+      CIRE_API_ARC_KEY_ID: "kid_test",
+    } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1];
+    const request = new Request("https://api.example.com/internal/erase-cire-data", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${SECRET}`,
+        "cf-connecting-ip": "203.0.113.65",
+      },
+      body: JSON.stringify({ profileIds: ["usr_kept_link"] }),
+    }) as unknown as Parameters<NonNullable<typeof handler.fetch>>[0];
+    const spy = spyOn(globalThis, "fetch").mockImplementation((() =>
+      Promise.resolve(Response.json({ accountId: "acc_kept_link" }))) as unknown as typeof fetch);
+    try {
+      const res = await handler.fetch!(request, env, ctx);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        status: "done",
+        kept: [{ requestUrl: "https://cireweddings.com/privacy/hosts/" }],
+      });
+    } finally {
+      spy.mockRestore();
+      await DB.batch([
+        DB.prepare("DELETE FROM registry_contributions WHERE wedding_id = 'w_kept_link'"),
+        DB.prepare("DELETE FROM families WHERE wedding_id = 'w_kept_link'"),
+        DB.prepare("DELETE FROM weddings WHERE id = 'w_kept_link'"),
+      ]);
+    }
+  });
 });
 
 describe("connecting an existing Stripe account needs the client id on the Worker", () => {

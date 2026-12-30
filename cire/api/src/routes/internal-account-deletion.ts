@@ -59,6 +59,8 @@ export interface InternalAccountDeletionOptions {
   readonly osnArc: CireOsnArc;
   /** The organiser portal, where an action's link points. */
   readonly organiserOrigin: string;
+  /** The marketing site, where a kept item's privacy notice is; absent, it has no link. */
+  readonly marketingOrigin?: string;
   /** Owner mail; absent where the deployment cannot send it, and then none is sent. */
   readonly ownerNotices?: OwnerNotices;
   /**
@@ -92,6 +94,7 @@ export const createInternalAccountDeletionRoutes = (
   {
     osnArc,
     organiserOrigin,
+    marketingOrigin,
     ownerNotices,
     deletionRecords = missingDeletionRecordStore(),
     ownerNoticeMarkers = missingOwnerNoticeMarkers(),
@@ -184,6 +187,7 @@ export const createInternalAccountDeletionRoutes = (
                 profileIds: body.profileIds,
                 onPayoutHolderLeft,
                 aiExpected,
+                marketingOrigin,
               },
               progress,
             )

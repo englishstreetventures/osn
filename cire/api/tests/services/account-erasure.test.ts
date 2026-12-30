@@ -102,7 +102,12 @@ const preview = (db: TestDb, profileIds: readonly string[] = [P], origin = PORTA
 
 function erase(
   db: TestDb,
-  opts: { profileIds?: readonly string[]; now?: Temporal.Instant; scope?: "account" | "host" } = {},
+  opts: {
+    profileIds?: readonly string[];
+    now?: Temporal.Instant;
+    scope?: "account" | "host";
+    marketingOrigin?: string;
+  } = {},
 ) {
   const result = run(
     db,
@@ -111,6 +116,7 @@ function erase(
       profileIds: opts.profileIds ?? [P],
       now: opts.now ?? NOW,
       ...(opts.scope ? { scope: opts.scope } : {}),
+      marketingOrigin: opts.marketingOrigin,
       aiExpected: false,
     }),
   );
@@ -872,6 +878,45 @@ describe("accountErasureService.erase — deleted weddings the purge holds", () 
     otherAccountsHeldWedding(db);
 
     expect(await eraseToDone(db)).toEqual({
+      status: "done",
+      kept: [{ what: ONE_HELD, erasedOn: null, requestUrl: null }],
+    });
+  });
+
+  it.each([
+    ["the production site", "https://cireweddings.com"],
+    ["a trailing slash", "https://cireweddings.com/"],
+    ["a path, a query and a fragment", "https://cireweddings.com/some/path/?a=b#c"],
+    ["credentials", "https://name:word@cireweddings.com"],
+  ])("links the hosts' privacy notice from a value with %s", async (_label, marketingOrigin) => {
+    const db = makeDb();
+    wedding(db, "w_held", [P]);
+    gift(db, "w_held", "disputed");
+
+    expect(await erase(db, { marketingOrigin }).result).toEqual({
+      status: "done",
+      kept: [
+        {
+          what: ONE_HELD,
+          erasedOn: null,
+          requestUrl: "https://cireweddings.com/privacy/hosts/",
+        },
+      ],
+    });
+  });
+
+  it.each([
+    ["unset", undefined],
+    ["empty", ""],
+    ["http", "http://cireweddings.com"],
+    ["no scheme", "cireweddings.com"],
+    ["not a URL", "https://"],
+  ])("answers no link where the marketing origin is %s", async (_label, marketingOrigin) => {
+    const db = makeDb();
+    wedding(db, "w_held", [P]);
+    gift(db, "w_held", "disputed");
+
+    expect(await erase(db, { marketingOrigin }).result).toEqual({
       status: "done",
       kept: [{ what: ONE_HELD, erasedOn: null, requestUrl: null }],
     });
