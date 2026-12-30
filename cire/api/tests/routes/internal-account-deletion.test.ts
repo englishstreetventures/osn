@@ -50,7 +50,7 @@ import {
 } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
-import { holdWithDisputedGift } from "../test-helpers/disputed-gift";
+import { gift } from "../test-helpers/gift";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { KID_SECRET, OSN_HOLDS, OSN_ISSUER, osnArc } from "../test-helpers/osn-arc";
@@ -446,7 +446,7 @@ describe("the account-deletion calls", () => {
     const { db, app } = setup([P], undefined, undefined, {
       marketingOrigin: "https://cireweddings.com",
     });
-    holdWithDisputedGift(db, "w1");
+    gift(db, "w1", "disputed");
     const res = await post(app, ERASE, await arc.token("account:erase"), eraseBody);
     expect(res.status).toBe(200);
     expect(await jsonBody(res)).toEqual({

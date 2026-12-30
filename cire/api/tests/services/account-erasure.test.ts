@@ -33,6 +33,7 @@ import {
 } from "../../src/services/account-erasure";
 import { beforeStatement, failStatements, recordStatements } from "../test-helpers";
 import { fullWeddingStatements } from "../test-helpers/full-wedding";
+import { gift } from "../test-helpers/gift";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -116,7 +117,7 @@ function erase(
       profileIds: opts.profileIds ?? [P],
       now: opts.now ?? NOW,
       ...(opts.scope ? { scope: opts.scope } : {}),
-      marketingOrigin: opts.marketingOrigin,
+      ...(opts.marketingOrigin === undefined ? {} : { marketingOrigin: opts.marketingOrigin }),
       aiExpected: false,
     }),
   );
@@ -772,22 +773,6 @@ function seedAttribution(db: TestDb, weddingId: string, profile: string): void {
 }
 
 const OTHER_ACCOUNT_PROFILE = "usr_other_account";
-
-function gift(
-  db: TestDb,
-  weddingId: string,
-  status: "pending" | "succeeded" | "disputed",
-  opts: { createdAt?: Temporal.Instant; amountMinor?: number; currency?: string } = {},
-): void {
-  const s = Math.floor((opts.createdAt ?? NOW).epochMilliseconds / 1000);
-  const fam = `fam_${weddingId}`;
-  db.run(
-    sql`INSERT OR IGNORE INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES (${fam}, ${weddingId}, ${`CODE-${weddingId}`}, 'Family', ${s}, ${s})`,
-  );
-  db.run(
-    sql`INSERT INTO registry_contributions (id, wedding_id, family_id, status, amount_minor, currency, created_at, updated_at) VALUES (${`rcon_${weddingId}_${status}_${s}`}, ${weddingId}, ${fam}, ${status}, ${opts.amountMinor ?? 5000}, ${opts.currency ?? "AUD"}, ${s}, ${s})`,
-  );
-}
 
 function otherAccountsHeldWedding(db: TestDb, id = "w_other_account"): void {
   wedding(db, id, [], {

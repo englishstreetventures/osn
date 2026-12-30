@@ -266,13 +266,12 @@ owners, each with an `owner` seat. Two consequences:
     `/privacy/hosts/` on the marketing site `MARKETING_ORIGIN` names, and has
     no link where that variable is unset or not `https:`
     ([`hosts-notice-url.ts`](../../cire/api/src/lib/hosts-notice-url.ts)). It
-    names no wedding, since a
-    wedding's name usually names the couple. Three limits: a repeat call
-    after osn-api lost cire's done answer reports nothing kept, since the
-    deleters are gone by then; a wedding someone else deleted and then left to
-    the person alone names no profile of theirs, so it is not counted; nor is
-    one an earlier "Remove my Cire data" deleted, which cleared its deleter
-    then.
+    names no wedding, since a wedding's name usually names the couple. Three
+    limits: a repeat call after osn-api lost cire's done answer reports nothing
+    kept, since the deleters are gone by then; a wedding someone else deleted
+    and then left to the person alone names no profile of theirs, so it is not
+    counted; nor is one an earlier "Remove my Cire data" deleted, which cleared
+    its deleter then.
   - *A host removing their Cire data* and keeping the account
     ([[cire-auth#A host removes their Cire data]]): the same erasure, at once,
     for every profile of the account, after a passkey step-up the person

@@ -26,7 +26,7 @@ import {
 } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
-import { holdWithDisputedGift } from "../test-helpers/disputed-gift";
+import { gift } from "../test-helpers/gift";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -539,7 +539,7 @@ describe("POST /internal/erase-cire-data — the erasure", () => {
   it("answers a held wedding it deleted as a kept item linked to the hosts' privacy notice", async () => {
     const h = setup({ marketingOrigin: "https://cireweddings.com" }, (db) => {
       wedding(db, "w_mine", [P]);
-      holdWithDisputedGift(db, "w_mine");
+      gift(db, "w_mine", "disputed");
     });
     const res = await post(h.app, { profileIds: [P], deleteEverything: true });
 
