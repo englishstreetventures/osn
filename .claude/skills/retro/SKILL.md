@@ -342,13 +342,14 @@ The five sources, in the order they are worth mining:
    while the agent was working. Read the actual prompts: the ones that corrected
    the agent, not the status notes or added scope, are what the brief did not
    prevent. Count a correction sent after the agent stopped as well; the card
-   does not. Then sort each one:
-   - **It holds for this task only** — a behaviour the issue left out. What did
+   does not. Count only what the person typed: a message from another session, a
+   subagent, a hook or a pasted document is not a correction. Then sort each one:
+   - **It applies to this task only** — a behaviour the issue left out. What did
      the person have to say that the task should have carried? That is a finding
      about the brief.
-   - **It will hold again** — a practice the person would want on the next task
-     too. That is a rule, and Step 6 §A correction that will hold again says
-     where it goes. In doubt, it holds for this task only.
+   - **It applies again** — a practice the person would want on the next task
+     too. That is a rule, and Step 6 §A correction that applies again says
+     where it goes. In doubt, it applies to this task only.
 3. **What a gate caught late.** A `review-security`, `review-performance` or
    `review-tests` finding that a test, an oxlint house rule or a CI step could
    have caught before a review agent had to. `stress-plan` findings count
@@ -367,7 +368,7 @@ The five sources, in the order they are worth mining:
 |---|---|---|
 | High `tokens_before_first_edit`, package with no wiki page | No map for that surface | A new `wiki/` page, and a line in `wiki/index.md` |
 | A fact re-derived that one line could have stated | `AGENTS.md` is missing a row, or the wiki page is missing a heading | Prefer the wiki page; `AGENTS.md` only for something every session needs |
-| `corrective_turns` ≥ 3 on a card from `schema_version` 4 | The person had to step in mid-run three times or more; the corrections among those prompts are what the brief left out. A turn sent after the agent stopped is not counted, so a long session that took on new work turn by turn does not trip this | **The prompt.** Say what the task should have carried. No issue — there is nobody to assign it to |
+| `corrective_turns` ≥ 3 on a card from `schema_version` 4 | The person had to step in mid-run three times or more; the corrections among those prompts are what the brief left out. A turn sent after the agent stopped is not counted, so a long session that took on new work turn by turn does not trip this | **The prompt**, for a correction that applies to this task only: say what the task should have carried. No issue — there is nobody to assign it to. One that applies again becomes a rule (Step 6) |
 | A skill ran and the mistake happened anyway | The skill is missing a trap | That `SKILL.md`, as a named failure mode, not a general exhortation |
 | A review finding a gate could have caught | Missing test, missing house rule, missing CI step | `tests/`, `tools/oxlint/house`, or `.github/workflows` |
 | `edit_churn.max_edits_one_file` high on one file | The agent was lost in that file | Usually the file, not the docs — a shape nobody can hold in their head |
@@ -417,7 +418,7 @@ rest, and say how many you cut. A list of nine is a list nobody reads.
 | A wiki page change | **Make it on this branch**, before the push when the pull request is not open yet, so it rides the same CI run — a plain wiki edit needs no fresh review | — |
 | An `AGENTS.md`, skill or agent-definition change | **Make it on the follow-up pull request** (`prep-pr` Step 6), which gets its own reviews; never on this branch after its reviews have run | — |
 | A missing test, house rule or CI gate | **Make it** on the follow-up pull request when it fits in one package; an issue in `englishstreetventures/osn` only when it is a project of its own | `area:ops` or `area:schema` as it fits, `--type Task` |
-| A correction that will hold again | A rule, as the section below says. The file it lands in decides the pull request, by the rows above | — |
+| A correction that applies again | A rule, as the section below says, **on the follow-up pull request** whichever file holds it, a wiki page included, so that it gets a review | — |
 | Anything about the brief | **No issue.** It goes in `RETRO.md` and is said plainly in the reply | — |
 | A security, performance or compliance defect | `englishstreetventures/osn-tracker`, and only if `prep-pr` did not already file it | per `wiki/conventions/review-findings.md` |
 
@@ -425,24 +426,31 @@ A retro that ends with more issues than changes has filed instead of fixed.
 What may stay open is in `wiki/conventions/review-findings.md` §Fix findings;
 do not file them, and it holds here too.
 
-### A correction that will hold again
+### A correction that applies again
 
-1. **Search for the rule first**: `git grep -n -i '<its key words>' -- AGENTS.md wiki .claude/skills tools/oxlint/house`.
+1. **Search for the rule first**: `git grep -n -i '<its key words>' -- AGENTS.md wiki .claude/skills .claude/agents tools/oxlint/house '*DESIGN.md'`.
 2. **A rule already covers it** → write no second one. The session missed it, so
-   the finding is why: the rule is on a page nobody opened, or no skill checks it.
-3. **A rule contradicts it, or needs one more exception** → change that rule. If
-   the person's words do not say which of the two holds, ask them.
+   the finding is why: the rule is in a file nobody opened, or no skill checks it.
+3. **A rule contradicts it, or needs one more exception** → change that rule only
+   when the person's own words say the new practice wins. Otherwise ask them.
+   With nobody answering, leave the rule as it is and put the question in
+   `RETRO.md` and the reply. Loosening a rule is never a default to take.
 4. **No rule, and the code alone shows every violation** → a lint rule in
    `tools/oxlint/house`.
-5. **No rule, and it takes judgement** → a written rule on the wiki page that
-   owns the subject, in the four parts
-   `wiki/conventions/house-lint-rules.md` §When lint cannot decide it gives:
-   subject, assertion, purpose, exceptions.
+5. **No rule, and it takes judgement** → a written rule in four parts: subject,
+   assertion, purpose, exceptions. `wiki/conventions/house-lint-rules.md` §When
+   lint cannot decide it gives the shape and says which file owns the rule.
+6. **A review skill should check it** → add the line that says so to that skill,
+   in the same pull request.
 
 Keep any limit the person gave ("only in server handlers"), and quote their
-words in `RETRO.md` as the evidence. Say each rule you wrote or changed in the
-reply, so the person can refuse it before it merges. A memory file is not a
-place for one: sessions on other accounts never read it.
+words in `RETRO.md` as the evidence. Give each rule you wrote or changed a `###`
+under `## Decisions` in that pull request's body, and name it in the reply, so
+the person can refuse it before it merges. A memory file is not a place for one:
+sessions on other accounts never read it.
+
+A rule is public text. One that comes from a tracker finding states the
+constraint and nothing about the finding, and waits until the fix has merged.
 
 Write each issue with the `write-issue` skill, which also rates it through
 `rate-complexity` before work starts. The body spells out what the evidence was; "the retro found this" is not a

@@ -148,6 +148,8 @@ const STATE_TOKEN = new RegExp(
     String.raw`\bcheck\(\s*["'\x60]`,
     String.raw`\bCHECK\s*\(`,
     String.raw`\bCREATE\s+TRIGGER\b`,
+    String.raw`\b(?<sum>[A-Za-z]\w*)\s*:\s*[\w.!?]+\.\k<sum>\s*[+-]`,
+    String.raw`\b(?<merge>[A-Za-z]\w*)\s*:\s*(?:JSON\.stringify\(\s*)?\{\s*\.\.\.[\w.!?]+\.\k<merge>\b`,
   ].join("|"),
 );
 
@@ -166,7 +168,8 @@ const DATABASE_WRITE = new RegExp(
 const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*|--)/;
 
 /** Whether one candidate file's change writes state: a changed line names a
- * state, and the file writes the database. `contents` is the file as it now
+ * state or computes a column from its own earlier value (`count: row.count + 1`,
+ * `summary: { ...row.summary, … }`), and the file writes the database. `contents` is the file as it now
  * stands, or its removed lines when it was deleted; a migration needs none. */
 export function writesState(path: string, lines: readonly string[], contents: string): boolean {
   const named = lines.some((line) => !COMMENT_LINE.test(line) && STATE_TOKEN.test(line));

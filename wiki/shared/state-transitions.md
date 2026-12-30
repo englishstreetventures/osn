@@ -43,7 +43,7 @@ A column that is not a state still falls under rule 1 when a write computes its 
 
 | Rule | The defect it stops |
 |---|---|
-| **1. The prior state is in the WHERE, and the write checks what it matched** | A read that checks the state in code, then `WHERE id = ?`: a cancel committed in between is overwritten |
+| **1. The prior state is in the WHERE, and the write checks what it matched** | A read that checks the state in code, then `WHERE id = ?`: a cancel committed in between is overwritten. The same for a count computed in code from an earlier read |
 | **2. Paired columns move in the same statement, and only a state's owner leaves it** | `status = 'cancelled'` with no cancel time; a user path undoing a state the erasure flow or a webhook set |
 | **3. Terminal states stay terminal, and first-time values keep their first value** | An automatic transition writing over `cancelled`; a repeat "mark paid" moving the paid time |
 | **4. A repeat write changes nothing** | A retried request or redelivered webhook writing, counting or notifying twice |
@@ -57,14 +57,17 @@ Rules 1 and 6 are the D1 forms of shapes 2 and 3 in the "D1 has no interactive t
 
 ### Rule 1 in full
 
-- **Subject:** an `UPDATE`, upsert or `DELETE` that relies on what an earlier statement read from the database, either to decide whether to write or to compute the value it writes.
-- **Assertion:** the write itself holds what the read established. A condition goes in its WHERE, and the code checks how many rows matched. A new value is computed in SQL from the stored column, or the WHERE names the old value the code computed from.
-- **Purpose:** another request can commit between the read and the write. Without the guard, one of the two changes is lost and both callers are told theirs was saved.
+- **Subject:** an `UPDATE`, upsert or `DELETE` that relies on what an earlier statement read, either to decide whether to write or to compute the value it writes.
+- **Assertion:** when what was read no longer holds as the write runs, the write changes nothing or fails, and the code learns that it did.
+- **Purpose:** another request can commit between the read and the write, and without the guard one of the two changes is lost while both callers are told theirs was saved.
 - **Exceptions:**
   - The same request inserted the row, and nothing else can reach it yet.
   - Every writer of the row first takes the same claim, and the write runs under it.
-  - The read only shapes the response, and the write does not use it.
-  - The user typed the whole new value, and the last save is meant to win.
+  - The column read is set when the row is inserted and no code writes it again, as `events.createdByProfileId` is in `pulse/api`.
+
+The usual way to meet it is the condition in the WHERE and a check of the rows matched. Two others are in use: a value that breaks a constraint when the condition fails, so the whole batch rolls back (`commitClaimStatement` in `cire/api/src/services/changes.ts`), and a `SELECT` in the same batch that reads the outcome (`cire/api/src/services/unlock-codes.ts`). A new value computed in SQL from the stored column relies on no earlier read, so it needs no guard.
+
+A value a person typed and the code stores as sent relies on no read either, so the last save wins. A status they chose is different whenever the code first checked the old one.
 
 The shape of a written rule is in [[house-lint-rules#When lint cannot decide it]].
 

@@ -65,7 +65,15 @@ Write a lint rule when the code alone shows every violation: lint is exact, and 
 | **Purpose** | What goes wrong without it | It names a consequence, and adds no second requirement |
 | **Exceptions** | The cases it leaves alone | Each names something visible in the code. "Where appropriate" is not an exception |
 
-One rule states one practice. It goes on the wiki page that owns its subject, never on a page of rules, so whoever works on that system reads it. Before adding one, search `AGENTS.md`, `wiki/` and `.claude/skills/` for a rule that covers the case, contradicts it or needs one more exception, and change that rule instead. A review skill that should check the rule gets a line that says so.
+One rule states one practice, in the file that owns its subject, so whoever works there reads it:
+
+| The rule is about | It goes in |
+| --- | --- |
+| Code | The wiki page for that system or pattern |
+| How an agent does a task | That task's `SKILL.md`, or `AGENTS.md` when every session needs it |
+| How a screen looks | The `DESIGN.md` or wiki page that governs that surface |
+
+Before adding one, search those files for a rule that covers the case, contradicts it or needs one more exception, and change that rule instead. Loosening a rule, by an exception or by removing it, is the owner's call. When a review skill should check the rule, the same pull request adds the line that says so.
 
 [[state-transitions#Rule 1 in full]] is the worked example. The `retro` skill writes these from the corrections a session received.
 
