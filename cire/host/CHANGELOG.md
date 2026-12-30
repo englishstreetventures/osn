@@ -1,5 +1,11 @@
 # @cire/host
 
+## 0.104.2
+
+### Patch Changes
+
+- 3f3e3eb: Steady two browser tests: the household list's helper jumps to a household instead of paging to it, and the notes field's test waits for a frame before it reads where the list of people stands.
+
 ## 0.104.1
 
 ### Patch Changes
