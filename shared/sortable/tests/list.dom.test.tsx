@@ -201,4 +201,33 @@ describe("phase callbacks", () => {
     fireEvent.keyDown(grip("Ceremony"), { key: "ArrowUp" });
     expect(onPhase).not.toHaveBeenCalled();
   });
+
+  const row = (id: string) => ({ id, node: document.createElement("li") });
+  const phases = (onPhase: ReturnType<typeof vi.fn>) => onPhase.mock.calls.map(([phase]) => phase);
+
+  it("steps for each place a dragged row passes, and not for the one it starts in", () => {
+    const { list, onPhase } = setup();
+    const { onDragStart, onDragOver, onDragEnd } = list().dragHandlers;
+    const draggable = row("Ceremony");
+    onDragStart({ draggable });
+    onDragOver({ droppable: draggable });
+    expect(phases(onPhase)).toEqual(["pickup"]);
+    onDragOver({ droppable: row("Reception") });
+    onDragOver({ droppable: row("Brunch") });
+    onDragEnd({ draggable, droppable: row("Brunch") });
+    expect(phases(onPhase)).toEqual(["pickup", "step", "step", "commit"]);
+  });
+
+  it("steps as a row comes back to where it started, and commits nothing there", () => {
+    const { ids, list, onPhase } = setup();
+    const { onDragStart, onDragOver, onDragEnd } = list().dragHandlers;
+    const draggable = row("Ceremony");
+    onDragStart({ draggable });
+    onDragOver({ droppable: draggable });
+    onDragOver({ droppable: row("Reception") });
+    onDragOver({ droppable: draggable });
+    onDragEnd({ draggable, droppable: draggable });
+    expect(phases(onPhase)).toEqual(["pickup", "step", "step"]);
+    expect(ids()).toEqual(["Ceremony", "Reception", "Brunch"]);
+  });
 });

@@ -6,7 +6,7 @@ import ListingEditor from "../../src/components/ListingEditor";
 import { haptic } from "../../src/lib/touch-feedback";
 import { dragTo } from "../test-support/drag";
 import { holdNext, refuseNext, resetHeld } from "../test-support/held-listing-api";
-import { api, photo, resetApi, stored } from "../test-support/listing-api";
+import { api, photo, resetApi, sentTo, stored } from "../test-support/listing-api";
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { heldListingFetch: authFetch } = await import("../test-support/held-listing-api");
@@ -42,6 +42,9 @@ const press = (name: string) => {
   fireEvent.click(button);
   return button;
 };
+const grip = (place: number) =>
+  screen.getByRole("button", { name: new RegExp(`^Reorder photo ${place},`) });
+const felt = () => vi.mocked(haptic).mock.calls.map(([name]) => name);
 const names = (count: number) => Array.from({ length: count }, (_, at) => String(at));
 
 describe("what a change to the photos does to the hand", () => {
@@ -79,11 +82,30 @@ describe("what a change to the photos does to the hand", () => {
     expect(screen.queryByText(/moved to position/)).not.toBeInTheDocument();
   });
 
-  it("is one tick for a photo dragged to another place", async () => {
+  it("follows a photo that is dragged: picked up, each place it passes, and landed", async () => {
     await open(["a", "b", "c"]);
-    dragTo(screen.getByRole("button", { name: /^Reorder photo 1,/ }), 2);
+    dragTo(grip(1), 1, 2);
     await waitFor(() => expect(order()).toEqual(["dvp_b", "dvp_c", "dvp_a"]));
-    expect(haptic).toHaveBeenCalledExactlyOnceWith("commit");
+    expect(felt()).toEqual(["pickup", "step", "step", "commit"]);
+  });
+
+  it("does not land a photo that is dragged and put back, and nothing is sent", async () => {
+    await open(["a", "b", "c"]);
+    dragTo(grip(2), 2, 1);
+    expect(felt()).toEqual(["pickup", "step", "step"]);
+    vi.mocked(haptic).mockClear();
+    dragTo(grip(2));
+    expect(felt()).toEqual(["pickup"]);
+    expect(order()).toEqual(["dvp_a", "dvp_b", "dvp_c"]);
+    expect(sentTo("PUT /photos")).toEqual([]);
+  });
+
+  it("ends in a refusal when a dragged photo's place was not saved", async () => {
+    await open(["a", "b", "c"]);
+    refuseNext("PUT /photos", 500, "Internal error");
+    dragTo(grip(1), 1);
+    await waitFor(() => expect(felt()).toEqual(["pickup", "step", "commit", "reject"]));
+    expect(order()).toEqual(["dvp_a", "dvp_b", "dvp_c"]);
   });
 });
 

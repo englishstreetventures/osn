@@ -47,6 +47,7 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const nameFields = () => screen.getAllByRole("textbox", { name: /^Package name/ });
 const typed = () => nameFields().map((field) => (field as HTMLInputElement).value);
 const amount = () => screen.getByRole("textbox", { name: "Amount" });
+const felt = () => vi.mocked(haptic).mock.calls.map(([name]) => name);
 const press = (name: string) => change(() => fireEvent.click(button(name)));
 
 describe("the packages a save answers with", () => {
@@ -184,11 +185,21 @@ describe("the list of packages", () => {
     await waitFor(() => expect(screen.getByText(/Barn.*position 2 of 3/i)).toBeInTheDocument());
   });
 
-  it("ticks once for a package dragged to another place", () => {
+  it("tells the hand a dragged package is picked up, each place it passes, and landed", () => {
     open(three());
-    change(() => dragTo(button(/^Reorder Barn,/), 2));
+    change(() => dragTo(button(/^Reorder Barn,/), 1, 2));
     expect(typed()).toEqual(["Dinner", "Band", "Barn"]);
-    expect(haptic).toHaveBeenCalledExactlyOnceWith("commit");
+    expect(felt()).toEqual(["pickup", "step", "step", "commit"]);
+  });
+
+  it("does not land a package that is dragged and put back", () => {
+    open(three());
+    change(() => dragTo(button(/^Reorder Dinner,/), 2, 1));
+    expect(felt()).toEqual(["pickup", "step", "step"]);
+    vi.mocked(haptic).mockClear();
+    change(() => dragTo(button(/^Reorder Dinner,/)));
+    expect(felt()).toEqual(["pickup"]);
+    expect(typed()).toEqual(["Barn", "Dinner", "Band"]);
   });
 });
 
