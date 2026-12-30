@@ -813,13 +813,82 @@ describe.concurrent("flaky-test fixes on the board", () => {
     });
     await d.tick();
     await d.tick(15 * DAY);
-    expect(d.state().red.flakeWork.issues).toEqual({});
+    expect(d.state().red.followed.issues).toEqual({});
   });
 
-  test("it asks GitHub nothing while no flaky test has an issue", async () => {
-    const d = await desk();
+  test("it lists open pull requests only while a flaky test's issue is open", async () => {
+    const bare = await desk();
+    await bare.tick();
+    expect(bare.looked()).toEqual([]);
+    const { d } = await fixing();
+    expect(d.looked()).toContain("open pulls");
+    d.change((fix) => {
+      fix.issues["osn#900"] = "CLOSED";
+    });
+    const before = d.looked().length;
     await d.tick();
-    expect(d.looked()).toEqual([]);
+    expect(d.looked().slice(before)).toEqual([expect.stringContaining("i900:")]);
+  });
+
+  test("it reads every page of the open pull requests", async () => {
+    const d = await known();
+    d.pull(1, { "a.txt": "one\n" });
+    d.pull(2, { "b.txt": "two\n" });
+    d.pull(3, { "c.txt": "three\n" }, { body: "Closes #900" });
+    d.change((fix) => {
+      fix.pageSize = 1;
+    });
+    const tree = d.worktree(3);
+    await d.tick();
+    expect(d.board().flaky.folders).toEqual([tree]);
+  });
+
+  test("a pass that fails names nobody, and the next good one names them again", async () => {
+    const { d, tree } = await fixing();
+    await d.tick(2 * MINUTE, { PATH: "/nowhere" });
+    expect(d.board().flaky).toEqual(NOBODY);
+    await d.tick();
+    expect(d.board().flaky.folders).toEqual([tree]);
+  });
+
+  const due = { run: 1, pull: 0, issue: 900, at: NOW };
+  const sources: readonly [string, (red: any) => void][] = [
+    ["waits for a session", (red) => (red.due = [{ ...due, run: 2, issue: 901 }, due])],
+    ["had a session", (red) => (red.flakeFixes = [{ at: NOW, name: "x", job: "gone", due }])],
+  ];
+  for (const [name, set] of sources)
+    test(`FD4 an issue that only ${name} counts`, async () => {
+      const d = await desk();
+      d.change((fix) => {
+        fix.issues = { "osn#900": "OPEN" };
+      });
+      d.setState((state) => set(state.red));
+      d.pull(1, { "a.txt": "one\n" }, { body: "Closes #900" });
+      const tree = d.worktree(1);
+      await d.tick();
+      expect(d.board().flaky.folders).toEqual([tree]);
+    });
+
+  test("FD4 an issue opened again within two weeks counts again", async () => {
+    const { d, tree } = await fixing();
+    const set = (state: string) =>
+      d.change((fix) => {
+        fix.issues["osn#900"] = state;
+      });
+    await d.tick(20 * DAY);
+    set("CLOSED");
+    await d.tick(10 * DAY);
+    expect(d.state().red.flakes).toEqual({});
+    set("OPEN");
+    await d.tick();
+    expect(d.board().flaky.folders).toEqual([tree]);
+  });
+
+  test("it never names main's own folder", async () => {
+    const d = await known();
+    d.pull(1, { "a.txt": "one\n" }, { body: "Closes #900", headRefName: "main" });
+    await d.tick();
+    expect(d.board().flaky).toEqual(NOBODY);
   });
 });
 

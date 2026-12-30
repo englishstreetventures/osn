@@ -447,6 +447,22 @@ describe("who goes first", () => {
     expect(text.match(/goes (?:first|before)/g)).toHaveLength(4);
   });
 
+  for (const [name, session] of [
+    ["session", "flaky-sid"],
+    ["worktree", ""],
+  ] as const)
+    test(`FQ1: a flaky-test fix passes the rest when only its ${name} is on the board`, async () => {
+      const fix = tree("fix");
+      const flaky = session ? { sessions: [session] } : { folders: [fix] };
+      board(nobody, Date.now(), { ...nobody, ...flaky });
+      const a = await holder("a");
+      const b = await queued("b", 1);
+      const c = await queued("c", 2, session ? dir : fix, session);
+      release("a");
+      await Promise.all([a.done(), b.done(), c.done()]);
+      expect(begun()).toEqual(["+a", "+c", "+b"]);
+    });
+
   test("FQ2: with an old board, or a damaged list of flaky-test fixes, nobody passes", async () => {
     const fix = tree("fix");
     for (const set of [
@@ -475,12 +491,12 @@ describe("who goes first", () => {
     writeFileSync(
       older,
       readFileSync(HEAVY, "utf8")
-        .replace("  flaky: true,\n", "")
+        .replace("  ranksFlaky: true,\n", "")
         .replace("osn-merge-desk/board", "none"),
     );
     const text = readFileSync(older, "utf8");
     expect(text).toContain("  ranks: true,\n");
-    expect(text).not.toContain("flaky: true");
+    expect(text).not.toContain("ranksFlaky: true");
     const a = await holder("a");
     const b = await queued("b", 1);
     const c = await queued("c", 2, fix, "", older);

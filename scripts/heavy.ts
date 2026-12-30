@@ -67,7 +67,7 @@ interface Entry {
   readonly since: number;
   readonly session: string;
   readonly ranks: boolean;
-  readonly flaky: boolean;
+  readonly ranksFlaky: boolean;
 }
 
 const say = (line: string) => void process.stderr.write(`heavy: ${line}\n`);
@@ -111,7 +111,7 @@ const entryFor = (command: readonly string[], pid: number): Entry => ({
   since: Date.now(),
   session: plain(Bun.env.CLAUDE_CODE_SESSION_ID ?? ""),
   ranks: true,
-  flaky: true,
+  ranksFlaky: true,
 });
 
 function record(fd: number, entry: Entry): void {
@@ -130,7 +130,7 @@ interface StoredEntry {
   readonly since?: unknown;
   readonly session?: unknown;
   readonly ranks?: unknown;
-  readonly flaky?: unknown;
+  readonly ranksFlaky?: unknown;
 }
 
 function readRecord(path: string): string {
@@ -156,7 +156,7 @@ function readEntry(path: string): Entry | null {
       cwd: plain(String(value.cwd)),
       session: plain(String(value.session ?? "")),
       ranks: value.ranks === true,
-      flaky: value.flaky === true,
+      ranksFlaky: value.ranksFlaky === true,
     };
   } catch {
     return null;
@@ -168,7 +168,7 @@ interface Named {
   readonly folders: readonly string[];
 }
 
-interface First extends Named {
+interface Ahead extends Named {
   readonly flaky: Named;
 }
 
@@ -186,7 +186,7 @@ const namedIn = (value: Listed | undefined): Named => ({
   folders: listOf(value?.folders),
 });
 
-function whoGoesFirst(): First {
+function whoGoesAhead(): Ahead {
   const nobody = { ...NOBODY, flaky: NOBODY };
   try {
     const board: { lastOk?: unknown; first?: Listed; flaky?: Listed } = JSON.parse(
@@ -199,36 +199,37 @@ function whoGoesFirst(): First {
   }
 }
 
-const WHY = [
-  "fixes a red main, goes first: ",
-  "has the merge turn, goes first: ",
-  "fixes a flaky test, goes before ordinary runs: ",
-];
+const RED = 0;
+const TURN = 1;
 const FLAKY = 2;
-const ROUTINE = WHY.length;
+const ROUTINE = 3;
+const WHY = new Map([
+  [RED, "fixes a red main, goes first: "],
+  [TURN, "has the merge turn, goes first: "],
+  [FLAKY, "fixes a flaky test, goes before ordinary runs: "],
+]);
 
 const isInside = (entry: Entry, folders: readonly string[]) =>
   folders.some((path) => `${entry.cwd}/`.startsWith(`${path}/`));
 
-function rankOf(entry: Entry | null, first: First): number {
+function rankOf(entry: Entry | null, { flaky, ...first }: Ahead): number {
   if (!entry?.ranks) return ROUTINE;
-  if (first.sessions.includes(entry.session)) return 0;
-  if (isInside(entry, first.folders)) return 1;
-  const { sessions, folders } = first.flaky;
-  const isFlaky = sessions.includes(entry.session) || isInside(entry, folders);
-  return entry.flaky && isFlaky ? FLAKY : ROUTINE;
+  if (first.sessions.includes(entry.session)) return RED;
+  if (isInside(entry, first.folders)) return TURN;
+  const isFix = flaky.sessions.includes(entry.session) || isInside(entry, flaky.folders);
+  return entry.ranksFlaky && isFix ? FLAKY : ROUTINE;
 }
 
 const tickets = new Map<string, Entry>();
 
 function ranker(folder: string): (name: string) => number {
-  const first = whoGoesFirst();
-  const lists = [first.sessions, first.folders, first.flaky.sessions, first.flaky.folders];
+  const ahead = whoGoesAhead();
+  const lists = [ahead, ahead.flaky].flatMap(({ sessions, folders }) => [sessions, folders]);
   if (lists.every((list) => list.length === 0)) return () => ROUTINE;
   return (name) => {
     const known = tickets.get(name) ?? readEntry(join(folder, name));
     if (known) tickets.set(name, known);
-    return rankOf(known, first);
+    return rankOf(known, ahead);
   };
 }
 
@@ -472,7 +473,7 @@ function status(): number {
           .map((name) => ({ name, rank: rank(name) }))
           .toSorted((a, b) => a.rank - b.rank)
           .map(({ name, rank: at }, n) => {
-            return `  ${n + 1}. ${WHY[at] ?? ""}${show(readEntry(join(folder, name)))}\n`;
+            return `  ${n + 1}. ${WHY.get(at) ?? ""}${show(readEntry(join(folder, name)))}\n`;
           });
   const running = isHeld(turn) ? show(readEntry(turn)) : "free";
   process.stdout.write(`turn: ${running}\nwaiting: ${waiting.length}\n${waiting.join("")}`);
