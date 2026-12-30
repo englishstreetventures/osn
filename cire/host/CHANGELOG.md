@@ -1,5 +1,24 @@
 # @cire/host
 
+## 0.105.0
+
+### Minor Changes
+
+- cbeec11: Every Cire site draws the designer's final monogram and lettering in place of the ones traced from the brand sheet: the host and vendor top bars, the landing nav, every browser tab icon and the invite site's touch icons.
+
+  The component lab has a `cire/Brand` page with the marks, the tab icon and each site's colours.
+
+### Patch Changes
+
+- Updated dependencies [cbeec11]
+  - @cire/ui@0.20.0
+
+## 0.104.3
+
+### Patch Changes
+
+- 3a9d4f1: Old `#/weddings/<id>` and `#/weddings/<id>/<tab>` dashboard links now open the wedding list.
+
 ## 0.104.2
 
 ### Patch Changes

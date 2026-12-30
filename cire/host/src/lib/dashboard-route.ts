@@ -139,20 +139,6 @@ export const overviewRoute = (weddingId: string, setup?: SetupPage): DashboardRo
 const isSetupPage = (page: string | undefined): page is SetupPage =>
   (SETUP_PAGES as readonly (string | undefined)[]).includes(page);
 
-interface LegacyTabAliases {
-  readonly [tab: string]: { module: Module; sub: string };
-}
-
-const LEGACY_TAB_ALIAS: LegacyTabAliases = {
-  events: { module: "events", sub: "index" },
-  guests: { module: "guests", sub: "list" },
-  rsvps: { module: "guests", sub: "rsvps" },
-  invite: { module: "invite", sub: "template" },
-  codes: { module: "invite", sub: "codes" },
-  hosts: { module: "settings", sub: "hosts" },
-  settings: { module: "settings", sub: "wedding" },
-};
-
 function segments(hash: string): string[] {
   const raw = hash.replace(/^#/, "").replace(/^\/+|\/+$/g, "");
   if (raw === "") return [];
@@ -245,24 +231,13 @@ export function parseRoute(hash: string): DashboardRoute {
     return route;
   }
 
-  if (parts[0] === "weddings") {
-    const weddingId = parts[1];
-    if (!weddingId) return LIST_ROUTE;
-    if (weddingId === "new") return NEW_WEDDING_ROUTE;
-    const rawTab = parts[2];
-    const alias =
-      rawTab && Object.hasOwn(LEGACY_TAB_ALIAS, rawTab) ? LEGACY_TAB_ALIAS[rawTab] : undefined;
-    if (alias) return weddingRoute(weddingId, alias.module, alias.sub);
-    return weddingRoute(weddingId, DEFAULT_MODULE, undefined);
-  }
+  if (parts[0] === "weddings" && parts[1] === "new") return NEW_WEDDING_ROUTE;
 
   return LIST_ROUTE;
 }
 
 /** Serialize a route back to a hash string (always leading `#/`). The inverse of
- *  {@link parseRoute} for every CANONICAL route it produces (the legacy
- *  `#/weddings/<id>/<tab>` shape is parse-only — it always serialises to the new
- *  `#/w/…` form so bookmarks migrate forward on first navigation). */
+ *  {@link parseRoute}, save a remove-data code, which it leaves out. */
 export function serializeRoute(route: DashboardRoute): string {
   if (route.view === "security") return "#/security";
   if (route.view === "remove-data") return "#/remove-data";

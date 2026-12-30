@@ -1,5 +1,17 @@
 # @cire/api
 
+## 0.102.3
+
+### Patch Changes
+
+- eb204bd: One cause of the API's Miniflare tests failing together on a busy machine is fixed. Miniflare could wake one D1 call with the signal meant for the call before it, and every later call in the file then failed. The tests now take Miniflare from one shared helper that waits for the right reply. Two time budgets grow as well: every case in the main D1 file gets the file's 30 seconds, where newer ones had 5, and the deletion replay file goes from 30 seconds to 120. Nothing that ships changes.
+
+## 0.102.2
+
+### Patch Changes
+
+- 359eb4e: A starter task keeps a date when the wedding moves later. An overdue one stays overdue on the new date, both when the settings or schedule change and when a done task is reopened. A date is cleared only when the wedding moves nearer and the new date has already passed, or when it has no month or event left to count from.
+
 ## 0.102.1
 
 ### Patch Changes

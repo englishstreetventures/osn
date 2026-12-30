@@ -532,6 +532,7 @@
         "tools/lab/**",
         "tools/local-billing/**",
         "tools/local-stripe/**",
+        "tools/merge-desk/**",
         "tools/pr-metrics/**",
         "zap/api/**",
         "zap/db/**",
@@ -635,6 +636,26 @@
                   "@ui-sdk/*/drawer"
                 ],
                 "message": "cire/vendor renders no Dialog, and four controls in live regions rest on that (BillingPanel.tsx, ClaimApp.tsx, each with a house/no-control-in-live-region suppression). Move those controls out of their regions and drop the suppressions before a dialog comes here (wiki/conventions/house-lint-rules.md)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // Miniflare 4 lets one D1 call wake the next one's wait, and the shared
+      // helper guards it, so a test that imports the package itself brings the
+      // flake back (wiki/conventions/testing-patterns.md).
+      "files": ["cire/api/tests/**"],
+      "excludeFiles": ["cire/api/tests/test-helpers/miniflare.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "miniflare",
+                "message": "Import it from tests/test-helpers/miniflare, which guards Miniflare's synchronous calls (wiki/conventions/testing-patterns.md, Miniflare in cire's fast tier)."
               }
             ]
           }

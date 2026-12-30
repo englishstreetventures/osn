@@ -458,8 +458,9 @@ jobs:
             pulse/landing/node_modules/.astro
           key: ${{ steps.astro-fonts.outputs.cache-primary-key }}
 
-      # Every package's unit tests but `@cire/api`'s and `@cire/invites`',
-      # which run in jobs of their own below: `@cire/api`'s are the longest
+      # Every package's unit tests but `@tools/merge-desk`'s, a step of the
+      # Scripts job, and `@cire/api`'s and `@cire/invites`', which run in jobs
+      # of their own below: `@cire/api`'s are the longest
       # suite, and on this runner's four cores, shared with every other
       # package's, `@cire/invites`' RsvpPanel tests ran past Vitest's 5000 ms
       # timeout.
@@ -471,7 +472,7 @@ jobs:
       # output as it comes, so a run that is cut shows where it stopped.
       - name: Test
         timeout-minutes: 17
-        run: bash scripts/test-with-retry.sh 2 480 "Build & Test" bun run test --filter='!@cire/api' --filter='!@cire/invites' --summarize --log-order=stream
+        run: bash scripts/test-with-retry.sh 2 480 "Build & Test" bun run test --filter='!@cire/api' --filter='!@cire/invites' --filter='!@tools/merge-desk' --summarize --log-order=stream
 
       # 200-trial randomized model test of refresh-token rotation CAS.
       # Failure output stays out of the public CI log (tear prints replies and
@@ -1246,11 +1247,11 @@ jobs:
     # The backstop under this job's own checks. Without it the job's ceiling
     # is GitHub's six hours — and because the aggregate `ci` job `needs` it,
     # and `CI` is a required check, a wedged runner here holds the merge gate
-    # open for that long. Fourteen minutes holds the test step's eleven (two
-    # runs of `bun test ./scripts/` at their five-minute limit, the second only
-    # when the first fails), the relay test's two, and a checkout, a shasum and
-    # two shell tests, with no install.
-    timeout-minutes: 14
+    # open for that long. Twenty-five minutes holds the two test steps' eleven
+    # each (two runs at their five-minute limit, the second only when the
+    # first fails), the relay test's two, and a checkout, a shasum and two
+    # shell tests, with no install.
+    timeout-minutes: 25
     steps:
       # Two commits deep so a pull request's merge commit has its base,
       # `HEAD^1`, for the migration order check below.
@@ -1412,6 +1413,15 @@ jobs:
       - name: Test the scripts
         timeout-minutes: 11
         run: bash scripts/test-with-retry.sh 2 300 Scripts bun run test:scripts
+
+      # `@tools/merge-desk`'s tests, which run git and the desk itself a few
+      # thousand times and import nothing an install provides. Apart from Build
+      # & Test, whose step already takes up to six of its eight minutes. From
+      # the root, not through turbo, so the output names each file by its whole
+      # path. The `./` anchors to the directory, as above.
+      - name: Test the merge desk
+        timeout-minutes: 11
+        run: bash scripts/test-with-retry.sh 2 300 "Merge desk" bun test ./tools/merge-desk/
 
       # scripts/tests/guest-route-parity-relay-idle.slow.ts: the guest route
       # comparison's relay still answers after a cire-api call that takes

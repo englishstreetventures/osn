@@ -1169,6 +1169,14 @@
         "typescript": "7.1.0-beta",
       },
     },
+    "tools/merge-desk": {
+      "name": "@tools/merge-desk",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@shared/typescript-config": "workspace:*",
+        "typescript": "7.1.0-beta",
+      },
+    },
     "tools/metrics": {
       "name": "@tools/metrics",
       "version": "0.3.12",
@@ -2280,6 +2288,8 @@
     "@tools/local-billing": ["@tools/local-billing@workspace:tools/local-billing"],
 
     "@tools/local-stripe": ["@tools/local-stripe@workspace:tools/local-stripe"],
+
+    "@tools/merge-desk": ["@tools/merge-desk@workspace:tools/merge-desk"],
 
     "@tools/metrics": ["@tools/metrics@workspace:tools/metrics"],
 
