@@ -743,8 +743,8 @@ Once the pull request is open, move each issue this branch's task claimed to In 
 ### A ready pull request is this session's until it merges
 
 **Put it in the merge desk's line at once.** When the command below prints
-nothing, run `bun scripts/merge-desk.ts join <n>`, conflict or not, and then
-`bun scripts/merge-desk.ts wait <n>` in the background. `wait` queues it when
+nothing, run `bun tools/merge-desk/index.ts join <n>`, conflict or not, and then
+`bun tools/merge-desk/index.ts wait <n>` in the background. `wait` queues it when
 nothing is in its way, and ends when it is its turn to be restacked, when a check
 goes red and when it merges; do what it prints, then run the next `wait` it names
 (`wiki/conventions/agent-tooling.md` §The line). Fix a red check without being
