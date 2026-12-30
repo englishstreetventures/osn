@@ -1,4 +1,9 @@
-import type { BudgetItemRow, BudgetSnapshot, PaymentRow } from "../../src/lib/budget-store";
+import type {
+  BudgetExtra,
+  BudgetItemRow,
+  BudgetSnapshot,
+  PaymentRow,
+} from "../../src/lib/budget-store";
 import type { EnquiryListItem } from "../../src/lib/enquiries-store";
 import type { TaskRow } from "../../src/lib/tasks-store";
 import type { VendorRow } from "../../src/lib/vendors-store";
@@ -60,6 +65,33 @@ export const paymentRow = (over: Partial<PaymentRow> = {}): PaymentRow => ({
   createdAt: 1,
   ...over,
 });
+
+const extra = (key: string, category: string, name: string, ask: string): BudgetExtra => ({
+  key,
+  category,
+  name,
+  ask,
+  state: "new",
+});
+
+/** Some of cire-api's costs couples often miss, in its order. */
+export const EXTRAS: BudgetExtra[] = [
+  extra(
+    "venue-overtime",
+    "venue",
+    "Venue overtime",
+    "What does it cost if we stay past the end time?",
+  ),
+  extra("corkage", "venue", "Corkage", "Do you charge corkage if we bring our own drinks?"),
+  extra(
+    "weekend-holiday-surcharge",
+    "venue",
+    "Weekend or public holiday surcharge",
+    "Do you charge more on a weekend or a public holiday?",
+  ),
+  extra("postage", "stationery", "Postage", "What will each invitation cost to post?"),
+  extra("insurance", "other", "Insurance", "What are we covered for if we have to cancel?"),
+];
 
 export const enquiryRow = (over: Partial<EnquiryListItem> = {}): EnquiryListItem => ({
   id: "enq_1",
@@ -155,6 +187,8 @@ export function createVendorBudgetServer() {
     enquiries: [] as EnquiryListItem[],
     vendorLinks: true as boolean,
     budgetTotalMinor: null as number | null,
+    extras: undefined as BudgetExtra[] | undefined,
+    dismissed: new Set<string>(),
   };
   const sent: Sent[] = [];
   const refusals: Array<{ of: string; status: number; body: unknown }> = [];
@@ -170,7 +204,43 @@ export function createVendorBudgetServer() {
     events: [],
     rsvpsClosed: false,
     ...(state.vendorLinks ? { vendorLinks: true as const } : undefined),
+    ...(state.extras && {
+      extras: state.extras.map((offered) => ({ ...offered, state: extraState(offered.key) })),
+    }),
   });
+  const extraState = (key: string): BudgetExtra["state"] => {
+    if (state.items.some((it) => it.extraKey === key)) return "added";
+    return state.dismissed.has(key) ? "dismissed" : "new";
+  };
+
+  const addExtras = (keys: string[]) => {
+    let added = 0;
+    for (const key of keys) {
+      const { category, name } = state.extras!.find((offered) => offered.key === key)!;
+      state.dismissed.delete(key);
+      if (state.items.some((it) => it.extraKey === key)) continue;
+      made += 1;
+      added += 1;
+      const sortOrder = 100 + made;
+      state.items.push(
+        lineRow({
+          id: `bit_new${made}`,
+          category,
+          name,
+          quotedMinor: null,
+          sortOrder,
+          extraKey: key,
+        }),
+      );
+    }
+    return json({ added, items: state.items.filter((it) => keys.includes(it.extraKey ?? "")) });
+  };
+
+  const dismissExtra = (key: string) => {
+    if (extraState(key) === "added") return json({ error: "extra_on_budget" }, 409);
+    state.dismissed.add(key);
+    return json({ ok: true });
+  };
 
   const addFirst = (vendorId: string, quotedMinor?: number | null, name?: string) => {
     const vendor = state.vendors.find((v) => v.id === vendorId);
@@ -393,6 +463,8 @@ export function createVendorBudgetServer() {
       state.budgetTotalMinor = patch["budgetTotalMinor"] as number | null;
       return json({ ok: true });
     }
+    if (method === "POST" && path === "/budget/extras") return addExtras(patch["keys"] as string[]);
+    if (method === "POST" && last === "dismiss") return dismissExtra(path.split("/")[3]!);
     if (method === "POST" && path === "/budget/items") {
       made += 1;
       const item = lineRow({ quotedMinor: null, ...patch, id: `bit_new${made}` });
@@ -419,6 +491,8 @@ export function createVendorBudgetServer() {
     }
     if (method === "DELETE" && path.startsWith("/budget/items/")) {
       const lineId = path.split("/")[3]!;
+      const key = state.items.find((it) => it.id === lineId)?.extraKey;
+      if (key) state.dismissed.add(key);
       state.items = state.items.filter((it) => it.id !== lineId);
       state.payments = state.payments.filter((p) => p.budgetItemId !== lineId);
       return json({ ok: true });
