@@ -594,7 +594,7 @@ export const CIRE_ORGANISER = {
    * households, Nguyen (whose code has been sent) and Patel, and two live
    * unlock codes of one use each: `gold`, which the wedding already holds, and
    * `crimson`, which raises it. `wrong` names no code. For reading the plan and
-   * what is used of it, redeeming a code, re-minting the family codes and
+   * what is used of it, redeeming a code, re-minting the household codes and
    * deleting and restoring the wedding.
    */
   settings: {

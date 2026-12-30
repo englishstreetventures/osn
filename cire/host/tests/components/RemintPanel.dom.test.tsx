@@ -153,7 +153,7 @@ describe("RemintPanel", () => {
     );
   });
 
-  it("counts an OPENED (but never-copied) family toward the already-sent warning", async () => {
+  it("counts an OPENED (but never-copied) household toward the already-sent warning", async () => {
     authFetchMock.mockResolvedValueOnce(json(OPENED_ONLY_GUESTS));
     render(() => <RemintPanel weddingId="wed_a" />);
 
@@ -165,7 +165,7 @@ describe("RemintPanel", () => {
     fireEvent.click(remintBtn);
 
     await waitFor(() =>
-      expect(screen.getByText(/1 family has already been sent their code/i)).toBeTruthy(),
+      expect(screen.getByText(/1 household has already been sent their code/i)).toBeTruthy(),
     );
   });
 

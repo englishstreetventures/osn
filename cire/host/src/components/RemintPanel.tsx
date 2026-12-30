@@ -34,9 +34,9 @@ interface GuestRow {
 }
 
 /**
- * Owner-only control to re-mint every family's claim code onto a different
+ * Owner-only control to re-mint every household's claim code onto a different
  * style. Reminting is destructive: it rotates every code and breaks any link a
- * guest was already given, so the panel warns when families have already been
+ * guest was already given, so the panel warns when households have already been
  * sent their codes and requires an explicit confirm before firing.
  */
 export default function RemintPanel(props: RemintPanelProps) {
@@ -107,7 +107,9 @@ export default function RemintPanel(props: RemintPanelProps) {
       guestListChanged(props.weddingId);
       const body = (await res.json()) as { reminted: number };
       haptic("commit");
-      toast.success(`Re-minted ${body.reminted} family codes`);
+      toast.success(
+        `Re-minted ${body.reminted} household ${body.reminted === 1 ? "code" : "codes"}`,
+      );
       setConfirming(false);
       setSharedCount(0);
       props.onReminted?.();
@@ -175,14 +177,16 @@ export default function RemintPanel(props: RemintPanelProps) {
             return (
               <div class="flex flex-col gap-4">
                 <p id={titleId} class="font-display text-text text-ui-md font-light">
-                  Re-mint all {familyCount()} family codes in the{" "}
-                  <span class="text-gold-ink">{targetStyle()}</span> style?
+                  {familyCount() === 1
+                    ? "Re-mint the household code"
+                    : `Re-mint all ${familyCount()} household codes`}{" "}
+                  in the <span class="text-gold-ink">{targetStyle()}</span> style?
                 </p>
                 <Show when={shown().sent > 0}>
                   <Notice tone="danger">
                     {shown().sent === 1
-                      ? "1 family has already been sent their code."
-                      : `${shown().sent} families have already been sent their codes.`}{" "}
+                      ? "1 household has already been sent their code."
+                      : `${shown().sent} households have already been sent their codes.`}{" "}
                     Re-minting will invalidate those codes — anyone who already has a link will need
                     the new one.
                   </Notice>

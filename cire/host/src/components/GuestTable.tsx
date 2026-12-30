@@ -1717,7 +1717,7 @@ export default function GuestTable(props: GuestTableProps) {
                   </Show>
                   <Show when={index() === 0}>
                     <p class="text-text-muted text-ui-sm tracking-ui-wide font-ui-mono">
-                      <span class="sr-only">Family code </span>
+                      <span class="sr-only">Household code </span>
                       {family.publicId}
                     </p>
                   </Show>
