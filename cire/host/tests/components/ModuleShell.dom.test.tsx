@@ -130,7 +130,8 @@ beforeEach(() => {
   authFetch.mockReset();
   authFetch.mockImplementation(async (input: unknown) => {
     const path = String(input).split("?")[0]!;
-    if (path.endsWith("/tasks")) return json({ tasks: [{ ...TASK, dueAt: soon() }] });
+    if (path.endsWith("/tasks"))
+      return json({ tasks: [{ ...TASK, dueAt: soon() }], viewerHostId: null });
     if (path.endsWith("/vendors")) return json({ vendors: [VENDOR] });
     if (path.endsWith("/budget")) return json(NO_BUDGET);
     if (path.endsWith("/rsvps")) return json({ events: [REPLY_EVENT] });

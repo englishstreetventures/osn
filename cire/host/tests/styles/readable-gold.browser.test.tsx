@@ -193,7 +193,7 @@ for (const theme of THEMES) {
             },
           ],
         },
-        tasks: { tasks: [TASK] },
+        tasks: { tasks: [TASK], viewerHostId: null },
         vendors: { vendors: [{ id: "v1", name: "Bloom & Co" }] },
         events: [ceremony],
         guests: [],

@@ -633,7 +633,8 @@ owners, each with an `owner` seat. Two consequences:
   The row stays, so the code's use and the wedding's tier keep their record; it
   goes with the wedding when the purge deletes it ([[retention]]).
 - **Checklist assignments (migration 0091).** Each `task_assignees` row names
-  a `wedding_hosts` seat holding a task and when it was put on it, so which
+  a `wedding_hosts` seat holding a task and when it was put on it (for a row
+  migration 0091 copied, when the migration ran), so which
   tasks an organiser holds is part of their cire data. An access request finds
   them through the requester's seats:
   `SELECT a.wedding_id, t.title, t.status, a.assigned_at FROM task_assignees a JOIN wedding_hosts h ON h.id = a.host_id AND h.wedding_id = a.wedding_id JOIN tasks t ON t.id = a.task_id WHERE h.osn_profile_id = ?`.

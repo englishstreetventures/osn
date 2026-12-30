@@ -33,7 +33,8 @@ unique index with `ALTER TABLE ADD` and no rebuild, and
 `0091_task_assignees.sql` the unique index on `(id, wedding_id)` that the
 holders table references ([[#Assignees]]). `20261021153838_task_run_time.sql` added
 the five run-time columns and `tasks_event_idx`, again in place
-([[cire-run-sheet]]).
+([[cire-run-sheet]]). `20261230182825_drop_task_assigned_host.sql` drops the
+single-assignee column and its index, which the baseline creates.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -342,7 +343,9 @@ a profile id, because the helper run sheet filters on the seat
 
 ### `task_assignees` table
 
-Built by `0091_task_assignees.sql`: one row per task and seat.
+Built by `0091_task_assignees.sql`: one row per task and seat. A row the
+migration copied from a task's single assignee carries the time the migration
+ran in `assigned_at`.
 
 | Column | Type | Notes |
 |---|---|---|

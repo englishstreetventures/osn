@@ -625,9 +625,10 @@ it with NULL or the default. A `NOT NULL` column with no default cannot be
 retired this way, since each insert would fail, and needs its own plan; the same
 test fails on one. A whole table goes the same way, listed in `UNDECLARED_TABLES`
 there; no insert names it, so its columns need no default. The drop comes once the first release is in production:
-`db:generate --custom`, then `DROP INDEX` and `DROP COLUMN` as above, with its
-entry taken off the list. `migration-drop-task-assigned-host.test.ts` is the
-shape of the drop's test.
+`db:generate --custom`, then `DROP INDEX` and `DROP COLUMN` as above, or `DROP
+TABLE`. In the same change the column or table leaves `setup.ts`, and its entry
+leaves `UNDECLARED_COLUMNS` or `UNDECLARED_TABLES`.
+`migration-drop-task-assigned-host.test.ts` is the shape of the drop's test.
 
 **A column the serving Worker does not name is filled by a trigger.** A release
 that adds a column every new row needs, where the Worker before it inserts rows
@@ -674,8 +675,7 @@ The same cire stack job uploads the portal and cire-api in no set order
 so the portal can serve against the API before the one it ships with. A portal
 that reads only the new shape throws, or shows nothing, for that window. Read the
 old shape as well, at the one place every answer passes through, until the old
-API is gone: `readTaskList` (`cire/host/src/lib/tasks-store.ts`) takes a task
-list with no `viewerHostId` as naming no seat for the reader.
+API is gone.
 
 ### Deploying
 

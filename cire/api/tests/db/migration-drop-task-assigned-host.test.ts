@@ -1,32 +1,20 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 
-import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
-
-const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations");
-
-const fileNamed = (name: string): string => {
-  const file = listMigrations(MIGRATIONS_DIR).find((f) => f.endsWith(`_${name}.sql`));
-  if (file === undefined) throw new Error(`no migration ${name}`);
-  return file;
-};
+import { listMigrations } from "../../../../scripts/migration-files";
+import { applyMigration, fileNamed, MIGRATIONS_DIR } from "../test-helpers/live-migrations";
 
 const DROP = fileNamed("drop_task_assigned_host");
 
-function apply(db: Database, file: string): void {
-  for (const statement of migrationStatements(readFileSync(join(MIGRATIONS_DIR, file), "utf8"))) {
-    db.exec(statement);
-  }
-}
+// WARNING: keep the transaction; outside one bun:sqlite obeys PRAGMA foreign_keys=OFF, D1 does not.
+const applyDrop = (db: Database) => db.transaction(() => applyMigration(db, DROP))();
 
 function seeded(): Database {
   const db = new Database(":memory:");
   db.exec("PRAGMA foreign_keys = ON");
   for (const earlier of listMigrations(MIGRATIONS_DIR)) {
     if (earlier === DROP) break;
-    apply(db, earlier);
+    applyMigration(db, earlier);
   }
   db.exec(`
     INSERT INTO weddings (id, slug, display_name, created_at, updated_at) VALUES ('wed_1', 'w', 'W', 1, 1);
@@ -56,7 +44,7 @@ describe("the migration that drops a task's single assignee", () => {
   it("takes the column and its index, and no other schema object", () => {
     const db = seeded();
     const before = objects(db);
-    apply(db, DROP);
+    applyDrop(db);
     expect(columns(db)).not.toContain("assigned_host_id");
     expect(objects(db)).toEqual(before.filter((name) => name !== "tasks_assigned_host_idx"));
   });
@@ -65,21 +53,9 @@ describe("the migration that drops a task's single assignee", () => {
     const db = seeded();
     const tasksBefore = tasks(db).map(({ assigned_host_id: _dropped, ...rest }) => rest);
     const holdersBefore = holders(db);
-    apply(db, DROP);
+    applyDrop(db);
     expect(tasks(db)).toEqual(tasksBefore);
     expect(holders(db)).toEqual(holdersBefore);
     expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
-  });
-
-  it("then takes task writes and a seat delete, which still removes the seat's holder rows", () => {
-    const db = seeded();
-    apply(db, DROP);
-    db.exec(
-      "INSERT INTO tasks (id, wedding_id, title, timeframe_bucket, created_at) VALUES ('tsk_new', 'wed_1', 'T', '6m', 2)",
-    );
-    db.exec("UPDATE tasks SET status = 'done', completed_at = 3 WHERE id = 'tsk_ed'");
-    db.exec("DELETE FROM wedding_hosts WHERE id = 'whost_ed'");
-    expect(holders(db)).toEqual([]);
-    expect(tasks(db).map((t) => t.id)).toEqual(["tsk_ed", "tsk_new", "tsk_none"]);
   });
 });

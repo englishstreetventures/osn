@@ -366,7 +366,8 @@ export function createVendorBudgetServer() {
     const patch = (body ?? {}) as Record<string, unknown>;
     if (method === "GET" && path === "/vendors") return json({ vendors: state.vendors });
     if (method === "GET" && path === "/budget") return json(snapshot());
-    if (method === "GET" && path === "/tasks") return json({ tasks: state.tasks });
+    if (method === "GET" && path === "/tasks")
+      return json({ tasks: state.tasks, viewerHostId: null });
     if (method === "GET" && path === "/enquiries")
       return json({ enquiries: state.enquiries, nextCursor: null });
     if (method === "GET" && path.endsWith("/messages")) return json({ messages: [], ended: false });

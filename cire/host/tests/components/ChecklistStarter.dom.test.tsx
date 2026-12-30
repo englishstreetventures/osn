@@ -263,7 +263,9 @@ describe("the starter's preview", () => {
     setCachedTasks("wed_1", []);
     let due = "2099-06-01";
     authFetchMock.mockImplementation(async (url: string) =>
-      url === PREVIEW_URL ? preview(due, [{ ...BUDGET, dueAt: due }]) : json({ tasks: [] }),
+      url === PREVIEW_URL
+        ? preview(due, [{ ...BUDGET, dueAt: due }])
+        : json({ tasks: [], viewerHostId: null }),
     );
     renderChecklist();
     let dialog = await openPreview();
@@ -283,7 +285,7 @@ describe("the starter's preview", () => {
     let answerFirst!: (res: Response) => void;
     let previewReads = 0;
     authFetchMock.mockImplementation((url: string) => {
-      if (url !== PREVIEW_URL) return Promise.resolve(json({ tasks: [] }));
+      if (url !== PREVIEW_URL) return Promise.resolve(json({ tasks: [], viewerHostId: null }));
       previewReads += 1;
       if (previewReads === 1) return new Promise<Response>((r) => (answerFirst = r));
       return Promise.resolve(preview(null, [BUDGET]));
@@ -308,7 +310,7 @@ describe("the starter's preview", () => {
     const answers: ((res: Response) => void)[] = [];
     let isHeld = false;
     authFetchMock.mockImplementation((url: string) => {
-      if (url !== PREVIEW_URL) return Promise.resolve(json({ tasks: [] }));
+      if (url !== PREVIEW_URL) return Promise.resolve(json({ tasks: [], viewerHostId: null }));
       if (isHeld) return new Promise<Response>((r) => answers.push(r));
       return Promise.resolve(preview(null, [BUDGET]));
     });
@@ -339,7 +341,7 @@ describe("the starter's preview", () => {
     let answerFirst!: (res: Response) => void;
     let previewReads = 0;
     authFetchMock.mockImplementation((url: string) => {
-      if (url !== PREVIEW_URL) return Promise.resolve(json({ tasks: [] }));
+      if (url !== PREVIEW_URL) return Promise.resolve(json({ tasks: [], viewerHostId: null }));
       previewReads += 1;
       if (previewReads === 1) return new Promise<Response>((r) => (answerFirst = r));
       return Promise.resolve(preview(null, [BUDGET]));

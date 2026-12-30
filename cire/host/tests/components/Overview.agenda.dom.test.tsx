@@ -23,7 +23,7 @@ const authFetch = vi.fn(async (url: string) => {
   if (url.endsWith("/settings"))
     return json({ wedding: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null } });
   if (url.endsWith("/rsvps")) return json({ events: [] });
-  if (url.endsWith("/tasks")) return json({ tasks: [] });
+  if (url.endsWith("/tasks")) return json({ tasks: [], viewerHostId: null });
   if (url.endsWith("/events")) return json([]);
   if (url.endsWith("/guests")) return json([]);
   if (url.endsWith("/budget"))

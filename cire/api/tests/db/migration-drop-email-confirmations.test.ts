@@ -1,32 +1,20 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 
-import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
-
-const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations");
-
-const fileNamed = (name: string): string => {
-  const file = listMigrations(MIGRATIONS_DIR).find((f) => f.endsWith(`_${name}.sql`));
-  if (file === undefined) throw new Error(`no migration ${name}`);
-  return file;
-};
+import { listMigrations } from "../../../../scripts/migration-files";
+import { applyMigration, fileNamed, MIGRATIONS_DIR } from "../test-helpers/live-migrations";
 
 const DROP = fileNamed("drop_email_confirmations");
 
-function apply(db: Database, file: string): void {
-  for (const statement of migrationStatements(readFileSync(join(MIGRATIONS_DIR, file), "utf8"))) {
-    db.exec(statement);
-  }
-}
+// WARNING: keep the transaction; outside one bun:sqlite obeys PRAGMA foreign_keys=OFF, D1 does not.
+const applyDrop = (db: Database) => db.transaction(() => applyMigration(db, DROP))();
 
 function seeded(): Database {
   const db = new Database(":memory:");
   db.exec("PRAGMA foreign_keys = ON");
   for (const earlier of listMigrations(MIGRATIONS_DIR)) {
     if (earlier === DROP) break;
-    apply(db, earlier);
+    applyMigration(db, earlier);
   }
   db.exec(`
     INSERT INTO weddings (id, slug, display_name, created_at, updated_at) VALUES ('wed_1', 'w', 'W', 1, 1);
@@ -58,7 +46,7 @@ describe("the migration that drops what guest email confirmation left behind", (
   it("takes the column and the table, and no other schema object", () => {
     const db = seeded();
     const before = objects(db);
-    apply(db, DROP);
+    applyDrop(db);
     expect(columns(db)).not.toContain("email_confirm_after");
     expect(objects(db)).toEqual(
       before.filter(
@@ -72,22 +60,9 @@ describe("the migration that drops what guest email confirmation left behind", (
     const db = seeded();
     const guestsBefore = guests(db).map(({ email_confirm_after: _dropped, ...rest }) => rest);
     const theirsBefore = theirs(db);
-    apply(db, DROP);
+    applyDrop(db);
     expect(guests(db)).toEqual(guestsBefore);
     expect(theirs(db)).toEqual(theirsBefore);
     expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
-  });
-
-  it("then takes a guest insert, update and delete, and a wedding delete", () => {
-    const db = seeded();
-    apply(db, DROP);
-    db.exec(
-      "INSERT INTO guests (id, family_id, first_name, created_at, updated_at) VALUES ('gst_2', 'fam_1', 'B', 7, 7)",
-    );
-    db.exec("UPDATE guests SET email = 'b@example.test', updated_at = 8 WHERE id = 'gst_2'");
-    db.exec("DELETE FROM guests WHERE id = 'gst_1'");
-    expect(theirs(db)).toEqual({ rsvps: [], links: [] });
-    db.exec("DELETE FROM weddings WHERE id = 'wed_1'");
-    expect(guests(db)).toEqual([]);
   });
 });

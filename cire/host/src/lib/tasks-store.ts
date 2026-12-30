@@ -43,8 +43,8 @@ export interface TaskRow {
 /** `GET …/tasks` as the API answers it. */
 export interface TaskList {
   tasks: TaskRow[];
-  /** The caller's own seat on the wedding. Absent from an API older than it. */
-  viewerHostId?: string | null;
+  /** The caller's own seat on the wedding. */
+  viewerHostId: string | null;
 }
 
 const cache = createRereadCache<TaskRow[]>({ writes: taskWrites, staleOnWriteEnd: false });
@@ -77,7 +77,7 @@ export function tasksAccessor(weddingId: string): Accessor<TaskRow[] | null> {
  * known whichever module read the tasks first.
  */
 export function readTaskList(weddingId: string, list: TaskList): TaskRow[] {
-  if (!isWeddingClosed(weddingId)) seatFor(weddingId).setSeat(list.viewerHostId ?? null);
+  if (!isWeddingClosed(weddingId)) seatFor(weddingId).setSeat(list.viewerHostId);
   return list.tasks;
 }
 
