@@ -54,16 +54,16 @@ if (url.pathname.endsWith("/commits/main")) {
   }
   if (fix.refusePatch) { console.error("HTTP 403"); process.exit(1); }
   out({});
+} else if (/\\/commits\\/[0-9a-f]{40}\\/pulls$/.test(url.pathname)) {
+  const sha = url.pathname.split("/").at(-2);
+  if (fix.unknown.includes(sha)) { console.error("gh: No commit found for SHA: " + sha + " (HTTP 422)"); process.exit(1); }
+  out(fix.holding[sha] ?? []);
 } else if (url.pathname.endsWith("/pulls")) {
   const head = url.searchParams.get("head");
   const page = Number(url.searchParams.get("page") ?? 1);
   const branch = head?.split(":")[1];
   const wanted = (p) => url.searchParams.get("state") !== "open" || p.merged_at === null;
   out(page > 1 ? [] : fix.pulls.filter((p) => wanted(p) && (head ? !branch || p.head.ref === branch : !p.unlisted)));
-} else if (/\\/commits\\/[0-9a-f]{40}\\/pulls$/.test(url.pathname)) {
-  const sha = url.pathname.split("/").at(-2);
-  if (fix.unknown.includes(sha)) { console.error("gh: No commit found for SHA: " + sha + " (HTTP 422)"); process.exit(1); }
-  out(fix.holding[sha] ?? []);
 } else if (fix.api[url.pathname.slice(1)]) out(fix.api[url.pathname.slice(1)]);
 else { console.error("HTTP 404 " + path); process.exit(1); }
 `;
@@ -79,10 +79,10 @@ if (args[0] !== "stop" && existsSync(process.env.STUBS + "/refuse-resume")) proc
 if (args[0] !== "stop") console.log("backgrounded · abc");
 `;
 
-const LSOF = `#!/bin/sh
+export const LSOF = `#!/bin/sh
 echo lsof "$@" >> "$STUBS/lsof.log"
 [ -e "$STUBS/lsof-fails" ] && exit 1
-[ -e "$STUBS/lsof-blind" ] || printf 'pPID\\nfcwd\\nn/\\n'
+[ -e "$STUBS/lsof-blind" ] || printf 'p${process.pid}\\nfcwd\\nn/\\n'
 [ -e "$STUBS/lsof.txt" ] && cat "$STUBS/lsof.txt"
 [ -e "$STUBS/on-lsof" ] && sh "$STUBS/on-lsof"
 exit 0
@@ -128,7 +128,7 @@ export function buildTemplate(): void {
       { mode: 0o755 },
     );
   }
-  writeFileSync(join(bin, "lsof"), LSOF.replaceAll("PID", String(process.pid)), { mode: 0o755 });
+  writeFileSync(join(bin, "lsof"), LSOF, { mode: 0o755 });
   writeFileSync(join(bin, "ps"), PS, { mode: 0o755 });
   for (const name of ["osascript", "launchctl"])
     writeFileSync(join(bin, name), `#!/bin/sh\nprintf '%s\\n' "$*" >> "$STUBS/${name}.log"\n`, {

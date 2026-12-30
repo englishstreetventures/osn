@@ -12,7 +12,6 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 
 import {
@@ -437,6 +436,7 @@ describe.concurrent("review files in a merged worktree", () => {
     ["one in a folder", (d) => write(join(d.dir("one"), "docs/A-REVIEW.md"))],
     ["another file beside one", (d) => write(join(d.dir("one"), "plan.txt"))],
     ["a tracked change beside one", (d) => write(join(d.dir("one"), "one.txt"), "changed\n")],
+    ["a change to a tracked one", (d) => write(join(d.dir("one"), "KEPT-REVIEW.md"), "new\n")],
     ["a link", (d) => symlinkSync("/etc/hosts", join(d.dir("one"), "B-REVIEW.md"))],
   ];
   for (const [name, change] of kept)
@@ -470,7 +470,10 @@ describe.concurrent("review files in a merged worktree", () => {
 
 function unignore(tree: string): string {
   writeFileSync(join(tree, ".gitignore"), "scratch/\nNEW-FEAT.md\n");
-  git(tree, "commit", "-q", "--amend", "--no-edit", ".gitignore");
+  write(join(tree, "docs/page.md"));
+  write(join(tree, "KEPT-REVIEW.md"));
+  git(tree, "add", ".gitignore", "docs", "KEPT-REVIEW.md");
+  git(tree, "commit", "-q", "--amend", "--no-edit");
   return git(tree, "rev-parse", "HEAD");
 }
 
@@ -576,13 +579,9 @@ describe.concurrent("run output", () => {
     for (const name of [...names, "old"]) write(join(d.shared, name, "deep/file"));
     age(join(d.shared, "changed/deep/file"), 5);
     stub(d, "lsof.txt", `p7\nfcwd\nn${d.shared}/inside/deep\nf3\nn${d.shared}/open/deep/file\n`);
-    const socket = join(d.shared, "s");
-    const server = createServer().listen(socket);
-    await new Promise((resolve) => server.once("listening", resolve));
+    Bun.spawnSync(["mkfifo", join(d.shared, "pipe")]);
     await d.tick8();
-    const left = readdirSync(d.shared).toSorted();
-    server.close();
-    expect(left).toEqual([...names, "s"].toSorted());
+    expect(readdirSync(d.shared).toSorted()).toEqual([...names, "pipe"].toSorted());
   });
 
   test("O3 one a waiting question names stays", async () => {
@@ -659,16 +658,16 @@ syncBuiltinESMExports();
 
   test("O9 a sweep that runs out of time goes on where it stopped", async () => {
     const d = sweeping();
-    for (const name of ["a", "b", "c"]) write(join(d.shared, name));
+    for (const name of ["a", "b", "c", "d"]) write(join(d.shared, name));
+    age(join(d.shared, "a"), 5);
     const env = { MERGE_DESK_TMP: d.shared, MERGE_DESK_SLICE: "0.000001" };
-    for (const [n, left] of [["b", "c"], ["c"], []].entries()) {
+    for (const [n, left] of [["a", "b", "c", "d"], ["a", "c", "d"], ["a", "d"], ["a"]].entries()) {
       await d.pass(later(8) + n * 2 * MINUTE, env);
       expect(readdirSync(d.shared).toSorted()).toEqual(left);
     }
-    write(join(d.shared, "d"));
-    age(join(d.shared, "d"), -9);
+    write(join(d.shared, "e"));
     await d.pass(later(8) + HOUR, env);
-    expect(readdirSync(d.shared)).toEqual(["d"]);
+    expect(readdirSync(d.shared).toSorted()).toEqual(["a", "e"]);
   });
 
   test("O10 nothing is swept when the session files cannot be read, or lsof is blind", async () => {
@@ -709,7 +708,7 @@ describe.concurrent("the dry run", () => {
     write(join(shared, "old"));
     const out = await d.pass(0, { MERGE_DESK_TMP: shared }, "--dry-run");
     const line = (name: string) =>
-      out.split("\n").find((one) => one.startsWith("would") && one.includes(`/${name}`)) ?? "";
+      out.split("\n").find((text) => text.startsWith("would") && text.includes(`/${name}`)) ?? "";
     expect(line("one")).toStartWith("would remove");
     expect(line("agent-a1")).toStartWith("would remove");
     for (const [name, why] of [

@@ -16,6 +16,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { LSOF } from "./merge-desk-trees-world";
+
 setDefaultTimeout(120_000);
 
 const SCRIPT = new URL("../index.ts", import.meta.url).pathname;
@@ -187,6 +189,7 @@ beforeAll(() => {
     );
   }
   writeFileSync(join(bin, "osascript"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  writeFileSync(join(bin, "lsof"), LSOF, { mode: 0o755 });
   const seed = join(template, "seed");
   git(template, "init", "-q", "-b", "main", seed);
   git(seed, "commit", "-q", "--allow-empty", "-m", "base");
