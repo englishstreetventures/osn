@@ -1,9 +1,6 @@
 import { families, guests, guestEvents, rsvps, weddings } from "@cire/db";
 import {
   consentCoversAnswers,
-  GUEST_RSVP_CONSENT,
-  PLUS_ONE_DIETARY_ATTESTATION,
-  PLUS_ONE_RSVP_ATTESTATION,
   parsePresets,
   serialisePresets,
   type DietaryPreset,
@@ -35,10 +32,9 @@ import { runCire } from "../observability";
 import { BulkRsvpBody, MAX_RSVP_BYTES } from "../schemas/rsvp";
 import { accountLinkService } from "../services/account-link";
 import { rsvpService, withoutSubmitter } from "../services/rsvp";
-import type { ConsentSource, RsvpInput } from "../services/rsvp";
+import type { RsvpInput } from "../services/rsvp";
 import {
   answerContextColumns,
-  answersOnConsent,
   decodeAnswerContext,
   givesAnswer,
   heldAnswers,
@@ -206,10 +202,6 @@ export const createRsvpRoutes = (
                     priorStatus: rsvps.status,
                     priorDietary: rsvps.dietary,
                     priorDietaryPresets: rsvps.dietaryPresets,
-                    answersConsent:
-                      sql<ConsentSource | null>`CASE WHEN ${guests.plusOneOfGuestId} IS NULL THEN CASE WHEN ${answersOnConsent.guest} THEN ${rsvps.consentSource} END WHEN ${answersOnConsent.plusOne} THEN ${rsvps.consentSource} END`.as(
-                        "answers_consent",
-                      ),
                     plusOneAnswers:
                       sql<number>`(${guests.plusOneOfGuestId} IS NOT NULL AND ${heldAnswers})`
                         .mapWith(Number)
@@ -404,16 +396,21 @@ export const createRsvpRoutes = (
 
           for (const rsvp of lastByPair.values()) {
             const plusOneName = plusOneNames.get(rsvp.guestId);
-            if (plusOneName === undefined) continue;
-            if (
-              hasDietaryData(rsvp) &&
-              rsvp.dietaryAttestation !== PLUS_ONE_DIETARY_ATTESTATION.version &&
-              rsvp.dietaryAttestation !== PLUS_ONE_RSVP_ATTESTATION.version
-            ) {
+            if (hasDietaryData(rsvp) && !covers(rsvp)) {
+              const plusOne = plusOneName !== undefined;
               set.status = 422;
-              yield* Effect.sync(() => metricRsvpBlocked("plus_one_dietary"));
-              return { error: "plus_one_dietary_unavailable" };
+              yield* Effect.sync(() =>
+                metricRsvpBlocked(plusOne ? "plus_one_dietary" : "consent_required"),
+              );
+              // WARNING: a page that sends no consentVersion words only plus_one_dietary_unavailable as "reload the page".
+              return {
+                error:
+                  plusOne || body.consentVersion === undefined
+                    ? "plus_one_dietary_unavailable"
+                    : "consent_required",
+              };
             }
+            if (plusOneName === undefined) continue;
             if (rsvp.dietaryAttestedName === "" && !needsName(rsvp)) continue;
             if (rsvp.dietaryAttestedName.trim() !== plusOneName) {
               set.status = 409;
@@ -439,27 +436,6 @@ export const createRsvpRoutes = (
             return { error: "reply_changed" };
           }
 
-          const answersConsent = new Map(
-            familyGuestEvents.flatMap((row) =>
-              row.eventId === null || row.answersConsent === null
-                ? []
-                : [[pairKey(row.guestId, row.eventId), row.answersConsent] as const],
-            ),
-          );
-          for (const rsvp of body.rsvps) {
-            if (!hasDietaryData(rsvp) || covers(rsvp)) continue;
-            const plusOne = plusOneNames.has(rsvp.guestId);
-            const standsOn = answersConsent.get(pairKey(rsvp.guestId, rsvp.eventId));
-            if (standsOn === undefined || standsOn === (plusOne ? "inviter_attested" : "guest")) {
-              continue;
-            }
-            set.status = 422;
-            yield* Effect.sync(() => metricRsvpBlocked("consent_outdated"));
-            return {
-              error: plusOne ? "plus_one_dietary_unavailable" : "dietary_consent_outdated",
-            };
-          }
-
           const replies = body.rsvps.map((rsvp): RsvpInput => {
             const plusOne = plusOneNames.has(rsvp.guestId);
             const covered = covers(rsvp);
@@ -469,14 +445,9 @@ export const createRsvpRoutes = (
               status: rsvp.status,
               dietary: rsvp.dietary,
               dietaryPresets: withOtherForFreeText(rsvp),
-              dietaryConsent: rsvp.dietaryConsent && (hasDietaryData(rsvp) || carries(rsvp)),
+              dietaryConsent: covered && (hasDietaryData(rsvp) || carries(rsvp)),
               consentSource: plusOne ? "inviter_attested" : "guest",
               plusOne,
-              consentVersion: covered
-                ? plusOne
-                  ? PLUS_ONE_RSVP_ATTESTATION.version
-                  : GUEST_RSVP_CONSENT.version
-                : undefined,
               answersConsent: covered ? "stamp" : "keep",
               submittedByGuestId,
               submittedViaAccountId,
@@ -526,16 +497,6 @@ export const createRsvpRoutes = (
               yield* Effect.sync(() => metricRsvpBlocked("plus_one_dietary"));
               set.status = 409;
               return { error: "plus_one_changed" };
-            }),
-          ),
-          Effect.catchTag("ConsentOutdated", () =>
-            Effect.gen(function* () {
-              yield* Effect.logWarning(
-                "rsvp refused: another writer recorded the answers' consent during the write",
-              );
-              yield* Effect.sync(() => metricRsvpBlocked("consent_outdated"));
-              set.status = 422;
-              return { error: "dietary_consent_outdated" };
             }),
           ),
           Effect.catchTag("ReplyChanged", () =>

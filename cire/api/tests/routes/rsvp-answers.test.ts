@@ -17,7 +17,6 @@ import {
   weddingHosts,
 } from "@cire/db";
 import {
-  GUEST_DIETARY_CONSENT,
   GUEST_RSVP_CONSENT,
   ORGANISER_PLUS_ONE_RSVP_ATTESTATION,
   ORGANISER_RSVP_ATTESTATION,
@@ -801,7 +800,7 @@ describe("what the readers show", () => {
     const pat = and(eq(rsvps.guestId, "g_pat"), eq(rsvps.eventId, REC));
     expect(await busFamilies()).toEqual(["fam_a", "fam_p"]);
 
-    for (const dietaryConsentVersion of [null, GUEST_DIETARY_CONSENT.version]) {
+    for (const dietaryConsentVersion of [null, OLD_CONSENT.guest]) {
       db.update(rsvps).set({ dietaryConsentVersion }).where(pat).run();
       expect(await busFamilies()).toEqual(["fam_a"]);
     }
@@ -851,10 +850,7 @@ describe("what the readers show", () => {
     const shownOf = async (guestId: string) =>
       (await view(app)).answers.filter((a) => a.guestId === guestId).length;
     expect(await shownOf("g_ada")).toBe(3);
-    for (const dietaryConsentVersion of [
-      GUEST_DIETARY_CONSENT.version,
-      ORGANISER_RSVP_ATTESTATION.version,
-    ]) {
+    for (const dietaryConsentVersion of [OLD_CONSENT.guest, ORGANISER_RSVP_ATTESTATION.version]) {
       db.update(rsvps).set({ dietaryConsentVersion }).where(of("g_ada")).run();
       expect(await shownOf("g_ada")).toBe(0);
       expect((await view(app)).meal?.noChoice.map((g) => g.guestId)).toContain("g_ada");

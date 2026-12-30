@@ -1,10 +1,6 @@
 import { events, families, guestEvents, guests, rsvps, weddings } from "@cire/db";
 import {
   consentCoversAnswers,
-  ORGANISER_DIETARY_ATTESTATION,
-  ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
-  ORGANISER_PLUS_ONE_RSVP_ATTESTATION,
-  ORGANISER_RSVP_ATTESTATION,
   rsvpConsentVersionFor,
   parsePresets,
   type DietaryPreset,
@@ -18,7 +14,6 @@ import { rsvpBasis, type RsvpBasisKey } from "../lib/rsvp-basis";
 import type { GuestAnswer, RemovalKind } from "../schemas/rsvp";
 import { decodeReplyFacts, kindsOf, removedBy, replyAsRead, replyFactColumns } from "./reply-basis";
 import {
-  type ConsentOutdated,
   type ConsentSource,
   PlusOneChanged,
   QuestionChanged,
@@ -66,16 +61,6 @@ class AnswerConsentRequired extends Data.TaggedError("AnswerConsentRequired") {}
 class RemovalUnconfirmed extends Data.TaggedError("RemovalUnconfirmed")<{
   readonly removes: readonly RemovalKind[];
 }> {}
-
-const GUEST_ATTESTATIONS: ReadonlySet<string> = new Set([
-  ORGANISER_DIETARY_ATTESTATION.version,
-  ORGANISER_RSVP_ATTESTATION.version,
-]);
-
-const PLUS_ONE_ATTESTATIONS: ReadonlySet<string> = new Set([
-  ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version,
-  ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version,
-]);
 
 interface OrganiserRsvpInput {
   weddingId: string;
@@ -342,8 +327,7 @@ export const organiserRsvpService = {
     | AnswersNeedGold
     | AnswerInvalid
     | QuestionChanged
-    | AnswerConsentRequired
-    | ConsentOutdated,
+    | AnswerConsentRequired,
     DbService
   > {
     const { weddingId, guestId, eventId, status, actorOsnProfileId } = input;
@@ -397,16 +381,14 @@ export const organiserRsvpService = {
       const asRead = replyAsRead(facts, saved, input.basis !== undefined);
 
       if (hasDietaryData && status === "declined") return yield* Effect.fail(new AnswerInvalid());
-      if (hasDietaryData && isPlusOne && !PLUS_ONE_ATTESTATIONS.has(input.dietaryAttestation)) {
-        return yield* Effect.fail(new PlusOneDietaryUnavailable());
-      }
-      if (hasDietaryData && !isPlusOne && !GUEST_ATTESTATIONS.has(input.dietaryAttestation)) {
-        return yield* Effect.fail(new DietaryAttestationMismatch());
+      const namesPerson = consentCoversAnswers(input.dietaryAttestation, consentSource, isPlusOne);
+      if (hasDietaryData && !namesPerson) {
+        return yield* Effect.fail(
+          isPlusOne ? new PlusOneDietaryUnavailable() : new DietaryAttestationMismatch(),
+        );
       }
 
-      const covered =
-        input.dietaryConsent &&
-        consentCoversAnswers(input.dietaryAttestation, consentSource, isPlusOne);
+      const covered = input.dietaryConsent && namesPerson;
       let plan: AnswerPlan | null = null;
       if (requests.length > 0) {
         if (givesAnswer(requests) && !tierAtLeast(guestRow.tier, "gold")) {
@@ -474,9 +456,8 @@ export const organiserRsvpService = {
         status,
         dietary,
         dietaryPresets,
-        dietaryConsent: input.dietaryConsent && (hasDietaryData || carries),
+        dietaryConsent: covered && (hasDietaryData || carries),
         consentSource,
-        consentVersion: covered ? rsvpConsentVersionFor(consentSource, isPlusOne) : undefined,
         answersConsent: covered && (speaksFor || !isPlusOne) ? "stamp" : "keep",
         plusOne: isPlusOne,
         recordedByOsnProfileId: actorOsnProfileId,

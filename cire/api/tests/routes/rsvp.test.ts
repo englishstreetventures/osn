@@ -15,14 +15,11 @@ import {
 } from "@cire/db";
 import { events as eventsData } from "@cire/db/seed";
 import {
-  GUEST_DIETARY_CONSENT,
   GUEST_RSVP_CONSENT,
   MAX_ANSWERS_PER_SUBMIT,
   MAX_TEXT_ANSWER_CHARS,
   ORGANISER_PLUS_ONE_RSVP_ATTESTATION,
-  ORGANISER_DIETARY_ATTESTATION,
   ORGANISER_RSVP_ATTESTATION,
-  PLUS_ONE_DIETARY_ATTESTATION,
   PLUS_ONE_RSVP_ATTESTATION,
 } from "@cire/dietary";
 import { createRateLimiter } from "@shared/rate-limit";
@@ -173,6 +170,7 @@ describe("POST /api/rsvp", () => {
                 dietaryConsent: true,
               },
             ],
+            consentVersion: GUEST_RSVP_CONSENT.version,
           },
           cookie,
         );
@@ -484,6 +482,7 @@ describe("POST /api/rsvp", () => {
                 dietaryConsent: true,
               },
             ],
+            consentVersion: GUEST_RSVP_CONSENT.version,
           },
           cookie,
         );
@@ -528,6 +527,7 @@ describe("POST /api/rsvp", () => {
                 dietaryConsent: true,
               },
             ],
+            consentVersion: GUEST_RSVP_CONSENT.version,
           },
           cookie,
         );
@@ -569,6 +569,7 @@ describe("POST /api/rsvp", () => {
                 dietaryConsent: true,
               },
             ],
+            consentVersion: GUEST_RSVP_CONSENT.version,
           },
           cookie,
         );
@@ -599,6 +600,7 @@ describe("POST /api/rsvp", () => {
                 dietaryConsent: true,
               },
             ],
+            consentVersion: GUEST_RSVP_CONSENT.version,
           },
           cookie,
         );
@@ -631,6 +633,7 @@ describe("POST /api/rsvp", () => {
                 dietaryConsent: true,
               },
             ],
+            consentVersion: GUEST_RSVP_CONSENT.version,
           },
           cookie,
         );
@@ -664,6 +667,7 @@ describe("POST /api/rsvp", () => {
                 dietaryConsent: true,
               },
             ],
+            consentVersion: GUEST_RSVP_CONSENT.version,
           },
           cookie,
         );
@@ -680,7 +684,7 @@ describe("POST /api/rsvp", () => {
           .all();
         expect(row?.dietary).toBe("Coeliac");
         expect(row?.at).toBeInstanceOf(Temporal.Instant);
-        expect(row?.version).toBe(GUEST_DIETARY_CONSENT.version);
+        expect(row?.version).toBe(GUEST_RSVP_CONSENT.version);
       }),
     ),
   );
@@ -997,7 +1001,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
       {
         dietaryPresets: ["halal"],
         dietaryConsent: true,
-        dietaryAttestation: GUEST_DIETARY_CONSENT.version,
+        dietaryAttestation: OLD_CONSENT.guest,
       },
     ]) {
       const res = await send({
@@ -1025,13 +1029,13 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
         createdAt: Temporal.Instant.from("2026-10-20T10:00:00Z"),
       })
       .run();
-  const stored = (plusDb: TestDb) => plusDb.select().from(rsvps).orderBy(rsvps.id).all();
+  const repliesIn = (plusDb: TestDb) => plusDb.select().from(rsvps).orderBy(rsvps.id).all();
 
   it("refuses a member's dietary needs under any wording but the current one, and writes nothing", async () => {
     for (const held of [false, true]) {
       const { plusDb, bo, samId, send } = await setUp();
       if (held) seedOldReply(plusDb, bo.id, false);
-      const before = stored(plusDb);
+      const before = repliesIn(plusDb);
       const blocked = await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "consent_required" });
       const versions = [
         undefined,
@@ -1065,7 +1069,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
           },
         ]);
       }
-      expect(stored(plusDb)).toEqual(before);
+      expect(repliesIn(plusDb)).toEqual(before);
       expect(
         (await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "consent_required" })) - blocked,
       ).toBe(versions.length);
@@ -1076,7 +1080,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
     for (const held of [false, true]) {
       const { plusDb, bo, samId, send } = await setUp();
       if (held) seedOldReply(plusDb, samId, true);
-      const before = stored(plusDb);
+      const before = repliesIn(plusDb);
       const blocked = await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "plus_one_dietary" });
       const versions = [
         undefined,
@@ -1107,7 +1111,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
           { error: "plus_one_dietary_unavailable" },
         ]);
       }
-      expect(stored(plusDb)).toEqual(before);
+      expect(repliesIn(plusDb)).toEqual(before);
       expect(
         (await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "plus_one_dietary" })) - blocked,
       ).toBe(versions.length);
@@ -1142,7 +1146,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
           dietaryConsentVersion: null,
           dietaryConsentAt: null,
         };
-        expect(stored(plusDb)).toEqual([
+        expect(repliesIn(plusDb)).toEqual([
           expect.objectContaining(nothing),
           expect.objectContaining(nothing),
         ]);
@@ -1154,7 +1158,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
     const { plusDb, bo, samId, send } = await setUp();
     seedOldReply(plusDb, bo.id, false);
     seedOldReply(plusDb, samId, true);
-    const rowOf = (guestId: string) => stored(plusDb).find((row) => row.guestId === guestId);
+    const rowOf = (guestId: string) => repliesIn(plusDb).find((row) => row.guestId === guestId);
     const sams = rowOf(samId);
     const bos = await send({
       rsvps: [
@@ -1216,6 +1220,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
           dietaryConsent: true,
         },
       ],
+      consentVersion: GUEST_RSVP_CONSENT.version,
     });
     expect(res.status).toBe(422);
     expect((await res.json()) as unknown).toEqual({ error: "plus_one_dietary_unavailable" });
@@ -1236,7 +1241,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
           dietary: "No sesame",
           dietaryPresets: ["halal"],
           dietaryConsent: true,
-          dietaryAttestation: PLUS_ONE_DIETARY_ATTESTATION.version,
+          dietaryAttestation: PLUS_ONE_RSVP_ATTESTATION.version,
           dietaryAttestedName: "Sam",
         },
         {
@@ -1245,9 +1250,10 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
           status: "attending",
           dietaryPresets: ["vegetarian"],
           dietaryConsent: true,
-          dietaryAttestation: PLUS_ONE_DIETARY_ATTESTATION.version,
+          dietaryAttestation: PLUS_ONE_RSVP_ATTESTATION.version,
         },
       ],
+      consentVersion: GUEST_RSVP_CONSENT.version,
     });
     expect(res.status).toBe(200);
 
@@ -1265,18 +1271,18 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
     const boRow = stored.find((r) => r.guestId === bo.id);
     expect(sam).toMatchObject({
       source: "inviter_attested",
-      version: PLUS_ONE_DIETARY_ATTESTATION.version,
+      version: PLUS_ONE_RSVP_ATTESTATION.version,
       presets: "halal,other",
     });
     expect(sam?.at).toBeInstanceOf(Temporal.Instant);
-    expect(boRow).toMatchObject({ source: "guest", version: GUEST_DIETARY_CONSENT.version });
+    expect(boRow).toMatchObject({ source: "guest", version: GUEST_RSVP_CONSENT.version });
 
     const body = (await res.json()) as {
       rsvps: Array<Record<string, unknown> & { guestId: string }>;
     };
     const samBack = body.rsvps.find((r) => r.guestId === samId);
-    expect(samBack?.consentCurrent).toBe(false);
-    expect(body.rsvps.find((r) => r.guestId === bo.id)?.consentCurrent).toBe(false);
+    expect(samBack?.consentCurrent).toBe(true);
+    expect(body.rsvps.find((r) => r.guestId === bo.id)?.consentCurrent).toBe(true);
     expect(Object.keys(samBack ?? {}).toSorted()).toEqual(
       [
         "consentCurrent",
@@ -1302,7 +1308,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
             status: "attending",
             dietaryPresets: ["halal"],
             dietaryConsent: true,
-            dietaryAttestation: PLUS_ONE_DIETARY_ATTESTATION.version,
+            dietaryAttestation: PLUS_ONE_RSVP_ATTESTATION.version,
             dietaryAttestedName,
           },
         ],
@@ -1350,7 +1356,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
           status: "attending",
           dietaryPresets: ["halal"],
           dietaryConsent: true,
-          dietaryAttestation: PLUS_ONE_DIETARY_ATTESTATION.version,
+          dietaryAttestation: PLUS_ONE_RSVP_ATTESTATION.version,
           dietaryAttestedName: "Sam",
         },
       ],
@@ -1395,7 +1401,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
             status: "attending",
             dietaryPresets: ["halal"],
             dietaryConsent: true,
-            dietaryAttestation: PLUS_ONE_DIETARY_ATTESTATION.version,
+            dietaryAttestation: PLUS_ONE_RSVP_ATTESTATION.version,
             dietaryAttestedName,
           },
         ],
@@ -1915,7 +1921,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
           reply(bo.id),
           reply(samId, "attending", {
             ...attestedAs("Sam"),
-            dietaryAttestation: PLUS_ONE_DIETARY_ATTESTATION.version,
+            dietaryAttestation: OLD_CONSENT.plusOne,
           }),
         ],
       },
@@ -2159,7 +2165,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
       { rsvps: [reply(bo.id)], answers: [meal(bo.id)] },
       {
         rsvps: [reply(bo.id)],
-        consentVersion: GUEST_DIETARY_CONSENT.version,
+        consentVersion: OLD_CONSENT.guest,
         answers: [meal(bo.id)],
       },
       {
@@ -2171,7 +2177,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
         rsvps: [
           reply(samId, "attending", {
             ...attested,
-            dietaryAttestation: PLUS_ONE_DIETARY_ATTESTATION.version,
+            dietaryAttestation: OLD_CONSENT.plusOne,
           }),
         ],
         consentVersion: GUEST_RSVP_CONSENT.version,
@@ -2195,106 +2201,6 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     expect(
       (await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "consent_required" })) - blocked,
     ).toBe(cases.length);
-  });
-
-  const organisersRecord = (plusOne: boolean) => ({
-    consentSource: "organiser_attested" as const,
-    dietaryConsentVersion: plusOne
-      ? ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version
-      : ORGANISER_RSVP_ATTESTATION.version,
-    dietaryConsentAt: Temporal.Instant.from("2026-12-01T10:00:00Z"),
-  });
-  const ticks = { dietary: "Halal", dietaryConsent: true };
-  const samTicks = {
-    ...ticks,
-    dietaryAttestation: PLUS_ONE_DIETARY_ATTESTATION.version,
-    dietaryAttestedName: "Sam",
-  };
-
-  it("takes dietary needs ticked under the dietary-only copy over an answer on the household's own record, and refuses them over the organiser's, writing nothing", async () => {
-    const { qDb, bo, cleo, send, stored, recordOf } = await setUp();
-    const samId = seedPlusOne(qDb, bo.id, { firstName: "Sam" });
-    const saved = await send({
-      rsvps: [
-        reply(bo.id),
-        reply(samId, "attending", {
-          dietaryConsent: true,
-          dietaryAttestation: PLUS_ONE_RSVP_ATTESTATION.version,
-          dietaryAttestedName: "Sam",
-        }),
-      ],
-      consentVersion: GUEST_RSVP_CONSENT.version,
-      answers: [meal(bo.id), meal(samId)],
-    });
-    expect(saved.status).toBe(200);
-    const own = await send({
-      rsvps: [reply(bo.id, "attending", ticks), reply(samId, "attending", samTicks)],
-    });
-    expect(own.status).toBe(200);
-    expect([recordOf(bo.id), recordOf(samId)]).toEqual([
-      { version: GUEST_RSVP_CONSENT.version, source: "guest", at: true },
-      { version: PLUS_ONE_RSVP_ATTESTATION.version, source: "inviter_attested", at: true },
-    ]);
-    for (const id of [bo.id, samId]) {
-      qDb
-        .update(rsvps)
-        .set(organisersRecord(id === samId))
-        .where(eq(rsvps.guestId, id))
-        .run();
-    }
-    const before = stored();
-    const blocked = await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "consent_outdated" });
-    const beside = reply(cleo.id, "attending", {});
-    await expectRefused(
-      await send({ rsvps: [beside, reply(bo.id, "attending", ticks)] }),
-      422,
-      "dietary_consent_outdated",
-    );
-    await expectRefused(
-      await send({ rsvps: [beside, reply(samId, "attending", samTicks)] }),
-      422,
-      "plus_one_dietary_unavailable",
-    );
-    expect(stored()).toEqual(before);
-    expect(
-      (await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "consent_outdated" })) - blocked,
-    ).toBe(2);
-
-    const reloaded = await send({
-      rsvps: [reply(bo.id, "attending", ticks)],
-      consentVersion: GUEST_RSVP_CONSENT.version,
-    });
-    expect(reloaded.status).toBe(200);
-    expect(recordOf(bo.id)).toMatchObject({ version: GUEST_RSVP_CONSENT.version, source: "guest" });
-  });
-
-  it("refuses those dietary needs inside the write when the organiser's record lands after the read", async () => {
-    const { qDb, bo, send, stored } = await setUp();
-    const body = { rsvps: [reply(bo.id)], consentVersion: GUEST_RSVP_CONSENT.version };
-    expect((await send({ ...body, answers: [meal(bo.id)] })).status).toBe(200);
-    beforeStatement(qDb, /^insert into "rsvps"/, () => {
-      qDb.update(rsvps).set(organisersRecord(false)).run();
-    });
-    await expectRefused(
-      await send({ rsvps: [reply(bo.id, "attending", ticks)] }),
-      422,
-      "dietary_consent_outdated",
-    );
-    expect(stored().replies).toEqual([
-      expect.objectContaining({ dietary: "", ...organisersRecord(false) }),
-    ]);
-  });
-
-  it("takes dietary needs under the dietary-only copy over the organiser's record while the reply holds no answer", async () => {
-    const { qDb, bo, send, recordOf } = await setUp();
-    expect((await send({ rsvps: [reply(bo.id)] })).status).toBe(200);
-    qDb.update(rsvps).set(organisersRecord(false)).run();
-    expect((await send({ rsvps: [reply(bo.id, "attending", ticks)] })).status).toBe(200);
-    expect(recordOf(bo.id)).toEqual({
-      version: GUEST_DIETARY_CONSENT.version,
-      source: "guest",
-      at: true,
-    });
   });
 
   it("drops the record behind a cleared household answer from every member's reply, and keeps one that stands for a dietary need", async () => {
@@ -2691,10 +2597,10 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
   });
 
   it("a no leaves a record only where it covers an answer still held, on the reply sent and on any no of the household", async () => {
-    const dietaryOnly = { ...covering, dietaryConsentVersion: GUEST_DIETARY_CONSENT.version };
+    const dietaryOnly = { ...covering, dietaryConsentVersion: OLD_CONSENT.guest };
     const hosts = {
       ...covering,
-      dietaryConsentVersion: ORGANISER_DIETARY_ATTESTATION.version,
+      dietaryConsentVersion: OLD_CONSENT.organiser,
       consentSource: "organiser_attested",
     } as const;
     for (const [record, kept] of [

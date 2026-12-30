@@ -115,8 +115,8 @@ final sign-off now turns only on the residual retention gaps below.
   a choice question, how many are hidden; where few are, they can work out
   whose, with the kinds the read of one reply names. The mark is there because
   the words of a choice somebody chose are locked, and the lock shows as much.
-  A dietary-only tick by another kind of writer is refused over it (422), so
-  the record always names what its own writer agreed to. **Withdrawing is as
+  A tick on any other wording is refused (422), so the record always names
+  what its own writer agreed to. **Withdrawing is as
   easy as giving** (Art. 7(3)): the household gets its own answers whatever
   the reply's status and whether or not the question is still asked, and clears
   them at any plan tier until the RSVP deadline. **A no withdraws them too**:
@@ -560,12 +560,10 @@ final sign-off now turns only on the residual retention gaps below.
     guest consented to any dietary requirements, meal choices and answers to
     the couple's questions being stored for this wedding and shared with the
     couple, their caterers and the venue." The portal renders
-    that sentence and sends that version. The API also takes the older
-    `ORGANISER_DIETARY_ATTESTATION` (`"organiser-2026-10-01"`), from a page
-    loaded before the newer words, for dietary requirements and for no answer,
-    and refuses (422 `dietary_attestation_outdated`) dietary data sent with any
-    other. Organiser
-    rows stored before that version carry the guest's `"2026-09-17"`.
+    that sentence and sends that version, and the API refuses (422
+    `dietary_attestation_outdated`) dietary data sent with any but the
+    organiser's two current ones. A row stored under an older version keeps it;
+    [[data-map#The older RSVP consent wordings]] says what each one said.
     The box opens unticked every time, and appears only once the organiser
     gives something to store: an edited dietary answer, or a meal or answer
     given or changed. **A yes or a maybe that leaves the dietary answer as it
@@ -624,10 +622,8 @@ final sign-off now turns only on the residual retention gaps below.
     `"organiser-plus-one-2026-12-15"`, worded as the guest's but for "I confirm
     the plus-one consented". The portal shows it in place of the guest wording on a
     plus-one's reply and sends its version and the plus-one's full name; the
-    API stores a plus-one's dietary data from the organiser only under that
-    version or the older dietary-only one
-    (`ORGANISER_PLUS_ONE_DIETARY_ATTESTATION`, `"organiser-plus-one-2026-10-01"`),
-    and their answers only under the first (422 `plus_one_dietary_unavailable` for the guest wording, 422
+    API stores a plus-one's dietary data and answers from the organiser only
+    under that version (422 `plus_one_dietary_unavailable` for the guest wording, 422
     `dietary_attestation_mismatch` for the plus-one wording on anyone else's
     reply) and for the name the row carries now (409 `plus_one_changed`, as on
     the invite). The attestation is stored with the version sent, as the row's own record or
@@ -656,10 +652,8 @@ final sign-off now turns only on the residual retention gaps below.
     version and the source of its own sentence. The plus-one's wording and its
     version are one constant (`PLUS_ONE_RSVP_ATTESTATION` in `@cire/dietary`);
     the reply names the version it showed, the API stores a plus-one's dietary
-    data only under that version or the older dietary-only one
-    (`PLUS_ONE_DIETARY_ATTESTATION`), which a page loaded before it still sends
-    (422 `plus_one_dietary_unavailable` otherwise), stores their answers only
-    under the first, and stamps the one it was sent on the row. So the stored record pins the attestation copy, never
+    data and answers only under that version (422 `plus_one_dietary_unavailable`
+    for dietary data under any other), and stamps it on the row. So the stored record pins the attestation copy, never
     the guest's own-consent copy, and a guest site and API from different
     builds cannot store evidence for words that were not on screen. The reply
     also names the person the sheet showed the attestation for, and the API
@@ -787,8 +781,7 @@ final sign-off now turns only on the residual retention gaps below.
   **persisted and server-stamped** — `rsvps.dietary_consent_at` +
   `rsvps.dietary_consent_version` (server-set to the version of the wording
   ticked: `GUEST_RSVP_CONSENT`, currently `"2026-12-15"`, for a save that says it
-  showed that wording, and otherwise `GUEST_DIETARY_CONSENT`, `"2026-09-17"`, the
-  older one a page loaded before it still shows; migration `0012_dietary_consent.sql`) — so the
+  showed that wording; dietary data under any other is refused with 422; migration `0012_dietary_consent.sql`) — so the
   Art. 9(2)(a) condition is evidenced (who/when/which copy version). This was
   the gating mitigation for sign-off and is now in place. **PR 5b extends the
   same gate to organiser-recorded RSVPs**: the record UI shows an "I confirm the

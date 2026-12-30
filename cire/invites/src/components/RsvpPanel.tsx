@@ -236,10 +236,6 @@ const UNPROCESSABLE = new Map([
     "plus_one_dietary_unavailable",
     "Your guest's dietary requirements couldn't be saved. Please reload the page and try again.",
   ],
-  [
-    "dietary_consent_outdated",
-    "Your dietary requirements couldn't be saved. Please reload the page and try again.",
-  ],
   ["answer_invalid", NOT_SAVED_ANSWERS],
   ["consent_required", NOT_SAVED_ANSWERS],
 ]);

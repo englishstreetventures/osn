@@ -220,13 +220,9 @@ export function formatDietaryCell(keys: readonly string[], freeText: string): st
 export {
   consentCoversAnswers,
   type ConsentSource,
-  GUEST_DIETARY_CONSENT,
   GUEST_RSVP_CONSENT,
-  ORGANISER_DIETARY_ATTESTATION,
-  ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
   ORGANISER_PLUS_ONE_RSVP_ATTESTATION,
   ORGANISER_RSVP_ATTESTATION,
-  PLUS_ONE_DIETARY_ATTESTATION,
   PLUS_ONE_RSVP_ATTESTATION,
   rsvpConsentVersionFor,
 } from "./attestation";

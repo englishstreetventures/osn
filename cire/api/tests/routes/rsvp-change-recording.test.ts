@@ -2,6 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, families, guests, rsvpChanges, rsvps, weddings } from "@cire/db";
 import { events as eventsData } from "@cire/db/seed";
+import { GUEST_RSVP_CONSENT } from "@cire/dietary";
 import { createRateLimiter } from "@shared/rate-limit";
 import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -240,6 +241,7 @@ describe("POST /api/rsvp → change log", () => {
           dietaryConsent: true,
         },
       ],
+      consentVersion: GUEST_RSVP_CONSENT.version,
     };
     const send = () =>
       appRequest(app, "/api/rsvp", {

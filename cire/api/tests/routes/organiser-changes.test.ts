@@ -20,11 +20,7 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
-import {
-  GUEST_DIETARY_CONSENT,
-  GUEST_RSVP_CONSENT,
-  ORGANISER_RSVP_ATTESTATION,
-} from "@cire/dietary";
+import { GUEST_RSVP_CONSENT, ORGANISER_RSVP_ATTESTATION } from "@cire/dietary";
 import type { HubNamespace } from "@shared/realtime/server";
 import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
@@ -47,6 +43,7 @@ import {
   setTier,
 } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { OLD_CONSENT } from "../test-helpers/old-consent";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -2513,7 +2510,7 @@ describe("a change's warnings are read for its preview only", () => {
       {
         bo: consent,
         cy: {
-          dietaryConsentVersion: GUEST_DIETARY_CONSENT.version,
+          dietaryConsentVersion: OLD_CONSENT.guest,
           hostAttestedVersion: ORGANISER_RSVP_ATTESTATION.version,
           status: "attending" as const,
         },

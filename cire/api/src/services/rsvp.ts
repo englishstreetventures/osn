@@ -1,11 +1,8 @@
 import { families, guestAccountLinks, guests, rsvps, weddings } from "@cire/db";
 import {
   consentCoversAnswers,
-  GUEST_DIETARY_CONSENT,
-  ORGANISER_DIETARY_ATTESTATION,
-  ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
   parsePresets,
-  PLUS_ONE_DIETARY_ATTESTATION,
+  rsvpConsentVersionFor,
   serialisePresets,
   type DietaryPreset,
 } from "@cire/dietary";
@@ -34,8 +31,6 @@ import {
   type AnswerStatements,
   type AnswerWrites,
   answersOnConsent,
-  answersOnFirstRecord,
-  answersOnHostRecord,
   answerStatements,
   DECLINE_STATEMENTS,
   declineStatements,
@@ -80,12 +75,6 @@ export class PlusOneChanged extends Data.TaggedError("PlusOneChanged") {}
  *  reloads and answers what the couple asks now. */
 export class QuestionChanged extends Data.TaggedError("QuestionChanged") {}
 
-/** Dietary data ticked under a copy that names no answers, over a reply whose
- *  answers stand on a record another kind of writer made. Taking the tick would
- *  put that record aside and leave the answers with none. 422-class, so the
- *  writer reloads and ticks the copy that names both. */
-export class ConsentOutdated extends Data.TaggedError("ConsentOutdated") {}
-
 /** A reply written over a stored one that has changed since the writer read it:
  *  a part the invite's page left alone (see `RsvpInput.onFile`), or anything an
  *  organiser's form was opened on (`refuseIfMoved`). 409-class, so the writer
@@ -122,15 +111,6 @@ export function isAnswerGuardRefusal(error: unknown): boolean {
 }
 
 /**
- * Whether a failed write is a dietary-only tick refused over another writer's
- * record (see {@link ConsentOutdated}): the upsert writes NULL into the NOT
- * NULL `rsvps.consent_source`, and nothing else ever does.
- */
-export function isConsentOverwriteRefusal(error: unknown): boolean {
-  return driverErrorText(error).includes("NOT NULL constraint failed: rsvps.consent_source");
-}
-
-/**
  * Whether a failed write is a reply refused because what it replaces is no
  * longer what its writer read (see `RsvpInput.onFile` and `refuseIfMoved`): each
  * guard writes NULL into the NOT NULL `rsvps.dietary`, and nothing else ever
@@ -140,12 +120,11 @@ export function isReplyChangedRefusal(error: unknown): boolean {
   return /NOT NULL constraint failed: rsvps\.dietary(?![\w])/.test(driverErrorText(error));
 }
 
-type RefusedInside = PlusOneChanged | QuestionChanged | ConsentOutdated | ReplyChanged;
+type RefusedInside = PlusOneChanged | QuestionChanged | ReplyChanged;
 
 function refusedInsideTheWrite(error: unknown): Effect.Effect<never, RefusedInside> {
   if (isAttestedNameRefusal(error)) return Effect.fail(new PlusOneChanged());
   if (isAnswerGuardRefusal(error)) return Effect.fail(new QuestionChanged());
-  if (isConsentOverwriteRefusal(error)) return Effect.fail(new ConsentOutdated());
   if (isReplyChangedRefusal(error)) return Effect.fail(new ReplyChanged());
   return Effect.die(error);
 }
@@ -218,34 +197,13 @@ function countAnswers(writes: AnswerWrites | undefined): Effect.Effect<void> {
 }
 
 /**
- * The consent version a reply is stamped with, chosen by who recorded it and,
- * for an organiser, whom it is about: each writer ticks its own words, and the
- * row names the version of those words — the guest's own-consent copy, the
- * household's attestation for its plus-one, or the organiser's attestation for
- * a phone or paper reply, which speaks of the guest or, on a plus-one's reply,
- * of the plus-one. The one place a version is chosen.
- */
-export function dietaryConsentVersionFor(source: ConsentSource, isPlusOne = false): string {
-  switch (source) {
-    case "inviter_attested":
-      return PLUS_ONE_DIETARY_ATTESTATION.version;
-    case "organiser_attested":
-      return isPlusOne
-        ? ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version
-        : ORGANISER_DIETARY_ATTESTATION.version;
-    case "guest":
-      return GUEST_DIETARY_CONSENT.version;
-  }
-}
-
-/**
  * Whether a stored consent record may open the invite's box for this person
  * already ticked: it must have been made by the writer that box speaks for,
  * against the words the box shows now, the RSVP copy that names dietary needs,
  * meals and answers. A member's box is their own consent (`guest`); a
  * plus-one's is the household's attestation (`inviter_attested`). A record of
- * the older dietary-only wording is not current, since it agreed to less than
- * the box now says. A record anyone else made — an organiser's phone reply —
+ * an older wording, dietary needs alone, is not current, since it agreed to less
+ * than the box now says. A record anyone else made — an organiser's phone reply —
  * never pre-ticks either box: a pre-ticked box is not consent (Art. 4(11)), and
  * the person ticking it did not make that record. Nor does their own record
  * while a host's attestation stands beside it (`hostVersion`), since part of
@@ -276,6 +234,9 @@ export interface RsvpInput {
   status: "attending" | "declined" | "maybe";
   dietary: string;
   dietaryPresets: readonly DietaryPreset[];
+  /** Whether the writer ticked the current RSVP copy for this person, over data
+   *  this reply brings. The caller has checked which words were ticked: the
+   *  stamp is that copy's version, by {@link rsvpConsentVersionFor}. */
   dietaryConsent: boolean;
   consentSource?: ConsentSource;
   plusOne?: boolean;
@@ -288,22 +249,15 @@ export interface RsvpInput {
   submittedViaAccountId?: string | null;
   recordedByOsnProfileId?: string | null;
   attestedName?: string;
-  /** The consent version a ticked box stamps, when the writer named the words
-   *  it showed; otherwise the dietary-only copy {@link dietaryConsentVersionFor}
-   *  picks. */
-  consentVersion?: string;
   /**
    * Without `dietaryConsent`: what a reply that holds answers does with its
    * consent record — keep it as stored (the default), or stamp it afresh
    * (`"stamp"`, a box ticked over a reply that brings no new data). A reply
    * holding no answers clears it either way, and a no keeps one only where it
    * covers the answers held. A host's attestation beside the record is kept and
-   * cleared with it. With `dietaryConsent` for the dietary-only copy, such a
-   * reply keeps a record its own writer made for the RSVP copy, which covers the
-   * dietary needs too, and refuses the tick with {@link ConsentOutdated} over a
-   * first record another kind of writer made for it. An organiser's tick follows
-   * {@link hostTickSet}. Decided inside the write, so an answer written by
-   * another save since the caller's read still counts.
+   * cleared with it. An organiser's tick follows {@link hostTickSet}. Decided
+   * inside the write, so an answer written by another save since the caller's
+   * read still counts.
    */
   answersConsent?: "keep" | "stamp";
   /**
@@ -320,10 +274,7 @@ export interface RsvpInput {
 }
 
 function stampedVersion(input: RsvpInput): string {
-  return (
-    input.consentVersion ??
-    dietaryConsentVersionFor(input.consentSource ?? "guest", input.plusOne ?? false)
-  );
+  return rsvpConsentVersionFor(input.consentSource ?? "guest", input.plusOne ?? false);
 }
 
 const stillLinked = (guestId: string | null, osnAccountId: string | null): SQL | false =>
@@ -400,23 +351,7 @@ function consentSet(input: RsvpInput, now: Temporal.Instant): Partial<ConsentSet
   const version = stampedVersion(input);
   const at = consentTime(now);
   const tick = { version, at: now, by: input.recordedByOsnProfileId ?? null };
-  if (input.dietaryConsent && input.consentVersion !== undefined) {
-    return byHost ? hostTickSet(tick) : {};
-  }
-  if (input.dietaryConsent) {
-    if (byHost) return hostTickSet(tick, person);
-    const covered = answersOnFirstRecord[person];
-    const besides = answersOnHostRecord[person];
-    return {
-      consentSource: sql`CASE WHEN ${covered} AND ${rsvps.consentSource} <> ${writer} THEN NULL ELSE ${writer} END`,
-      dietaryConsentAt: sql`CASE WHEN ${covered} THEN ${rsvps.dietaryConsentAt} ELSE ${at} END`,
-      dietaryConsentVersion: sql`CASE WHEN ${covered} THEN ${rsvps.dietaryConsentVersion} ELSE ${version} END`,
-      dietaryAttestedByOsnProfileId: sql`CASE WHEN ${covered} THEN ${rsvps.dietaryAttestedByOsnProfileId} END`,
-      hostAttestedAt: sql`CASE WHEN ${besides} THEN ${rsvps.hostAttestedAt} END`,
-      hostAttestedVersion: sql`CASE WHEN ${besides} THEN ${rsvps.hostAttestedVersion} END`,
-      hostAttestedByOsnProfileId: sql`CASE WHEN ${besides} THEN ${rsvps.hostAttestedByOsnProfileId} END`,
-    };
-  }
+  if (input.dietaryConsent) return byHost ? hostTickSet(tick) : {};
   if (input.answersConsent === "stamp") {
     if (byHost) return whileHeld(heldAnswers, hostTickSet(tick), writer);
     return {
@@ -771,10 +706,8 @@ export const rsvpService = {
    * which logs it and stores no dietary need. A reply carrying
    * an `attestedName` refuses the batch with {@link PlusOneChanged} when the
    * row no longer carries that name; an answer whose own checks fail, with
-   * {@link QuestionChanged}; dietary data ticked under a copy that names no
-   * answers, over another writer's record, with {@link ConsentOutdated}; a part
-   * of `asRead` that has changed since the caller read it, with
-   * {@link ReplyChanged}.
+   * {@link QuestionChanged}; a part of `asRead` that has changed since the
+   * caller read it, with {@link ReplyChanged}.
    *
    * A plus-one's maybe takes the household's answers there with it once nobody
    * of it may come ({@link declineStatements}), in that batch too.
@@ -872,8 +805,8 @@ export const rsvpService = {
    * save, one of more than 49 statements, can still refuse a later batch after
    * earlier ones committed, leaving the change row unwritten, the ceiling's
    * trade above. A refused batch leaves nothing of itself written. The same
-   * holds for a tick refused with {@link ConsentOutdated} and a reply refused
-   * with {@link ReplyChanged}, which the caller checks on its own read first.
+   * holds for a reply refused with {@link ReplyChanged}, which the caller checks
+   * on its own read first.
    *
    * `answers`, when given, also commit in that first batch, as one group: their
    * clears, the attested-name leads, the replies of `answers.pairs` that the
@@ -895,11 +828,7 @@ export const rsvpService = {
       actorGuestId?: string | null;
     },
     answers?: AnswerWrites,
-  ): Effect.Effect<
-    RsvpList,
-    PlusOneChanged | QuestionChanged | ConsentOutdated | ReplyChanged | TooManyAnswers,
-    DbService
-  > {
+  ): Effect.Effect<RsvpList, RefusedInside | TooManyAnswers, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
 

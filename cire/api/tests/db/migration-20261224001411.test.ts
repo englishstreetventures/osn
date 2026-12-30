@@ -4,13 +4,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import {
-  GUEST_DIETARY_CONSENT,
   GUEST_RSVP_CONSENT,
-  ORGANISER_DIETARY_ATTESTATION,
-  ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
   ORGANISER_PLUS_ONE_RSVP_ATTESTATION,
   ORGANISER_RSVP_ATTESTATION,
-  PLUS_ONE_DIETARY_ATTESTATION,
   PLUS_ONE_RSVP_ATTESTATION,
 } from "@cire/dietary";
 
@@ -107,11 +103,11 @@ function seedReply(db: Database, id: string, reply: Reply): void {
 
 const NEEDS = { dietary: "Coeliac", presets: "gluten,other" };
 const DIETARY_ONLY = [
-  GUEST_DIETARY_CONSENT,
-  PLUS_ONE_DIETARY_ATTESTATION,
-  ORGANISER_DIETARY_ATTESTATION,
-  ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
-].map((copy) => copy.version);
+  "2026-09-17",
+  "inviter-2026-09-27",
+  "organiser-2026-10-01",
+  "organiser-plus-one-2026-10-01",
+];
 const MEMBERS_RSVP = [GUEST_RSVP_CONSENT.version, ORGANISER_RSVP_ATTESTATION.version];
 const PLUS_ONES_RSVP = [
   PLUS_ONE_RSVP_ATTESTATION.version,
@@ -201,16 +197,16 @@ describe("migration 20261224001411_clear_declined_dietary", () => {
         { version: ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version, plusOne: true, writer: null },
         "inviter_attested",
       ],
-      [{ version: GUEST_DIETARY_CONSENT.version, source: "guest" }, "guest"],
+      [{ version: "2026-09-17", source: "guest" }, "guest"],
       [
         {
-          version: PLUS_ONE_DIETARY_ATTESTATION.version,
+          version: "inviter-2026-09-27",
           source: "inviter_attested",
           plusOne: true,
         },
         "inviter_attested",
       ],
-      [{ version: ORGANISER_DIETARY_ATTESTATION.version, writer: null }, "organiser_attested"],
+      [{ version: "organiser-2026-10-01", writer: null }, "organiser_attested"],
     ];
     const { before, after } = migrated(cases.map(([reply]) => ({ ...NEEDS, ...reply })));
     expect(after).toEqual(

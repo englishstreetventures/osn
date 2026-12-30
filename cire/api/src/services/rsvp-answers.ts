@@ -584,19 +584,6 @@ export const answersOnConsent = {
   either: fixedText(sql`(${consentCovers(rsvps, ofPlusOne())} AND ${holdsAnswers()})`),
 } as const;
 
-/** {@link answersOnConsent}, by the reply's first record alone. */
-export const answersOnFirstRecord = {
-  guest: fixedText(sql`(${firstRecordCovers(rsvps, false)} AND ${holdsAnswers()})`),
-  plusOne: fixedText(sql`(${firstRecordCovers(rsvps, true)} AND ${holdsAnswers()})`),
-} as const;
-
-/** {@link answersOnConsent}, by the host's attestation beside the first record
- *  alone. */
-export const answersOnHostRecord = {
-  guest: fixedText(sql`(${hostRecordCovers(rsvps, false)} AND ${holdsAnswers()})`),
-  plusOne: fixedText(sql`(${hostRecordCovers(rsvps, true)} AND ${holdsAnswers()})`),
-} as const;
-
 const guestMadeRecord = sql`(${rsvps.dietaryConsentVersion} IS NOT NULL AND ${rsvps.consentSource} <> 'organiser_attested')`;
 
 /** A consent record's time, as the column stores it. */
@@ -619,27 +606,20 @@ export interface ConsentSet {
  * made stays as it is, and the tick goes beside it, over an earlier host's.
  * With no first record, or an organiser's, the tick is the first record and
  * nothing stands beside it.
- *
- * `dietaryOnly` names the person when the tick is of a copy that names no
- * answers: it then takes no record that covers answers from under them. An
- * organiser's own stays, whichever of the two it is, and a guest's or
- * household's that covers them refuses the write, by NULL in the NOT NULL
- * `consent_source` (`isConsentOverwriteRefusal`).
  */
-export function hostTickSet(
-  tick: { version: string; at: Temporal.Instant; by: string | null },
-  dietaryOnly?: "guest" | "plusOne",
-): ConsentSet {
+export function hostTickSet(tick: {
+  version: string;
+  at: Temporal.Instant;
+  by: string | null;
+}): ConsentSet {
   const { version, by } = tick;
   const at = consentTime(tick.at);
-  const firstCovers = dietaryOnly === undefined ? sql`0` : answersOnFirstRecord[dietaryOnly];
-  const hostCovers = dietaryOnly === undefined ? sql`0` : answersOnHostRecord[dietaryOnly];
   const first = (column: AnySQLiteColumn, ticked: string | number | null) =>
-    sql`CASE WHEN ${guestMadeRecord} OR ${firstCovers} THEN ${column} ELSE ${ticked} END`;
+    sql`CASE WHEN ${guestMadeRecord} THEN ${column} ELSE ${ticked} END`;
   const beside = (column: AnySQLiteColumn, ticked: string | number | null) =>
-    sql`CASE WHEN ${hostCovers} THEN ${column} WHEN ${guestMadeRecord} THEN ${ticked} END`;
+    sql`CASE WHEN ${guestMadeRecord} THEN ${ticked} END`;
   return {
-    consentSource: sql`CASE WHEN ${guestMadeRecord} AND ${firstCovers} THEN NULL WHEN ${guestMadeRecord} THEN ${rsvps.consentSource} ELSE 'organiser_attested' END`,
+    consentSource: sql`CASE WHEN ${guestMadeRecord} THEN ${rsvps.consentSource} ELSE 'organiser_attested' END`,
     dietaryConsentAt: first(rsvps.dietaryConsentAt, at),
     dietaryConsentVersion: first(rsvps.dietaryConsentVersion, version),
     dietaryAttestedByOsnProfileId: first(rsvps.dietaryAttestedByOsnProfileId, by),
@@ -692,11 +672,12 @@ const WRITER_OF_REPLY: SQL = fixedText(replyWriter());
  * Null the consent record of every reply in `scope` with nothing left under it,
  * and with it the host's attestation beside it: no dietary need, and no answer
  * that either covers. A record is proof of what someone agreed to have stored,
- * so it goes with the last thing it stood for; a dietary-only record never
- * stood for an answer. `consent_source` then names who wrote the reply: while a
- * record that covers answers stands, it names whoever made the record, and a
- * later reply by somebody else keeps it. A record of a dietary-only copy keeps
- * the source it has, since those go back to before a reply said who recorded it.
+ * so it goes with the last thing it stood for; a record of an older wording,
+ * dietary needs alone, never stood for an answer. `consent_source` then names
+ * who wrote the reply: while a record that covers answers stands, it names
+ * whoever made the record, and a later reply by somebody else keeps it. A record
+ * of an older wording keeps the source it has, since those go back to before a
+ * reply said who recorded it.
  */
 export function dropSpentConsent(db: Db, scope: SQL | undefined): BatchItem<"sqlite"> {
   return db

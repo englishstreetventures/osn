@@ -15,11 +15,7 @@ import {
   vendorInviteCounts,
   BOOTSTRAP_WEDDING_ID,
 } from "@cire/db";
-import {
-  GUEST_DIETARY_CONSENT,
-  GUEST_RSVP_CONSENT,
-  ORGANISER_RSVP_ATTESTATION,
-} from "@cire/dietary";
+import { GUEST_RSVP_CONSENT, ORGANISER_RSVP_ATTESTATION } from "@cire/dietary";
 import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
@@ -35,6 +31,7 @@ import { StripeError } from "../../src/services/stripe";
 import { failStatements, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
+import { OLD_CONSENT } from "../test-helpers/old-consent";
 import { insertWedding } from "../test-helpers/wedding";
 
 const NOW = Temporal.Instant.from("2026-07-30T04:00:00.000Z");
@@ -147,7 +144,7 @@ describe("maintenanceSweeps.sweepDeclinedDietary", () => {
         {
           status: "declined",
           dietaryConsentAt: at,
-          dietaryConsentVersion: GUEST_DIETARY_CONSENT.version,
+          dietaryConsentVersion: OLD_CONSENT.guest,
           ...hosts,
           song: true,
         },
