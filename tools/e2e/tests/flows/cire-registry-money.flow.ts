@@ -5,6 +5,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { CIRE_ORGANISER, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import { SEEDED_CHAT } from "../../src/zap";
+import { budgetExtrasSteps } from "../support/cire-budget-extras";
 import { enquiryDetailsSteps } from "../support/cire-enquiry-details";
 import { giveToANewFund, shoot } from "../support/cire-fund-gift";
 import {
@@ -747,6 +748,7 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
 
   const planning = await flow.newPage(page.context());
   await budgetSteps(flow, planning);
+  await budgetExtrasSteps(flow, planning);
   await enquirySteps(flow, planning);
   await waitingEnquirySteps(flow, planning);
   await vendorBudgetSteps(flow, planning);
