@@ -242,6 +242,16 @@ describe("a listing that changes hands while it is deleted", () => {
 });
 
 describe("what the other listing routes answer", () => {
+  it("tells someone outside the organisation nothing of its listing or its calendar", async () => {
+    const built = setup({ orgMembership: () => Promise.resolve(null) });
+    addListing(built.db, { ownerOrgId: ORG });
+    for (const read of ["listing", "availability"]) {
+      // oxlint-disable-next-line no-await-in-loop
+      const answer = await built.send("GET", `/api/vendor/orgs/${ORG}/${read}`);
+      expect([read, answer]).toEqual([read, { status: 403, body: { error: "not_org_member" } }]);
+    }
+  });
+
   it("refuses a save that does not say, for its claim, when the claim is approved before the answer", async () => {
     const { db, send } = setup();
     addListing(db, { reviewOrgId: ORG });
