@@ -171,7 +171,14 @@ describe("the costs couples often miss", () => {
     await press("Add Corkage to your budget");
     await waitFor(() => expect(items()).toEqual(["Hall hire", "Corkage"]));
     expect(server.writes()).toEqual(["DELETE /budget/items/bit_corkage", "POST /budget/extras"]);
-    expect(server.state.items.map((it) => it.id)).not.toContain("bit_corkage");
+    expect(server.state.items.map((item) => item.id)).not.toContain("bit_corkage");
+  });
+
+  it("sums no service whose costs have no price yet", async () => {
+    server.state.items = [CORKAGE, { ...CORKAGE, id: "bit_overtime", extraKey: "venue-overtime" }];
+    mount();
+    expect(await screen.findAllByText("no price yet")).toHaveLength(2);
+    expect(screen.queryByTestId("budget-sum-venue")).toBeNull();
   });
 
   it("asks an item with a quote about its own service's costs, but not one dismissed", async () => {

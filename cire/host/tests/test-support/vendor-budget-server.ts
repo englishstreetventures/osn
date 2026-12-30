@@ -464,7 +464,7 @@ export function createVendorBudgetServer() {
       return json({ ok: true });
     }
     if (method === "POST" && path === "/budget/extras") return addExtras(patch["keys"] as string[]);
-    if (method === "POST" && last === "dismiss") return dismissExtra(path.split("/")[3]!);
+    if (method === "POST" && path.endsWith("/dismiss")) return dismissExtra(path.split("/")[3]!);
     if (method === "POST" && path === "/budget/items") {
       made += 1;
       const item = lineRow({ quotedMinor: null, ...patch, id: `bit_new${made}` });

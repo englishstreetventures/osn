@@ -1,6 +1,8 @@
 import { apiUrl, type AuthFetch, isAuthExpired, redirectToLogin, weddingPath } from "./api";
 import {
+  type BudgetExtra,
   type BudgetItemRow,
+  type BudgetSnapshot,
   isLineHidden,
   landBudget,
   type PaymentRow,
@@ -318,3 +320,78 @@ export const addVendorLine = (
       jsonInit("POST", name === undefined ? {} : { name }),
     ),
   );
+
+const extrasUrl = (weddingId: string, rest = "") =>
+  apiUrl(weddingPath(weddingId, `/budget/extras${rest}`));
+
+const withExtra = (
+  snapshot: BudgetSnapshot,
+  key: string,
+  state: BudgetExtra["state"],
+): BudgetSnapshot => ({
+  ...snapshot,
+  extras: snapshot.extras?.map((extra) => (extra.key === key ? { ...extra, state } : extra)),
+});
+
+/** What adding a cost answers: its line, whoever added it. */
+interface AddedExtras {
+  added: number;
+  items: BudgetItemRow[];
+}
+
+/**
+ * Add a cost couples often miss as a line, and fold the line into the cached
+ * budget. The server answers the line there is rather than make a second, so
+ * one being deleted here has its delete seen through first. `arriving` is
+ * called with the line before it is on the page.
+ */
+export async function addExtra(
+  writer: BudgetWriter,
+  { key, name }: Pick<BudgetExtra, "key" | "name">,
+  arriving: (item: BudgetItemRow) => void = () => {},
+): Promise<LineResult<AddedExtras>> {
+  const held = peekCachedBudget(writer.weddingId)?.items.filter((it) => it.extraKey === key) ?? [];
+  for (const line of held) if (isLineHidden(line.id)) await settleDelete(budgetKey(line.id));
+  const result = await send<AddedExtras>(
+    writer,
+    () => writer.authFetch(extrasUrl(writer.weddingId), jsonInit("POST", { keys: [key] })),
+    { failed: `Couldn't add “${name}”. Try again in a moment.` },
+  );
+  if (!result.ok) return result;
+  const { items } = result.answer;
+  items.forEach(arriving);
+  const ids = new Set(items.map((it) => it.id));
+  landBudget(
+    writer.weddingId,
+    (s) =>
+      withExtra(
+        { ...s, items: [...s.items.filter((it) => !ids.has(it.id)), ...items] },
+        key,
+        "added",
+      ),
+    writer.reread,
+  );
+  return result;
+}
+
+/** Record that the couple do not need a cost. One with a line is refused. */
+export async function dismissExtra(
+  writer: BudgetWriter,
+  { key, name }: Pick<BudgetExtra, "key" | "name">,
+  keepalive: boolean,
+): Promise<LineResult<{ ok: true }>> {
+  const result = await send<{ ok: true }>(
+    writer,
+    () =>
+      writer.authFetch(extrasUrl(writer.weddingId, `/${encodeURIComponent(key)}/dismiss`), {
+        method: "POST",
+        keepalive,
+      }),
+    {
+      failed: `Couldn't dismiss “${name}”. It is back in the list.`,
+      extra_on_budget: `“${name}” is already in the budget, so it stays here. Delete the item to take it off.`,
+    },
+  );
+  if (result.ok) landBudget(writer.weddingId, (s) => withExtra(s, key, "dismissed"), writer.reread);
+  return result;
+}

@@ -13,19 +13,24 @@ import {
   createSignal,
   flush,
   For,
+  Match,
   onSettled,
   Show,
+  Switch,
   untrack,
 } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { budgetFigures, dueGroups, type LineFigures } from "../lib/budget-figures";
 import {
+  type BudgetExtra,
   type BudgetItemRow,
   type BudgetSnapshot,
   budgetAccessor,
   ensureBudgetLoaded,
+  extraKeyOf,
   fetchBudget,
+  hideExtra,
   hideLine,
   invalidateBudget,
   landBudget,
@@ -34,11 +39,15 @@ import {
   peekCachedBudget,
   revalidateBudget,
   setCachedBudget,
+  showExtra,
   showLine,
+  shownExtras,
 } from "../lib/budget-store";
 import {
+  addExtra,
   budgetKey,
   type BudgetWriter,
+  dismissExtra,
   type LinePatch,
   linkLine,
   markPayment,
@@ -63,8 +72,17 @@ import {
   vendorsAccessor,
 } from "../lib/vendors-store";
 import { needsSignIn } from "../lib/wedding-read";
-import { Bench, createPick, PickedHere, PickRow, ServiceGroup } from "./Bench";
+import {
+  Bench,
+  createPick,
+  PickedHere,
+  PickRow,
+  type PickState,
+  ServiceGroup,
+  SidePanel,
+} from "./Bench";
 import BudgetDue from "./BudgetDue";
+import BudgetExtras, { EXTRAS_SUB, EXTRAS_TITLE } from "./BudgetExtras";
 import BudgetFigures from "./BudgetFigures";
 import BudgetLine, { AddBudgetLine, type NewLine, type NewPayment } from "./BudgetLine";
 import BudgetVendor from "./BudgetVendor";
@@ -83,6 +101,7 @@ interface BudgetViewProps {
 }
 
 const NEW_LINE = "new";
+const EXTRAS = "extras";
 
 interface Service {
   key: string;
@@ -109,9 +128,17 @@ export default function BudgetView(props: BudgetViewProps) {
   const [error, setError] = createSignal<string | null>(null);
   const refuseDelete = createDeleteRefusal(setError);
   const today = createDayClock();
-  const pick = createPick();
+  const bench = createPick();
+  const pick: PickState = {
+    ...bench,
+    close: () => {
+      bench.close();
+      if (document.activeElement === document.body) addButton?.focus({ preventScroll: true });
+    },
+  };
   const splits = createAtLeast(92);
   let listHeading: HTMLHeadingElement | undefined;
+  let addButton: HTMLButtonElement | undefined;
 
   const currency = () => snapshot()?.currency ?? "AUD";
   const rsvpsClosed = () => snapshot()?.rsvpsClosed ?? false;
@@ -400,6 +427,42 @@ export default function BudgetView(props: BudgetViewProps) {
     );
   };
 
+  const extras = createMemo(() => shownExtras(props.weddingId, snapshot()));
+  const offersExtras = createMemo(() => props.canEdit === true && extras().length > 0);
+  const asksOf = (item: BudgetItemRow): string[] =>
+    item.quotedMinor === null || item.extraKey != null
+      ? []
+      : extras()
+          .filter((extra) => extra.category === item.category && extra.state !== "dismissed")
+          .map((extra) => extra.ask);
+  const openExtras = () => (untrack(pick.id) === EXTRAS ? pick.close() : pick.show(EXTRAS));
+
+  const addCost = async (extra: BudgetExtra) => {
+    const result = await addExtra(writer, extra, openAGap);
+    if (result.ok) haptic("commit");
+    else if (result.refused !== null) toast.error(refused(result.refused));
+  };
+
+  const dismissCost = (extra: BudgetExtra, click: MouseEvent) => {
+    const { weddingId } = writer;
+    deleteWithUndo(
+      {
+        key: extraKeyOf(weddingId, extra.key),
+        message: `Dismissed “${extra.name}”`,
+        undoName: `Undo dismissing “${extra.name}”`,
+        restored: `Restored “${extra.name}”`,
+        hide: () => hideExtra(weddingId, extra.key),
+        restore: () => showExtra(weddingId, extra.key),
+        commit: async ({ keepalive }) => {
+          const result = await dismissExtra(writer, extra, keepalive);
+          showExtra(weddingId, extra.key);
+          if (!result.ok && result.refused !== null) toast.error(refused(result.refused));
+        },
+      },
+      click,
+    );
+  };
+
   let lastTotal: ((s: BudgetSnapshot) => BudgetSnapshot) | undefined;
   const saveTotal = async (minor: number | null): Promise<string | null> => {
     const withTotal = (s: BudgetSnapshot) => ({ ...s, budgetTotalMinor: minor });
@@ -428,6 +491,7 @@ export default function BudgetView(props: BudgetViewProps) {
 
   const openGone = createMemo(() => {
     const id = pick.id();
+    if (id === EXTRAS) return !offersExtras();
     return id !== null && id !== NEW_LINE && !itemById().has(id);
   });
   createEffect(openGone, (gone) => {
@@ -438,7 +502,9 @@ export default function BudgetView(props: BudgetViewProps) {
   });
   const openItem = createMemo<BudgetItemRow | undefined>((was) => {
     const id = pick.id();
-    return id === null || id === NEW_LINE ? undefined : (itemById().get(id) ?? was);
+    return id === null || id === NEW_LINE || id === EXTRAS
+      ? undefined
+      : (itemById().get(id) ?? was);
   });
 
   const openNew = (click: MouseEvent & { pointerType?: string }) => {
@@ -466,6 +532,7 @@ export default function BudgetView(props: BudgetViewProps) {
       currency={currency()}
       nowMs={today()}
       canEdit={props.canEdit}
+      asks={asksOf(item())}
       vendor={
         <>
           <Show
@@ -551,6 +618,18 @@ export default function BudgetView(props: BudgetViewProps) {
     );
   };
 
+  const sideTitle = () => {
+    if (pick.id() === NEW_LINE) return "Add an item";
+    return pick.id() === EXTRAS ? EXTRAS_TITLE : openItem()?.name;
+  };
+  const sideSub = () => {
+    if (pick.id() === EXTRAS) return EXTRAS_SUB;
+    const item = openItem();
+    return item && categoryLabel(item.category);
+  };
+
+  const hasPrice = (service: Service) =>
+    service.items.some((it) => figures()?.lines.get(it.id)?.word !== "no price yet");
   const serviceCost = (service: Service) =>
     service.items.reduce((sum, it) => sum + (figures()?.lines.get(it.id)?.cost ?? 0), 0);
 
@@ -591,22 +670,30 @@ export default function BudgetView(props: BudgetViewProps) {
         <Show when={pick.id()} keyed>
           {(id) => (
             <Portal mount={pick.details}>
-              <Show
-                when={id !== NEW_LINE}
-                fallback={<AddBudgetLine currency={currency()} onAdd={addItem} />}
-              >
-                <Show when={openItem()}>{(item) => details(item)}</Show>
-              </Show>
+              <Switch fallback={<Show when={openItem()}>{(item) => details(item)}</Show>}>
+                <Match when={id === NEW_LINE}>
+                  <AddBudgetLine
+                    currency={currency()}
+                    onAdd={addItem}
+                    onExtras={offersExtras() ? openExtras : undefined}
+                  />
+                </Match>
+                <Match when={id === EXTRAS}>
+                  <BudgetExtras
+                    weddingId={props.weddingId}
+                    extras={extras()}
+                    onAdd={addCost}
+                    onDismiss={dismissCost}
+                    onNoneLeft={() => pick.show(EXTRAS)}
+                    onDone={pick.pane() ? undefined : pick.close}
+                  />
+                </Match>
+              </Switch>
             </Portal>
           )}
         </Show>
 
-        <Bench
-          pick={pick}
-          label="Payments and details"
-          title={pick.id() === NEW_LINE ? "Add an item" : openItem()?.name}
-          sub={openItem() ? categoryLabel(openItem()!.category) : undefined}
-        >
+        <Bench pick={pick} label="Payments and details" title={sideTitle()} sub={sideSub()}>
           <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
             <h3
               ref={(el) => (listHeading = el)}
@@ -621,6 +708,7 @@ export default function BudgetView(props: BudgetViewProps) {
                 size="form"
                 type="button"
                 data-pick={NEW_LINE}
+                ref={(el) => (addButton = el)}
                 aria-expanded={pick.id() === NEW_LINE ? "true" : "false"}
                 onClick={openNew}
               >
@@ -629,9 +717,25 @@ export default function BudgetView(props: BudgetViewProps) {
             </Show>
           </div>
           <div class="overflow-x-clip">
-            <Reveal when={!pick.pane() && pick.id() === NEW_LINE}>
-              <div class={`${cardClass({ padding: "md" })} mt-3`}>
-                <PickedHere pick={pick} />
+            <Reveal when={!pick.pane() && (pick.id() === NEW_LINE || pick.id() === EXTRAS)}>
+              <div class="mt-3">
+                <Show
+                  when={pick.id() === EXTRAS}
+                  fallback={
+                    <div class={cardClass({ padding: "md" })}>
+                      <PickedHere pick={pick} />
+                    </div>
+                  }
+                >
+                  <SidePanel
+                    title={EXTRAS_TITLE}
+                    sub={EXTRAS_SUB}
+                    heading={(el) => (el.dataset["pick"] = EXTRAS)}
+                    onClose={pick.close}
+                  >
+                    <PickedHere pick={pick} />
+                  </SidePanel>
+                </Show>
               </div>
             </Reveal>
           </div>
@@ -645,6 +749,20 @@ export default function BudgetView(props: BudgetViewProps) {
                     props.canEdit
                       ? "Add the first: the venue, the caterer, the band. Each takes an estimate now, and quotes and payments as they come."
                       : "The wedding's owners and editors add its costs here."
+                  }
+                  action={
+                    offersExtras() ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        type="button"
+                        data-pick={EXTRAS}
+                        aria-expanded={pick.id() === EXTRAS ? "true" : "false"}
+                        onClick={openExtras}
+                      >
+                        {EXTRAS_TITLE}
+                      </Button>
+                    ) : undefined
                   }
                 />
               </div>
@@ -663,7 +781,7 @@ export default function BudgetView(props: BudgetViewProps) {
                           name={service().label}
                           rowKey={serviceKey(service().key)}
                           note={
-                            <Show when={service().items.length > 1}>
+                            <Show when={service().items.length > 1 && hasPrice(service())}>
                               <span data-testid={`budget-sum-${service().key}`}>
                                 {money(serviceCost(service()))}
                               </span>

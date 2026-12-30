@@ -22,6 +22,7 @@ import { formatMinor, moneyField, readMoney } from "../lib/money";
 import { optionalLabel } from "../lib/optional-label";
 import { createRefusals } from "../lib/refusals";
 import { SERVICE_CATEGORIES } from "../lib/service-categories";
+import { ExtraQuestions, EXTRAS_TITLE } from "./BudgetExtras";
 import { type PerHeadChange, PerHeadPanel, PerHeadSummary } from "./BudgetPerHead";
 import DatePicker from "./DatePicker";
 
@@ -66,6 +67,8 @@ export default function BudgetLine(props: {
   currency: string;
   nowMs: number;
   canEdit?: boolean;
+  /** What to ask about its quote. */
+  asks: readonly string[];
   /** Who the item is with, and the choice of it. */
   vendor: JSX.Element;
   onSave: (patch: LinePatch, failed: string) => Promise<string | null>;
@@ -116,53 +119,56 @@ export default function BudgetLine(props: {
 
   return (
     <div class="flex flex-col gap-5">
-      <div class="auto-grid items-start [--auto-grid-gap:0.75rem] [--auto-grid-min:7rem] *:min-w-0">
-        <For each={AMOUNTS}>
-          {({ key, label }) => (
-            <Show
-              when={!amountFixed(key)}
-              fallback={
-                <div class="flex flex-col gap-1.5">
-                  <span class="text-text-muted text-ui-xs tracking-ui-wider uppercase">
-                    {label}
-                  </span>
-                  <span class="text-text text-ui-base wrap-anywhere">
-                    {amountOf(key) === null ? "None" : money(amountOf(key)!)}
-                  </span>
-                </div>
-              }
-            >
-              <Field label={label} errors={refusals.at(key)}>
-                {(field) => {
-                  let input!: HTMLInputElement;
-                  createEffect(
-                    () => storedText(key),
-                    (text) => {
-                      input.value = text;
-                    },
-                  );
-                  return (
-                    <Input
-                      size="form"
-                      class="w-full"
-                      {...field}
-                      ref={(el) => (input = el)}
-                      data-amount={key}
-                      type="number"
-                      min="0"
-                      step="any"
-                      onChange={(e) => void saveAmount(key, e.currentTarget)}
-                      onBlur={(e) => {
-                        if (e.currentTarget.validity.badInput)
-                          void saveAmount(key, e.currentTarget);
-                      }}
-                    />
-                  );
-                }}
-              </Field>
-            </Show>
-          )}
-        </For>
+      <div>
+        <div class="auto-grid items-start [--auto-grid-gap:0.75rem] [--auto-grid-min:7rem] *:min-w-0">
+          <For each={AMOUNTS}>
+            {({ key, label }) => (
+              <Show
+                when={!amountFixed(key)}
+                fallback={
+                  <div class="flex flex-col gap-1.5">
+                    <span class="text-text-muted text-ui-xs tracking-ui-wider uppercase">
+                      {label}
+                    </span>
+                    <span class="text-text text-ui-base wrap-anywhere">
+                      {amountOf(key) === null ? "None" : money(amountOf(key)!)}
+                    </span>
+                  </div>
+                }
+              >
+                <Field label={label} errors={refusals.at(key)}>
+                  {(field) => {
+                    let input!: HTMLInputElement;
+                    createEffect(
+                      () => storedText(key),
+                      (text) => {
+                        input.value = text;
+                      },
+                    );
+                    return (
+                      <Input
+                        size="form"
+                        class="w-full"
+                        {...field}
+                        ref={(el) => (input = el)}
+                        data-amount={key}
+                        type="number"
+                        min="0"
+                        step="any"
+                        onChange={(e) => void saveAmount(key, e.currentTarget)}
+                        onBlur={(e) => {
+                          if (e.currentTarget.validity.badInput)
+                            void saveAmount(key, e.currentTarget);
+                        }}
+                      />
+                    );
+                  }}
+                </Field>
+              </Show>
+            )}
+          </For>
+        </div>
+        <ExtraQuestions asks={props.asks} />
       </div>
 
       <Show when={perHead() || (props.canEdit && props.events)}>
@@ -449,6 +455,8 @@ export function AddBudgetLine(props: {
   currency: string;
   /** Answers why the item was refused, or `null`. */
   onAdd: (line: NewLine) => Promise<string | null>;
+  /** Open the costs couples often miss. Absent where there are none to offer. */
+  onExtras?: () => void;
 }) {
   const refusals = createRefusals<"name" | "estimate" | "sent">();
   const [category, setCategory] = createSignal<string>(SERVICE_CATEGORIES[0].key);
@@ -495,7 +503,7 @@ export function AddBudgetLine(props: {
           {(field) => (
             <Select
               size="form"
-              class="w-full"
+              class="w-full grid-cols-1"
               {...field}
               value={category()}
               onChange={(e) => setCategory(e.currentTarget.value)}
@@ -535,6 +543,17 @@ export function AddBudgetLine(props: {
             {refusal()}
           </Notice>
         )}
+      </Show>
+      <Show when={props.onExtras}>
+        <Button
+          variant="link"
+          size="form"
+          type="button"
+          class="self-start"
+          onClick={() => props.onExtras?.()}
+        >
+          {EXTRAS_TITLE}
+        </Button>
       </Show>
     </form>
   );

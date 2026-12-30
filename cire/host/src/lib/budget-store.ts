@@ -35,6 +35,18 @@ export interface BudgetItemRow {
   headcount?: Headcount | null;
   /** The vendor the line is with. Theirs to name only while `vendorLinks` is there. */
   vendorId?: string | null;
+  /** The {@link BudgetExtra} the line was added from; `null` on any other. */
+  extraKey?: string | null;
+}
+
+/** A cost couples often miss, which the Budget offers to add as an item. */
+export interface BudgetExtra {
+  key: string;
+  category: string;
+  name: string;
+  /** A question for the vendor who would charge it. */
+  ask: string;
+  state: "new" | "added" | "dismissed";
 }
 
 /** One of the wedding's events, as the per-head event picker lists it. */
@@ -68,6 +80,8 @@ export interface BudgetSnapshot {
   /** The API links lines to vendors. Absent from an older one, which a release
    *  can put behind this portal: no link is offered then. */
   vendorLinks?: true;
+  /** Costs couples often miss. Absent from an older API: none are offered then. */
+  extras?: BudgetExtra[];
 }
 
 interface CacheEntry {
@@ -86,6 +100,35 @@ export const showLine = hidden.show;
 
 /** The line is being deleted, or is gone. */
 export const isLineHidden = (itemId: string): boolean => hidden.ids().has(itemId);
+
+const hiddenExtras = createHiddenRows();
+
+/** A cost's name while its dismissal can be undone: the undo helper's, and the page's. */
+export const extraKeyOf = (weddingId: string, key: string): string => `extra:${weddingId}:${key}`;
+
+/** Take a cost off the list while its undo toast is up. */
+export const hideExtra = (weddingId: string, key: string): void =>
+  hiddenExtras.hide(extraKeyOf(weddingId, key));
+
+/** Put a cost back on the list as the cache holds it by then. */
+export const showExtra = (weddingId: string, key: string): void =>
+  hiddenExtras.show(extraKeyOf(weddingId, key));
+
+/**
+ * The costs couples often miss, as the page shows them: without one being
+ * dismissed, and read against the lines on screen. One whose line is there is
+ * added, whoever added it; one whose line was deleted is dismissed, as the
+ * server makes it.
+ */
+export function shownExtras(weddingId: string, snapshot: BudgetSnapshot | null): BudgetExtra[] {
+  const added = new Set(snapshot?.items.map((it) => it.extraKey));
+  return (snapshot?.extras ?? [])
+    .filter((extra) => !hiddenExtras.ids().has(extraKeyOf(weddingId, extra.key)))
+    .map((extra) => {
+      if (added.has(extra.key)) return { ...extra, state: "added" };
+      return extra.state === "added" ? { ...extra, state: "dismissed" } : extra;
+    });
+}
 
 const cache = new Map<string, CacheEntry>();
 
@@ -368,4 +411,5 @@ export function __resetBudgetCache(): void {
   generation.clear();
   stale.clear();
   hidden.reset();
+  hiddenExtras.reset();
 }
