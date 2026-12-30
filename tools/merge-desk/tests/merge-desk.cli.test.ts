@@ -1266,7 +1266,7 @@ describe("install", () => {
 
   test("is refused while main lacks the script", () => {
     const d = desk();
-    expect(d.run(["install"], 0, 1)).toContain("main has no");
+    expect(d.run(["install"], 0, 1)).toContain("could not read the desk on GitHub's main");
     expect(d.log("launchctl")).toBe("");
     expect(existsSync(plistOf(d))).toBe(false);
   });
