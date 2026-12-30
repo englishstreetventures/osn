@@ -919,17 +919,20 @@ matching (S11) skip.
 
 *Measured 2026-12-18 — `bunx --bun vitest run --project unit tests/lib/seating-floor.test.ts -t G14` in `cire/host`, and the dry run of `test:mutation --base feat/cire-seating-floor-view`.*
 
-**A Solid component's markup can fail the dry run.** Stryker wraps each mutated
-expression in a switch, and a conditional, logical or equality mutant inside
-JSX changes what Solid 2 compiles there: the unmutated component throws
-`[PRIMITIVE_IN_FORBIDDEN_SCOPE]` or draws an empty list, so `--changed` stops
-before its first mutant. Name the lines above the component's `return` with
-`--mutate 'src/components/QuestionForm.tsx:17-118'`, where every mutator works,
-and leave the markup to the browser tests and the flows.
+**A Solid component's markup can fail the dry run.** Solid compiles a
+conditional whose test and branch both hold a call to a memo, and Stryker's
+switch around an expression puts a call in both. A prop that ships as a plain
+value then makes a memo each time it is read, and `Checkbox`, `RadioGroup` and
+`Switch` in `@shared/ui` read theirs inside `onSettled`, where Solid throws
+`[PRIMITIVE_IN_FORBIDDEN_SCOPE]` and stops every later update.
+`cire/host/stryker/vitest.config.ts` and `cire/vendor/stryker/vitest.config.ts`
+put [`solidMutants()`](../../tools/stryker/src/solid-mutants.ts) before Solid's
+plugin, which rewrites the switches so that they add no memo; every mutant
+stays. Another package whose dry run fails this way needs the same line.
 
-*Measured 2026-12-16 — `bun run --cwd cire/host test:mutation --dry-run` over
-five changed components, first with those mutators and the literal ones left
-out, then with each of the three let back in.*
+*Measured 2026-12-30 — `RunTimeEditor`, `ChecklistView` and six more of the 12
+`@cire/host` components tried, instrumented by Stryker and run against their
+jsdom tests, fail without the plugin; all 12 pass with it.*
 
 **The dry run is Vitest on Node, in worker threads.** The package's `test:run`
 under Bun can pass where it stops, and it stops at the first failure. Setting
