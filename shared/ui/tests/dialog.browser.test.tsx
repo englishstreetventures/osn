@@ -85,6 +85,30 @@ describe("DialogTitle's weight", () => {
   });
 });
 
+describe("DialogContent's ref", () => {
+  it("reaches every function in a nested list, with no untracked read", async () => {
+    const warned = vi.spyOn(console, "warn");
+    onTestFinished(() => warned.mockRestore());
+    const first = vi.fn();
+    const second = vi.fn();
+    const [attrs] = createSignal({ ref: [[first], undefined, second] });
+    render(() => (
+      <Dialog defaultOpen>
+        <DialogContent {...attrs()}>
+          <DialogTitle>Share event</DialogTitle>
+        </DialogContent>
+      </Dialog>
+    ));
+    const panel = await shown();
+    expect(first.mock.calls).toEqual([[panel]]);
+    expect(second.mock.calls).toEqual([[panel]]);
+    const untracked = warned.mock.calls.filter(([text]) =>
+      String(text).includes("[STRICT_READ_UNTRACKED]"),
+    );
+    expect(untracked).toEqual([]);
+  });
+});
+
 describe("DialogContent's shadow", () => {
   it("follows `--ui-elev-2` where an app maps it", async () => {
     document.documentElement.style.setProperty("--ui-elev-2", "0 0 0 7px rgb(1 2 3)");

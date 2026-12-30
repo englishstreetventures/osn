@@ -63,6 +63,7 @@ export function tellingHandle(seat: HostSeat, shared: ReadonlySet<string>): stri
 interface CacheEntry {
   hosts: Accessor<HostSeat[] | null>;
   setHosts: Setter<HostSeat[] | null>;
+  held: () => HostSeat[] | null;
 }
 
 const cache = new Map<string, CacheEntry>();
@@ -74,8 +75,8 @@ const stale = new Set<string>();
 function entryFor(weddingId: string): CacheEntry {
   let entry = cache.get(weddingId);
   if (!entry) {
-    const [hosts, setHosts] = createSharedSignal<HostSeat[] | null>(null);
-    entry = { hosts, setHosts };
+    const [hosts, setHosts, held] = createSharedSignal<HostSeat[] | null>(null);
+    entry = { hosts, setHosts, held };
     cache.set(weddingId, entry);
   }
   return entry;
@@ -89,7 +90,7 @@ export function hostsAccessor(weddingId: string): Accessor<HostSeat[] | null> {
 /** Are the cached seats fresh? `false` before the first load and while stale —
  *  the refetch trigger, not a render gate. */
 export function hasCachedHosts(weddingId: string): boolean {
-  return !stale.has(weddingId) && cache.get(weddingId)?.hosts() != null;
+  return !stale.has(weddingId) && cache.get(weddingId)?.held() != null;
 }
 
 /** Mark the seats stale. They stay on screen; the next `ensureHostsLoaded`

@@ -113,7 +113,20 @@ Every Solid package runs on `solid-js` 2 and `@solidjs/web` 2, with `@solidjs/ro
 
 Solid 2 applies a signal or store write on the next microtask flush, not at once. A handler that writes and then reads the same state, measures what the write draws, or focuses it, gets the old value. Call `flush()` from `solid-js` between the two. `cire/host`'s `RsvpView` patches its store with a saved reply, calls `flush()`, and only then reads the event back for the Overview's cache; read before the flush, the event still lacked the reply and the Overview counted one guest attending fewer. `flush()` belongs in an event handler or an async continuation: inside an effect's callback or `onSettled` the flush is already running, and the dev build throws.
 
-Module state written from anywhere and read straight back, such as a theme preference or a busy flag, keeps its value in a plain variable behind a version signal, so a read returns the last write while every computation still tracks the signal: `createSharedSignal` (`musubi/social/src/lib/shared-signal.ts`, with copies in `cire/host` and `cire/invites`).
+Module state written from anywhere and read straight back, such as a theme preference or a busy flag, keeps its value in a plain variable behind a version signal, so a read returns the last write while every computation still tracks the signal: `createSharedSignal` (`musubi/social/src/lib/shared-signal.ts`, with copies in `cire/host` and `cire/invites`; `cire/host`'s also returns an untracked read of the last write).
+
+### A value read at the top of a callback stays at its first value
+
+The body of a `<Show>`, `<Match>` or `<For>` callback, like a component's body, runs once and tracks nothing. A value read there never changes on screen, and the dev build reports `[STRICT_READ_UNTRACKED]`. Read it in JSX, a memo or an effect's compute. Wrapping it in `untrack` hides the report and keeps the old value. Four forms read right and are not:
+
+- **A callback that returns a string.** ``{(words) => ` · ${words()}`}`` is not JSX, so it is read once. Write `{(words) => <> · {words()}</>}`.
+- **A helper handed the value.** `{(family) => menuItems(family())}` reads the family once, and so does every `const` the helper works out from it. Hand over the accessor.
+- **A handler built from the value.** `onClick={followInApp(link())}` reads the link as the handler is bound. Write `onClick={(e) => followInApp(link())(e)}`.
+- **An id a component needs once**, such as a drop zone's. Pass it as a prop of its own from something that does not change, not through a record that does: `cire/host`'s `FloorTable` takes `id` beside `table`. A list whose rows are known by their place takes `<For keyed={false}>`, whose index is a plain number.
+
+An effect's apply gets its values from the compute. A load that asks once whether to read again is not a view: the `hasCached*` checks of `cire/host`'s stale-while-revalidate stores read the last write through `createSharedSignal`'s third function, which tracks nothing. Never draw from it.
+
+To find where a report comes from, run the browser test file with `--reporter=verbose --printConsoleTrace`: the first `src/` line of the trace is the read, and the report's own `at` line is only the nearest component or control-flow tag above it.
 
 ### A press that shows a pending state flushes before it hands off
 

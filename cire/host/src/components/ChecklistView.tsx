@@ -686,7 +686,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
         meta={
           <span class="line-clamp-2">
             <span class={{ "text-error": isOpen(task()) && due().late }}>{when()}</span>
-            <Show when={runTimeWords(task())}>{(words) => ` · ${words()}`}</Show>
+            <Show when={runTimeWords(task())}>{(words) => <> · {words()}</>}</Show>
             <Show when={task().notes}>
               {(notes) => (
                 <>
