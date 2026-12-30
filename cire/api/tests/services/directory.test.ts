@@ -154,8 +154,9 @@ describe("directoryService.upsertListingForOrg", () => {
   });
 
   const isSelect = (s: { sql: string }) => /^select\b/i.test(s.sql);
+  const WHY_REFUSED = /^\s*select "id", "review_org_id" from "directory_vendors" where /;
 
-  it("answers a first save from what it wrote, reading nothing back", async () => {
+  it("answers a first save from what it wrote, reading only what a refusal needs", async () => {
     const db = db0();
     const statements = recordStatements(db);
 
@@ -165,7 +166,9 @@ describe("directoryService.upsertListingForOrg", () => {
     );
     if (!Exit.isSuccess(res)) throw new Error("failed");
 
-    expect(statements.filter(isSelect)).toEqual([]);
+    expect(statements.filter(isSelect)).toEqual([
+      expect.objectContaining({ sql: expect.stringMatching(WHY_REFUSED) }),
+    ]);
     expect(
       statements.some((s) => s.sql.includes('"directory_vendor_categories"') && isSelect(s)),
     ).toBe(false);
@@ -235,7 +238,7 @@ describe("directoryService.upsertListingForOrg", () => {
     expect(stored()).toEqual(["florals"]);
   });
 
-  it("answers an update from the UPDATE itself, reading nothing back", async () => {
+  it("answers an update from the UPDATE itself, reading only what a refusal needs", async () => {
     const db = db0();
     const first = await run(
       db,
@@ -253,7 +256,9 @@ describe("directoryService.upsertListingForOrg", () => {
     );
     if (!Exit.isSuccess(res)) throw new Error("update failed");
 
-    expect(statements.filter(isSelect)).toEqual([]);
+    expect(statements.filter(isSelect)).toEqual([
+      expect.objectContaining({ sql: expect.stringMatching(WHY_REFUSED) }),
+    ]);
     expect(
       statements.some((s) => s.sql.includes('"directory_vendor_categories"') && isSelect(s)),
     ).toBe(false);
