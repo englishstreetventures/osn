@@ -15,12 +15,12 @@ interface Placed {
   ink: Uint8ClampedArray;
 }
 
-const linear = (value: number) => {
+const LINEAR_LUT = Float64Array.from({ length: 256 }, (_, value) => {
   const v = value / 255;
   return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-};
+});
 const luminance = (r: number, g: number, b: number) =>
-  0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+  0.2126 * LINEAR_LUT[r]! + 0.7152 * LINEAR_LUT[g]! + 0.0722 * LINEAR_LUT[b]!;
 
 const HIDDEN_INK = `
   [data-setup] *:not(svg, svg *) {
@@ -102,21 +102,37 @@ export async function wordsOverPictures(
   const seen = canvas.getContext("2d", { willReadFrequently: true })!;
   seen.drawImage(picture, 0, 0);
   return words.map(({ text, box, ink }) => {
-    const [r, g, b, a] = [ink[0]!, ink[1]!, ink[2]!, ink[3]! / 255];
+    const r = ink[0]!;
+    const g = ink[1]!;
+    const b = ink[2]!;
+    const a = ink[3]! / 255;
+    const invA = 1 - a;
     const { data } = seen.getImageData(
       Math.floor(box.x * scale),
       Math.floor(box.y * scale),
       Math.ceil(box.width * scale),
       Math.ceil(box.height * scale),
     );
-    const ratios: number[] = [];
-    for (let i = 0; i < data.length; i += 4) {
-      const under = [data[i]!, data[i + 1]!, data[i + 2]!] as const;
-      const over = [r, g, b].map((v, k) => v * a + under[k]! * (1 - a)) as [number, number, number];
-      const [one, two] = [luminance(...under), luminance(...over)];
-      ratios.push((Math.max(one, two) + 0.05) / (Math.min(one, two) + 0.05));
+    const count = data.length >>> 2;
+    const ratios = new Float32Array(count);
+    for (let i = 0, p = 0; i < data.length; i += 4, p += 1) {
+      const ur = data[i]!;
+      const ug = data[i + 1]!;
+      const ub = data[i + 2]!;
+      const one = luminance(ur, ug, ub);
+      const two =
+        a === 1
+          ? luminance(r, g, b)
+          : luminance(
+              Math.round(r * a + ur * invA),
+              Math.round(g * a + ug * invA),
+              Math.round(b * a + ub * invA),
+            );
+      const hi = one >= two ? one : two;
+      const lo = one >= two ? two : one;
+      ratios[p] = (hi + 0.05) / (lo + 0.05);
     }
-    ratios.sort((m, n) => m - n);
-    return { text, ratio: ratios[Math.floor(ratios.length * 0.02)]! };
+    ratios.sort();
+    return { text, ratio: ratios[Math.floor(count * 0.02)]! };
   });
 }

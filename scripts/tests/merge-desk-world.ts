@@ -177,12 +177,16 @@ export function buildTemplate(): void {
     ["gh", GH],
     ["claude", CLAUDE],
   ] as const) {
-    writeFileSync(join(bin, `${name}.ts`), body);
-    writeFileSync(
-      join(bin, name),
-      `#!/bin/sh\nexec "${process.execPath}" "${bin}/${name}.ts" "$@"\n`,
-      { mode: 0o755 },
-    );
+    if (!process.execPath.includes(" ")) {
+      writeFileSync(join(bin, name), `#!${process.execPath}\n${body}`, { mode: 0o755 });
+    } else {
+      writeFileSync(join(bin, `${name}.ts`), body);
+      writeFileSync(
+        join(bin, name),
+        `#!/bin/sh\nexec "${process.execPath}" "${bin}/${name}.ts" "$@"\n`,
+        { mode: 0o755 },
+      );
+    }
   }
   writeFileSync(join(bin, "osascript"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   writeFileSync(join(bin, "launchctl"), '#!/bin/sh\necho "$@" >> "$STUBS/launchctl.log"\n', {
@@ -202,6 +206,14 @@ export function buildTemplate(): void {
   git(work, "add", ".");
   git(work, "commit", "-q", "-m", "hooks");
   git(work, "push", "-q", join(template, "osn.git"), "HEAD:refs/remotes/origin/main");
+  git(
+    join(template, "osn.git"),
+    "worktree",
+    "add",
+    "-q",
+    join(template, "osn.git", "main"),
+    "main",
+  );
 }
 
 export function removeTemplate(): void {
@@ -245,21 +257,23 @@ type Edits = Readonly<Record<string, string>>;
 export async function desk() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "merge-desk-")));
   roots.push(root);
-  const [bare, hub, work, home, stubs] = ["osn.git", "github.git", "work", "home", "stubs"].map(
-    (name) => join(root, name),
-  ) as [string, string, string, string, string];
+  const [bare, hub, home, stubs] = ["osn.git", "github.git", "home", "stubs"].map((name) =>
+    join(root, name),
+  ) as [string, string, string, string];
   for (const dir of [stubs, join(home, ".claude/sessions"), join(home, ".claude/jobs")])
     mkdirSync(dir, { recursive: true });
   cpSync(join(template, "osn.git"), bare, { recursive: true });
   cpSync(join(template, "github.git"), hub, { recursive: true });
-  git(root, "clone", "-q", hub, work);
-  git(bare, "worktree", "add", "-q", join(bare, "main"), "main");
+  writeFileSync(join(bare, "main/.git"), `gitdir: ${join(bare, "worktrees/main")}\n`);
+  writeFileSync(join(bare, "worktrees/main/gitdir"), `${join(bare, "main/.git")}\n`);
   const app = join(home, "Library/Application Support/osn-merge-desk");
   const requests = join(bare, "merge-turns");
   const file = join(stubs, "gh.json");
   writeFileSync(file, JSON.stringify({ pulls: {}, queue: [], runs: [] }));
   let clock = 0;
   let ids = 100;
+  let commitSeq = 1_700_000_000;
+  const marksFile = join(stubs, "import.marks");
 
   const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
   const lines = (name: string) =>
@@ -272,13 +286,34 @@ export async function desk() {
     writeFileSync(file, JSON.stringify(fix));
   };
   const commit = (from: string, edits: Edits, to: string) => {
-    git(work, "fetch", "-q", "origin", "+refs/*:refs/hub/*");
-    git(work, "checkout", "-q", "--detach", from);
-    for (const [name, text] of Object.entries(edits)) writeFileSync(join(work, name), text);
-    git(work, "add", ".");
-    git(work, "commit", "-q", "--allow-empty", "-m", "c");
-    git(work, "push", "-q", "--force", "origin", `HEAD:${to}`);
-    return git(work, "rev-parse", "HEAD");
+    commitSeq += 1;
+    const base = from.replace(/^refs\/hub\//, "refs/");
+    const parts = [
+      `commit ${to}\n`,
+      "mark :1\n",
+      `committer t <t@example.com> ${commitSeq} +0000\n`,
+      "data 1\nc\n",
+      `from ${base}^0\n`,
+    ];
+    for (const [name, text] of Object.entries(edits)) {
+      const bytes = Buffer.byteLength(text, "utf8");
+      parts.push(`M 100644 inline ${name}\ndata ${bytes}\n${text}\n`);
+    }
+    parts.push("done\n");
+    const r = Bun.spawnSync(
+      ["git", "fast-import", "--quiet", "--force", "--done", `--export-marks=${marksFile}`],
+      {
+        cwd: hub,
+        env: GIT_ENV,
+        stdin: Buffer.from(parts.join(""), "utf8"),
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    if (r.exitCode !== 0) throw new Error(`git fast-import: ${r.stderr.toString()}`);
+    const match = /^:1 ([0-9a-f]{40})$/m.exec(readFileSync(marksFile, "utf8"));
+    if (!match?.[1]) throw new Error("git fast-import wrote no mark");
+    return match[1];
   };
 
   const jobFile = (id: string, account: string) => join(home, account, "jobs", id, "state.json");

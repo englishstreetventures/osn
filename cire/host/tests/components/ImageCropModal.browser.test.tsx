@@ -1,7 +1,7 @@
 import { contrastRatio } from "@cire/theme";
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import type { CropperImage, CropperSelection } from "cropperjs";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -20,42 +20,74 @@ const EDGE = 1;
 const DRIFT = 0.001;
 const WHEEL_REST_MS = 80;
 
-const urls: string[] = [];
+const fixtureCache = new Map<string, Promise<string>>();
+const solidCache = new Map<string, string>();
+let mediaDirty = false;
+
+async function setMedia(options: Parameters<typeof commands.emulateMedia>[0]) {
+  mediaDirty = true;
+  await commands.emulateMedia(options);
+}
 
 afterEach(async () => {
   vi.useRealTimers();
   cleanup();
-  await commands.emulateMedia({ colorScheme: "light", forcedColors: "none" });
+  if (mediaDirty) {
+    await commands.emulateMedia({ colorScheme: "light", forcedColors: "none" });
+    mediaDirty = false;
+  }
   vi.restoreAllMocks();
-  for (const url of urls.splice(0)) URL.revokeObjectURL(url);
   for (const el of document.querySelectorAll("[data-held-image]")) el.remove();
 });
 
-async function fixtureUrl(width = 800, height = 400): Promise<string> {
+afterAll(async () => {
+  for (const pending of fixtureCache.values()) URL.revokeObjectURL(await pending);
+  fixtureCache.clear();
+});
+
+function fixtureUrl(width = 800, height = 400): Promise<string> {
+  const key = `${width}x${height}`;
+  const cached = fixtureCache.get(key);
+  if (cached) return cached;
+  const created = (async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#c9a27e";
+    ctx.fillRect(0, 0, width / 2, height);
+    ctx.fillStyle = "#3d5a73";
+    ctx.fillRect(width / 2, 0, width / 2, height);
+    ctx.strokeStyle = "#ffffff";
+    ctx.beginPath();
+    for (let x = 100; x < width; x += 100) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, height);
+    }
+    for (let y = 100; y < height; y += 100) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+    }
+    ctx.stroke();
+    const blob = await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("no blob"))), "image/png"),
+    );
+    return URL.createObjectURL(blob);
+  })();
+  fixtureCache.set(key, created);
+  return created;
+}
+
+function solidDataUrl(colour: string): string {
+  const cached = solidCache.get(colour);
+  if (cached) return cached;
   const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
+  [canvas.width, canvas.height] = [1600, 900];
   const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "#c9a27e";
-  ctx.fillRect(0, 0, width / 2, height);
-  ctx.fillStyle = "#3d5a73";
-  ctx.fillRect(width / 2, 0, width / 2, height);
-  ctx.strokeStyle = "#ffffff";
-  ctx.beginPath();
-  for (let x = 100; x < width; x += 100) {
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, height);
-  }
-  for (let y = 100; y < height; y += 100) {
-    ctx.moveTo(0, y);
-    ctx.lineTo(width, y);
-  }
-  ctx.stroke();
-  const blob = await new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("no blob"))), "image/png"),
-  );
-  const url = URL.createObjectURL(blob);
-  urls.push(url);
+  ctx.fillStyle = colour;
+  ctx.fillRect(0, 0, 1600, 900);
+  const url = canvas.toDataURL();
+  solidCache.set(colour, url);
   return url;
 }
 
@@ -829,7 +861,13 @@ async function hold(key: string, repeats: number, whileHeld: () => Promise<void>
 }
 
 async function press(keys: string, times = 1) {
-  for (let i = 0; i < times; i++) await userEvent.keyboard(keys);
+  if (times <= 1) {
+    await userEvent.keyboard(keys);
+    return;
+  }
+  const shifted = /^\{Shift>\}(.+)\{\/Shift\}$/.exec(keys);
+  const sequence = shifted ? `{Shift>}${shifted[1]!.repeat(times)}{/Shift}` : keys.repeat(times);
+  await userEvent.keyboard(sequence);
 }
 
 async function tabToBox() {
@@ -1340,7 +1378,7 @@ describe("the crop box from the keyboard", () => {
   });
 
   it("keeps the photo in sight around the box in a contrast theme", async () => {
-    await commands.emulateMedia({ forcedColors: "active" });
+    await setMedia({ forcedColors: "active" });
     await openAtBox(middle);
     const shade = getComputedStyle(document.querySelector("cropper-shade")!);
     expect(shade.outlineColor).toMatch(/^rgba\(0, 0, 0, 0\.\d+\)$/);
@@ -1374,13 +1412,8 @@ describe("the crop box from the keyboard", () => {
   )(
     "rings the box over a $photo photo in the $theme theme, contrast theme $forced",
     async ({ theme, photo, forced }) => {
-      await commands.emulateMedia({ colorScheme: theme, forcedColors: forced });
-      const canvas = document.createElement("canvas");
-      [canvas.width, canvas.height] = [1600, 900];
-      const ctx = canvas.getContext("2d")!;
-      ctx.fillStyle = photo;
-      ctx.fillRect(0, 0, 1600, 900);
-      const { dialog } = await openAtBox(null, canvas.toDataURL());
+      await setMedia({ colorScheme: theme, forcedColors: forced });
+      const { dialog } = await openAtBox(null, solidDataUrl(photo));
 
       const file = `focus-${theme}-${photo.slice(1)}-${forced}`;
       const colourAt = await pictureOf(dialog, `${ARTIFACTS}/${file}.png`);

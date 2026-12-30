@@ -62,18 +62,30 @@ const put = (theme: Theme) => {
   flush();
 };
 
-const cases = PLACES.flatMap((country) =>
-  WINDOWS.flatMap((size) => [
-    { country, size, page: "month", heading: "When is it?", shown: ["January", "April"] },
-    { country, size, page: "month", heading: "When is it?", shown: ["July", "October"] },
+const cases = WINDOWS.flatMap((size) =>
+  PLACES.flatMap((country) => [
+    {
+      country,
+      size,
+      page: "month",
+      heading: "When is it?",
+      shown: ["January", "April", "July", "October"],
+    },
     { country, size, page: "plan", heading: "Which plan suits you?", shown: ["Crimson"] },
   ]),
 );
 
+let lastViewport: readonly [number, number] | null = null;
+const ensureViewport = async (width: number, height: number) => {
+  if (lastViewport?.[0] === width && lastViewport[1] === height) return;
+  await page.viewport(width, height);
+  lastViewport = [width, height];
+};
+
 it.each(cases)(
   "keeps every word and tile at 4.5 or better, and the card’s gold ampersand at 3: $country, $size, $shown in both themes",
   async ({ country, size: [width, height], page: name, heading, shown }) => {
-    await page.viewport(width, height);
+    await ensureViewport(width, height);
     put("light");
     openPortal(`/#/w/wed_a/setup/${name}`, {
       weddings: [inSetup("plan")],
@@ -109,7 +121,7 @@ it.each(cases)(
 it.each(THEMES)(
   "keeps the bar at 4.5 or better over the strip a keyboard leaves: %s",
   async (theme) => {
-    await page.viewport(360, 430);
+    await ensureViewport(360, 430);
     put(theme);
     openPortal("/#/w/wed_a/setup/size", {
       weddings: [inSetup("plan")],
