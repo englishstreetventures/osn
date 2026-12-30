@@ -4,7 +4,6 @@ import { BOOTSTRAP_WEDDING_ID, families, guests, imports, weddings } from "@cire
 import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
-import { Miniflare } from "miniflare";
 
 import { createSessionRoutedClient } from "../../src/db/d1-session";
 import { createD1Db, DbService } from "../../src/db/index";
@@ -21,6 +20,7 @@ import { remintCodesService } from "../../src/services/remint-codes";
 import { recordRemovedStatement } from "../../src/services/removed-households";
 import { revertImport } from "../../src/services/revert";
 import { ddlStatements } from "../test-helpers/ddl-statements";
+import { Miniflare } from "../test-helpers/miniflare";
 
 /* eslint-disable no-await-in-loop */
 
