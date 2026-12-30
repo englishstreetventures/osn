@@ -2,6 +2,7 @@ import Button from "@cire/ui/button";
 import Card from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
 import FileInput from "@cire/ui/file-input";
+import InstantBadge from "@cire/ui/instant-badge";
 import LateIn from "@cire/ui/late-in";
 import PhotoBox, { StillPhotoBox } from "@cire/ui/photo-box";
 import ReorderControls, { reorderRowClass, StillGrip } from "@cire/ui/reorder-controls";
@@ -219,9 +220,12 @@ export default function ListingPhotosEditor(props: { photos: ListingPhotos; busi
 
   return (
     <Card>
-      <Eyebrow as="h3" tone="muted" id={headingId}>
-        Photos
-      </Eyebrow>
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Eyebrow as="h3" tone="muted" id={headingId}>
+          Photos
+        </Eyebrow>
+        <InstantBadge />
+      </div>
       <Field
         label="Add photos"
         labelHidden

@@ -213,7 +213,7 @@ the host portal draws on (host §7).
 - Shared with the host portal: `ReorderControls`, `StillGrip` and
   `reorderRowClass` (a photo's or a package's row and how it starts,
   `@cire/ui`), `PhotoBox` (a listing's photo, `@cire/ui`), `FileInput` (the
-  photo picker), `LateIn` and `SkeletonOutline` (a photo on its way), `Button`,
+  photo picker), `InstantBadge` (beside "Photos"), `LateIn` and `SkeletonOutline` (a photo on its way), `Button`,
   `buttonClass`, `proseLinkClass` (the link inside a claim page's warning keeps
   the readable gold, as host §7 says of a link inside a tinted `Notice`),
   `Card`, `cardClass`, `cardBoxClass`, `Eyebrow`, `eyebrowClass`, `Wordmark` and
@@ -290,6 +290,8 @@ Rows are `reorderRowClass`, the host's list row: 6px, `surface` at 10%, and the
 one being dragged takes the gold edge and `--elev-2`. All rows are one height, which the drag's
 gap needs.
 
+- "Applies immediately" (`InstantBadge`, host §7) stands beside "Photos", since
+  the form above waits for "Save listing" and nothing here does.
 - The line under the picker says what it takes, or, at twelve, "You can have 12
   photos. Remove one to add another."; both hold the same room.
 - Each chosen file holds a hollow row at the end of the list until its photo
@@ -367,7 +369,9 @@ arrive, keeps every part inside it at 390, 834 and 1440px, and pictures each
 state in both themes in `e2e-artifacts/cire-vendor/listing/`.
 
 **Corners here** follow host §4. The small steps this portal draws: the
-wordmark's hover wash at 6px (a nav highlight, `Wordmark`); the profile menu's panel and
+wordmark's hover wash at 6px (a nav highlight, `Wordmark`); a listing's photos
+(`PhotoBox`) and the rows of its photos and packages (`reorderRowClass`) at 6px
+too; the profile menu's panel and
 rows take the shared menu's 10px and 6px. The quote form nested in the enquiry thread's
 card is 6px too, drawn from the card's box (`cardBoxClass({ fill: "none",
 nested: true })`) with its own 16px padding, and so is each plan card in the
