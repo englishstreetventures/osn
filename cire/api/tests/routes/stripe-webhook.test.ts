@@ -1663,6 +1663,19 @@ describe("deliveries that race each other", () => {
     expect((await gifts(db))[0]?.status).toBe("refunded");
   });
 
+  it("ignores a refund when the dispute was lost while it was being written", async () => {
+    const { app, db, familyId } = buildApp();
+    await seedSettled(app, db, familyId);
+    beforeStatement(db, UPDATE, () => setRow(db, { status: "refunded" }));
+
+    const res = await deliver(app, partialRefund());
+
+    expect(await jsonBody(res)).toEqual({ received: true, outcome: "ignored" });
+    const [gift] = await gifts(db);
+    expect(gift?.status).toBe("refunded");
+    expect(gift?.refundedAmountMinor).toBeNull();
+  });
+
   const partialRefund = () =>
     chargeRefunded({ charge: { refunded: false, amount_refunded: 2_000 } });
 
