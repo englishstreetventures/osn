@@ -261,9 +261,9 @@ Gifts stand as many across as fit at 22rem each (`auto-grid`), so two from about
 
 ### A page that is a form
 
-`BenchPage`, in the same file, is for a page with no list: Settings › Profile, Co-hosts and Export. Its column is read beside the page and never holds anything opened from it, so neither part moves: both stand in one grid, the column beside the page from 48rem of panel and after it under that. A phone folded over a half-filled form therefore has nothing to lose. The shell keeps the field in hand on screen across the change, on every page (`keepFieldInView`, `lib/keep-field-in-view.ts`): it waits four frames for the bars and the crossing forms, then scrolls the shortest way, and leaves alone a field that was off screen before, and a page the host scrolls meanwhile. A window that changes in height alone leaves the page where the host last scrolled it, since a phone's address bar folds away on a scroll; focusing a field or typing in it makes the page the field's again. `data-pane="even"` marks it, and from 92rem the two share the panel nearly evenly.
+`BenchPage`, in the same file, is for a page with no list: Settings › Profile, Co-hosts and Export. Its column is read beside the page and never holds anything opened from it, so neither part moves: both stand in one grid, the column beside the page from 48rem of panel and after it under that. After it, the column's controls take the page's own scroll margins (`lib/save-bar.ts`), so one that takes focus stops clear of the bars stuck to the window's top and foot. A phone folded over a half-filled form therefore has nothing to lose. The shell keeps the field in hand on screen across the change, on every page (`keepFieldInView`, `lib/keep-field-in-view.ts`): it waits four frames for the bars and the crossing forms, then scrolls the shortest way, and leaves alone a field that was off screen before, and a page the host scrolls meanwhile. A window that changes in height alone leaves the page where the host last scrolled it, since a phone's address bar folds away on a scroll; focusing a field or typing in it makes the page the field's again. `data-pane="even"` marks it, and from 92rem the two share the panel nearly evenly.
 
-The three pages take their column's words from what the page already holds: `SettingsAside.tsx` reads the form's own signals for "What your guests see", and the seats (`lib/hosts-store.ts`, filled by `lib/fetch-seats.ts`) for the people, their names and roles, on opening and whenever a seat changes.
+The three pages take their column's words from what the page already holds: `SettingsAside.tsx` reads the form's own signals for "What your guests see", and the seats (`lib/hosts-store.ts`, filled by `lib/fetch-seats.ts`) for the people, their names and roles, on opening and whenever a seat changes. The household codes' style and the plan's counts come with the form's own read, `GET …/settings?include=plan` ([[cire-entitlements#The portal]]).
 
 ## Named containers
 
@@ -274,6 +274,7 @@ The three pages take their column's words from what the page already holds: `Set
 | `shell` | `ModuleShell`'s root, and a helper's `RunSheetSeat` | rail vs bottom bar, shell gap, rail width, whether an unset rail is open, the shell's foot padding |
 | `panel` | the module panel | per-module layout switches |
 | `side` | what RSVPs rests on (`RsvpGlance`), in its column or over the guests; the cards beside the Settings form (`SettingsAside`) | the figures and the needs, or the cards, one or two across; the step of the couple's names |
+| `plan` | the plan's card beside the Settings form (`WeddingPlan`) | the higher plans one above another or side by side |
 | `form` | the card of the Settings form (`SettingsPanel`) | each part's heading over its fields or beside them |
 | `builder` | the invite-builder card | form-only vs form + preview pane |
 | `list` | a list beside a side column (`EventsView`, `BudgetView`) | on Events, the day beside its cards or above them, and a card's photo beside its words or above them |
@@ -346,8 +347,11 @@ sits on a descendant.
   (`LockedExport.tsx`) when the wedding holds rows there, saying how many ("Your
   12 budget lines are still here."). The card's content mounts only while it is
   open, so the row count is asked for on the first open and kept per wedding
-  (`module-rows-store.ts`, dropped with the other caches). Settings → Profile
-  lists the same downloads for an owner in one place (`LockedModuleDownloads.tsx`).
+  (`module-rows-store.ts`, dropped with the other caches). Settings › Profile
+  lists the same downloads for an owner in one place (`LockedModuleDownloads.tsx`):
+  the "Downloads" card of the column beside its form, after the style new household
+  codes are made in (`HouseholdCodes.tsx`) and the plan with what is used of it
+  (`WeddingPlan.tsx`), two cards every role sees ([[cire-entitlements#The portal]]).
   Settings › Export (`#/w/<weddingId>/settings/export`, `WeddingExport.tsx`)
   downloads the whole wedding as one ZIP at any plan, for an owner; every other
   role sees the page with a note and no button, and a helper, who has no
@@ -873,7 +877,7 @@ and Getting started.
 
 | Cache                | File                                | Read                            | Readers                                                                                                                                      | Kept right by                                                                                                                                                                                          |
 | -------------------- | ----------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Settings             | `settings-store.ts`                 | `GET …/settings`                | the rail's wedding card, Overview, the starter dialog, which only reads what is held (Settings › Profile reads on every visit and writes in) | the profile's read and save write their answers; the budget total patches it; a move the starter dialog finds marks it stale                                                                           |
+| Settings             | `settings-store.ts`                 | `GET …/settings`                | the rail's wedding card, Overview, the starter dialog, which only reads what is held (Settings › Profile reads on every visit, as `…/settings?include=plan`, and writes the profile in; the plan's counts stay in the panel) | the profile's read and save write their answers; the budget total patches it; a move the starter dialog finds marks it stale                                                                           |
 | RSVP replies         | `rsvps-store.ts`                    | `GET …/rsvps`                   | the rail's Guests count and wedding card, Overview tallies, the RSVP table                                                                   | `guestListChanged`; a reply the table records is written in; `watchReplies` reads again every minute and on the tab's return                                                                           |
 | RSVP changes card    | `rsvps-store.ts`                    | `GET …/rsvp-changes`            | Overview card                                                                                                                                | the digest switch writes in; once the table's `seen` POST is saved, `noteRsvpChangesSeen` writes the card as nothing unseen (when the badge rows were under the API's 500-pair cap) and marks it stale |
 | Invite               | `invite-store.ts`                   | `GET …/invite`                  | guest list (message), Getting started (the builder reads on every visit and writes in)                                                       | the builder writes every body it holds, read or saved, with its FAQs; any tier change marks it stale (`WeddingCacheScope`)                                                                             |

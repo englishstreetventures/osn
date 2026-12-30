@@ -423,7 +423,12 @@ cire/invites   worker  240870 15900   # measured shared 241270, atelier 14423, g
 # nothing on the page, and for both fixed bars starting at the sidebar's edge (englishstreetventures/osn#3227,
 # 2026-12-30). It adds no dependency. The increase is against the threshold above; main was not built again, so any
 # change main made since that was measured is in it. The threshold is the measured total.
-cire/host      static  850630   # measured 850630
+# cire/host is then raised by 3062 B, of which 1605 B is the plan in Settings (englishstreetventures/osn#1310,
+# 2026-12-30): the card for the plan with what is used of it and the plans above it, the card for the style of the
+# household codes, the downloads as a card of their own, and the price dialog that starts clean when it opens again. It
+# adds no dependency. The other 1457 B is main's own: its source at c46adc2b0, built beside this one, totals 852087 B.
+# The threshold is the measured total.
+cire/host      static  853692   # measured 853692
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

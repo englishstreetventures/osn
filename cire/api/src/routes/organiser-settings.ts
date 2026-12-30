@@ -20,11 +20,24 @@ const manualParse = { parse: () => ({}) };
 
 const MAX_SETTINGS_BYTES = 4 * 1024;
 
+const settingsDefect = (
+  set: { status?: number | string },
+  line: "settings read failed" | "settings save failed",
+  fields: { weddingId: string; read?: "profile" | "plan" },
+) =>
+  Effect.gen(function* () {
+    yield* Effect.logError(line, fields);
+    set.status = 500;
+    return { error: "Internal error" };
+  });
+
 /**
  * Wedding-profile Settings routes (platform Phase 0), mounted under
  * /api/organiser/weddings/:weddingId. Siblings by authorisation level,
  * mirroring the organiser-weddings factory:
- *  - GET /settings — weddingMember() (any role incl. viewer; read-only).
+ *  - GET /settings — weddingMember() (any role incl. viewer; read-only). With
+ *    `?include=plan` it also answers the wedding's plan, how many guests and
+ *    people it holds, and every plan's limits.
  *  - PUT /settings — weddingEditor(), then a FIELD-level owner check: wedding
  *    identity + money stay owner-only in the roles matrix (platform-plan §3.5),
  *    but the RSVP deadline is editable by an `editor` co-host. The gate can't
@@ -51,15 +64,19 @@ export const createOrganiserSettingsRoutes = (
   return new Elysia({ prefix: "/api/organiser" })
     .use(osnAuth(osnAuthOptions))
     .group("/weddings/:weddingId", (group) =>
-      group.use(weddingMember(db)).get("/settings", ({ weddingId, set }) => {
+      group.use(weddingMember(db)).get("/settings", ({ weddingId, query, set }) => {
         if (!weddingId) {
           set.status = 500;
           return { error: "Internal error" };
         }
+        const read = query.include === "plan" ? "plan" : "profile";
+        const settings =
+          read === "plan"
+            ? weddingSettingsService.getWithPlan(weddingId)
+            : weddingSettingsService.get(weddingId).pipe(Effect.map((wedding) => ({ wedding })));
         return runCire(
-          weddingSettingsService.get(weddingId).pipe(
+          settings.pipe(
             Effect.provideService(DbService, db),
-            Effect.map((wedding) => ({ wedding })),
             Effect.catchTag("WeddingNotFound", () =>
               Effect.sync(() => {
                 set.status = 404;
@@ -67,10 +84,7 @@ export const createOrganiserSettingsRoutes = (
               }),
             ),
             Effect.catchDefect(() =>
-              Effect.sync(() => {
-                set.status = 500;
-                return { error: "Internal error" };
-              }),
+              settingsDefect(set, "settings read failed", { read, weddingId }),
             ),
           ),
         );
@@ -172,10 +186,7 @@ export const createOrganiserSettingsRoutes = (
                     }),
                 }),
                 Effect.catchDefect(() =>
-                  Effect.sync(() => {
-                    set.status = 500;
-                    return { error: "Internal error" };
-                  }),
+                  settingsDefect(set, "settings save failed", { weddingId }),
                 ),
               ),
             );

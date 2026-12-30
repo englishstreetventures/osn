@@ -46,6 +46,7 @@ const PROFILE = {
   budgetTotalMinor: null,
   rsvpDeadline: "2099-05-01" as string | null,
   rsvpDeadlineTimezone: "Australia/Sydney" as string | null,
+  codeStyle: undefined as string | undefined,
 };
 
 const seat = (n: number, displayName: string, role: string) => ({
@@ -269,24 +270,33 @@ describe("the names on the people card", () => {
   });
 });
 
-describe("who is shown the plan", () => {
-  it("shows an owner the plan and the deletion", async () => {
-    await open(1280, 800);
-    expect(card("Plan")).toBeVisible();
-    expect(
-      within(column()).getByRole("link", { name: "Download the whole wedding" }),
-    ).toBeVisible();
+describe("who is shown what", () => {
+  const cards = () =>
+    within(column())
+      .getAllByRole("heading", { level: 3 })
+      .map((h) => h.textContent);
+
+  it("shows an owner the plan, then the downloads outside it", async () => {
+    await open(1280, 800, { profile: { codeStyle: "secure" } });
+    expect(cards()).toEqual([
+      "What your guests see",
+      "People",
+      "Household codes",
+      "Plan",
+      "Downloads",
+    ]);
+    expect(column()).toHaveAccessibleName("What guests see, people, codes, plan and downloads");
+    const whole = within(card("Downloads")).getByRole("link", {
+      name: "Download the whole wedding",
+    });
+    expect(whole).toBeVisible();
+    expect(card("Plan")).not.toContainElement(whole);
   });
 
-  it("shows a co-host the guests' view and the people alone", async () => {
-    await open(1280, 800, { canManage: false });
-    expect(card("What your guests see")).toBeVisible();
-    expect(screen.queryByRole("region", { name: "Plan" })).toBeNull();
-    expect(
-      within(column())
-        .getAllByRole("heading")
-        .map((h) => h.textContent),
-    ).toEqual(["What your guests see", "People"]);
+  it("shows a co-host all of it but the downloads", async () => {
+    await open(1280, 800, { canManage: false, profile: { codeStyle: "secure" } });
+    expect(cards()).toEqual(["What your guests see", "People", "Household codes", "Plan"]);
+    expect(column()).toHaveAccessibleName("What guests see, people, codes and plan");
   });
 });
 

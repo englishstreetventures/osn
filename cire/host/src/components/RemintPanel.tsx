@@ -3,10 +3,12 @@ import { cardClass } from "@cire/ui/card";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Fieldset } from "@shared/ui/ui/field";
+import { Notice } from "@shared/ui/ui/notice";
 import { createSignal, For, onSettled, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { BLOCK_CHOSEN, BLOCK_IDLE } from "../lib/chosen-block";
+import { CODE_STYLES } from "../lib/code-styles";
 import { guestListChanged } from "../lib/guest-list-changed";
 import { invalidateGuests } from "../lib/guests-store";
 import { invalidateHouseholds } from "../lib/households-store";
@@ -28,19 +30,6 @@ interface GuestRow {
   codeSharedAt: number | null;
   firstOpenedAt: number | null;
 }
-
-const STYLE_OPTIONS: { value: CodeStyle; label: string; hint: string }[] = [
-  {
-    value: "secure",
-    label: "Secure",
-    hint: "Longer codes that are harder to guess. Recommended.",
-  },
-  {
-    value: "simple",
-    label: "Simple",
-    hint: "Shorter, friendlier codes — easy to read aloud or type.",
-  },
-];
 
 /**
  * Owner-only control to re-mint every family's claim code onto a different
@@ -119,13 +108,13 @@ export default function RemintPanel(props: RemintPanelProps) {
   return (
     <div class={PANEL_CLASS}>
       <SectionIntro
-        title="Change the code style"
+        title="Change the codes' style"
         description="Each household has a private code they enter to open your invite and RSVP. If you'd rather they were shorter and friendlier — or longer and harder to guess — switch the style here. Re-minting replaces every code, so any code you've already shared will stop working."
       />
 
       <Fieldset legend="New code style">
         <div class="flex flex-col gap-2 @lg/panel:flex-row">
-          <For each={STYLE_OPTIONS}>
+          <For each={CODE_STYLES}>
             {(option) => (
               <label
                 class={`rounded-ui-field bg-bg flex flex-1 cursor-pointer flex-col gap-1 border p-3 transition-[color,background-color,border-color,box-shadow] ${
@@ -144,7 +133,7 @@ export default function RemintPanel(props: RemintPanelProps) {
                   <span class="font-body text-text text-ui-base">{option.label}</span>
                 </span>
                 <span class="font-body text-text-muted text-ui-sm leading-ui-snug pl-6">
-                  {option.hint}
+                  {option.recommended ? `${option.hint} Recommended.` : option.hint}
                 </span>
               </label>
             )}
@@ -164,15 +153,15 @@ export default function RemintPanel(props: RemintPanelProps) {
       </Show>
 
       <Show when={confirming()}>
-        <div class="border-error/30 bg-error/5 flex flex-col gap-3 rounded-sm border p-4">
+        <div class="flex flex-col gap-3">
           <Show when={sharedCount() > 0}>
-            <p class="font-body text-error text-ui-base leading-ui-normal">
+            <Notice tone="danger">
               {sharedCount() === 1
                 ? "1 family has already been sent their code."
                 : `${sharedCount()} families have already been sent their codes.`}{" "}
               Re-minting will invalidate those codes — anyone who already has a link will need the
               new one.
-            </p>
+            </Notice>
           </Show>
           <p class="font-body text-text text-ui-base">
             Re-mint all {familyCount()} family codes in the{" "}

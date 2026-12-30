@@ -186,7 +186,7 @@ One pull request and one session each.
 4. **WithJoy files** (#1289), in the Guests import that exists today.
 5. **Guests setup** (#1309, rewritten from "import step").
 6. **After setup** (#1307, #1311). The getting-started list follows the tier, opens each module's setup, and is stored on the server. Counters record each page seen, finished and skipped, and the time to the first invite code shared.
-7. **Your plan in Settings** (#1310). The tier, its limits, and moving to a cheaper one.
+7. **Your plan in Settings** (#1310). The tier, what is used of its limits, and the plans above it. There is no move to a cheaper one.
 
 4 depends on nothing here and can run beside any phase. The invite's setup (#2973) is designed after this work.
 

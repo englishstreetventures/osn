@@ -1988,6 +1988,37 @@ describe("cire/api over real D1 (Miniflare)", () => {
     MF_TIMEOUT_MS,
   );
 
+  it("the settings read counts a wedding's guests and people as whole numbers over D1", async () => {
+    const now = Temporal.Now.instant();
+    await db.insert(families).values({
+      id: "fam_d1_host",
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      publicId: "HOST-D1",
+      familyName: "Host",
+      kind: "host",
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.insert(guests).values({
+      id: "g_d1_host",
+      familyId: "fam_d1_host",
+      firstName: "Preview",
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.delete(weddingHosts).where(eq(weddingHosts.weddingId, BOOTSTRAP_WEDDING_ID));
+    for (const profile of ["usr_o1", "usr_o2", "usr_o3"]) {
+      await db.insert(weddingHosts).values(ownerSeat(BOOTSTRAP_WEDDING_ID, profile));
+    }
+    await db
+      .insert(weddingHosts)
+      .values({ ...ownerSeat(BOOTSTRAP_WEDDING_ID, "usr_e1"), role: "editor" });
+
+    const { wedding, plan } = await run(weddingSettingsService.getWithPlan(BOOTSTRAP_WEDDING_ID));
+    expect(wedding).toEqual(await run(weddingSettingsService.get(BOOTSTRAP_WEDDING_ID)));
+    expect([plan.guests, plan.people]).toStrictEqual([2, 2]);
+  });
+
   it(
     "the starter checklist seeds, skips, remembers a removal and follows the wedding month and its events over D1",
     async () => {
