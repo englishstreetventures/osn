@@ -118,5 +118,5 @@ it("writes a listing's price guide with the thousands apart", async () => {
   given.rows = [{ ...BARN, ...guide, cover: null }];
   renderBrowse();
   const opened = await openListing();
-  expect(opened.within.getByText(/^from \$/)).toHaveTextContent(/^from \$1,200 – to \$4,800$/);
+  expect(opened.within.getByText(/^from /).textContent).toBe("from $1,200 – to $4,800");
 });

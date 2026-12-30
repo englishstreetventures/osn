@@ -209,9 +209,7 @@ export function ListingPackages(props: { packages: readonly ListingPackage[] }) 
                     {one().name}
                   </p>
                   <Show when={one().price}>
-                    {(price) => (
-                      <p class="text-text text-ui-sm tabular-nums">{priceWords(price())}</p>
-                    )}
+                    {(price) => <p class="text-text text-ui-sm">{priceWords(price())}</p>}
                   </Show>
                 </div>
                 <Show when={one().description}>

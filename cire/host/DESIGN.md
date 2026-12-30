@@ -4707,7 +4707,11 @@ Availability's, then a row for each with a hairline between: its name, its price
 at the end of the line (under the name where both do not fit) and what it holds
 in `--text-muted` at `sm`, in the lines and the direction the vendor wrote it.
 The price is `priceWords`' own: "From A$1,200.00",
-"A$95.00 per person" or "A$2,400.00". A package with no price has no price line.
+"A$95.00 per person" or "A$2,400.00", in the face's ordinary figures, as every
+amount is (§The Budget). A package with no price has no price line. The price
+guide over the listing's words is held in whole dollars with no currency, so it
+keeps a plain "$" and takes the thousands mark: "from $1,200 – to $4,800"
+(`guideAmount`, `src/lib/price-guide.ts`).
 
 A vendor with neither gets no heading and no empty space. Photos, packages and
 the contact details are one read, so one "Try again" brings all three.
