@@ -799,6 +799,9 @@ describe("a WithJoy file's preview, laid out", () => {
   ])("starts at the sidebar's edge and covers no row of it, %i by %i", async (width, height) => {
     await preview(second, width, height);
     await answerOne();
+    expect(bar().querySelector("p")!.textContent).toBe(
+      "5 questions are still open. The counts are from before your changes.",
+    );
     expect(besideTheSidebar(bar())).toEqual(BESIDE_THE_SIDEBAR);
     await shoot(`beside-the-sidebar-${height}-high`);
   });
