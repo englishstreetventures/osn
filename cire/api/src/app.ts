@@ -256,6 +256,14 @@ export interface AppOptions {
    *  app a test builds counts on its own; the Worker builds one app an
    *  isolate. */
   rsvpsReadLimiter?: RateLimiterBackend;
+  /** Override the per-user limiter on previews of a change to the guest list
+   *  or the schedule (useful for testing). This one and the two below default
+   *  to 10 a minute each, made per app like `rsvpsReadLimiter`. */
+  changePreviewLimiter?: RateLimiterBackend;
+  /** Override the per-user limiter on applying a previewed change (useful for testing). */
+  changeApplyLimiter?: RateLimiterBackend;
+  /** Override the per-user limiter on reverting an applied change (useful for testing). */
+  changeRevertLimiter?: RateLimiterBackend;
   /** Override the gift-log download's own per-user rate limiter (useful for testing). */
   giftExportLimiter?: RateLimiterBackend;
   /** Per-user limiter for the whole-wedding archive, before the shared export one. */
@@ -768,6 +776,9 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     accountLinkLimiter = defaultAccountLinkLimiter,
     exportLimiter = defaultExportLimiter,
     rsvpsReadLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 }),
+    changePreviewLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 }),
+    changeApplyLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 }),
+    changeRevertLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 }),
     giftExportLimiter = defaultGiftExportLimiter,
     archiveLimiter = defaultArchiveLimiter,
     inviteLimiter = defaultInviteLimiter,
@@ -1208,7 +1219,19 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         resolveOsnConnectionSearch,
       ),
     )
-    .use(createOrganiserChangeRoutes(db, r2, osnAuthOptions, weddingSignals))
+    .use(
+      createOrganiserChangeRoutes(
+        db,
+        r2,
+        osnAuthOptions,
+        {
+          preview: changePreviewLimiter,
+          apply: changeApplyLimiter,
+          revert: changeRevertLimiter,
+        },
+        weddingSignals,
+      ),
+    )
     .use(createOrganiserSettingsRoutes(db, osnAuthOptions, settingsWriteLimiter, weddingSignals))
     .use(
       createOrganiserRsvpRoutes(

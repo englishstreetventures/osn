@@ -13,6 +13,7 @@ import { LOCAL_GUEST_LINK_SECRET } from "./lib/guest-comms-links";
 import { localAiBinding } from "./lib/local-ai";
 import { localBillingBinding } from "./lib/local-billing";
 import { createLocalBillingEvents } from "./lib/local-billing-events";
+import { localChangeLimiters } from "./lib/local-change-limits";
 import { localClientAddress } from "./lib/local-client-address";
 import { localStripeOrigins } from "./lib/local-stripe";
 import { oidcConfigFromEnv } from "./lib/oidc";
@@ -97,6 +98,7 @@ const ownerNoticeMarkSecret =
 const appOptions: Parameters<typeof createApp>[1] = {
   ...siteOriginOptions(origins),
   allowedOrigins: origins,
+  ...localChangeLimiters(process.env.CIRE_E2E_UNMETERED_CHANGES === "1"),
   r2,
   assets,
   deletionRecords: r2DeletionRecordStore(deletionRecordBucket),

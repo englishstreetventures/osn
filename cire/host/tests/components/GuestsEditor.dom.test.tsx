@@ -1420,6 +1420,47 @@ describe("GuestsEditor", () => {
     });
   });
 
+  describe("too many changes in a minute", () => {
+    const SAYS =
+      "Too many changes at once. Your edits are still here. Wait a minute, then save again.";
+
+    async function saveRefusedAt(step: "preview" | "apply") {
+      primeLoad();
+      render(() => <GuestsEditor weddingId="wed_a" />);
+      await waitFor(() => expect(screen.getByDisplayValue("Ada")).toBeTruthy());
+      fireEvent.input(screen.getByDisplayValue("Ada"), { target: { value: "Adaeze" } });
+      authFetchMock.mockImplementation((url: string) => {
+        const u = String(url);
+        if (u.endsWith(`/changes/${step}`)) {
+          return Promise.resolve(json({ error: "Too many requests" }, 429));
+        }
+        if (u.endsWith("/changes/preview")) return Promise.resolve(previewResponse());
+        return Promise.resolve(fallback(url));
+      });
+      fireEvent.click(await waitFor(() => screen.getByRole("button", { name: /Save changes/i })));
+    }
+
+    it("keeps the draft, and Save changes, when the preview is refused", async () => {
+      await saveRefusedAt("preview");
+      await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(SAYS));
+      expect(screen.getByDisplayValue("Adaeze")).toBeTruthy();
+      expect(screen.getByRole("button", { name: /Save changes/i })).toHaveProperty(
+        "disabled",
+        false,
+      );
+      expect(screen.queryByRole("button", { name: /Reload and keep my edits/i })).toBeNull();
+    });
+
+    it("keeps the preview open when the apply is refused", async () => {
+      await saveRefusedAt("apply");
+      await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
+      fireEvent.click(screen.getByRole("button", { name: /Confirm & save/i }));
+      await waitFor(() => expect(screen.getByRole("dialog").textContent).toContain(SAYS));
+      expect(screen.getByRole("button", { name: /Confirm & save/i })).toBeTruthy();
+      expect(screen.getByDisplayValue("Adaeze")).toBeTruthy();
+    });
+  });
+
   describe("the guest cap refusing the apply", () => {
     const CAP_402 = {
       error: "payment_required",

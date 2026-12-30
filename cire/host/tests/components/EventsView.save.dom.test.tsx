@@ -536,6 +536,34 @@ describe("a save that is refused", () => {
     await formGone();
   });
 
+  it.each(["preview", "apply"] as const)(
+    "keeps the edits and asks for a minute's wait when the %s is one too many",
+    async (step) => {
+      const server = createEventServer();
+      server.on[step] = () => json({ error: "Too many requests" }, 429);
+      await saveAddress(server);
+      await alertSaying(
+        /Too many changes at once\. Your edits are still here\. Wait a minute, then press Save again\./,
+      );
+      expect(screen.queryByRole("button", { name: "Reload and keep my edits" })).toBeNull();
+      expect(value("Address")).toBe("12 Chapel Street");
+      server.on[step] = undefined;
+      pressSave();
+      await formGone();
+      expect(server.state.events[0]!.address).toBe("12 Chapel Street");
+    },
+  );
+
+  it("asks for a minute's wait when a delete is one too many", async () => {
+    const server = createEventServer();
+    server.on.preview = () => json({ error: "Too many requests" }, 429);
+    await openEvents(server);
+    await openForm("Reception");
+    pressDelete();
+    await alertSaying(/Too many changes at once\. Wait a minute, then press Delete again\./);
+    expect(server.state.events).toHaveLength(2);
+  });
+
   it("asks for Save again, not a reload, when it waited too long", async () => {
     const server = createEventServer();
     server.on.apply = () => json({ error: "expired", reason: "preview_expired" }, 409);
