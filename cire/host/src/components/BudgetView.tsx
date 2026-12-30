@@ -50,6 +50,7 @@ import { isVendorDeleted } from "../lib/deleted-vendors";
 import { dueWords } from "../lib/due-dates";
 import { formatMinor } from "../lib/money";
 import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
+import { takeCurrencyFromRefusal } from "../lib/settings-saved";
 import { patchBudgetTotal } from "../lib/settings-store";
 import { showNewRow } from "../lib/show-new-row";
 import { haptic } from "../lib/touch-feedback";
@@ -126,10 +127,10 @@ export default function BudgetView(props: BudgetViewProps) {
     });
   });
 
-  const reload = async () => {
+  const reload = async (onFailure: "blank" | "keep" = "blank") => {
     invalidateBudget(props.weddingId);
     try {
-      await ensureBudgetLoaded(props.weddingId, load);
+      await ensureBudgetLoaded(props.weddingId, load, onFailure);
     } catch (err) {
       if (needsSignIn(err)) return redirectToLogin();
       setError("Couldn't refresh your budget.");
@@ -401,7 +402,7 @@ export default function BudgetView(props: BudgetViewProps) {
   };
 
   let lastTotal: ((s: BudgetSnapshot) => BudgetSnapshot) | undefined;
-  const saveTotal = async (minor: number | null): Promise<string | null> => {
+  const saveTotal = async (minor: number | null, typedIn: string) => {
     const withTotal = (s: BudgetSnapshot) => ({ ...s, budgetTotalMinor: minor });
     patchSnap(withTotal);
     lastTotal = withTotal;
@@ -409,11 +410,25 @@ export default function BudgetView(props: BudgetViewProps) {
       const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/budget/total")), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ budgetTotalMinor: minor }),
+        body: JSON.stringify({ budgetTotalMinor: minor, currency: typedIn }),
       });
       if (res.status === 401) {
         redirectToLogin();
         return null;
+      }
+      if (res.status === 409) {
+        const { error: code, ...answer } = (await res.json()) as { error: string } & Pick<
+          BudgetSnapshot,
+          "currency" | "budgetTotalMinor"
+        >;
+        if (code === "budget_currency_changed") {
+          const held = lastTotal === withTotal ? answer : { currency: answer.currency };
+          patchSnap((s) => ({ ...s, ...held }));
+          takeCurrencyFromRefusal(props.weddingId, held);
+          void reload("keep");
+          haptic("reject");
+          return { currency: held.currency };
+        }
       }
       if (!res.ok) throw new Error(`total ${res.status}`);
       land((s) => (lastTotal === withTotal ? withTotal(s) : s));

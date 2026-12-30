@@ -11,7 +11,7 @@ related:
   - "[[cire-registry]]"
   - "[[cire-entitlements]]"
   - "[[toast]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 # Budget
 
@@ -96,7 +96,7 @@ Budget card — see [[cire-entitlements]].
 - `POST .../vendors/:vendorId/budget-lines` — `{ name? }` puts a vendor in the budget; 201 `{ item, created: true }`, or 200 `{ item, created: false }` with the line that was there
 
 ### Owner cap gate (owner role only)
-- `PUT /api/organiser/weddings/:weddingId/budget/total` — update `weddings.budget_total_minor` (moved from Settings module)
+- `PUT /api/organiser/weddings/:weddingId/budget/total` — `{ budgetTotalMinor, currency }` sets `weddings.budget_total_minor`, or clears it with `null`. `currency` is the one the number was typed in, and a wedding in another keeps its total; see [[#The total]]
 
 ### Downloading the budget
 
@@ -167,7 +167,7 @@ A line with a `unit_price_minor` is priced per guest. The couple enters the pric
 - `perHead.eventIds` absent keeps the line's current events; `null` counts every event; a list (1 to 50 ids) counts only those. `[]` is a 400, so an empty list cannot widen a line by accident.
 - Making a line per head clears `estimate_minor`. A body carrying both `perHead` and a non-null `estimateMinor` is a 400, and an `estimateMinor` patch on a line that is already per head is dropped in the same UPDATE.
 - `perHead: null` makes the line fixed and clears its events. The Budget tab's "Use a fixed amount" sends the line's current computed amount as the new estimate with it.
-- The price is capped at 100,000,000,000 minor units, the same ceiling as the budget total, so price × headcount stays a safe integer.
+- The price is capped at 100,000,000,000 minor units, so price × headcount stays a safe integer. Every other amount, the budget total included, goes up to 9,000,000,000,000.
 
 **Cost.** The invitation read (`cire.budget.headcount` span) runs only for a wedding with at least one per-head line; a fixed-only budget reads what it always did plus the event list, all in one concurrent round. A per-head write checks its picked events against the wedding's event list, which it reads anyway for the headcount, and runs the invitation read alongside the INSERT or UPDATE.
 
@@ -213,13 +213,13 @@ How it looks is in [`DESIGN.md`](../../cire/host/DESIGN.md) §7, A vendor's budg
 
 ## Money
 
-Every amount is an integer in minor units of `weddings.currency`, and a minor unit is not always a hundredth: JPY has none, and KWD, BHD and JOD have three. The organiser portal converts with the currency's own exponent everywhere but the vendor directory, whose listing prices are still read as hundredths (`DirectoryBrowseView.tsx`, englishstreetventures/osn#1178).
+Every amount is an integer in minor units of `weddings.currency`, and a minor unit is not always a hundredth: JPY has none, and KWD, BHD and JOD have three. The decimals come from `decimalsOf` in `@cire/places/amount`, never from `Intl`: browsers disagree about the forint, the rupiah and others, and an amount saved in one would read a hundred times too large or small in another ([[cire-gift-amount-laws#Two tables decide the decimals]]). The organiser portal converts with them everywhere but the vendor directory, whose listing prices are still read as hundredths (`DirectoryBrowseView.tsx`, englishstreetventures/osn#1178).
 
 - **Inputs** — the add form's estimate, an item's Estimate, Quote and Final price, a payment's amount, the budget total and the per-head panel's price parse with `parseMinor` and open at their stored figure, all through `cire/host/src/lib/money.ts`. All but the per-head price read the field with `readMoney`, which tells a half-typed number ("1e") from an empty field: the browser gives an empty string for both, and one taken for the other would clear a stored amount. A field opens with no needless decimals (`moneyField`): 5000, not 5000.00. A cleared field saves as no amount, except a payment's, which is required. `parseMinor` rounds a half-way amount up by decimal rules (1.005 AUD is 101 cents) and refuses a positive amount that rounds to zero minor units, so ¥0.4 shows "Amounts between 0 and ¥1 are not allowed." A typed 0 still saves as 0. Anything else `parseMinor` refuses, such as a negative number, shows an error and sends nothing.
 - **`step="any"`** on every money input, as on the gift list's price inputs ([[cire-registry]]): a hundredths step makes a valid three-decimal amount invalid, and the browser then refuses to submit the add-item and payment forms. A JPY amount typed with decimals is rounded to whole yen.
 - **Display** — the Budget page, the Overview's budget card and the agenda's payment rows format through `formatMinor`. The Budget page leaves out the decimals of a whole amount.
 - **Vendor quotes** — the forms that add and edit a vendor in My vendors parse a quote the same way, through `quote-entry.ts`, and the vendor list, the enquiry list and the enquiry's quote card print quotes in full. Their currency comes from the wedding's settings (`settings-store.ts`), never from the budget snapshot. The quote field's label names the currency. Until the settings are read the field is disabled and no figure is drawn, and a failed read says so above the list. A vendor saved with a new quote reads the settings again first when the copy is over a minute old, and is not sent if the read fails or the currency is not the one the quote was typed in. An edit that leaves the quote alone skips the check and does not send it.
-- **The vendor portal** has its own `parseMinor` and `formatMinor` in `cire/vendor/src/lib/money.ts`, which reads the exponent from `Intl` too. How a quote names its currency is in [[cire#Vendor enquiries (S4)]].
+- **The vendor portal** has its own `parseMinor` and `formatMinor` in `cire/vendor/src/lib/money.ts`, with the decimals from the same `decimalsOf`. How a quote names its currency is in [[cire#Vendor enquiries (S4)]].
 - **Where the currency comes from.** A new wedding holds AUD until setup's country page gives it the couple's own ([[cire-organiser#Setup]]). An owner changes it on setup's size page or in Settings › Profile, from the list in `@cire/places`; cire-api refuses a currency off that list (`unknown_currency`) unless the wedding already holds it.
 - **Changing currency rescales nothing.** A settings change writes the new code and leaves every stored amount as it was, so the same integers are read in the new unit.
 - **Changing currency waits for money gifts.** While money gifts are on and the couple's Stripe account pays out in anything but the new currency, the change answers 409 `currency_locked_by_cash_gifts`: every gift is charged in the wedding's currency. See [[cire-registry#One currency, held three ways]].
@@ -239,6 +239,17 @@ An amount or a note saves as its field is left. The vendor has its own Save, bec
 ## The total
 
 The owner sets the wedding's one budget total on the Budget page, or on setup's size page before that ([[cire-organiser#Setup]]), not in Settings. `PUT .../budget/total` sits behind `weddingOwner()`; an editor sees the total and no control for it.
+
+**A total is saved only in the currency it was typed in.** The body names that currency, and a body without one is a 400. When the wedding's differs, the route answers 409 `budget_currency_changed` with the `currency` and `budgetTotalMinor` the wedding holds, and saves nothing. The check is in the UPDATE's own `WHERE` (`onlyWhileCurrencyIs` in [`wedding-settings.ts`](../../cire/api/src/services/wedding-settings.ts)), so a co-owner's change that lands between the read and the write is refused too. Clearing the total is held to the same rule: the figure the owner cleared is not the one the wedding holds.
+
+The page then takes the wedding's currency and total from the answer, and reads the budget again. A total saved since the refused one was sent stays as it is. What becomes of the typed total depends on the form:
+
+- **The form is closed:** it opens with the last total typed that was not saved, exactly as typed and not converted. The older of two refused totals does not come back.
+- **The form is open again:** it keeps what is in it.
+- **The page has gone:** a toast says the total was not saved, and the number is not kept.
+- **The last total was sent in the new currency:** the form stays closed and nothing is said of the older one.
+
+A notice below the form says why, and the field names it in `aria-describedby`. The next Save reads the number in the new currency. If a re-read changes the currency while the form is open, the first Save says the same and sends nothing. The refusal also puts the new currency on the settings profile and has the gift list read again (`takeCurrencyFromRefusal` in `settings-saved.ts`). A 409 with any other code is a failed save like the rest.
 
 ## End to end
 

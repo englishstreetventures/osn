@@ -155,6 +155,7 @@ export function createVendorBudgetServer() {
     enquiries: [] as EnquiryListItem[],
     vendorLinks: true as boolean,
     budgetTotalMinor: null as number | null,
+    currency: "AUD",
   };
   const sent: Sent[] = [];
   const refusals: Array<{ of: string; status: number; body: unknown }> = [];
@@ -166,7 +167,7 @@ export function createVendorBudgetServer() {
     items: structuredClone(state.items),
     payments: structuredClone(state.payments),
     budgetTotalMinor: state.budgetTotalMinor,
-    currency: "AUD",
+    currency: state.currency,
     events: [],
     rsvpsClosed: false,
     ...(state.vendorLinks ? { vendorLinks: true as const } : undefined),
@@ -370,7 +371,7 @@ export function createVendorBudgetServer() {
       return json({ enquiries: state.enquiries, nextCursor: null });
     if (method === "GET" && path.endsWith("/messages")) return json({ messages: [], ended: false });
     if (method === "GET" && path === "/settings")
-      return json({ wedding: { id: WEDDING, currency: "AUD" } });
+      return json({ wedding: { id: WEDDING, currency: state.currency } });
     if (method === "POST" && last === "book")
       return book(id!, patch["quotedMinor"] as number | null);
     if (method === "POST" && last === "unbook") return unbook(id!, body as BookingReceipt);
@@ -390,6 +391,9 @@ export function createVendorBudgetServer() {
       return linkLine(path.split("/")[3]!, patch as { vendorId: string | null; from: string });
     if (path.includes("/payments")) return payment(method, path, patch);
     if (method === "PUT" && path === "/budget/total") {
+      const { currency, budgetTotalMinor } = state;
+      if (patch["currency"] !== currency)
+        return json({ error: "budget_currency_changed", currency, budgetTotalMinor }, 409);
       state.budgetTotalMinor = patch["budgetTotalMinor"] as number | null;
       return json({ ok: true });
     }

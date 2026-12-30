@@ -1,0 +1,29 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    // tests/laws/gift-amount.test.tsx runs the amounts a guest types through the
+    // compiled model of the gift-amount laws, which @cire/api holds, with the
+    // helpers its own agreement test uses. Named here, a change to any of them
+    // re-runs the suite and the type check rather than replaying a cached green.
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.md",
+        "$TURBO_ROOT$/cire/api/laws/gift-amount/model.mjs",
+        "$TURBO_ROOT$/cire/api/laws/gift-amount/model.d.mts",
+        "$TURBO_ROOT$/cire/api/tests/laws/bend.ts",
+        "$TURBO_ROOT$/cire/api/tests/laws/gift-amount-model.ts"
+      ]
+    },
+    "typecheck": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/astro-typecheck.ts",
+        "$TURBO_ROOT$/cire/api/laws/gift-amount/model.d.mts",
+        "$TURBO_ROOT$/cire/api/tests/laws/bend.ts",
+        "$TURBO_ROOT$/cire/api/tests/laws/gift-amount-model.ts"
+      ]
+    }
+  }
+}

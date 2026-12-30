@@ -245,6 +245,7 @@ export type GiftLogPage = Pick<RegistrySnapshot, "gifts" | "giftsHasMore">;
 interface CacheEntry {
   snapshot: Accessor<RegistrySnapshot | null>;
   setSnapshot: Setter<RegistrySnapshot | null>;
+  held: () => RegistrySnapshot | null;
 }
 
 const cache = new Map<string, CacheEntry>();
@@ -252,8 +253,8 @@ const cache = new Map<string, CacheEntry>();
 function entryFor(weddingId: string): CacheEntry {
   let entry = cache.get(weddingId);
   if (!entry) {
-    const [snapshot, setSnapshot] = createSharedSignal<RegistrySnapshot | null>(null);
-    entry = { snapshot, setSnapshot };
+    const [snapshot, setSnapshot, held] = createSharedSignal<RegistrySnapshot | null>(null);
+    entry = { snapshot, setSnapshot, held };
     cache.set(weddingId, entry);
   }
   return entry;
@@ -263,11 +264,9 @@ export function registryAccessor(weddingId: string): Accessor<RegistrySnapshot |
   return entryFor(weddingId).snapshot;
 }
 
-/** Subscribes only when the entry already exists — a read from a cold cache
- *  registers no dependency. Never use it for a value a view must track; use
- *  the accessor for that. */
+/** For a load to ask, never a view: see `createSharedSignal`. */
 export function hasCachedRegistry(weddingId: string): boolean {
-  return !stale.has(weddingId) && cache.get(weddingId)?.snapshot() != null;
+  return !stale.has(weddingId) && cache.get(weddingId)?.held() != null;
 }
 
 export function setCachedRegistry(weddingId: string, snapshot: RegistrySnapshot): void {

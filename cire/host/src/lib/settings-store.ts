@@ -1,6 +1,7 @@
 import type { AuthFetch } from "./api";
 import { CACHE_MAX_AGE_MS, createWeddingCache } from "./wedding-cache";
 import { readWeddingJson } from "./wedding-read";
+import type { CodeStyle } from "./wedding-summary";
 
 export interface WeddingSettings {
   id: string;
@@ -21,6 +22,8 @@ export interface WeddingSettings {
   rsvpDeadline: string | null;
   /** IANA zone the deadline day is measured in; null ⇒ UTC. */
   rsvpDeadlineTimezone: string | null;
+  /** The style the household codes are made in. An older API sends none. */
+  codeStyle?: CodeStyle;
 }
 
 const cache = createWeddingCache<WeddingSettings>({ maxAgeMs: CACHE_MAX_AGE_MS });
@@ -51,6 +54,16 @@ export const setFreshSettings = (weddingId: string, settings: WeddingSettings) =
 export function patchBudgetTotal(weddingId: string, budgetTotalMinor: number | null): void {
   const settings = cache.peek(weddingId);
   if (settings) cache.setCached(weddingId, { ...settings, budgetTotalMinor });
+}
+
+/** The wedding's currency, and its budget total where that is known too. */
+export type CurrencyAndTotal = Pick<WeddingSettings, "currency"> &
+  Partial<Pick<WeddingSettings, "budgetTotalMinor">>;
+
+/** The currency, and the total if given, onto a loaded profile. */
+export function patchCurrencyAndTotal(weddingId: string, held: CurrencyAndTotal): void {
+  const settings = cache.peek(weddingId);
+  if (settings) cache.setCached(weddingId, { ...settings, ...held });
 }
 
 export const dropSettings = (weddingId: string) => cache.drop(weddingId);

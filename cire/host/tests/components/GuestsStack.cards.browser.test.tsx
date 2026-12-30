@@ -407,9 +407,15 @@ describe("the editor's cards draw near the screen", () => {
           (width === 390 ? last.right <= panel.right + 1 : Math.abs(last.right - panel.right) <= 1),
         `words ${words.left}, last ${last.right}, panel ${panel.left}–${panel.right}`,
       );
+      const ground = rect(bar);
+      const sidebar = rect(document.querySelector("[data-rail]")!).right;
+      const end = rect(document.documentElement).right;
       expectPass(
-        `save bar ${width}: its ground still runs the window's width`,
-        rect(bar).left === 0 && rect(bar).width === rect(document.documentElement).width,
+        `save bar ${width}: its ground runs from the sidebar's edge to the window's`,
+        (width === 390 ? sidebar === 0 : sidebar > 0) &&
+          Math.abs(ground.left - sidebar) < 1 &&
+          Math.abs(ground.right - end) < 1,
+        `ground ${ground.left}–${ground.right}, sidebar's edge ${sidebar}, window's end ${end}`,
       );
     });
   }

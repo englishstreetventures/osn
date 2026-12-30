@@ -1,0 +1,1 @@
+ALTER TABLE `registry_contributions` ADD `won_dispute_created_at` integer;

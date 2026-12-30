@@ -1,5 +1,10 @@
 import { invalidateRegistry, peekCachedRegistry } from "./registry-store";
-import { setFreshSettings, type WeddingSettings } from "./settings-store";
+import {
+  type CurrencyAndTotal,
+  patchCurrencyAndTotal,
+  setFreshSettings,
+  type WeddingSettings,
+} from "./settings-store";
 import { invalidateTasks } from "./tasks-store";
 import { createWriteQueue } from "./write-queue";
 
@@ -35,6 +40,10 @@ export function inSettingsTurn<T>(
   });
 }
 
+const invalidateRegistryUnlessIn = (weddingId: string, currency: string) => {
+  if (peekCachedRegistry(weddingId)?.currency !== currency) invalidateRegistry(weddingId);
+};
+
 /**
  * A save of the wedding's settings landed, from Settings or from setup: `saved` is
  * the profile it answered with, and `sent` what went. The checklist's due dates
@@ -49,5 +58,15 @@ export function settingsSaved(
 ): void {
   setFreshSettings(weddingId, saved);
   if ("weddingMonth" in sent) invalidateTasks(weddingId);
-  if (peekCachedRegistry(weddingId)?.currency !== saved.currency) invalidateRegistry(weddingId);
+  invalidateRegistryUnlessIn(weddingId, saved.currency);
+}
+
+/**
+ * A budget total was refused because the wedding is in another currency: puts that
+ * one, and the total if `held` has it, on the profile, and has the gift list read
+ * again. The budget is the caller's, as in {@link settingsSaved}.
+ */
+export function takeCurrencyFromRefusal(weddingId: string, held: CurrencyAndTotal): void {
+  patchCurrencyAndTotal(weddingId, held);
+  invalidateRegistryUnlessIn(weddingId, held.currency);
 }

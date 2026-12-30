@@ -221,6 +221,7 @@
         "@cire/envelope": "workspace:*",
         "@cire/guest-email": "workspace:*",
         "@cire/invite-frames": "workspace:*",
+        "@cire/places": "workspace:*",
         "@cire/theme": "workspace:*",
         "@cire/ui": "workspace:*",
         "@cloudflare/vite-plugin": "1.70.1",
@@ -340,6 +341,7 @@
       "dependencies": {
         "@astrojs/solid-js": "8.0.0",
         "@cire/dietary": "workspace:*",
+        "@cire/places": "workspace:*",
         "@cire/theme": "workspace:*",
         "@cire/ui": "workspace:*",
         "@shared/design-tokens": "workspace:*",
@@ -1164,6 +1166,14 @@
     "tools/local-stripe": {
       "name": "@tools/local-stripe",
       "version": "0.1.1",
+      "devDependencies": {
+        "@shared/typescript-config": "workspace:*",
+        "typescript": "7.1.0-beta",
+      },
+    },
+    "tools/merge-desk": {
+      "name": "@tools/merge-desk",
+      "version": "0.0.0",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
         "typescript": "7.1.0-beta",
@@ -2280,6 +2290,8 @@
     "@tools/local-billing": ["@tools/local-billing@workspace:tools/local-billing"],
 
     "@tools/local-stripe": ["@tools/local-stripe@workspace:tools/local-stripe"],
+
+    "@tools/merge-desk": ["@tools/merge-desk@workspace:tools/merge-desk"],
 
     "@tools/metrics": ["@tools/metrics@workspace:tools/metrics"],
 

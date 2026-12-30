@@ -50,7 +50,8 @@ export type ChunkedSweep =
   | "vendor_claims"
   | "stale_previews"
   | "rsvp_changes"
-  | "realtime_subscribe_budget";
+  | "realtime_subscribe_budget"
+  | "refund_records";
 
 /**
  * Run `deleteChunk`, which deletes one {@link oneChunk} and answers how many

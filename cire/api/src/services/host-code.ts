@@ -1,10 +1,9 @@
 import { events, families, guests, guestEvents } from "@cire/db";
 import { Temporal } from "@shared/temporal";
-import { and, eq } from "drizzle-orm";
-import type { BatchItem } from "drizzle-orm/batch";
+import { and, eq, sql } from "drizzle-orm";
 import { Effect, Data } from "effect";
 
-import { commitBatch, DbService, dbQuery } from "../db";
+import { bound, DbService, dbQuery } from "../db";
 import { metricHostCodeEnsured } from "../metrics";
 
 export class HostCodeError extends Data.TaggedError("HostCodeError")<{
@@ -36,7 +35,8 @@ export const hostCodeService = {
    * event list — including events added by a later spreadsheet import (which
    * deliberately skips host families). Two first calls at once end on one
    * family and one guest: the wedding's unique host family, and a guest id made
-   * from it, decide which insert stands.
+   * from it, decide which insert stands. A host family that holds several
+   * guests has one linked: the lowest `sortOrder`, then the lowest id.
    *
    * weddingId is caller-supplied and already membership-checked by
    * `weddingMember()` upstream (any role — previewing is the read experience);
@@ -61,9 +61,13 @@ export const hostCodeService = {
 
       const readHost = dbQuery(() =>
         db
-          .select({ id: families.id, publicId: families.publicId })
+          .select({ id: families.id, publicId: families.publicId, guestId: guests.id })
           .from(families)
-          .where(and(eq(families.weddingId, weddingId), eq(families.kind, "host")))
+          .leftJoin(guests, eq(guests.familyId, families.id))
+          // WARNING: a literal, not a bound value: SQLite uses the partial families_one_host_per_wedding only when this WHERE visibly implies its own.
+          .where(and(eq(families.weddingId, weddingId), eq(families.kind, sql`'host'`)))
+          .orderBy(guests.sortOrder, guests.id)
+          .limit(1)
           .all(),
       );
       let [host] = yield* readHost;
@@ -90,14 +94,8 @@ export const hostCodeService = {
       }
       const { id: familyId, publicId } = host;
 
-      const [hostGuest] = yield* dbQuery(() =>
-        db.select({ id: guests.id }).from(guests).where(eq(guests.familyId, familyId)).all(),
-      );
-      let hostGuestId: string;
-      if (hostGuest) {
-        hostGuestId = hostGuest.id;
-      } else {
-        hostGuestId = `${familyId}-host`;
+      const hostGuestId = host.guestId ?? `${familyId}-host`;
+      if (host.guestId === null) {
         yield* write("insert guest", () =>
           db
             .insert(guests)
@@ -116,25 +114,32 @@ export const hostCodeService = {
       }
 
       const eventRows = yield* dbQuery(() =>
-        db.select({ id: events.id }).from(events).where(eq(events.weddingId, weddingId)).all(),
-      );
-      const existingLinks = yield* dbQuery(() =>
         db
-          .select({ eventId: guestEvents.eventId })
-          .from(guestEvents)
-          .where(eq(guestEvents.guestId, hostGuestId))
+          .select({ id: events.id, linkedGuestId: guestEvents.guestId })
+          .from(events)
+          .leftJoin(
+            guestEvents,
+            and(eq(guestEvents.eventId, events.id), eq(guestEvents.guestId, hostGuestId)),
+          )
+          .where(eq(events.weddingId, weddingId))
           .all(),
       );
-      const linked = new Set(existingLinks.map((l) => l.eventId));
-      const missing = eventRows.filter((e) => !linked.has(e.id));
-      if (missing.length > 0) {
-        const statements = missing.map((e) =>
+      if (eventRows.some((e) => e.linkedGuestId === null)) {
+        yield* write("link events", () =>
           db
             .insert(guestEvents)
-            .values({ guestId: hostGuestId, eventId: e.id })
-            .onConflictDoNothing(),
-        ) as BatchItem<"sqlite">[];
-        yield* write("link events", () => commitBatch(db, statements));
+            .select(
+              db
+                .select({
+                  guestId: bound(hostGuestId, guestEvents.guestId),
+                  eventId: events.id,
+                })
+                .from(events)
+                .where(eq(events.weddingId, weddingId)),
+            )
+            .onConflictDoNothing()
+            .run(),
+        );
       }
 
       return { publicId, slug };

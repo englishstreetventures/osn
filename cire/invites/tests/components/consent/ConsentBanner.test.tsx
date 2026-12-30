@@ -15,7 +15,7 @@ import {
   encodeConsentRecord,
   makeConsentRecord,
 } from "../../../src/lib/consent/record";
-import { consentPreferencesOpen } from "../../../src/lib/consent/store";
+import { consentPreferencesOpen, consentRecord } from "../../../src/lib/consent/store";
 import { browserCloses } from "../../test-support/browser-close";
 import { resetConsentForTest, seedConsentForTest } from "../../test-support/consent";
 import { onSecureOriginWithJar } from "../../test-support/secure-origin";
@@ -26,8 +26,8 @@ const bannerOf = (container: HTMLElement) =>
 const dialog = () => document.querySelector("dialog");
 
 const prompt = () =>
-  [...document.querySelectorAll("dialog")].find(
-    (candidate) => candidate.querySelector("h2")?.textContent === "Privacy choices",
+  [...document.querySelectorAll("dialog")].find((candidate) =>
+    buttonLabels(candidate).includes("Accept all"),
   ) ?? null;
 
 const buttonLabels = (root: HTMLElement) =>
@@ -48,6 +48,12 @@ function sharedPromptContract(mount: () => HTMLElement) {
 
   it("names the answer that allows it", () => {
     expect(mount().querySelector("p")?.textContent).toContain("“Accept all”");
+  });
+
+  it("says visits are counted, by whom, and which answer switches that off", () => {
+    const text = mount().querySelector("p")?.textContent ?? "";
+    expect(text).toContain("We count visits with Cloudflare Web Analytics");
+    expect(text).toContain("“Reject all”");
   });
 
   it("links to both legal pages from the prompt itself", () => {
@@ -74,6 +80,7 @@ function sharedPromptContract(mount: () => HTMLElement) {
     expect(record).not.toBeNull();
     expect(record!.grants.pinterest).toBe(false);
     expect(record!.grants.maps).toBe(false);
+    expect(record!.grants.visits).toBe(false);
     expect(record!.grants.necessary).toBe(true);
     expect(bannerOf(document.body)).toBeNull();
     expect(prompt()).toBeNull();
@@ -85,6 +92,7 @@ function sharedPromptContract(mount: () => HTMLElement) {
     const record = readConsentFromDocument()!;
     expect(record.grants.pinterest).toBe(true);
     expect(record.grants.maps).toBe(true);
+    expect(record.grants.visits).toBe(true);
     expect(bannerOf(document.body)).toBeNull();
     expect(prompt()).toBeNull();
   });
@@ -201,6 +209,16 @@ describe("ConsentBanner as a dialog (every invite page)", () => {
 
     expect(prompt()).not.toBeNull();
   });
+
+  it("does not re-read the cookie on a restored page once it has left the page", () => {
+    render(() => <ConsentBanner />);
+    cleanup();
+    writeConsentToDocument(makeConsentRecord(defaultGrants(), epochMilliseconds()));
+
+    fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+
+    expect(consentRecord()).toBeNull();
+  });
 });
 
 describe("ConsentBanner as a banner (the legal pages)", () => {
@@ -247,31 +265,32 @@ describe("ConsentPreferences dialog", () => {
     const panel = dialog()!;
     expect(panel.tagName).toBe("DIALOG");
     const labelId = panel.getAttribute("aria-labelledby")!;
-    expect(panel.querySelector(`#${labelId}`)?.textContent).toContain("privacy choices");
+    expect(panel.querySelector(`#${labelId}`)?.textContent).toBe("Privacy choices");
   });
 
   it("says withdrawal stops a vendor without claiming to take back what it received", () => {
     const text = dialog()!.textContent ?? "";
-    expect(text).toContain("Turning something off takes effect at once; the page may reload.");
-    expect(text).toContain("Data already sent to that company can't be recalled.");
+    expect(text).toContain("What you turn off stops when you save, and the page may reload.");
+    expect(text).toContain("Data already sent can't be recalled.");
     expect(text).not.toMatch(/\b(removed|cleared|deleted)\b/i);
   });
 
-  it("offers exactly the two switches and Save", () => {
+  it("offers exactly the three switches and Save", () => {
     const panel = dialog()!;
     const names = within(panel)
       .getAllByRole("checkbox")
       .map((box) => box.getAttribute("aria-labelledby"))
       .map((id) => panel.querySelector(`#${cssEscape(id!)}`)?.textContent);
-    expect(names).toEqual(["Pinterest moodboards", "Google Maps"]);
-    expect(panel.querySelectorAll('input[type="checkbox"]')).toHaveLength(2);
+    expect(names).toEqual(["Pinterest moodboards", "Google Maps", "Visit counts"]);
+    expect(panel.querySelectorAll('input[type="checkbox"]')).toHaveLength(3);
     expect(buttonLabels(panel)).toEqual(["Save choices"]);
   });
 
-  it("shows both switches off for an undecided guest, matching what loads", () => {
+  it("shows an undecided guest what is in effect: the embeds off, the visit count on", () => {
     const panel = dialog()!;
     expect(switchOf(panel, "Pinterest moodboards").checked).toBe(false);
     expect(switchOf(panel, "Google Maps").checked).toBe(false);
+    expect(switchOf(panel, "Visit counts").checked).toBe(true);
   });
 
   it("does not persist a switch until Save is pressed", () => {
@@ -300,6 +319,33 @@ describe("ConsentPreferences dialog", () => {
     expect(grants.maps).toBe(false);
   });
 
+  it("keeps a refusal made in another tab when the guest saves only another switch", () => {
+    cleanup();
+    seedConsentForTest({ visits: true });
+    render(() => (
+      <>
+        <ConsentPreferencesLink />
+        <ConsentBanner />
+      </>
+    ));
+    fireEvent.click(within(document.body).getByText("Privacy choices"));
+    const panel = dialog()!;
+    expect(switchOf(panel, "Visit counts").checked).toBe(true);
+    writeConsentToDocument(makeConsentRecord(defaultGrants(), epochMilliseconds()));
+    fireEvent.click(switchOf(panel, "Google Maps"));
+    fireEvent.click(within(panel).getByText("Save choices"));
+
+    expect(readConsentFromDocument()!.grants).toEqual({ ...defaultGrants(), maps: true });
+  });
+
+  it("saves the visit count switched off, and the rest as they were", () => {
+    const panel = dialog()!;
+    fireEvent.click(switchOf(panel, "Visit counts"));
+    fireEvent.click(within(panel).getByText("Save choices"));
+
+    expect(readConsentFromDocument()!.grants).toEqual(defaultGrants());
+  });
+
   it("names each switch's company and links its privacy policy", () => {
     const panel = dialog()!;
     const text = panel.textContent ?? "";
@@ -311,7 +357,7 @@ describe("ConsentPreferences dialog", () => {
     expect(panel.querySelector('a[href="https://policies.google.com/privacy"]')).not.toBeNull();
     expect(
       within(panel).getAllByRole("link", { name: /^privacy policy ?\(opens in a new tab\)$/ }),
-    ).toHaveLength(2);
+    ).toHaveLength(3);
   });
 
   it("treats a dismissal as no decision at all, whatever dismissed it", () => {
@@ -333,9 +379,17 @@ describe("ConsentPreferencesLink", () => {
     resetConsentForTest();
   });
 
+  const renderLinkAndBanner = () =>
+    render(() => (
+      <>
+        <ConsentPreferencesLink />
+        <ConsentBanner prompt="banner" />
+      </>
+    ));
+
   it("opens the dialog for a guest who already decided", () => {
     seedConsentForTest({ pinterest: true });
-    const { getByText } = render(() => <ConsentPreferencesLink />);
+    const { getByText } = renderLinkAndBanner();
 
     fireEvent.click(getByText("Privacy choices"));
     expect(dialog()).not.toBeNull();
@@ -343,7 +397,7 @@ describe("ConsentPreferencesLink", () => {
 
   it("shows the guest's stored choices, so an allowed switch can be switched off", () => {
     seedConsentForTest({ pinterest: true });
-    const { getByText } = render(() => <ConsentPreferencesLink />);
+    const { getByText } = renderLinkAndBanner();
     fireEvent.click(getByText("Privacy choices"));
 
     const panel = dialog()!;
@@ -356,12 +410,31 @@ describe("ConsentPreferencesLink", () => {
     expect(readConsentFromDocument()!.grants.pinterest).toBe(false);
   });
 
-  it("renders only ONE dialog when a banner is also on the page", () => {
-    render(() => <ConsentBanner prompt="banner" />);
-    const { getByText } = render(() => <ConsentPreferencesLink />);
-
+  it("shows the visit count off to a guest who refused everything", () => {
+    seedConsentForTest({});
+    const { getByText } = renderLinkAndBanner();
     fireEvent.click(getByText("Privacy choices"));
+    expect(switchOf(dialog()!, "Visit counts").checked).toBe(false);
+  });
+
+  it("draws no dialog of its own: the page's banner draws the only one", () => {
+    const { getByText } = render(() => <ConsentPreferencesLink />);
+    fireEvent.click(getByText("Privacy choices"));
+    expect(dialog()).toBeNull();
+
+    render(() => <ConsentBanner prompt="banner" />);
     expect(document.querySelectorAll("dialog")).toHaveLength(1);
+  });
+
+  it("shows the stored choices when pressed before the banner is ready", () => {
+    seedConsentForTest({ pinterest: true });
+    const { getByText } = render(() => <ConsentPreferencesLink />);
+    fireEvent.click(getByText("Privacy choices"));
+
+    render(() => <ConsentBanner prompt="banner" />);
+    const panel = dialog()!;
+    expect(switchOf(panel, "Pinterest moodboards").checked).toBe(true);
+    expect(switchOf(panel, "Visit counts").checked).toBe(false);
   });
 });
 

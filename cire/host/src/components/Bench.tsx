@@ -1,4 +1,4 @@
-import Button from "@cire/ui/button";
+import Button, { proseLinkClass } from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import Reveal from "@cire/ui/reveal";
 import type { JSX } from "@solidjs/web";
@@ -324,7 +324,10 @@ function SideColumn(props: { label: string; stuck: boolean; children: JSX.Elemen
       aria-label={props.label}
       // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a box that scrolls and holds no control has no keyboard unless it takes focus (WCAG 2.1.1).
       tabindex={tabStop() ? "0" : undefined}
-      class={["rounded-ui-lg min-w-0", { "bench-pane": props.stuck }]}
+      class={[
+        "rounded-ui-lg min-w-0",
+        props.stuck ? "bench-pane" : `${CLEAR_OF_STUCK_STACK} ${CLEAR_OF_SAVE_BAR}`,
+      ]}
     >
       <div ref={(el) => (inner = el)}>{props.children}</div>
     </aside>
@@ -396,6 +399,9 @@ export function BenchPage(props: {
 
 /** The heading of a card in the column beside a page. */
 export const sideHeadingClass = "font-display text-text text-ui-md leading-ui-tight font-light";
+
+/** A link on a line of its own in a card of the column beside a page. */
+export const sideLinkClass = `${proseLinkClass()} text-ui-sm self-start`;
 
 /** The heading over a card of rows, with a quiet word or a count at its end. */
 export function ListHead(props: { late?: boolean; end?: JSX.Element; children: JSX.Element }) {

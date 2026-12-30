@@ -882,6 +882,17 @@ describe("ImportPanel — download current data (round-trip export)", () => {
     expect(createdBlobs).toHaveLength(0);
   });
 
+  it("says to wait a minute when the rate limit refuses the export", async () => {
+    authFetchMock.mockResolvedValueOnce(new Response("slow", { status: 429 }));
+    render(() => <ImportPanel weddingId="wed_a" kind="events" canManage />);
+    fireEvent.click(screen.getByRole("button", { name: /download events to edit/i }));
+
+    await waitFor(() =>
+      expect(screen.getByText("Too many downloads. Wait a minute and try again.")).toBeTruthy(),
+    );
+    expect(createdBlobs).toHaveLength(0);
+  });
+
   it("offers the download to an owner only", () => {
     render(() => <ImportPanel weddingId="wed_a" kind="guests" />);
     expect(screen.queryByRole("button", { name: /download current guests/i })).toBeNull();

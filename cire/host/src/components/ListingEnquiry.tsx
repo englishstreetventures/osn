@@ -40,7 +40,7 @@ export default function ListingEnquiry(props: {
           href={props.enquiriesLink.href}
           aria-label={`See your enquiry with ${props.name}`}
           class={buttonClass({ variant: "link" })}
-          onClick={followInApp(props.enquiriesLink)}
+          onClick={(e) => followInApp(props.enquiriesLink)(e)}
         >
           See your enquiry
         </a>

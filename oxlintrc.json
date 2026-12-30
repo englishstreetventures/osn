@@ -532,6 +532,7 @@
         "tools/lab/**",
         "tools/local-billing/**",
         "tools/local-stripe/**",
+        "tools/merge-desk/**",
         "tools/pr-metrics/**",
         "zap/api/**",
         "zap/db/**",
@@ -642,6 +643,26 @@
       }
     },
     {
+      // Miniflare 4 lets one D1 call wake the next one's wait, and the shared
+      // helper guards it, so a test that imports the package itself brings the
+      // flake back (wiki/conventions/testing-patterns.md).
+      "files": ["cire/api/tests/**"],
+      "excludeFiles": ["cire/api/tests/test-helpers/miniflare.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "miniflare",
+                "message": "Import it from tests/test-helpers/miniflare, which guards Miniflare's synchronous calls (wiki/conventions/testing-patterns.md, Miniflare in cire's fast tier)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       // The two token-contract browser tests assert that a component's `base:`
       // default is zero-specificity and a call-site class beats it. That call
       // site IS the violation `no-restyle` exists to report, so any class
@@ -674,9 +695,10 @@
       // cire/vendor/src/lib. Each exposes a subscribing read
       // (`entryFor(id).accessor()`, which mints the cache entry) and a
       // deliberately non-subscribing one confined to its
-      // `peekCachedXxx`/`hasCachedXxx` functions (`cache.get(id)?.accessor()`,
-      // which does not). Outside those two shapes the non-minting form is a
-      // reactivity bug: see tools/oxlint/house/rules/no-non-subscribing-store-read.ts.
+      // `peekCachedXxx`/`hasCachedXxx` functions (`cache.get(id)?.accessor()`
+      // or `cache.get(id)?.held()`, which do not). Outside those two shapes
+      // the non-minting form is a reactivity bug: see
+      // tools/oxlint/house/rules/no-non-subscribing-store-read.ts.
       //
       // Scoped to cire/ rather than left unscoped: the review that widened
       // this glob from the too-narrow `cire/host/src/lib/*-store.ts` (which

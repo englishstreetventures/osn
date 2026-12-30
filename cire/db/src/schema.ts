@@ -965,6 +965,7 @@ export const registryContributions = sqliteTable(
     stripePaymentIntentId: text("stripe_payment_intent_id"),
     stripeAccountId: text("stripe_account_id"),
     stripeAccountType: text("stripe_account_type", { enum: ["express", "standard"] }),
+    wonDisputeCreatedAt: instant("won_dispute_created_at"),
     message: text("message"),
     displayName: text("display_name"),
     thankedAt: instant("thanked_at"),
@@ -1102,6 +1103,12 @@ export const rsvpChanges = sqliteTable(
   ],
 );
 
+/**
+ * One organiser's place in one wedding's RSVP changes, and their digest switch.
+ * No row reads as nothing seen, digest on, generation 0. `digest_generation`
+ * goes up each time a digest that was off is turned on: a stop link is signed
+ * with it and works only while the two match (`cire/api/src/lib/digest-stop.ts`).
+ */
 export const hostRsvpNotices = sqliteTable(
   "host_rsvp_notices",
   {
@@ -1113,6 +1120,7 @@ export const hostRsvpNotices = sqliteTable(
     digestSeq: integer("digest_seq").notNull().default(0),
     digestEnabled: integer("digest_enabled", { mode: "boolean" }).notNull().default(true),
     updatedAt: instant("updated_at").notNull(),
+    digestGeneration: integer("digest_generation").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.weddingId, t.osnProfileId] })],
 );
@@ -1166,6 +1174,24 @@ export const realtimeSubscribeBudget = sqliteTable(
     subscribes: integer("subscribes").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.day, t.osnProfileId] })],
+);
+
+/**
+ * How many vendor claim invites counted under one tag on one UTC day. An invite
+ * counts under four: its mailbox, its organiser, the two together, and its
+ * wedding, each an HMAC under a key of its own
+ * (`cire/api/src/lib/vendor-invite-tags.ts`), so a row names nobody. The daily
+ * cron deletes earlier days' rows. `day` leads the primary key, so that delete
+ * reads only the rows it removes.
+ */
+export const vendorInviteCounts = sqliteTable(
+  "vendor_invite_counts",
+  {
+    day: text("day").notNull(),
+    tag: text("tag").notNull(),
+    invites: integer("invites").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.tag] })],
 );
 
 export const sessions = sqliteTable(

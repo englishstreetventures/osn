@@ -5,7 +5,7 @@ import type { Browser, Locator, Page } from "@playwright/test";
 
 import { CIRE_ORGANISER, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import { STRIPE_CHECKOUT_HOST, type PaidCheckout, type StripeCalls } from "../../src/stripe";
-import { expect, queryOne, type Flow } from "./fixtures";
+import { expect, queryOne, writeRow, type Flow } from "./fixtures";
 
 const { weddingId, slug, accountId, connector, household } = CIRE_ORGANISER.fund;
 const ITEMS_URL = `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/registry/items`;
@@ -29,6 +29,14 @@ export const GIFT = {
   shown: "$75.00",
   name: "The Parkes",
   note: "For the first night in.",
+} as const;
+
+const FORINT_GIFT = {
+  amount: "5000",
+  amountMinor: 500_000,
+  shown: "HUF 5,000.00",
+  offered: "HUF 5,000.00 / HUF 10,000.00 / HUF 20,000.00",
+  name: "Pia, in forints",
 } as const;
 
 /** The household's gifts, as cire-api stores them. */
@@ -59,6 +67,18 @@ export const giftRow = (): GiftRow | undefined =>
        FROM registry_contributions WHERE family_id = ? ORDER BY created_at LIMIT 1`,
     household.familyId,
   );
+
+const giftNamed = (name: string): GiftRow | undefined =>
+  queryOne<GiftRow>(
+    DB_FILES.cire,
+    `SELECT status, item_id, item_title, amount_minor, currency, display_name, message,
+            stripe_checkout_session_id, stripe_payment_intent_id
+       FROM registry_contributions WHERE family_id = ? AND display_name = ?`,
+    household.familyId,
+    name,
+  );
+
+const plainSpaces = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 export const standInCalls = async (): Promise<StripeCalls> =>
   (await (await fetch(`${ORIGINS.stripe}/__e2e/stripe/calls`)).json()) as StripeCalls;
@@ -288,29 +308,66 @@ export async function giveToANewFund(flow: Flow, owner: Page, browser: Browser):
     if (!LOOPBACK.has(url.hostname) && !answered.has(request.url())) offsite.push(url.origin);
   });
 
+  const continueToPayment = (name: string) =>
+    flow.step(name, async () => {
+      const reached = new Promise<string>((done) => {
+        toCheckout = done;
+      });
+      const contributed = guest.waitForResponse(
+        (r) => r.url() === CONTRIBUTE_URL && r.request().method() === "POST",
+      );
+      await guest
+        .locator("[data-gift-money]")
+        .getByRole("button", { name: "Continue to payment" })
+        .click();
+      const response = await contributed;
+      const sent = response.request().postDataJSON() as Record<string, unknown>;
+      const at = await reached;
+      await expect(guest.getByRole("heading", { name: "Checkout" })).toBeVisible();
+      const answer = contributeAnswer() ?? { status: -1, url: "" };
+      const sessionId = new URL(answer.url || "about:blank").pathname.split("/").pop() ?? "";
+      return { status: answer.status, sent, url: answer.url, at, sessionId };
+    });
+
+  const pay = async (name: string, sessionId: string) => {
+    const paid = await flow.step(name, async () => {
+      const response = await fetch(`${ORIGINS.stripe}/__e2e/stripe/checkout/${sessionId}/pay`, {
+        method: "POST",
+      });
+      expect(response.status, `the stand-in has no open session ${sessionId}`).toBe(200);
+      return (await response.json()) as PaidCheckout;
+    });
+    const event = JSON.parse(paid.payload) as {
+      type?: string;
+      account?: string;
+      data?: { object?: { amount_total?: number; currency?: string } };
+    };
+    const charged = `${event.data?.object?.amount_total} ${event.data?.object?.currency}`;
+    return { paid, event, charged };
+  };
+
+  const deliver = (name: string, paid: PaidCheckout) =>
+    flow.step(name, async () => {
+      const response = await fetch(WEBHOOK_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json", "stripe-signature": paid.signature },
+        body: paid.payload,
+      });
+      flow.recordRequest("POST", WEBHOOK_URL, response.status);
+      const body = (await response.json().catch(() => ({}))) as { outcome?: unknown };
+      return {
+        status: response.status,
+        outcome: typeof body.outcome === "string" ? body.outcome : "none",
+      };
+    });
+
   try {
-    const panel = await chooseTheFund(flow, guest, added, "cire-registry-money");
+    await chooseTheFund(flow, guest, added, "cire-registry-money");
 
     const before = await standInCalls();
-    const handedOff = await flow.step(
+    const handedOff = await continueToPayment(
       "guest: continue to payment, on Stripe's Checkout page",
-      async () => {
-        const reached = new Promise<string>((done) => {
-          toCheckout = done;
-        });
-        const contributed = guest.waitForResponse(
-          (r) => r.url() === CONTRIBUTE_URL && r.request().method() === "POST",
-        );
-        await panel.getByRole("button", { name: "Continue to payment" }).click();
-        const response = await contributed;
-        const sent = response.request().postDataJSON() as Record<string, unknown>;
-        const at = await reached;
-        await expect(guest.getByRole("heading", { name: "Checkout" })).toBeVisible();
-        const answer = contributeAnswer() ?? { status: -1, url: "" };
-        return { status: answer.status, sent, url: answer.url, at };
-      },
     );
-    const sessionId = new URL(handedOff.url || "about:blank").pathname.split("/").pop() ?? "";
     flow.check("guest: cire-api answers the gift", 200, handedOff.status);
     flow.check(
       "guest: with a page on Stripe's Checkout host, at the stand-in's session",
@@ -320,8 +377,8 @@ export async function giveToANewFund(flow: Flow, owner: Page, browser: Browser):
     flow.check("guest: the browser goes to that page", true, handedOff.at === handedOff.url);
     flow.check(
       "guest: the page sends the amount, the fund, the name and the note",
-      `${GIFT.amountMinor}/true/${GIFT.name}/${GIFT.note}`,
-      `${String(handedOff.sent.amountMinor)}/${String(handedOff.sent.itemId === added.id)}/${String(handedOff.sent.displayName)}/${String(handedOff.sent.message)}`,
+      `${GIFT.amount} AUD/true/${GIFT.name}/${GIFT.note}`,
+      `${String(handedOff.sent.amount)} ${String(handedOff.sent.currency)}/${String(handedOff.sent.itemId === added.id)}/${String(handedOff.sent.displayName)}/${String(handedOff.sent.message)}`,
     );
     flow.check(
       "stripe: cire-api opened one Checkout session on a connected account",
@@ -347,21 +404,13 @@ export async function giveToANewFund(flow: Flow, owner: Page, browser: Browser):
     flow.check(
       "gift: holds the session the browser was sent to",
       true,
-      pending?.stripe_checkout_session_id === sessionId,
+      pending?.stripe_checkout_session_id === handedOff.sessionId,
     );
 
-    const paid = await flow.step("guest: pay on Stripe's Checkout page", async () => {
-      const response = await fetch(`${ORIGINS.stripe}/__e2e/stripe/checkout/${sessionId}/pay`, {
-        method: "POST",
-      });
-      expect(response.status, `the stand-in has no open session ${sessionId}`).toBe(200);
-      return (await response.json()) as PaidCheckout;
-    });
-    const event = JSON.parse(paid.payload) as {
-      type?: string;
-      account?: string;
-      data?: { object?: { amount_total?: number; currency?: string } };
-    };
+    const { paid, event, charged } = await pay(
+      "guest: pay on Stripe's Checkout page",
+      handedOff.sessionId,
+    );
     flow.check(
       "stripe: the event says the session completed",
       "checkout.session.completed",
@@ -372,28 +421,9 @@ export async function giveToANewFund(flow: Flow, owner: Page, browser: Browser):
       accountId,
       event.account ?? "absent",
     );
-    flow.check(
-      "stripe: the event says what was charged",
-      `${GIFT.amountMinor} aud`,
-      `${event.data?.object?.amount_total} ${event.data?.object?.currency}`,
-    );
+    flow.check("stripe: the event says what was charged", `${GIFT.amountMinor} aud`, charged);
 
-    const delivered = await flow.step(
-      "stripe: deliver the signed checkout.session.completed",
-      async () => {
-        const response = await fetch(WEBHOOK_URL, {
-          method: "POST",
-          headers: { "content-type": "application/json", "stripe-signature": paid.signature },
-          body: paid.payload,
-        });
-        flow.recordRequest("POST", WEBHOOK_URL, response.status);
-        const body = (await response.json().catch(() => ({}))) as { outcome?: unknown };
-        return {
-          status: response.status,
-          outcome: typeof body.outcome === "string" ? body.outcome : "none",
-        };
-      },
-    );
+    const delivered = await deliver("stripe: deliver the signed checkout.session.completed", paid);
     flow.check("cire-api: the Connect webhook answers 200", 200, delivered.status);
     flow.check("cire-api: the webhook settles the gift", "settled", delivered.outcome);
 
@@ -419,24 +449,105 @@ export async function giveToANewFund(flow: Flow, owner: Page, browser: Browser):
       },
     );
     flow.check("guest: Stripe sends them back to the guest site", ORIGINS.cireInvites, thanked);
+
+    writeRow(DB_FILES.cire, "UPDATE weddings SET currency = 'HUF' WHERE id = ?", weddingId);
+    writeRow(
+      DB_FILES.cire,
+      "UPDATE registry_settings SET stripe_default_currency = 'HUF' WHERE wedding_id = ?",
+      weddingId,
+    );
+    const inForints = await flow.step(
+      "guest: the couple take forints now, and the guest types an amount in them",
+      async () => {
+        await guest.goto("about:blank");
+        await guest.goto(`${ORIGINS.cireInvites}/cire/registry?slug=${slug}`);
+        const panel = guest.locator("[data-gift-money]");
+        await expect(panel).toBeVisible();
+        const offers = panel.locator("label", {
+          has: guest.locator('input[name="gift-amount"]'),
+          hasNotText: "Another amount",
+        });
+        const offered = (await offers.allTextContents()).map((text) =>
+          plainSpaces(text.replace("✓", "")),
+        );
+        await panel.locator("label", { hasText: "Another amount" }).click();
+        const amount = panel.getByLabel("Amount (HUF)", { exact: true });
+        await expect(amount).toBeVisible();
+        await amount.fill(FORINT_GIFT.amount);
+        await panel.getByLabel("Your name (optional)", { exact: true }).fill(FORINT_GIFT.name);
+        await expect(panel.getByRole("button", { name: "Continue to payment" })).toBeEnabled();
+        await panel.scrollIntoViewIfNeeded();
+        await shoot(guest, "cire-registry-money", "guest-money-panel-forints.png");
+        const help = await panel.locator("[data-gift-money-amount-help]").textContent();
+        return { offered: offered.join(" / "), help: plainSpaces(help ?? "") };
+      },
+    );
+    flow.check(
+      "guest: the page offers amounts of the forint's size",
+      FORINT_GIFT.offered,
+      inForints.offered,
+    );
+    flow.check(
+      "guest: the page says what the typed amount comes to",
+      `You’ll give ${FORINT_GIFT.shown}.`,
+      inForints.help,
+    );
+    const forints = await continueToPayment("guest: continue to payment, in forints");
+    flow.check("guest: cire-api answers the forint gift", 200, forints.status);
+    flow.check(
+      "guest: the page sends the forints as typed",
+      `${FORINT_GIFT.amount} HUF`,
+      `${String(forints.sent.amount)} ${String(forints.sent.currency)}`,
+    );
+    const forintsPaid = await pay("guest: pay the forints on Checkout", forints.sessionId);
+    flow.check(
+      "stripe: charged a hundred for each forint, as Stripe counts them",
+      `${FORINT_GIFT.amountMinor} huf`,
+      forintsPaid.charged,
+    );
+    const forintsDelivered = await deliver(
+      "stripe: deliver the forint gift's event",
+      forintsPaid.paid,
+    );
+    flow.check("cire-api: the webhook settles the forints", "settled", forintsDelivered.outcome);
+    const forintRow = giftNamed(FORINT_GIFT.name);
+    flow.check("gift: a second row for the household", 2, giftCount());
+    flow.check(
+      "gift: the forints given, received",
+      `${FORINT_GIFT.amountMinor} HUF succeeded`,
+      `${forintRow?.amount_minor} ${forintRow?.currency} ${forintRow?.status}`,
+    );
     flow.check(
       "guest: no request left localhost but Stripe's Checkout page, which the flow answered",
       "none",
       [...new Set(offsite)].toSorted().join(", ") || "none",
     );
-    flow.check("guest: the flow answered one Checkout page", 1, answered.size);
+    flow.check("guest: the flow answered one Checkout page for each gift", 2, answered.size);
   } finally {
     await context.close();
   }
 
-  const logged = await flow.step("Fund Wedding: the gift log shows the gift received", async () => {
-    await owner.goto("about:blank");
-    await owner.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/registry/gifts`);
-    const row = owner.getByRole("listitem").filter({ hasText: GIFT.name });
-    await expect(row).toContainText("Received");
-    return (await row.textContent()) ?? "";
-  });
-  flow.check("gift log: the gift is under the fund's name", true, logged.includes(FUND.title));
-  flow.check("gift log: at the amount given", true, logged.includes(GIFT.shown));
-  flow.check("gift log: received", true, logged.includes("Received"));
+  const logged = await flow.step(
+    "Fund Wedding: the gift log shows both gifts received",
+    async () => {
+      await owner.goto("about:blank");
+      await owner.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/registry/gifts`);
+      const row = owner.getByRole("listitem").filter({ hasText: GIFT.name });
+      await expect(row).toContainText("Received");
+      const forints = owner.getByRole("listitem").filter({ hasText: FORINT_GIFT.name });
+      await expect(forints).toContainText("Received");
+      return {
+        gift: (await row.textContent()) ?? "",
+        forints: plainSpaces((await forints.textContent()) ?? ""),
+      };
+    },
+  );
+  flow.check("gift log: the gift is under the fund's name", true, logged.gift.includes(FUND.title));
+  flow.check("gift log: at the amount given", true, logged.gift.includes(GIFT.shown));
+  flow.check("gift log: received", true, logged.gift.includes("Received"));
+  flow.check(
+    "gift log: the forints as given, not a hundredth of them",
+    true,
+    logged.forints.includes(FORINT_GIFT.shown),
+  );
 }

@@ -1266,6 +1266,7 @@ describe.concurrent("who may speak for an entry", () => {
       ".claude/settings.json",
       ".claude/settings.local.json",
       "scripts/x.sh",
+      "tools/merge-desk/x.ts",
     ]) {
       // oxlint-disable-next-line no-await-in-loop -- each file needs a desk of its own
       const d = await start((tree) => {

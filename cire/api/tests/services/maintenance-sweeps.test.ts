@@ -12,6 +12,7 @@ import {
   rsvpQuestions,
   rsvps,
   vendorClaims,
+  vendorInviteCounts,
   BOOTSTRAP_WEDDING_ID,
 } from "@cire/db";
 import {
@@ -31,7 +32,7 @@ import { CIRE_METRICS } from "../../src/metrics";
 import { maintenanceSweeps, PREVIEW_STALE_AFTER_MS } from "../../src/services/maintenance-sweeps";
 import type { DeletableBucket } from "../../src/services/r2-cleanup";
 import { StripeError } from "../../src/services/stripe";
-import { failStatements } from "../test-helpers";
+import { failStatements, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
@@ -872,5 +873,53 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
     });
     expect(await sweep(layer, next.client)).toMatchObject({ released: 1 });
     expect(rows(db)[0]?.released).not.toBeNull();
+  });
+});
+
+describe("maintenanceSweeps.sweepVendorInviteCounts", () => {
+  const days = (db: TestDb) =>
+    db
+      .select({ day: vendorInviteCounts.day })
+      .from(vendorInviteCounts)
+      .all()
+      .map((row) => row.day);
+  const seed = (db: TestDb, rows: readonly string[]) =>
+    db
+      .insert(vendorInviteCounts)
+      .values(rows.map((day, i) => ({ day, tag: `tag_${i}`, invites: 1 })))
+      .run();
+
+  it("deletes the counts of every day before the UTC day it runs on, and none of that day's", async () => {
+    const { db, layer } = makeDb();
+    seed(db, ["2026-07-28", "2026-07-29", "2026-07-29", "2026-07-30", "2026-07-30"]);
+    const statements = recordStatements(db);
+
+    const deleted = await Effect.runPromise(
+      maintenanceSweeps.sweepVendorInviteCounts(NOW).pipe(Effect.provide(layer)),
+    );
+
+    expect(deleted).toBe(3);
+    expect(statements).toHaveLength(1);
+    expect(days(db)).toEqual(["2026-07-30", "2026-07-30"]);
+    const plan = db.$client
+      .prepare(`EXPLAIN QUERY PLAN ${statements[0]!.sql}`)
+      .all(...(statements[0]!.params as never[])) as { detail: string }[];
+    expect(plan.map(({ detail }) => detail)).toEqual([
+      "SEARCH vendor_invite_counts USING INDEX sqlite_autoindex_vendor_invite_counts_1 (day<?)",
+    ]);
+  });
+
+  it("fails with the reason when the delete does", async () => {
+    const { db, layer } = makeDb();
+    failStatements(db, (sql) => sql.includes("vendor_invite_counts"));
+
+    const error = await Effect.runPromise(
+      Effect.flip(maintenanceSweeps.sweepVendorInviteCounts(NOW)).pipe(Effect.provide(layer)),
+    );
+
+    expect(error).toMatchObject({
+      op: "vendor_invite_counts",
+      reason: expect.stringContaining("vendor_invite_counts"),
+    });
   });
 });

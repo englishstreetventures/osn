@@ -24,6 +24,7 @@ interface ConsentGateProps {
    * fall back to: `MapPreview` passes its drawn map card, which is a better
    * answer than a permission notice where a map should be, and `PinterestBoard`
    * its moodboard block, which links out and offers to show the board in place.
+   * `VisitCount` passes `""`: it draws nothing either way.
    */
   fallback?: JSX.Element;
   children: JSX.Element;
@@ -39,9 +40,10 @@ interface ConsentGateProps {
  * to an equivalent US recipient — had no gate at all, because nobody had
  * written it one. Consent lived wherever someone had remembered to put it.
  *
- * Every optional category is off until the guest allows it (see
- * `cire/ui/src/consent-categories.ts`), so wrapping an embed keeps it from loading for
- * an undecided guest, and makes it *governed*: a switch in the preferences
+ * Every category that shows a third party's content is off until the guest
+ * allows it (see `cire/ui/src/consent-categories.ts`), so wrapping an embed keeps it
+ * from loading for an undecided guest. The visit count is on until the guest
+ * switches it off. The gate makes each *governed*: a switch in the preferences
  * sheet, named in the privacy notice, and switchable off again for good. The
  * old arrangement could offer that for Pinterest and nothing else.
  *

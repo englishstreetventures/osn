@@ -1,4 +1,4 @@
-import { apiUrl, weddingPath } from "./api";
+import { apiUrl, isAuthExpired, weddingPath } from "./api";
 import type { Module } from "./dashboard-route";
 import { downloadBlob } from "./download";
 
@@ -101,6 +101,10 @@ export class LockedExportError extends Error {
 
 const asCount = (value: unknown): number =>
   typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
+
+/** Whether a failed request means the session is over. */
+export const sessionExpired = (err: unknown): boolean =>
+  isAuthExpired(err) || (err instanceof LockedExportError && err.status === 401);
 
 /** How many rows each locked module's file would carry. Owner only. */
 export async function fetchModuleRows(

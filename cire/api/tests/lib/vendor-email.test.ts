@@ -15,7 +15,6 @@ describe("sendClaimInviteEmail", () => {
       sendClaimInviteEmail({
         to: "vendor@example.com",
         claimUrl: "https://host.cireweddings.com/claim/xyz",
-        vendorName: "",
       }).pipe(Effect.provide(defectLayer)),
     );
 

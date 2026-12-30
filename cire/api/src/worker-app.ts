@@ -19,7 +19,7 @@ import { parseWeddingIdList } from "./lib/account-linking";
 import { type AiBinding, aiExpected } from "./lib/ai-worker";
 import { type OpsAlertChannel, opsAlertChannel } from "./lib/guest-mail-alert";
 import { oidcConfigFromEnv } from "./lib/oidc";
-import { ownerNoticeMarkersFor } from "./lib/owner-notice-markers";
+import { ownerNoticeMarkersFor, workerMarkSecret } from "./lib/owner-notice-markers";
 import { registryOutboundLimiters } from "./lib/registry-limiters";
 import { otherEmailConfig, resendEmailConfig, workerEmailLayer } from "./lib/resend-email";
 import { runSecretOf } from "./lib/run-secret";
@@ -276,6 +276,7 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
       env.DELETION_RECORDS,
       env.CIRE_OWNER_NOTICE_MARK_SECRET,
     ),
+    vendorInviteSecret: workerMarkSecret(env.CIRE_OWNER_NOTICE_MARK_SECRET),
     registryThumbRequireTransform: isDeployedTier(env),
     osnJwksUrl: env.OSN_JWKS_URL,
     osnIssuerUrl: env.OSN_ISSUER_URL,

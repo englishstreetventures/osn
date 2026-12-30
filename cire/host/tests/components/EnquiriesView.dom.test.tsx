@@ -1,3 +1,4 @@
+import { AuthExpiredError } from "@shared/rp-auth";
 import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import "@testing-library/jest-dom/vitest";
@@ -103,11 +104,7 @@ describe("EnquiriesView", () => {
 
   it("redirects to sign-in when the initial load fails with an expiry", async () => {
     const EnquiriesView = await importComponent();
-    authFetch.mockRejectedValue(
-      Object.assign(new Error("boom"), {
-        toString: () => "(FiberFailure) AuthExpiredError: session gone",
-      }),
-    );
+    authFetch.mockRejectedValue(new AuthExpiredError());
 
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
 
@@ -117,11 +114,7 @@ describe("EnquiriesView", () => {
   it("sends an organiser whose session has expired to sign in from a thread", async () => {
     const EnquiriesView = await importComponent();
     setCachedEnquiries("wed_1", [makeItem()]);
-    authFetch.mockRejectedValue(
-      Object.assign(new Error("boom"), {
-        toString: () => "(FiberFailure) AuthExpiredError: session gone",
-      }),
-    );
+    authFetch.mockRejectedValue(new AuthExpiredError());
 
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
     fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
@@ -236,11 +229,7 @@ describe("EnquiriesView", () => {
         status: 200,
       }),
     );
-    authFetch.mockRejectedValueOnce(
-      Object.assign(new Error("boom"), {
-        toString: () => "(FiberFailure) AuthExpiredError: session gone",
-      }),
-    );
+    authFetch.mockRejectedValueOnce(new AuthExpiredError());
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Load more enquiries" }));
@@ -248,6 +237,92 @@ describe("EnquiriesView", () => {
     await waitFor(() => expect(redirectToLogin).toHaveBeenCalled());
     expect(toast.error).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["has expired", () => Promise.reject(new AuthExpiredError())],
+    [
+      "is refused",
+      () =>
+        Promise.resolve(new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 })),
+    ],
+  ] as const)(
+    "sends an organiser whose session %s to sign in from a reply, with no toast",
+    async (_label, reply) => {
+      const EnquiriesView = await importComponent();
+      setCachedEnquiries("wed_1", [makeItem()]);
+      authFetch.mockImplementation((_url: string, init?: RequestInit) =>
+        init?.method === "POST"
+          ? reply()
+          : Promise.resolve(new Response(JSON.stringify({ messages: [], ended: false }))),
+      );
+      render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
+      fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
+      const draft = await screen.findByPlaceholderText(/write a reply/i);
+      fireEvent.input(draft, { target: { value: "Thanks!" } });
+      fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+
+      await waitFor(() => expect(redirectToLogin).toHaveBeenCalled());
+      await waitFor(() => expect(screen.getByRole("button", { name: /^send$/i })).toBeEnabled());
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(draft).toHaveValue("Thanks!");
+    },
+  );
+
+  const signedOut = [
+    ["has expired", () => Promise.reject(new AuthExpiredError())],
+    [
+      "is refused",
+      () =>
+        Promise.resolve(new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 })),
+    ],
+  ] as const;
+
+  it.each([
+    [...signedOut[0], 2],
+    [...signedOut[1], 3],
+  ])(
+    "sends to sign in from both Add to budget and the page's budget read when the session %s",
+    async (_label, read, redirects) => {
+      const EnquiriesView = await importComponent();
+      __resetBudgetCache();
+      setCachedEnquiries("wed_1", [makeItem({ quotedMinor: 480_000 })]);
+      let answer: () => void = () => {};
+      authFetch.mockImplementation((url: string) =>
+        url.endsWith("/budget")
+          ? new Promise<Response>((resolve, reject) => {
+              answer = () => void read().then(resolve, reject);
+            })
+          : Promise.resolve(new Response(JSON.stringify({ messages: [], ended: false }))),
+      );
+      render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
+      fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Add to budget" }));
+      answer();
+
+      await waitFor(() => expect(redirectToLogin).toHaveBeenCalledTimes(redirects));
+      expect(toast.error).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(signedOut)(
+    "sends to sign in from Add to budget's write when the session %s",
+    async (_label, write) => {
+      const EnquiriesView = await importComponent();
+      setCachedEnquiries("wed_1", [makeItem({ quotedMinor: 480_000 })]);
+      authFetch.mockImplementation((_url: string, init?: RequestInit) =>
+        init?.method === "POST"
+          ? write()
+          : Promise.resolve(new Response(JSON.stringify({ messages: [], ended: false }))),
+      );
+      render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
+      fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Add to budget" }));
+
+      await waitFor(() => expect(redirectToLogin).toHaveBeenCalled());
+      await screen.findByRole("button", { name: "Add to budget" });
+      expect(toast.error).not.toHaveBeenCalled();
+    },
+  );
 
   it("clears the inbox and says so when the next page is refused", async () => {
     const EnquiriesView = await importComponent();
@@ -347,7 +422,9 @@ describe("EnquiriesView", () => {
     );
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
     fireEvent.click(await screen.findByRole("button", { name: /^Blue Roses/ }));
-    await screen.findByText(/Enquiries aren't end-to-end encrypted/i);
+    await screen.findByText(
+      "Enquiries aren't end-to-end encrypted. Cire can read these messages to keep the marketplace safe — please don't share passwords or card details.",
+    );
 
     setCachedEnquiries("wed_1", []);
     await waitFor(() => expect(screen.getByText(/pick an enquiry/i)).toBeInTheDocument());

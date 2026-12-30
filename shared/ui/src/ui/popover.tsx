@@ -13,6 +13,7 @@ import type { RenderProp } from "@ui-sdk/solid/primitive";
 import { clsx } from "clsx";
 import { createContext, createSignal, omit, useContext, type ParentComponent } from "solid-js";
 
+import { passRef } from "../lib/pass-ref";
 import {
   flippedAlign,
   PANEL_CORNER,
@@ -63,12 +64,10 @@ function PopoverTrigger(props: PopoverTriggerProps) {
   const others = omit(props, "ref");
   return (
     <SdkPopoverTrigger
-      ref={[
-        (el: HTMLElement) => {
-          if (trigger) trigger.el = el;
-        },
-        props.ref,
-      ]}
+      ref={(el) => {
+        if (trigger) trigger.el = el;
+        passRef(props.ref, el);
+      }}
       {...others}
     />
   );
@@ -190,12 +189,10 @@ const PopoverContent: ParentComponent<PopoverContentProps> = (props) => {
         (typeof document === "undefined" ? null : document.body));
   return (
     <SdkPopoverContent
-      ref={[
-        (el: HTMLElement) => {
-          setPanel(el);
-        },
-        props.ref,
-      ]}
+      ref={(el) => {
+        setPanel(el);
+        passRef(props.ref, el);
+      }}
       side={props.side ?? "bottom"}
       align={align()}
       sideOffset={props.sideOffset ?? 0}

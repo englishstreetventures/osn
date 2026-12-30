@@ -1,5 +1,5 @@
 import { cleanup, screen, waitFor } from "@tools/solid-testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -45,7 +45,7 @@ async function openSettings(canManage = true) {
   routeFetch(authFetch, {});
   const routed = authFetch.getMockImplementation()!;
   authFetch.mockImplementation(async (input: unknown, init?: RequestInit) =>
-    String(input).endsWith("/settings")
+    String(input).split("?")[0]!.endsWith("/settings")
       ? new Response(JSON.stringify({ wedding: PROFILE }), {
           headers: { "Content-Type": "application/json" },
         })
@@ -70,6 +70,10 @@ const pictures = (name: string) =>
   });
 
 describe("Settings, where they are based and their currency", () => {
+  beforeAll(async () => {
+    await import("../../src/components/PlaceFields");
+  });
+
   afterEach(() => {
     cleanup();
     resetViewCaches();

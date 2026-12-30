@@ -49,6 +49,7 @@ import {
 import { sweepMayRun, sweepUnlessStopped } from "./services/purge-stop";
 import { reconcileDisabled } from "./services/r2-reconcile";
 import { sweepRealtimeSubscribeBudget } from "./services/realtime";
+import { refundRecordSweep } from "./services/refund-record-sweep";
 import { retentionService, type GiftSummaryNotice } from "./services/retention";
 import { rsvpChangeService } from "./services/rsvp-changes";
 import { rsvpDigestService } from "./services/rsvp-digest";
@@ -450,6 +451,17 @@ const handler: ExportedHandler<Env> = {
       ),
     );
 
+    runSweep("refund record sweep", () =>
+      runCire(
+        refundRecordSweep.sweepExpiredRefundRecords(Temporal.Now.instant()).pipe(
+          Effect.catch((err) =>
+            Effect.logError("scheduled refund record sweep failed", { reason: err.reason }),
+          ),
+          Effect.provide(dbLayer),
+        ),
+      ),
+    );
+
     runSweep("wedding purge", () =>
       runCire(
         sweepUnlessStopped(
@@ -523,6 +535,17 @@ const handler: ExportedHandler<Env> = {
       runCire(
         sweepRealtimeSubscribeBudget(Temporal.Now.instant(), sweepChunks).pipe(
           Effect.catch(() => Effect.logError("scheduled realtime budget sweep failed")),
+          Effect.provide(dbLayer),
+        ),
+      ),
+    );
+
+    runSweep("vendor invite count sweep", () =>
+      runCire(
+        maintenanceSweeps.sweepVendorInviteCounts().pipe(
+          Effect.catch((err) =>
+            Effect.logError("scheduled vendor invite count sweep failed", { reason: err.reason }),
+          ),
           Effect.provide(dbLayer),
         ),
       ),

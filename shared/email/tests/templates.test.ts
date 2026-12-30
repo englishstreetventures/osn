@@ -291,7 +291,6 @@ describe("renderTemplate", () => {
     },
     "vendor-claim-invite": {
       claimUrl: "https://example.test/claim/abc",
-      vendorName: "Bloom & Co",
       noticeUrl: "https://example.test/privacy/vendors/",
       contactEmail: "privacy@example.test",
     },

@@ -23,6 +23,7 @@ import {
 } from "../../src/services/directory";
 import { VendorNotInWedding } from "../../src/services/vendors";
 import { beforeStatement, failStatements, refusal, recordStatements } from "../test-helpers";
+import { inviteTags } from "../test-helpers/vendor-invite-tags";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER_WEDDING = "wed_other";
@@ -381,19 +382,24 @@ describe("directoryService.seedFromCrm", () => {
 
     const res = await run(
       db,
-      directoryService.seedFromCrm(BOOTSTRAP_WEDDING_ID, vendorId, {
-        name: "Seed Vendor",
-        description: null,
-        email: "seed@vendor.com",
-        phone: null,
-        website: null,
-        instagram: null,
-        locationText: null,
-        priceBand: null,
-        priceMinMinor: null,
-        priceMaxMinor: null,
-        categories: ["florals"],
-      }),
+      directoryService.seedFromCrm(
+        BOOTSTRAP_WEDDING_ID,
+        vendorId,
+        {
+          name: "Seed Vendor",
+          description: null,
+          email: "seed@vendor.com",
+          phone: null,
+          website: null,
+          instagram: null,
+          locationText: null,
+          priceBand: null,
+          priceMinMinor: null,
+          priceMaxMinor: null,
+          categories: ["florals"],
+        },
+        inviteTags(),
+      ),
     );
     expect(Exit.isSuccess(res)).toBe(true);
     if (!Exit.isSuccess(res)) throw new Error("failed");
@@ -451,19 +457,24 @@ describe("directoryService.seedFromCrm", () => {
 
     const res = await run(
       db,
-      directoryService.seedFromCrm(BOOTSTRAP_WEDDING_ID, vendorId, {
-        name: "Hijack Vendor",
-        description: null,
-        email: "hijack@bad.com",
-        phone: null,
-        website: null,
-        instagram: null,
-        locationText: null,
-        priceBand: null,
-        priceMinMinor: null,
-        priceMaxMinor: null,
-        categories: [],
-      }),
+      directoryService.seedFromCrm(
+        BOOTSTRAP_WEDDING_ID,
+        vendorId,
+        {
+          name: "Hijack Vendor",
+          description: null,
+          email: "hijack@bad.com",
+          phone: null,
+          website: null,
+          instagram: null,
+          locationText: null,
+          priceBand: null,
+          priceMinMinor: null,
+          priceMaxMinor: null,
+          categories: [],
+        },
+        inviteTags(),
+      ),
     );
     expect(
       Exit.isFailure(res) &&
@@ -497,19 +508,24 @@ describe("directoryService.getClaimPreview", () => {
 
     const seedRes = await run(
       db,
-      directoryService.seedFromCrm(BOOTSTRAP_WEDDING_ID, vendorId, {
-        name: "Preview Listing",
-        description: null,
-        email: "preview@vendor.com",
-        phone: null,
-        website: null,
-        instagram: null,
-        locationText: null,
-        priceBand: null,
-        priceMinMinor: null,
-        priceMaxMinor: null,
-        categories: [],
-      }),
+      directoryService.seedFromCrm(
+        BOOTSTRAP_WEDDING_ID,
+        vendorId,
+        {
+          name: "Preview Listing",
+          description: null,
+          email: "preview@vendor.com",
+          phone: null,
+          website: null,
+          instagram: null,
+          locationText: null,
+          priceBand: null,
+          priceMinMinor: null,
+          priceMaxMinor: null,
+          categories: [],
+        },
+        inviteTags(),
+      ),
     );
     expect(Exit.isSuccess(seedRes)).toBe(true);
     if (!Exit.isSuccess(seedRes)) throw new Error("seed failed");
@@ -649,19 +665,24 @@ describe("directoryService.consumeClaim", () => {
       .run();
     const seedRes = await run(
       db,
-      directoryService.seedFromCrm(BOOTSTRAP_WEDDING_ID, vendorId, {
-        name: "Claim Listing",
-        description: null,
-        email: "claim@vendor.com",
-        phone: null,
-        website: null,
-        instagram: null,
-        locationText: null,
-        priceBand: null,
-        priceMinMinor: null,
-        priceMaxMinor: null,
-        categories: ["music"],
-      }),
+      directoryService.seedFromCrm(
+        BOOTSTRAP_WEDDING_ID,
+        vendorId,
+        {
+          name: "Claim Listing",
+          description: null,
+          email: "claim@vendor.com",
+          phone: null,
+          website: null,
+          instagram: null,
+          locationText: null,
+          priceBand: null,
+          priceMinMinor: null,
+          priceMaxMinor: null,
+          categories: ["music"],
+        },
+        inviteTags(),
+      ),
     );
     if (!Exit.isSuccess(seedRes)) throw new Error("seed failed");
     return seedRes.value;
@@ -1250,11 +1271,16 @@ describe("a claim held for an operator", () => {
   async function seedHeld(db: ReturnType<typeof createDb>, vendorId: string) {
     const seeded = await run(
       db,
-      directoryService.seedFromCrm(BOOTSTRAP_WEDDING_ID, vendorId, {
-        ...LISTING_BODY,
-        name: "Held Listing",
-        categories: ["music"],
-      }),
+      directoryService.seedFromCrm(
+        BOOTSTRAP_WEDDING_ID,
+        vendorId,
+        {
+          ...LISTING_BODY,
+          name: "Held Listing",
+          categories: ["music"],
+        },
+        inviteTags(),
+      ),
     );
     if (!Exit.isSuccess(seeded)) throw new Error("seed failed");
     return seeded.value;
@@ -1353,7 +1379,12 @@ describe("a claim held for an operator", () => {
 
     const res = await run(
       db,
-      directoryService.inviteAgain(BOOTSTRAP_WEDDING_ID, vendorId, "other@held.example"),
+      directoryService.inviteAgain(
+        BOOTSTRAP_WEDDING_ID,
+        vendorId,
+        "other@held.example",
+        inviteTags(),
+      ),
     );
 
     expect(Exit.isSuccess(res)).toBe(true);
@@ -1370,7 +1401,12 @@ describe("a claim held for an operator", () => {
       setSystemTime(start + 60_000);
       const sent = await run(
         db,
-        directoryService.inviteAgain(BOOTSTRAP_WEDDING_ID, vendorId, "other@held.example"),
+        directoryService.inviteAgain(
+          BOOTSTRAP_WEDDING_ID,
+          vendorId,
+          "other@held.example",
+          inviteTags(),
+        ),
       );
       expect(Exit.isSuccess(sent)).toBe(true);
 

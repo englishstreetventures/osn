@@ -3,8 +3,9 @@ import { resolve } from "node:path";
 
 import type { Locator, Page } from "@playwright/test";
 
-import { ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { CIRE_GIFT_LIST, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import { inkRatio } from "../support/cire-buttons";
+import { countVisitsIn, hideFromScript, openCounting, withCode } from "../support/cire-visit-count";
 import { expect, type Flow, test } from "../support/fixtures";
 
 const PRIVACY = `${ORIGINS.cireLanding}/privacy`;
@@ -57,6 +58,13 @@ async function guestNoticeText(page: Page): Promise<string> {
     for (const node of copy.querySelectorAll("[data-notice-choices]")) node.remove();
     return (copy.textContent ?? "").replace(/\s+/g, " ").trim();
   });
+}
+
+async function allHydrated(page: Page): Promise<void> {
+  await expect(
+    page.locator("astro-island[ssr]"),
+    "an island on the page has not hydrated",
+  ).toHaveCount(0, { timeout: 60_000 });
 }
 
 async function paragraphGap(page: Page): Promise<number> {
@@ -401,9 +409,9 @@ test("cire-privacy-pages", async ({ page, browser, flow }) => {
       1,
       await invites.getByRole("heading", { name: "Who decides what", level: 2 }).count(),
     );
-    await expect(invites.locator("astro-island[ssr]")).toHaveCount(0, { timeout: 60_000 });
+    await allHydrated(invites);
     await invites.getByRole("button", { name: "Open my privacy choices" }).click();
-    const sheet = invites.getByRole("dialog", { name: "Your privacy choices" });
+    const sheet = invites.getByRole("dialog", { name: "Privacy choices", exact: true });
     await expect(sheet).toBeVisible();
     flow.check("the guest site's button opens the privacy choices", true, await sheet.isVisible());
     await invites.close();
@@ -450,6 +458,128 @@ test("cire-privacy-pages", async ({ page, browser, flow }) => {
         await currentLink(noScript),
       );
     }
+    await context.close();
+  });
+
+  await flow.step("count a visit until the guest switches it off", async () => {
+    mkdirSync(SHOTS, { recursive: true });
+    const privacy = `${ORIGINS.cireInvites}/privacy`;
+    const bannerOn = (tab: Page) => tab.getByRole("region", { name: "Privacy choices" });
+
+    const without = await browser.newContext();
+    const uncounted = await flow.newPage(without);
+    await uncounted.goto(privacy);
+    await expect(bannerOn(uncounted)).toBeVisible({ timeout: 60_000 });
+    await bannerOn(uncounted).getByRole("button", { name: "Accept all" }).click();
+    await expect(bannerOn(uncounted)).toBeHidden();
+    flow.check("a site with no token asks Cloudflare for nothing", 0, flow.visitCountRequests());
+    await without.close();
+
+    const context = await browser.newContext();
+    const first = await flow.newPage(context);
+    const log = await countVisitsIn(context);
+    const cookies = async () => (await context.cookies(privacy)).map((cookie) => cookie.name);
+
+    await openCounting(first, privacy, log);
+    await expect(bannerOn(first)).toBeVisible();
+    await log.postsReach(1);
+    flow.check(
+      "a guest who has not answered is counted once",
+      "load with the token",
+      log.posts[0]!,
+    );
+    await hideFromScript(first);
+    await log.postsReach(2);
+    await first.close();
+    flow.check("their load times follow when they leave", "hide with the token", log.posts[1]!);
+
+    for (const [opened, address] of [
+      ["the privacy notice", withCode("/privacy", "?")],
+      ["an invitation", withCode(`/cire/invite?slug=${CIRE_GIFT_LIST.slug}`, "&")],
+      [
+        "an invitation with the code inside its name",
+        `/cire/invite?slug=${CIRE_GIFT_LIST.slug}%26${withCode("", "&").slice(1)}`,
+      ],
+      ["the not-found page", withCode("/no-such-wedding", "&")],
+    ] as const) {
+      const tab = await flow.newPage(context);
+      await openCounting(tab, `${ORIGINS.cireInvites}${address}`, log);
+      flow.check(`${opened} opened with a code loads no script`, 1, log.scripts);
+      await tab.close();
+    }
+    const coded = await flow.newPage(context);
+    await openCounting(coded, withCode(privacy, "?"), log);
+    for (const [step, link, path] of [
+      ["the page after it", "Terms", /\/terms\/?$/],
+      ["the page after that, whose own link holds no code", "Privacy notice", /\/privacy\/?$/],
+    ] as const) {
+      await coded.locator("footer.site-footer").getByRole("link", { name: link }).click();
+      await expect(coded).toHaveURL(path);
+      await allHydrated(coded);
+      await expect(bannerOn(coded)).toBeVisible();
+      flow.check(`nor does ${step}`, 1, log.scripts);
+    }
+    await coded.close();
+
+    const guest = await flow.newPage(context);
+    const banner = bannerOn(guest);
+    await openCounting(guest, privacy, log);
+    await log.postsReach(3);
+    await banner.getByRole("button", { name: "Choose" }).click();
+    const sheet = guest.getByRole("dialog", { name: "Privacy choices", exact: true });
+    const count = sheet.getByRole("checkbox", { name: "Visit counts" });
+    await expect(count).toBeVisible();
+    flow.check("the sheet shows the visit count on", true, await count.isChecked());
+    await guest.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
+    for (const width of [390, 1280]) {
+      await guest.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await guest.screenshot({
+        path: resolve(SHOTS, `visit-counts-${width}.png`),
+        animations: "disabled",
+      });
+    }
+    await count.uncheck();
+    await sheet.getByRole("button", { name: "Save choices" }).click();
+    await expect(sheet).toBeHidden();
+    await hideFromScript(guest);
+    flow.check("switched off, the script in the page sends nothing more", 3, log.posts.length);
+    await expect
+      .poll(cookies, { message: "the guest site has not set the cookie that keeps counting off" })
+      .toContain("cire_visits_off");
+
+    for (const path of ["/privacy", "/terms"]) {
+      await openCounting(guest, `${ORIGINS.cireInvites}${path}`, log);
+      flow.check(`the next page, ${path}, does not load the script`, 2, log.scripts);
+    }
+
+    await context.clearCookies({ name: "cire_consent" });
+    await openCounting(guest, privacy, log);
+    await expect(banner).toBeVisible();
+    flow.check("a refusal outlives the stored choice", 2, log.scripts);
+
+    await banner.getByRole("button", { name: "Accept all" }).click();
+    await log.postsReach(4);
+    flow.check("a guest who allows it again is counted", 3, log.scripts);
+    flow.check("and is not marked as off", false, (await cookies()).includes("cire_visits_off"));
+
+    await guest.evaluate(() => Reflect.set(window, "__e2eBeforeReload", true));
+    await guest
+      .locator("footer.site-footer")
+      .getByRole("button", { name: "Privacy choices" })
+      .click();
+    await count.uncheck();
+    await sheet.getByRole("button", { name: "Save choices" }).click();
+    await expect
+      .poll(
+        () => guest.evaluate(() => Reflect.has(window, "__e2eBeforeReload")).catch(() => true),
+        {
+          message: "the page has not reloaded since the guest switched counting off",
+        },
+      )
+      .toBe(false);
+    await allHydrated(guest);
+    flow.check("a yes switched off reloads the page, without the script", 3, log.scripts);
+    flow.check("and nothing more is sent", 4, log.posts.length);
     await context.close();
   });
 

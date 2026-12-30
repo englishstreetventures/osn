@@ -16,6 +16,7 @@ import {
 } from "solid-js";
 
 import { BLOCK_CHOSEN, BLOCK_IDLE } from "../../lib/chosen-block";
+import { grouped } from "../../lib/grouped";
 import { formatMinor, minorToInput } from "../../lib/money";
 import { type PaidTier, type Tier, TIER_LABEL } from "../../lib/tiers";
 import HollowWait from "../HollowWait";
@@ -33,7 +34,6 @@ import {
 import type { PlanState } from "./setup-session";
 
 const planOf = (tier: Tier): Plan => PLANS.find((plan) => plan.id === tier)!;
-const count = (n: number): string => n.toLocaleString("en-AU");
 const LARGEST = PLANS.at(-1)!;
 
 const priceWords = (minor: number, currency: string): string =>
@@ -81,8 +81,8 @@ export default function PlanPage(props: SetupPageProps) {
           >
             <p>
               {held().by === null ? "" : HOW[held().by!]}
-              You can invite up to {count(planOf(held().tier).guestCap)} guests, and these are ready
-              for you:
+              You can invite up to {grouped(planOf(held().tier).guestCap)} guests, and these are
+              ready for you:
             </p>
           </Done>
         )}
@@ -222,13 +222,13 @@ function PlanCard(props: PlanCardProps) {
           </Show>
         </span>
         <span id={id("cap")} class="font-body text-text text-ui-base">
-          Up to {count(plan.guestCap)} guests
+          Up to {grouped(plan.guestCap)} guests
         </span>
       </div>
       <div id={id("over")} data-plan-over>
         <Show when={props.guests > plan.guestCap}>
           <Notice size="inline" tone="warn">
-            You expect {count(props.guests)} guests. {plan.name} holds {count(plan.guestCap)}.
+            You expect {grouped(props.guests)} guests. {plan.name} holds {grouped(plan.guestCap)}.
           </Notice>
         </Show>
       </div>
@@ -340,7 +340,7 @@ function Cards(props: SetupPageProps & { note: Extract<PlanState, { kind: "cards
         </Show>
         <Show when={guests() > LARGEST.guestCap}>
           <p class={LINE_CLASS}>
-            The largest plan holds {count(LARGEST.guestCap)} guests. For more, write to us at{" "}
+            The largest plan holds {grouped(LARGEST.guestCap)} guests. For more, write to us at{" "}
             <a href={`mailto:${LEGAL_ENTITY.supportEmail}`} class={proseLinkClass()}>
               {LEGAL_ENTITY.supportEmail}
             </a>

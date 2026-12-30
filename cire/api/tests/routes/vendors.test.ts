@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterEach, beforeAll, describe, expect, it, setSystemTime } from "bun:test";
 
 import {
   BOOTSTRAP_WEDDING_ID,
@@ -24,6 +24,7 @@ import { appRequest, jsonBody, setTier } from "../test-helpers";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
+import { VENDOR_INVITE_SECRET } from "../test-helpers/vendor-invite-tags";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OWNER = "usr_dev_bootstrap_owner";
@@ -34,6 +35,10 @@ const STRANGER = "usr_stranger";
 let auth: OsnTestAuth;
 beforeAll(async () => {
   auth = await makeOsnTestAuth();
+});
+
+afterEach(() => {
+  setSystemTime();
 });
 
 let lastEmail: LogEmailTransport;
@@ -92,6 +97,7 @@ function buildWithDb({
     osnTestKey: auth.key,
     directoryService,
     emailLayer: emailLayer ?? logEmailLayer,
+    vendorInviteSecret: VENDOR_INVITE_SECRET,
     vendorWriteLimiter: createRateLimiter({ maxRequests: allowance, windowMs: 60_000 }),
     vendorListingLimiter: createRateLimiter({ maxRequests: allowance, windowMs: 60_000 }),
     vendorPortalLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
@@ -391,15 +397,21 @@ describe("vendor CRM routes", () => {
     expect(held()).toEqual({ links: 2, emails: 2 });
   });
 
-  it("invite greets the vendor by the name it has now", async () => {
-    const { app } = buildWithDb();
+  it("invite gives the listing the name the vendor has now", async () => {
+    const { app, db } = buildWithDb();
     const vendorId = await listedVendor(app);
-    expect(lastEmail.recorded().at(-1)?.text).toContain("Hi Hillside Flowers,");
+    const names = () =>
+      db
+        .select()
+        .from(directoryVendors)
+        .all()
+        .map(({ name }) => name);
+    expect(names()).toEqual(["Hillside Flowers"]);
     await req(app, "PATCH", `${base}/${vendorId}`, EDITOR, { name: "Hillside & Daughters" });
 
     await req(app, "POST", `${base}/${vendorId}/invite`, EDITOR, { email: INVITE.email });
 
-    expect(lastEmail.recorded().at(-1)?.text).toContain("Hi Hillside & Daughters,");
+    expect(names()).toEqual(["Hillside & Daughters"]);
   });
 
   it("invite keeps the earlier link when the same address is typed in capitals", async () => {
@@ -416,11 +428,14 @@ describe("vendor CRM routes", () => {
   });
 
   it("a corrected address past the daily limit stops the old links and is saved, with nothing sent", async () => {
+    setSystemTime(Temporal.Instant.from("2026-12-24T23:00:00Z").epochMilliseconds);
     const { app, db } = buildWithDb();
     const vendorId = await listedVendor(app);
-    const invite = (email: string) =>
-      req(app, "POST", `${base}/${vendorId}/invite`, EDITOR, { email });
-    for (let i = 0; i < 4; i++) expect((await invite(INVITE.email)).status).toBe(200);
+    const invite = (email: string, as = EDITOR) =>
+      req(app, "POST", `${base}/${vendorId}/invite`, as, { email });
+    for (const as of [EDITOR, OWNER]) expect((await invite(INVITE.email, as)).status).toBe(200);
+    setSystemTime(Temporal.Instant.from("2026-12-25T01:00:00Z").epochMilliseconds);
+    for (const as of [EDITOR, OWNER]) expect((await invite(INVITE.email, as)).status).toBe(200);
     const tokens = lastEmail.recorded().map(({ text }) => /token=([\w-]+)/.exec(text)![1]!);
     const previews = async () =>
       (

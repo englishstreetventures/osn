@@ -277,6 +277,28 @@ test("a migration that adds a state column, a CHECK or a trigger counts", () => 
   }
 });
 
+test("a new value computed from an earlier read of the same column counts", () => {
+  for (const line of [
+    "        redeemedCount: row.redeemedCount + 1,",
+    "        balance: account.balance - cost,",
+    "        used: existing!.used + wanted,",
+    "        summary: { ...row.summary, linkedTasksKept: kept },",
+    "        summary: JSON.stringify({ ...row.summary, kept }),",
+  ]) {
+    expect(writesState(SERVICE, [line], UPDATE_CHAIN)).toBe(true);
+  }
+});
+
+test("a value computed in SQL or copied unchanged does not count", () => {
+  for (const line of [
+    "        redeemedCount: sql`${unlockCodes.redeemedCount} + 1`,",
+    "        count: row.count,",
+    "        total: row.price + row.tax,",
+  ]) {
+    expect(writesState(SERVICE, [line], UPDATE_CHAIN)).toBe(false);
+  }
+});
+
 test("creation and update stamps alone are not state", () => {
   const lines = [
     "      createdAt: now,",

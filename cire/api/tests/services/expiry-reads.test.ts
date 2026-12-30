@@ -13,6 +13,7 @@ import { sessionService } from "../../src/services/session";
 import { vendorsService } from "../../src/services/vendors";
 import { appRequest } from "../test-helpers";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
+import { inviteTags } from "../test-helpers/vendor-invite-tags";
 
 const directory = createDirectoryService();
 
@@ -44,19 +45,24 @@ async function claimLink(): Promise<string> {
     }),
   );
   const { claimToken } = await run(
-    directory.seedFromCrm(BOOTSTRAP_WEDDING_ID, vendor.id, {
-      name: "Bloom",
-      description: null,
-      email: "bloom@vendor.test",
-      phone: null,
-      website: null,
-      instagram: null,
-      locationText: null,
-      priceBand: null,
-      priceMinMinor: null,
-      priceMaxMinor: null,
-      categories: ["florist"],
-    }),
+    directory.seedFromCrm(
+      BOOTSTRAP_WEDDING_ID,
+      vendor.id,
+      {
+        name: "Bloom",
+        description: null,
+        email: "bloom@vendor.test",
+        phone: null,
+        website: null,
+        instagram: null,
+        locationText: null,
+        priceBand: null,
+        priceMinMinor: null,
+        priceMaxMinor: null,
+        categories: ["florist"],
+      },
+      inviteTags(),
+    ),
   );
   return claimToken;
 }

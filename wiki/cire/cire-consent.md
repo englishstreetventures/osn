@@ -7,7 +7,7 @@ related:
   - "[[cire-invite-designs]]"
   - "[[cire-landing]]"
   - "[[cire-envelope]]"
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 # Cire site-wide consent framework
 
@@ -32,21 +32,22 @@ un-gated by default.
 The framework fixes the structural problem rather than the Pinterest-shaped
 symptom: every third party is governed by one wrapper and declared in one
 registry, so a new embed either goes through the gate or is a visible, deliberate
-omission. A wrapped embed waits for the guest's yes (see the defaults below),
-and stays listed where the guest can switch it off again — which the old
-arrangement could not offer for anything but Pinterest.
+omission. A wrapped embed waits for the guest's yes, the visit count runs until
+the guest switches it off (see the defaults below), and each stays listed where
+the guest can switch it off again.
 
 ## The model
 
-**The site does no personal tracking, and consent is asked for exactly two
-things.** What the invite stores or loads to work at all — the claim-code
+**The site does no personal tracking, and the guest has a switch for exactly
+three things.** What the invite stores or loads to work at all — the claim-code
 session cookie, the record of these choices, the Turnstile bot check, and the
 flag that says whether this device has been shown the envelope opening
 ([[cire-envelope#Storage]]) — is strictly necessary, needs no consent under ePrivacy, and is described in the
-privacy notice instead of being switched. The two things that need consent are
-the two third parties that see a guest's IP address and browser the moment
-they load, and each has its own switch, so a guest can allow one without the
-other.
+privacy notice instead of being switched. Each of the three
+is a third party that sees a guest's IP address and browser the moment it
+loads, and each has its own switch. Two show content, and stay off until the
+guest allows them. The third, the visit count, is on until the guest switches
+it off ([§The visit count](#the-visit-count)).
 
 Cloudflare also sets a cookie of its own on the guest site, `cf_clearance`, from
 the bot check it runs on every page. It is strictly necessary, so it has no
@@ -59,6 +60,7 @@ builds ([[eprivacy#What we currently set]]).
 | `necessary` | yes, never a switch | `cire_session` claim cookie, Turnstile, the consent record itself, the envelope's seen flag |
 | `pinterest` | no — "Pinterest moodboards" | The Pinterest moodboard in an event's details |
 | `maps` | no — "Google Maps" | The Google Maps venue embed in an event's details |
+| `visits` | no — "Visit counts" | Cloudflare Web Analytics, on pages whose addresses hold nothing private ([§What the script can and cannot see](#what-the-script-can-and-cannot-see)) |
 
 Vendors declare which category they belong to; the preferences sheet shows one
 switch per optional category, naming its company and linking its privacy
@@ -69,19 +71,26 @@ pressed ("switches on Pinterest moodboards in this browser"). Once the
 moodboard is on, "Stop showing moodboards" under it (`withdrawCategory`)
 switches the same switch off from the same place — one press to give, one to
 take back. There is deliberately **no
-`marketing`, `advertising`, `analytics` or preferences category**: the site
-does none of those, and an unused switch is a claim we would have to keep true.
+`marketing`, `advertising` or preferences category**: the site does none of
+those, and an unused switch is a claim we would have to keep true. The visit
+count's category is `visits`, never `analytics`: a stored cookie may still
+carry an `analytics` key given for something else, and a different id keeps
+`normaliseGrants` ignoring it.
 
-## Defaults: nothing optional until the guest decides
+## Defaults: nothing but the visit count until the guest decides
 
 | Category | Applies before a decision? |
 |---|---|
 | `necessary` | yes |
 | `pinterest` | no |
 | `maps` | no |
+| `visits` | yes |
 
-Both switches are off until the guest allows them — prior consent, the
-ePrivacy posture for EU and UK visitors, applied to every guest. The prompt
+Pinterest and Google Maps are off until the guest allows them — prior consent,
+the ePrivacy posture for EU and UK visitors, applied to every guest. The visit
+count is on for a guest who has never answered: the owner's choice of
+2026-12-24, whose risk [[eprivacy#Counting visits without asking first]]
+records. The prompt
 holds the invite's pages until it is answered, so in practice the guest
 decides on the first visit. Before then, and after a refusal, the map's place
 is taken by a compact card drawn in the invite's own colours, with the
@@ -96,20 +105,164 @@ allows it.
 
 | Function | Meaning |
 |---|---|
-| `defaultGrants()` | **The floor.** Required only. What "Reject all" writes, AND what applies before the cookie has been read. |
-| `preDecisionGrants()` | **Unasked.** Each category's `defaultGranted` — today equal to the floor. |
+| `defaultGrants()` | **The floor.** Required only. What "Reject all" writes, what applies before the cookie has been read, AND what applies while the browser holds an earlier answer nobody can use. |
+| `preDecisionGrants()` | **Unasked.** Each category's `defaultGranted`: the floor and `visits`. |
 | `allGrants()` | Everything. What "Accept all" writes. |
 
 Two traps this separation exists to avoid:
 
-1. **Refused ≠ unasked.** Today they allow the same things, but only a refusal
-   is a decision: unasked re-prompts, refused never does. Collapsing the two
-   maps would also break the day a category's default changed.
+1. **Refused ≠ unasked.** A guest who was never asked is counted; one who
+   refused is not. And only a refusal is a decision: unasked re-prompts, refused
+   never does.
 2. **Pre-hydration ≠ unasked.** `record() === null` means "we haven't looked
    yet" before hydration and "we looked, there's nothing" after. Only the second
    may resolve to the pre-decision defaults; the first must hold at the floor, or
    every page load would ignore a refusal for one tick. Enforced in
    `store.ts`'s `isCategoryGranted`.
+
+## The visit count
+
+`VisitCount.tsx`, inside `ConsentBanner`, adds Cloudflare Web Analytics' script
+(`https://static.cloudflareinsights.com/beacon.min.js`) through the same
+`<ConsentGate>` as the embeds. The page adds it, not Cloudflare's automatic
+setup: a script added at the edge would load whatever the guest chose. The
+owner's steps are in [[production-deploy#3.3b Cloudflare Web Analytics on the guest site]].
+Only the production release has a token (`PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN`);
+with none there is no script, no request and no error. With one, the release's
+smoke check fails if a page's HTML names Cloudflare's script, since a copy there
+is the edge's and not ours.
+
+The script is added after the page's `load` event, so it never competes with the
+hero photo. The guest may have refused in another tab by then, so the cookies and
+the addresses are read again just before.
+
+### What each stored choice means
+
+| The browser holds | Counted? | Asked? |
+|---|---|---|
+| Nothing | Yes | Yes |
+| A current record with `visits: true` | Yes; an off marker beside it is deleted | No |
+| A current record with `visits: false`, or a value that is not a boolean | No | No |
+| A current record that does not name `visits`, whatever else it allows or refuses | No | No |
+| A record under another policy or structure version, or one that does not parse | No, until they answer | Yes |
+| On https, only the bare `cire_consent` | No, until they answer | Yes |
+| Only the off marker | No, until they answer | Yes |
+| No cookies allowed at all | No, until they answer, and the answer holds for the open page | Yes |
+
+So `null` is not always "never asked". `mayHaveAnsweredBefore` (`cookie.ts`)
+looks for any trace of an earlier answer, and a trace keeps the floor.
+
+### A refusal is kept in a second cookie
+
+The record lapses after 182 days, and Safari keeps a cookie written by a page
+for seven at most. A lapsed refusal would read as "never asked" and be counted.
+So the page also asks the server for the **off marker**, `__Host-cire_visits_off=1`
+(`cire_visits_off` over http), which a response may set for 400 days:
+`POST /cire/visits-off` (`src/pages/cire/visits-off.ts`). The answer is the same
+for everyone, reads nothing but the request's scheme, and can only turn counting
+off.
+
+- A usable record beats the marker, because every save writes the record at
+  once. So an answer that arrives late cannot undo a newer yes.
+- The page asks after every save with the count off, and again on each page load
+  while the marker is missing and the stored choice **refused**: it says
+  `visits: false`, or it allows nothing optional. A record that allowed an embed
+  and does not name `visits` is not counted, but is not made a refusal.
+- A yes deletes the marker.
+
+A guest is counted again without answering only when every trace is gone: they
+cleared the browser, 400 days passed, or no request for the marker ever
+succeeded and the record then lapsed.
+
+### Switching off with the script in the page
+
+`stopVisitCount` takes the settings off the script's element and off `window`.
+A script still downloading then does nothing, and one already running sends
+nothing more. This leans on how Cloudflare's script reads its settings, which
+Cloudflare may change. A withdrawn yes also reloads the page, as for any vendor
+with `runsInPage`. A **first** answer never reloads: a reload would make refusing
+slower than accepting, and would lose an invitation code filled in from the link.
+If Cloudflare changes the script, a first refusal could be followed by one last
+post for that page. No later page loads the script.
+
+A refusal in another tab stops this one too: `ConsentBanner` reads the cookie on
+`visibilitychange` and `pagehide`, before the script's own listener runs. It
+only stops the count, and never reloads, so a half-typed reply is safe.
+
+### What the script can and cannot see
+
+**What it sends,** read from the script Cloudflare serves (version `2026.10.1`):
+
+- the page's address and the page the guest came from, both without their query
+  string and fragment;
+- how fast the page loaded and responded, and which elements the timings are
+  about, as CSS selectors. For the slowest response that is the element the guest
+  used, and whether by pointer or keyboard;
+- the address of the page's largest image, which holds the wedding's slug;
+- the browser and its version, and the operating system's version, which it asks
+  the browser for.
+
+The request itself carries the IP address, from which Cloudflare takes the
+country, and the browser and device type. Cloudflare says it drops the IP address
+at the data centre that receives it and
+[does not store it](https://developers.cloudflare.com/speed/observatory/rum-beacon/).
+The script sets no cookie and writes no storage.
+
+*Read 2026-12-25 — `curl https://static.cloudflareinsights.com/beacon.min.js`*
+
+**What it could read.** It runs in the page, so it could read all the page can:
+
+- the claim code while the guest types it;
+- the RSVP form, with its dietary answers;
+- the household's own API answers, since the browser sends the session cookie for
+  any script on this origin. `GET /api/claim/session` answers with the
+  household's claim code.
+
+Only Cloudflare's conduct limits that. The script has no integrity hash:
+Cloudflare changes the file in place, and says there is
+[no safe way to add one](https://developers.cloudflare.com/web-analytics/faq/)
+to a copy the site adds. The content policy only reports
+(`CSP_ENFORCE = false`), and once enforced would still allow posts to
+Cloudflare's collector. This trusts no new company: Cloudflare already serves
+this site and holds its database.
+
+**It is not added where an address could hold a claim code.** This keeps a code
+out of the addresses the script sends; it does not put a code typed into the page
+out of its reach. An invitation link can carry one in `?code=`. Script in the page
+can read four kinds of address:
+
+- the one showing;
+- the one the page was opened at, which the browser keeps in its navigation timing
+  after the code has left the address bar;
+- the referrer;
+- where the browser has the Navigation API, each page of this site in the tab's
+  history, and the page this one replaced.
+
+`pageMayBeCounted` (`visit-count.ts`) checks them all, and a page view that fails
+is not counted, even after the code has gone from the address bar. An address the
+browser holds back (`null`) fails. An invitation takes the code out of its own
+address, and so out of the history, so the page opened from it can be counted. A
+legal page leaves the code where it is, so no page reached from it in that tab is
+counted.
+
+It is an allowlist, so a new secret or a mangled link needs no new rule:
+
+- The path must be one of the site's page addresses: `/<slug>`,
+  `/<slug>/registry`, `/cire/invite`, `/cire/registry`, `/privacy`, `/terms`.
+- The two `/cire/` pages may take `slug`, a wedding's name in lower-case letters,
+  digits and hyphens. The gift list may also take `gift`, `thanks` or `cancelled`.
+  Anything else, a repeated parameter or a fragment refuses.
+- A referrer on this site meets the same rule. One on another site must be a bare
+  origin.
+- **Only a page that found its wedding is counted.** A claim code in lower case
+  has the shape of a wedding's slug, so no address rule can tell them apart. When
+  the lookup fails for any reason, the invitation, the gift list and the not-found
+  page pass `countVisits={false}` to the banner. They also send no referrer, and
+  the browser then holds their address back from the next page, so that is not
+  counted either.
+
+Give a new guest page, or a new parameter on one, an entry in `COUNTED_PAGES`
+only if nothing in it is private. Without one its visits are not counted.
 
 ## Files
 
@@ -119,14 +272,17 @@ Paths are under `cire/invites/src/`, except the first two, which are in
 
 | File | Responsibility |
 |---|---|
-| `consent-categories.ts` (`@cire/ui`) | The categories — `necessary` and the two switches, `pinterest` and `maps` — with their display metadata. |
+| `consent-categories.ts` (`@cire/ui`) | The categories — `necessary` and the three switches, `pinterest`, `maps` and `visits` — with their display metadata. |
 | `consent-vendors.ts` (`@cire/ui`) | **The vendor registry** — one source of truth (see below). |
 | `lib/consent/record.ts` | The persisted record: versions, grant normalisation, encode/decode. |
-| `lib/consent/cookie.ts` | Cookie transport (`__Host-cire_consent` / `cire_consent`). |
+| `lib/consent/cookie.ts` | Cookie transport (`__Host-cire_consent` / `cire_consent`), and the off marker. |
+| `lib/consent/visit-count.ts` | Cloudflare's script: which page views may have it, adding it, stopping it. |
+| `pages/cire/visits-off.ts` | Sets the off marker. |
 | `lib/consent/store.ts` | Module-level Solid signals shared by every island. |
 | `components/consent/ConsentGate.tsx` | The wrapper + the default blocked-content placeholder. |
 | `components/consent/ConsentBanner.tsx` | The first-layer prompt — a dialog on the invite's pages, a bottom banner on the legal pages — and the standing `ConsentPreferencesLink`. |
 | `components/consent/ConsentPreferences.tsx` | The "Choose" dialog. |
+| `components/consent/VisitCount.tsx` | The visit count, behind the gate. |
 
 Tests put the consent cookie and store into a known state with
 `seedConsentForTest` and `resetConsentForTest`, in
@@ -135,9 +291,13 @@ Tests put the consent cookie and store into a known state with
 ## The vendor registry is the source of truth
 
 `consent-vendors.ts` drives the preferences dialog, the guest privacy notice's
-third-party list (`cire/ui/src/guest-privacy-notice.astro`, published on the
+lists (`cire/ui/src/guest-privacy-notice.astro`, published on the
 guest site's `/privacy` and at cireweddings.com/privacy/guests), and
 (by test assertion) the CSP origin allowlist in `lib/security-headers.ts`.
+One vendor is described outside those lists: the notice's list holds what is off
+until allowed, so the visit count has a paragraph written by hand in words the
+owner approved. The registry still supplies the company it names and the link to
+that company's policy.
 Without it the same facts live in four places that drift independently — the
 consent copy inside the component, the privacy prose, the CSP, and
 `wiki/compliance/subprocessors.md` — and forgetting one produces either a CSP
@@ -153,12 +313,13 @@ its join with this site's CSP and `<ConsentGate>` ids in
    also declare `runsInPage` (see below); the type check fails until it does.
 2. Add its origins to `CSP_DIRECTIVES` in `lib/security-headers.ts` —
    `vendors.test.ts` fails until you do.
-3. Give it its own switch: a category in `consent-categories.ts`, off by default, with
+3. Give it its own switch: a category in `consent-categories.ts`, off by default
+   (`visits` is on by the owner's choice, not a pattern to copy), with
    a title the placeholder's "Allow" button and the preferences sheet use.
    Wrap the component in `<ConsentGate category="…" vendor="…">`, and check the
    prompt's copy still names it.
-4. Bump `CONSENT_POLICY_VERSION` in `record.ts` (this re-prompts everyone — see
-   below).
+4. Bump `CONSENT_POLICY_VERSION` in `record.ts` if an existing category's
+   meaning changes. A new category needs no bump (see below).
 5. Add a row to the root `[[compliance/subprocessors]]` register.
 
 ### `enforcement: "gated" | "always"`
@@ -169,9 +330,10 @@ voice.
 
 - `"gated"` — the guest's choice genuinely controls it: no request is made while
   the category is switched off. Pinterest and Google Maps both mount inside the
-  click-opened details sheet, so they never appear in server-rendered HTML and a
-  client-side gate is sufficient. "Gated" means *withheld until the guest's
-  yes*, and switchable off again after.
+  click-opened details sheet, and the page adds Cloudflare's script only after it
+  has read the guest's choice, so none is in server-rendered HTML and a
+  client-side gate is sufficient. Whether a gated vendor starts on or off is its
+  category's `defaultGranted`.
 - `"always"` — loads regardless: the first-party storage the invite needs (the
   session, the consent record, the opened envelope) and Cloudflare Turnstile,
   which the code form cannot work without. The dialog and `/privacy` list them
@@ -190,6 +352,7 @@ stops everything the vendor started.
 |---|---|---|
 | Pinterest | `true` | `pinit_main.js` is a `<script>` in the invite page. Its globals, listeners and timers outlive the unmount. |
 | Google Maps | `false` | The embed is a sandboxed cross-origin `<iframe>`. Removing it destroys that browsing context and everything running in it. |
+| Cloudflare Web Analytics | `true` | `beacon.min.js` is a `<script>` in the page, and its listeners outlive the unmount. |
 
 Storage is not the test. A reload clears neither a vendor's storage on its own
 origin nor anything it wrote to ours, so a vendor that sets cookies but runs
@@ -244,15 +407,17 @@ injectable module-level `reloadPage` reference so tests can substitute a spy.
 The reload stops the vendor's code; it does not clear storage the vendor has
 already written. Three conditions gate it, all load-bearing:
 
-1. **Granted → revoked only.** Not revoked → granted, not a no-op save, not a
-   first-time grant — none of those leave anything to tear down.
+1. **A stored yes that is revoked, only.** Not a refusal turned into a yes, not a no-op save, not
+   a first-time grant — none of those leave anything to tear down. Not a first
+   answer either: only the visit count can have run before it, and
+   `stopVisitCount` stops that in place.
 2. **A vendor with `runsInPage` must have rendered under the revoked category
    this visit.** `ConsentGate` calls `noteGatedContentLoaded(category, vendor)`
    when it renders children — never for the placeholder, which runs no
    third-party code — and the store keys what it records by the gate's own
    category, the one whose revoke unmounts the embed. Two cases skip the reload.
-   A guest who saw only the map loses nothing to a plain unmount. And both gated
-   vendors mount only inside a click-opened event details sheet, while the
+   A guest who saw only the map loses nothing to a plain unmount. And both
+   embeds mount only inside a click-opened event details sheet, while the
    first-layer prompt holds the invite until it is answered, so a guest who
    answers it has almost never opened either. A reload in either case would spend a full
    document load, every island's hydration and a re-fetch of the invite to
@@ -270,8 +435,8 @@ already written. Three conditions gate it, all load-bearing:
 The preferences dialog states this plainly rather than leaving it implicit — a
 silent reload the guest didn't expect is its own kind of surprising — and says
 the page "may" reload, because condition 2 means it does not always happen:
-"Turning something off takes effect at once; the page may reload." It also
-says "Data already sent to that company can't be recalled.": neither the unmount nor the
+"What you turn off stops when you save, and the page may reload." It also
+says "Data already sent can't be recalled.": neither the unmount nor the
 reload takes back what a vendor received or stored. That is the short form;
 `/privacy` states it in full, naming the company and when the data left.
 `ConsentBanner.test.tsx` pins both sentences.
@@ -285,13 +450,16 @@ reload takes back what a vendor received or stored. That is the short form;
   embed has not thereby agreed to whatever we add next month, so their stored
   consent was never *informed* about the newcomer and cannot be reused. A
   mismatch decodes to `null`, which re-prompts.
+  A new category with its own id needs no bump: a record that does not name it
+  reads as off for it, so no earlier answer is used for the newcomer, and a bump
+  would throw away every stored refusal.
 
 ### `null` vs "refused everything"
 
-The distinction the design turns on. `null` (no record) means **never asked** →
-show the prompt. A record with every optional grant `false` means **refused** →
-never re-ask. A prompt that reappeared after a refusal would be nagging the
-guest towards consent.
+The distinction the design turns on. `null` (no usable record) means **ask**:
+show the prompt; with no trace of an earlier answer, it means never asked. A
+record with every optional grant `false` means **refused**: never re-ask. A
+prompt that reappeared after a refusal would be nagging the guest towards consent.
 
 ## Hydration rule
 
@@ -306,7 +474,7 @@ mounted first.
 
 - **On the invite's pages the prompt is a dialog the guest must answer.**
   The first-layer prompt is an `@shared/ui` `Modal` sheet at every width on
-  both designs' pages, the gift registry and the 404 page. Nothing but an
+  every design's pages, the gift registry and the 404 page. Nothing but an
   answer closes it, so once answered nothing is left over the invite's hero.
   - `closedby="none"` keeps Escape away from it in every browser, since
     `Modal` reads the attribute before it acts on the key, and keeps the back
@@ -332,10 +500,11 @@ mounted first.
   end of the page it rests below the footer instead of over it, and while it
   is up the page keeps a bottom scroll padding of its height, so whatever Tab
   moves to is scrolled clear of it.
-- **The prompt says what is off, and what turns it on.** It names Google and
-  Pinterest and what they would see, says their content stays off until the
-  guest allows it, and names "Accept all" as the answer that does. Asserted by
-  test.
+- **The prompt says what is off and what is on, and which answer changes it.**
+  It names Google and Pinterest and what they would see, says their content stays
+  off until the guest allows it, and names "Accept all" as the answer that does.
+  It says visits are counted, by whom, and that "Reject all" switches that off.
+  Asserted by test.
 - **Refusing is exactly as easy as accepting.** The prompt's three answers are
   "Accept all", "Reject all" and "Choose", in that order, all drawn by one
   component (`BannerButton`, `cta` style) at the same size and weight: no
@@ -345,15 +514,21 @@ mounted first.
   that the dialog paints all three alike at 320, 390 and 1440px. `cta` ink is
   gold-ink, which the palette derivation holds at 4.5:1; a gold fill at rest is
   avoided because the derivation holds it at only 3:1 against the page ground.
-- **"Choose" opens a small sheet with the two switches and Save** — nothing
+- **"Choose" opens a small sheet with the three switches and Save** — nothing
   else. Each switch names its company and links its privacy policy, and each
-  saves independently.
+  saves independently. The switches scroll and Save does not (`Modal`'s `frame`
+  with a `ModalFooter`), so Save is in view on any screen
+  (`consent-dialog-surface.browser.test.tsx`).
 - **Rendering never writes a record.** The defaults apply without fabricating a
   decision, so the prompt keeps appearing until the guest genuinely makes one.
   An implied consent silently promoted to a stored, timestamped one would cost
   them the chance to refuse.
-- **The sheet's switches show what is actually loading** — both off on a
-  first visit, matching a page that loads neither.
+- **The sheet's switches show what is actually loading** — on a first visit,
+  both embeds off and the visit count on.
+- **A switch the guest did not touch is saved on only if the stored choice is on
+  too** (`saveShownConsent`), since another tab may have answered while the sheet
+  was open. "Show it here" and "Stop showing moodboards" also start from the
+  stored record, not this tab's memory.
 - **The sheet's switches are a local draft** until Save. A guest who flicks a
   switch to see what it covers and then closes the dialog has granted nothing.
 - **Withdrawal is permanent and findable** — `ConsentPreferencesLink`,
@@ -386,9 +561,10 @@ mounted first.
   inert beneath it. The banner carries `Z_LAYER.CONSENT` (200) and
   appears only on the legal pages, which have no sheets.
 
-Only one mounted component renders the dialog at a time
-(`claimConsentDialogHost`), or a page with both a prompt and a footer link would
-open two stacked copies with two independent drafts.
+Only `ConsentBanner` draws the dialog, and every page mounts one.
+`ConsentPreferencesLink` is a button that asks for it, so a page with several
+links still opens one sheet with one draft. A press before the banner's island is
+ready is kept, and the sheet opens with the stored choices once it is.
 
 The banner draws nothing until its own island mounts. Every island shares the consent store, so another island may have filled it first; drawing the prompt during this island's hydration would then differ from the server's empty markup, and Solid abandons the island. "Choose" swaps the first-layer dialog for the preferences dialog in one update, so the top layer never holds two modal dialogs.
 
@@ -418,17 +594,23 @@ Success is read from the page, not from an event: Pinterest's script strips `dat
 
 ## Where it's mounted
 
-`<ConsentBanner client:idle />`, the dialog, in four document shells:
+`<ConsentBanner client:idle … />`, the dialog, in five document shells:
 `frames/classic/Document.astro`, `frames/gala/Document.astro`,
+`frames/atelier/Document.astro`,
 `components/gift-registry/GiftRegistryDocument.astro` and
-`components/NotFoundDocument.astro`. The fifth, `layouts/LegalPage.astro`,
+`components/NotFoundDocument.astro`. The first four pass `countVisits` as whether
+the lookup found the wedding, and the not-found page always passes `false`
+([§What the script can and cannot see](#what-the-script-can-and-cannot-see)). The
+sixth shell, `layouts/LegalPage.astro`,
 mounts the banner after the footer, through `@cire/ui`'s legal layout's
 `after` slot: `<ConsentBanner slot="after" client:idle prompt="banner" />` (see
-the UI rules above). All five end on `GuestFooter.astro`, which carries the
+the UI rules above). All six end on `GuestFooter.astro`, which carries the
 standing control.
-`tests/layouts/legal-layout.test.ts` reads the five shells and the footer as
+`tests/layouts/legal-layout.test.ts` reads the six shells and the footer as
 text and fails if either form moves, if a shell drops the footer, or if the
-footer drops the control.
+footer drops the control. `tests/pages/visit-count-shells.node.test.ts` renders
+the pages and checks what each passes when the lookup finds the wedding, finds
+none, or fails.
 
 ## Not covered
 

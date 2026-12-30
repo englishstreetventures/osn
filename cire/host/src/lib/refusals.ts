@@ -7,7 +7,8 @@ import { createSignal, onCleanup } from "solid-js";
  * it under. Call it as the form is set up.
  *
  * `at` is what to say under a field, as `Field` takes it. `say` says it, or
- * with `null` takes back what was said there.
+ * with `null` takes back what was said there. `inToast` is for the toast, where
+ * the message speaks of the form.
  */
 export function createRefusals<Where extends string>() {
   const [said, setSaid] = createSignal<ReadonlyMap<Where, string>>(new Map());
@@ -20,9 +21,9 @@ export function createRefusals<Where extends string>() {
       const message = said().get(where);
       return message ? [message] : [];
     },
-    say: (where: Where, message: string | null) => {
+    say: (where: Where, message: string | null, inToast = message) => {
       if (!up) {
-        if (message !== null) toast.error(message);
+        if (inToast !== null) toast.error(inToast);
         return;
       }
       setSaid((all) => {

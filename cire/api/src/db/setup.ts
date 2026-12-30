@@ -264,6 +264,7 @@ CREATE TABLE IF NOT EXISTS host_rsvp_notices (
   digest_seq INTEGER NOT NULL DEFAULT 0,
   digest_enabled INTEGER NOT NULL DEFAULT 1,
   updated_at INTEGER NOT NULL,
+  digest_generation INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (wedding_id, osn_profile_id)
 );
 
@@ -280,6 +281,13 @@ CREATE TABLE IF NOT EXISTS realtime_subscribe_budget (
   day TEXT NOT NULL,
   subscribes INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, osn_profile_id)
+);
+
+CREATE TABLE IF NOT EXISTS vendor_invite_counts (
+  day TEXT NOT NULL,
+  tag TEXT NOT NULL,
+  invites INTEGER NOT NULL,
+  PRIMARY KEY (day, tag)
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -717,6 +725,7 @@ CREATE TABLE IF NOT EXISTS registry_contributions (
   stripe_payment_intent_id TEXT,
   stripe_account_id TEXT,
   stripe_account_type TEXT,
+  won_dispute_created_at INTEGER,
   message TEXT,
   display_name TEXT,
   thanked_at INTEGER,
@@ -2274,6 +2283,16 @@ function seedE2eSettings(db: TestDb, now: Temporal.Instant): void {
     })
     .run();
   seatDevOwner(db, weddingId, "whost_e2e_settings_owner", now);
+  db.insert(schema.weddingHosts)
+    .values({
+      id: "whost_e2e_settings_kit",
+      weddingId,
+      osnProfileId: "usr_e2e_kit",
+      addedByOsnProfileId: DEV_OWNER_PROFILE_ID,
+      role: "editor",
+      createdAt: now,
+    })
+    .run();
   const households = [
     { id: "fam_e2e_settings_nguyen", code: "NGUYEN-E2E-ST01", name: "Nguyen", sent: true },
     { id: "fam_e2e_settings_patel", code: "PATEL-E2E-ST02", name: "Patel", sent: false },

@@ -14,7 +14,8 @@ related:
   - "[[review-findings]]"
   - "[[testing-patterns]]"
   - "[[cire-development]]"
-last-reviewed: 2026-12-25
+  - "[[house-lint-rules]]"
+last-reviewed: 2026-12-30
 ---
 
 # State transitions
@@ -36,11 +37,13 @@ A column is a state when its value decides what a later request may do: some wri
 
 A state's **paired columns** are the ones whose meaning depends on it: an event's `cancelledAt`, `cancellationReason` and `hardDeleteAt` beside `status = 'cancelled'`; a subscription's `pastDueSince` beside `status = 'past_due'`. `createdAt` and `updatedAt` are not states.
 
+A column that is not a state still falls under rule 1 when a write computes its new value from an earlier read: a counter, a running total, a JSON value merged in code.
+
 ## The rules
 
 | Rule | The defect it stops |
 |---|---|
-| **1. The prior state is in the WHERE, and the write checks what it matched** | A read that checks the state in code, then `WHERE id = ?`: a cancel committed in between is overwritten |
+| **1. The prior state is in the WHERE, and the write checks what it matched** | A read that checks the state in code, then `WHERE id = ?`: a cancel committed in between is overwritten. The same for a count computed in code from an earlier read |
 | **2. Paired columns move in the same statement, and only a state's owner leaves it** | `status = 'cancelled'` with no cancel time; a user path undoing a state the erasure flow or a webhook set |
 | **3. Terminal states stay terminal, and first-time values keep their first value** | An automatic transition writing over `cancelled`; a repeat "mark paid" moving the paid time |
 | **4. A repeat write changes nothing** | A retried request or redelivered webhook writing, counting or notifying twice |
@@ -51,6 +54,22 @@ A state's **paired columns** are the ones whose meaning depends on it: an event'
 | **9. Each guard has a test that fails without it** | A guard that a later refactor deletes with every test still green |
 
 Rules 1 and 6 are the D1 forms of shapes 2 and 3 in the "D1 has no interactive transactions" section of [[database-environments]]: D1 has no `db.transaction`, so the condition a read established travels into the write as part of its WHERE.
+
+### Rule 1 in full
+
+- **Subject:** an `UPDATE`, upsert or `DELETE` that relies on what an earlier statement read, either to decide whether to write or to compute the value it writes.
+- **Assertion:** when what was read has changed by the time the write runs, the write changes nothing or fails, and the code learns that it did.
+- **Purpose:** another request can commit between the read and the write, and without the guard one of the two changes is lost while both callers are told theirs was saved.
+- **Exceptions:**
+  - The same request inserted the row, and nothing else can reach it yet.
+  - Every writer of the row first takes the same claim, and the write runs under it.
+  - The column read is set when the row is inserted and no code writes it again, as `events.createdByProfileId` is in `pulse/api`.
+
+The usual way to meet it is the condition in the WHERE and a check of the rows matched. Two others are in use: a value that breaks a constraint when the condition fails, so the whole batch rolls back on D1 and through cire's `commitBatch` (`commitClaimStatement` in `cire/api/src/services/changes.ts`); the shared `commitBatch` has no transaction on bun:sqlite, and a `SELECT` in the same batch that reads the outcome (`cire/api/src/services/unlock-codes.ts`). A new value computed in SQL from the stored column needs no guard for the value itself. A check made before the write still does: a cap read first, then `used + 1`, lets two requests pass the cap.
+
+A value a person typed and the code stores as sent needs no guard for the value either, so the last save wins. When the code first checked something else, such as that the row is not cancelled, that check goes in the write.
+
+The shape of a written rule is in [[house-lint-rules#When lint cannot decide it]].
 
 ## The idioms
 
@@ -75,6 +94,16 @@ if (rowsChanged(accepted) === 0) {
 `osn/api/src/services/graph.ts` builds that predicate once as `asRead(row)`, from the row's id, its two profiles and its status, and uses it to accept and to reject a request; `rowsChanged` is in `@shared/db-utils` and reads the change count on both drivers. Where the caller wants the row back, `.returning()` does the same job, and an empty array is the zero. The guard can be the exact state read (`eq(status, previous)`) or "not terminal" (`NOT IN ('cancelled', 'finished')`); the second suits an automatic writer that must never touch a closed row.
 
 A guard whose result is ignored is half a guard: the caller is then told the transition happened, a metric counts it, and the copy it returns holds a status the database does not.
+
+### Compute the new value in the statement
+
+Two requests that both read `4` and both write `5` lose one count. The statement adds to the stored value instead:
+
+```typescript
+.set({ redeemedCount: sql`${unlockCodes.redeemedCount} + 1` })
+```
+
+`cire/api/src/services/unlock-codes.ts` counts a code's redemptions this way. Where the new value cannot be written in SQL, put the old value in the WHERE and treat zero changed rows as a row that moved, as above.
 
 ### Paired columns in the same `.set()`
 

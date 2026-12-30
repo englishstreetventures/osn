@@ -173,7 +173,7 @@ function Times(props: { row: Row; showZone: boolean }) {
             {(until) => (
               <p>
                 {`to ${until().time}`}
-                <Show when={endDay(props.row)}>{(day) => ` ${day()}`}</Show>
+                <Show when={endDay(props.row)}>{(day) => <> {day()}</>}</Show>
               </p>
             )}
           </Show>{" "}

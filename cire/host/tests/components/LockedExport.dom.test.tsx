@@ -128,4 +128,17 @@ describe("LockedExport", () => {
     expect(fileRequests()).toHaveLength(1);
     expect(toast.success).toHaveBeenCalledWith("Budget downloaded");
   });
+
+  it("says to wait a minute when the rate limit refuses the file", async () => {
+    answer(
+      () => COUNTS.clone(),
+      () => json({ error: "Too many requests" }, 429),
+    );
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Download as CSV" }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Too many downloads. Wait a minute and try again."),
+    );
+    expect(downloadBlob).not.toHaveBeenCalled();
+  });
 });

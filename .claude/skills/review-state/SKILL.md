@@ -1,6 +1,6 @@
 ---
 name: review-state
-description: Use when reviewing a branch diff for implicit state-machine defects — a status, phase, flag or lifecycle timestamp written without the prior state in its WHERE, a state and its paired columns written apart, terminal or first-time values overwritten, a multi-statement transition that does not converge, an insert racing a unique index, a value set only the HTTP boundary enforces, a refusal in the wrong order — by listing every writer of each state across the repository, and reporting findings with G-C/H/M/L IDs in the four-field format.
+description: Use when reviewing a branch diff for implicit state-machine defects — a status, phase, flag or lifecycle timestamp written without the prior state in its WHERE, a count or merged value computed from an earlier read, a state and its paired columns written apart, terminal or first-time values overwritten, a multi-statement transition that does not converge, an insert racing a unique index, a value set only the HTTP boundary enforces, a refusal in the wrong order — by listing every writer of each state across the repository, and reporting findings with G-C/H/M/L IDs in the four-field format.
 ---
 
 Review the current branch diff for state-transition defects.
@@ -102,6 +102,8 @@ A hit is a **state** when its value decides what a later request may do: some wr
 
 A grep hit that names no state — a response's `set.status = 404`, a UI signal, a local `const isOwner` — gets one line under `## Sections checked` saying what matched and why it is not a state.
 
+**The grep misses a write that relies on an earlier read of some other column.** Read every `.set(`, upsert, `UPDATE` and `DELETE` the diff adds or changes, with the code that builds its values, and look for a value computed in code from an earlier read (`count: row.count + 1`, a total, a JSON value merged in JavaScript) or a delete decided from one. Give that column a table under `## Writers` like a state's, whatever its name, and take it through check 1.
+
 ## Step 2 — List every writer of each state
 
 For each state, search the whole repository by both names, whole word:
@@ -151,6 +153,9 @@ The Drizzle idioms that carry each property, with the files on `main` that use t
 - **It checks what it matched**: `.returning()` or the changed-row count, and zero rows means the row moved after the read. The request is then refused as a fresh read would refuse it, or returns the stored row; it never reports the transition as done.
 - The defect is a read that checks the state in code, then `UPDATE … WHERE id = ?`. Any writer in the table that commits between the two is overwritten. Name that writer in **Why**: the finding is the pair, and the reader of the diff cannot see the other half.
 - A guard whose zero-row result is ignored is a finding of its own: a metric counts a transition that did not happen, or the caller gets back a status the database does not hold.
+- **A value computed from an earlier read** is computed in the statement (``.set({ count: sql`${t.count} + 1` })``), or the WHERE names the old value it came from and the zero-row result is handled. `count: row.count + 1` with `WHERE id = ?` is the defect: two requests read the same count, and one of the two is lost.
+- **Two other shapes carry the guard**: a value that breaks a constraint when the condition fails, so the batch rolls back on D1 and through cire's `commitBatch` (`commitClaimStatement` in `cire/api/src/services/changes.ts`), and a `SELECT` in the same batch that reads the outcome (`cire/api/src/services/unlock-codes.ts`).
+- **Three cases need no guard**, each shown by a file and line: the same request inserted the row and nothing else can reach it yet; every writer first takes the same claim; every column the write relied on is set at insert and no code writes it again. "The user chose the value" is not one of them when the code checked the old state first.
 
 ### 2. Paired columns move with the state, and only its owner moves it
 

@@ -3,18 +3,17 @@ import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { createSignal, createUniqueId, onSettled, Show } from "solid-js";
 
-import { isAuthExpired, redirectToLogin } from "../lib/api";
+import { redirectToLogin } from "../lib/api";
+import { TOO_MANY_DOWNLOADS } from "../lib/download-limit";
 import {
   downloadLockedExport,
   fetchModuleRows,
   type LockedExport as LockedExportSpec,
   LockedExportError,
+  sessionExpired,
 } from "../lib/locked-exports";
 import { ensureModuleRowsLoaded, moduleRowsAccessor } from "../lib/module-rows-store";
 import { haptic } from "../lib/touch-feedback";
-
-const sessionExpired = (err: unknown): boolean =>
-  isAuthExpired(err) || (err instanceof LockedExportError && err.status === 401);
 
 /** What a locked module's download needs to know about its rows. */
 interface ModuleRowsProbe {
@@ -98,7 +97,11 @@ export default function LockedExport(props: {
     } catch (err) {
       if (sessionExpired(err)) return redirectToLogin();
       haptic("reject");
-      toast.error(`${props.spec.label} download failed. Try again.`);
+      toast.error(
+        err instanceof LockedExportError && err.status === 429
+          ? TOO_MANY_DOWNLOADS
+          : `${props.spec.label} download failed. Try again.`,
+      );
     } finally {
       setBusy(false);
     }

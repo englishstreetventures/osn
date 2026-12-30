@@ -870,6 +870,14 @@ describe("PR3: ci.yml runs the unit, scripts and browser tiers once, and the who
     );
   });
 
+  test("the Scripts job runs the merge desk's tests, which Build & Test leaves out, through test-with-retry.sh", () => {
+    throughTheWrapper(
+      "script-tests",
+      /\bbun test \.\/tools\/merge-desk\/(\s|$)/,
+      'bash scripts/test-with-retry.sh 2 300 "Merge desk" bun test ./tools/merge-desk/',
+    );
+  });
+
   test("each browser leg runs its turbo `test:browser` through test-with-retry.sh, at most two runs of seven minutes, with no `--force`, streaming each test and the logs of failed tests only", () => {
     throughTheWrapper(
       "browser",
@@ -882,7 +890,7 @@ describe("PR3: ci.yml runs the unit, scripts and browser tiers once, and the who
   test.each([
     [
       "build-test",
-      `bash scripts/test-with-retry.sh 2 480 "Build & Test" bun run test --filter='!@cire/api' --filter='!@cire/invites' --summarize --log-order=stream`,
+      `bash scripts/test-with-retry.sh 2 480 "Build & Test" bun run test --filter='!@cire/api' --filter='!@cire/invites' --filter='!@tools/merge-desk' --summarize --log-order=stream`,
     ],
     [
       "cire-api-tests",
@@ -1047,7 +1055,7 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
       const name = workspaceName(dir);
       expect(name).toBe(`@${dir}`);
       const own = dir.replace("/", "-");
-      const excluded = ["cire/api", "cire/invites"]
+      const excluded = ["cire/api", "cire/invites", "tools/merge-desk"]
         .map((one) => `--filter='!${workspaceName(one)}'`)
         .join(" ");
       const runsOf = (id: string) => stepsOf(ci.jobs[id]).map((step) => step.run ?? "");
@@ -1386,7 +1394,9 @@ describe("deploy.yml's and production-release.yml's Build & Test jobs test `@cir
     expect([invites, api]).toEqual(["@cire/invites", "@cire/api"]);
     const steps = stepsOf(workflow.jobs.build);
     const runs = steps.map((step) => step.run ?? "");
-    const rest = runs.indexOf(`bun run test --filter='!${invites}' --filter='!${api}' --summarize`);
+    const rest = runs.indexOf(
+      `bun run test --filter='!${invites}' --filter='!${api}' --filter='!${nameOf("tools/merge-desk")}' --summarize`,
+    );
     const invitesAlone = runs.indexOf(`bun run test --filter=${invites} --summarize`);
     const apiAlone = runs.indexOf(`bun run test --filter=${api} --summarize -- --parallel`);
     expect(rest).toBeGreaterThanOrEqual(0);
@@ -1406,6 +1416,7 @@ describe("deploy.yml's and production-release.yml's Build & Test jobs test `@cir
       );
     expect(running("cire/invites", invites)).toEqual([`build#${invitesAlone}`]);
     expect(running("cire/api", api)).toEqual([`build#${apiAlone}`]);
+    expect(running("tools/merge-desk", nameOf("tools/merge-desk"))).toEqual([]);
   });
 });
 
@@ -1731,7 +1742,7 @@ describe("CI's E2E job runs the suite once and retries the whole run only when i
       );
     });
     expect(suiteSteps).toEqual([
-      ".github/workflows/ci.yml e2e: bash scripts/e2e-with-retry.sh 2 1080 bun run test:e2e",
+      ".github/workflows/ci.yml e2e: bash scripts/e2e-with-retry.sh 2 1500 bun run test:e2e",
     ]);
   });
 
@@ -2184,6 +2195,7 @@ const PRODUCTION_BUILDS: Readonly<Partial<Record<SurfaceKey, Record<string, stri
     PUBLIC_MARKETING_URL: "https://cireweddings.com",
     PUBLIC_TURNSTILE_SITEKEY: "${{ vars.PUBLIC_TURNSTILE_SITEKEY }}",
     PUBLIC_GOOGLE_MAPS_EMBED_KEY: "${{ vars.PUBLIC_GOOGLE_MAPS_EMBED_KEY }}",
+    PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN: "${{ vars.PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN }}",
     PUBLIC_BUILD_SHA: "${{ github.sha }}",
     OSN_DEPLOY_TIER: "production",
   },
@@ -2247,6 +2259,10 @@ describe("PW4: the sites job builds each production site, and the guest site's W
       expect(found[0]?.if).toBe(`needs.plan.outputs.stack_${surface(key).stack} == 'true'`);
     },
   );
+
+  test("the visit-count token reaches the release only: a repository Variable the dev build named would count dev visits as production's", () => {
+    expect(JSON.stringify(dev)).not.toContain("CLOUDFLARE_WEB_ANALYTICS_TOKEN");
+  });
 
   test("builds nothing else, and keeps every build with its hidden files", () => {
     expect(buildsOf(sitesJob)).toHaveLength(builds.length);
@@ -2527,6 +2543,12 @@ describe("PW1: one production job per stack with a production deploy", () => {
           SMOKE_DEPLOYMENT: `\${{ steps.deployments.outputs.${site}_deployment }}`,
           ...(productionTarget(site)?.needsMarketing === true
             ? { SMOKE_MARKETING_ORIGIN: "${{ steps.hosts.outputs.cire_landing_origin }}" }
+            : {}),
+          ...(site === "cire_invites"
+            ? {
+                PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN:
+                  "${{ vars.PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN }}",
+              }
             : {}),
           ...(site === "osn_api"
             ? { INTERNAL_SERVICE_SECRET: "${{ secrets.INTERNAL_SERVICE_SECRET }}" }

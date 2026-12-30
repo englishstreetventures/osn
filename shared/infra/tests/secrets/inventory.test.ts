@@ -265,6 +265,9 @@ describe("secret inventory", () => {
     expect(entry).toMatch(
       /ownerNoticeMarkersFor\(\s*env\.DELETION_RECORDS,\s*env\.CIRE_OWNER_NOTICE_MARK_SECRET,?\s*\)/,
     );
+    expect(entry).toMatch(
+      /vendorInviteSecret:\s*workerMarkSecret\(\s*env\.CIRE_OWNER_NOTICE_MARK_SECRET,?\s*\)/,
+    );
     for (const tier of TIERS) {
       expect({ tier, required: tierSecrets("cire-api", tier).secrets.includes(name) }).toEqual({
         tier,

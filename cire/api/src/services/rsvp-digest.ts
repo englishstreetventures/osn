@@ -5,11 +5,11 @@ import {
   weddings,
   type RsvpChangeKind,
 } from "@cire/db";
-import { jsonEachIn } from "@shared/db-utils";
+import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import { EmailService, type SendEmailInput } from "@shared/email";
 import type { RsvpDigestChangeKind } from "@shared/email/templates";
 import { Temporal } from "@shared/temporal";
-import { and, eq, getTableColumns, gt, gte, inArray, max, sql, type SQL } from "drizzle-orm";
+import { and, getTableColumns, gt, gte, inArray, max, sql, type SQL } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { DbService } from "../db";
@@ -17,15 +17,14 @@ import type { Db } from "../db";
 import { weddingIsLive } from "../db/live-wedding";
 import { deriveDigestStopKey, digestStopUrl, type DigestStopTarget } from "../lib/digest-stop";
 import { metricRsvpDigestEmails, type RsvpDigestOutcome } from "../metrics";
-import { decideCapability, type WeddingRole } from "../middleware/wedding-role";
 import { normaliseHostRole } from "./hosts";
 import type { OrganiserEmailAnswer, OsnOrganiserEmailLookup } from "./osn-bridge";
 import { type PurgeStopOptions, restoreStopState } from "./purge-stop";
 import {
   householdChanges,
   laterNoticeTime,
-  rsvpChangeService,
-  type RsvpChangeError,
+  receivesDigest,
+  stopDigestStatement,
 } from "./rsvp-changes";
 
 /**
@@ -71,13 +70,12 @@ interface RsvpDigestOptions {
   stopLinks?: { apiOrigin: string; secret: string };
 }
 
-/** What a stop link did. `no_seat` — the person no longer holds a seat that
- *  receives the digest, so there was nothing to turn off. */
-type DigestStopOutcome = "stopped" | "no_seat";
-
 interface Recipient {
   weddingId: string;
   osnProfileId: string;
+  seatId: string;
+  /** Their `digest_generation`, signed into their stop link. */
+  generation: number;
   /** Their `digest_seq`: changes at or below it were mailed already. */
   cursor: number;
   /** Changes before this are not theirs: the look-back, or when their seat began. */
@@ -109,8 +107,6 @@ const read = <A>(run: () => A | Promise<A>) =>
   });
 
 const epochMs = (at: Temporal.Instant | null): number => at?.epochMilliseconds ?? 0;
-
-const receivesDigest = (role: WeddingRole) => decideCapability(role, "editor").allowed;
 
 const byString = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -178,6 +174,7 @@ function buildMarkStatement(db: Db, marks: readonly Mark[], now: Temporal.Instan
     digestSeq: sql`json_extract(value, '$[2]')`,
     digestEnabled: sql`1`,
     updatedAt: sql`${updatedAt}`,
+    digestGeneration: sql`0`,
   } satisfies Record<keyof typeof hostRsvpNotices.$inferSelect, SQL>;
   const selectList = Object.keys(getTableColumns(hostRsvpNotices)).map((key) => {
     if (!Object.hasOwn(columns, key)) {
@@ -303,6 +300,7 @@ export const rsvpDigestService = {
           read(() =>
             db
               .select({
+                id: weddingHosts.id,
                 weddingId: weddingHosts.weddingId,
                 osnProfileId: weddingHosts.osnProfileId,
                 role: weddingHosts.role,
@@ -319,6 +317,7 @@ export const rsvpDigestService = {
                 osnProfileId: hostRsvpNotices.osnProfileId,
                 digestEnabled: hostRsvpNotices.digestEnabled,
                 digestSeq: hostRsvpNotices.digestSeq,
+                digestGeneration: hostRsvpNotices.digestGeneration,
               })
               .from(hostRsvpNotices)
               .where(inArray(hostRsvpNotices.weddingId, jsonEachIn(weddingIds)))
@@ -331,6 +330,7 @@ export const rsvpDigestService = {
       const notices = new Map(noticeRows.map((n) => [noticeKey(n.weddingId, n.osnProfileId), n]));
       const names = new Map(weddingRows.map((w) => [w.id, w.name]));
       const people = hostRows.map((h) => ({
+        seatId: h.id,
         weddingId: h.weddingId,
         osnProfileId: h.osnProfileId,
         role: normaliseHostRole(h.role),
@@ -351,6 +351,8 @@ export const rsvpDigestService = {
         pending.push({
           weddingId: person.weddingId,
           osnProfileId: person.osnProfileId,
+          seatId: person.seatId,
+          generation: notice?.digestGeneration ?? 0,
           cursor,
           since,
         });
@@ -459,37 +461,20 @@ export const rsvpDigestService = {
   },
 
   /**
-   * Turn one person's digest off for one wedding, from a verified stop link.
-   * Acts only while they hold a seat that receives the digest — the same
-   * `editor` capability the run mails — so a link from before a seat was
-   * removed leaves no row behind for someone who is no longer a host.
-   * `changed` says whether the digest was on, for the caller to record the stop.
+   * Turn one person's digest off for one wedding, from a verified stop link,
+   * and say whether this call did. One statement ({@link stopDigestStatement})
+   * decides and writes: it changes a digest that is on, for a seat the run
+   * mails, while the seat and the generation are the link's. So a stop that
+   * meets a switch-on leaves the digest just turned on alone, and a link leaves
+   * no row behind for someone who is no longer a host.
    */
-  stop(
-    target: DigestStopTarget,
-  ): Effect.Effect<
-    { readonly outcome: DigestStopOutcome; readonly changed: boolean },
-    RsvpDigestError | RsvpChangeError,
-    DbService
-  > {
+  stop(target: DigestStopTarget): Effect.Effect<boolean, RsvpDigestError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const { weddingId, osnProfileId } = target;
-      const [row] = yield* read(() =>
-        db
-          .select({ seatRole: weddingHosts.role })
-          .from(weddingHosts)
-          .where(
-            and(eq(weddingHosts.weddingId, weddingId), eq(weddingHosts.osnProfileId, osnProfileId)),
-          )
-          .all(),
+      const result = yield* read(() =>
+        stopDigestStatement(db, target, Temporal.Now.instant(), { link: target }).run(),
       );
-      const role: WeddingRole | null = row ? normaliseHostRole(row.seatRole) : null;
-      if (role === null || !receivesDigest(role)) {
-        return { outcome: "no_seat" as const, changed: false };
-      }
-      const { stopped } = yield* rsvpChangeService.setDigest(weddingId, osnProfileId, false);
-      return { outcome: "stopped" as const, changed: stopped };
+      return rowsChanged(result) > 0;
     }).pipe(Effect.withSpan("cire.rsvp_digest.stop"));
   },
 };

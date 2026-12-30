@@ -102,7 +102,13 @@ export function notice(
   db: TestDb,
   weddingId: string,
   profile: string,
-  row: { enabled?: boolean; seenSeq?: number; digestSeq?: number; updatedAtMs?: number } = {},
+  row: {
+    enabled?: boolean;
+    seenSeq?: number;
+    digestSeq?: number;
+    generation?: number;
+    updatedAtMs?: number;
+  } = {},
 ): void {
   db.insert(hostRsvpNotices)
     .values({
@@ -111,6 +117,7 @@ export function notice(
       digestEnabled: row.enabled ?? true,
       seenSeq: row.seenSeq ?? 0,
       digestSeq: row.digestSeq ?? 0,
+      digestGeneration: row.generation ?? 0,
       updatedAt: Temporal.Instant.fromEpochMilliseconds(
         row.updatedAtMs ?? SEEDED.epochMilliseconds,
       ),

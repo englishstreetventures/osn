@@ -27,6 +27,8 @@ const ORIGINS = {
   googleMapsImg: "https://maps.gstatic.com",
   googleMapsImg2: "https://maps.googleapis.com",
   turnstile: "https://challenges.cloudflare.com",
+  visitCountScript: "https://static.cloudflareinsights.com/beacon.min.js",
+  visitCountEndpoint: "https://cloudflareinsights.com/cdn-cgi/rum",
 } as const;
 
 /**
@@ -68,8 +70,8 @@ const REPORTING_ENDPOINT_NAME = "csp-endpoint" as const;
  *    (Astro's own CSP hashing only works via a `<meta>` tag that cannot express
  *    `frame-ancestors` and would conflict with this header). `'unsafe-inline'`
  *    is therefore required for hydration to work — but `script-src` stays
- *    host-restricted (no wildcard; only `'self'` + the two audited third-party
- *    script hosts), so injected *external* scripts are still blocked. This is
+ *    host-restricted (no wildcard; only `'self'` + the three audited third-party
+ *    scripts), so injected *external* scripts are still blocked. This is
  *    the documented, provably-working relaxation.
  *
  *  - `style-src` / `style-src-attr` keep `'unsafe-inline'`. The invite renders
@@ -86,7 +88,13 @@ const REPORTING_ENDPOINT_NAME = "csp-endpoint" as const;
 export function cspDirectives(apiOrigin: string = API_ORIGIN) {
   return {
     "default-src": ["'self'"],
-    "script-src": ["'self'", "'unsafe-inline'", ORIGINS.pinterestScript, ORIGINS.turnstile],
+    "script-src": [
+      "'self'",
+      "'unsafe-inline'",
+      ORIGINS.pinterestScript,
+      ORIGINS.turnstile,
+      ORIGINS.visitCountScript,
+    ],
     "style-src": ["'self'", "'unsafe-inline'"],
     "style-src-attr": ["'unsafe-inline'"],
     "font-src": ["'self'"],
@@ -99,7 +107,7 @@ export function cspDirectives(apiOrigin: string = API_ORIGIN) {
       ORIGINS.googleMapsImg,
       ORIGINS.googleMapsImg2,
     ],
-    "connect-src": ["'self'", apiOrigin, ORIGINS.pinterestConnect],
+    "connect-src": ["'self'", apiOrigin, ORIGINS.pinterestConnect, ORIGINS.visitCountEndpoint],
     "frame-src": ["'self'", ORIGINS.googleMapsFrame, ORIGINS.pinterestFrame, ORIGINS.turnstile],
     "frame-ancestors": ["'none'"],
     "object-src": ["'none'"],

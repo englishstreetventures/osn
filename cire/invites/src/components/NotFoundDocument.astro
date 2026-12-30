@@ -20,7 +20,7 @@ const {
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta name="referrer" content="no-referrer" />
     <title>{heading}</title>
     <link rel="stylesheet" href={pageStylesheet} />
   </head>
@@ -39,7 +39,9 @@ const {
     <GuestFooter />
     {/* Site-wide consent surface. `client:idle` so it never competes with the
         invite's first paint — nothing third-party can load before it hydrates
-        anyway, since every ConsentGate defaults to denied until then. */}
-    <ConsentBanner client:idle />
+        anyway, since every ConsentGate defaults to denied until then. This
+        page's address is whatever was typed, which may be a claim code, so its
+        visits are not counted and the next page is not told the address. */}
+    <ConsentBanner client:idle countVisits={false} />
   </body>
 </html>
