@@ -71,7 +71,7 @@ export async function signDigestStopToken(
 /** The target a token names, or `null` when it is malformed or its MAC does not
  *  verify. The comparison is the platform's own constant-time verify. A `v1`
  *  token holds the wedding and the profile alone, and reads as generation 0.
- *  Whether the link still stands is `rsvpDigestService.linkState`'s to say. */
+ *  Whether the link still stops a digest is `rsvpDigestService.stop`'s to say. */
 export async function verifyDigestStopToken(
   key: CryptoKey,
   token: string,

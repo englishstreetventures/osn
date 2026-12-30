@@ -32,7 +32,9 @@ import { Data, Effect } from "effect";
 import type { Db } from "../db";
 import { DbService } from "../db";
 import { metricRsvpChangeSwept } from "../metrics";
+import { decideCapability, type WeddingRole } from "../middleware/wedding-role";
 import { oneChunk, SWEEP_CHUNKS_PER_RUN, sweepInChunks } from "./chunked-sweep";
+import { normaliseHostRole } from "./hosts";
 
 /** Change rows older than this are deleted by the daily cron. */
 export const RSVP_CHANGE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
@@ -472,8 +474,20 @@ export interface DigestLink {
   readonly generation: number;
 }
 
+/** Whether a seat of this role gets the daily digest: the one rule, for the run and for a stop link. */
+export const receivesDigest = (role: WeddingRole): boolean =>
+  decideCapability(role, "editor").allowed;
+
+const DIGEST_STORED_ROLES = weddingHosts.role.enumValues.filter((stored) =>
+  receivesDigest(normaliseHostRole(stored)),
+);
+
+// oxlint-disable-next-line house/no-unbounded-in-array -- at most the column's five declared values
+const seatReceivesDigest = inArray(weddingHosts.role, DIGEST_STORED_ROLES);
+
 const linkStands = (seat: DigestSeat, link: DigestLink): SQL =>
   sql`${and(
+    seatReceivesDigest,
     link.seatId === null ? undefined : eq(weddingHosts.id, link.seatId),
     sql`coalesce((SELECT ${hostRsvpNotices.digestGeneration} FROM ${hostRsvpNotices} WHERE ${hostRsvpNotices.weddingId} = ${seat.weddingId} AND ${hostRsvpNotices.osnProfileId} = ${seat.osnProfileId}), 0) = ${link.generation}`,
   )}`;
@@ -536,8 +550,9 @@ const insertNoticeOfSeat = (
  * digest was on, a missing row being one that is on, so the rows changed say
  * whether there was a stop to record; it writes nothing for someone with no
  * seat there, and never moves `updated_at` back, or a marker or the generation
- * at all. With `link` it also writes nothing unless the seat and the generation
- * are the link's as the statement runs, a missing row being generation 0.
+ * at all. With `link` it also writes nothing unless, as the statement runs, the
+ * seat receives the digest and the seat and the generation are the link's, a
+ * missing row being generation 0.
  */
 export function stopDigestStatement(
   db: Db,

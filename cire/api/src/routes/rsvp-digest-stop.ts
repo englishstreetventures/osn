@@ -22,11 +22,11 @@ import { rsvpDigestService } from "../services/rsvp-digest";
  * Each digest email links the GET and names the POST in its
  * `List-Unsubscribe` / `List-Unsubscribe-Post` headers (RFC 8058), so a mail
  * client can stop it in one click. The token (`lib/digest-stop.ts`) names one
- * person's seat on one wedding and the generation of their digest, and is
- * HMAC-signed; nothing happens without a valid one. It does not expire: a link
- * stops the digest until that person turns the digest on again after a stop, or
- * is given a new seat. One sent before then gets the "not recognised" page and
- * a 400, on GET and POST alike, and changes nothing.
+ * person, one wedding and the generation of their digest, and is HMAC-signed;
+ * nothing happens without a valid one. It does not expire: a link stops the
+ * digest until that person turns the digest off and on again. A `v2` token also
+ * names their seat, so it stops no digest of a seat given since; a `v1` token
+ * names none.
  *
  * GET never changes anything: mail scanners and link previews fetch every link
  * in a message, and a stop that fired on GET would turn digests off nobody
@@ -38,9 +38,11 @@ import { rsvpDigestService } from "../services/rsvp-digest";
  * signed token is what authorises the request, and all it can do is turn one
  * person's digest off.
  *
- * A person with no seat that receives the digest gets the "stopped" page too:
- * no digest reaches them. Without a signing key (no `CIRE_OIDC_CLIENT_SECRET`)
- * no email carries a link, and the route answers 503.
+ * GET shows the confirm page for every valid token and reads nothing from the
+ * database. POST answers "Done" with a 200 only when it turned a digest off.
+ * When there was none to turn off, it answers one page with a 400. Without a
+ * signing key (no `CIRE_OIDC_CLIENT_SECRET`) no email carries a link, and the
+ * route answers 503.
  *
  * A stop that turned a digest off is recorded outside the database once it is
  * written (`rsvp_digest_stopped`: the wedding and the person's profile), so a
@@ -70,9 +72,14 @@ const STOPPED = linkPage(
   `<h1>Done</h1><p>You will not get the daily RSVP summary for this wedding again. To get it again, sign in and turn on "Email me a daily summary" on the wedding's Overview page.</p>`,
 );
 
+const NOTHING = linkPage(
+  "Nothing to turn off",
+  `<h1>Nothing to turn off</h1><p>There is nothing to turn off with this link. The summary is already off, or this link is from an old email. If you still get the daily summary, sign in and turn it off, or use the link in the newest one.</p>`,
+);
+
 const INVALID = linkPage(
   "Link not recognised",
-  `<h1>This link is not recognised</h1><p>It may be incomplete, or from an old email. To stop the daily RSVP summary, sign in and turn off "Email me a daily summary" on the wedding's Overview page.</p>`,
+  `<h1>This link is not recognised</h1><p>It may be incomplete. To stop the daily RSVP summary, sign in and turn off "Email me a daily summary" on the wedding's Overview page.</p>`,
 );
 
 const UNAVAILABLE = linkPage(
@@ -85,19 +92,10 @@ const FAILED = linkPage(
   `<h1>Something went wrong</h1><p>Your daily RSVP summary was not stopped. Please try again in a moment.</p>`,
 );
 
-type StopOutcome = "stopped" | "no_seat" | "stale" | "invalid";
+type StopOutcome = "stopped" | "nothing" | "invalid";
 
 const logOutcome = (outcome: StopOutcome) =>
   runCire(Effect.logInfo("rsvp digest stop", { outcome }));
-
-const orNull = <A, E>(db: Db, effect: Effect.Effect<A, E, DbService>) =>
-  runCire(
-    effect.pipe(
-      Effect.provideService(DbService, db),
-      Effect.catch(() => Effect.succeed(null)),
-      Effect.catchDefect(() => Effect.succeed(null)),
-    ),
-  );
 
 export const createRsvpDigestStopRoutes = (
   db: Db,
@@ -113,15 +111,6 @@ export const createRsvpDigestStopRoutes = (
         await logOutcome("invalid");
         return linkPageResponse(INVALID, 400);
       }
-      const state = await orNull(db, rsvpDigestService.linkState(target));
-      if (state === null) {
-        await runCire(Effect.logError("rsvp digest stop link not checked"));
-        return linkPageResponse(FAILED, 500);
-      }
-      if (state === "stale") {
-        await logOutcome("stale");
-        return linkPageResponse(INVALID, 400);
-      }
       return linkPageResponse(CONFIRM, 200);
     })
     .post(PATH, { parse: () => ({}) }, ({ query, request }) =>
@@ -133,27 +122,33 @@ export const createRsvpDigestStopRoutes = (
           await logOutcome("invalid");
           return linkPageResponse(INVALID, 400);
         }
-        const done = await orNull(db, rsvpDigestService.stop(target));
-        if (done === null) {
+        const stopped = await runCire(
+          rsvpDigestService.stop(target).pipe(
+            Effect.provideService(DbService, db),
+            Effect.catch(() => Effect.succeed(null)),
+            Effect.catchDefect(() => Effect.succeed(null)),
+          ),
+        );
+        if (stopped === null) {
           await runCire(Effect.logError("rsvp digest stop failed"));
           return linkPageResponse(FAILED, 500);
         }
-        if (done.changed) {
-          await recordAfterWrite(
-            deletionRecords,
-            {
-              v: 1,
-              kind: "rsvp_digest_stopped",
-              at: Temporal.Now.instant().epochMilliseconds,
-              weddingId: target.weddingId,
-              profileId: target.osnProfileId,
-            },
-            request,
-          );
+        if (!stopped) {
+          await logOutcome("nothing");
+          return linkPageResponse(NOTHING, 400);
         }
-        await logOutcome(done.outcome);
-        return done.outcome === "stale"
-          ? linkPageResponse(INVALID, 400)
-          : linkPageResponse(STOPPED, 200);
+        await recordAfterWrite(
+          deletionRecords,
+          {
+            v: 1,
+            kind: "rsvp_digest_stopped",
+            at: Temporal.Now.instant().epochMilliseconds,
+            weddingId: target.weddingId,
+            profileId: target.osnProfileId,
+          },
+          request,
+        );
+        await logOutcome("stopped");
+        return linkPageResponse(STOPPED, 200);
       }),
     );
