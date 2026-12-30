@@ -343,6 +343,10 @@ Test runs from different worktrees share one Mac. [`scripts/heavy.sh`](../../scr
 
 These wait by themselves: the root `test`, `test:d1`, `test:browser` and `test:scripts` (not the `test:scripts:*` ones, a file each); every end-to-end script, a single flow (`bun run --cwd tools/e2e e2e <flow>`) included; and `test:mutation`. One package's `test`, `test:run` or `test:browser`, one test file, builds, lint and type checks do not wait. A worktree joins the queue once its branch holds these scripts.
 
+Several browser test files in one command are a heavy run all the same: give them to `bash scripts/heavy.sh`, two files at a time. Their cases have time limits, and a loaded Mac breaks those with nothing wrong in the code.
+
+*Measured 2026-12-30 — `vitest run --project browser` in `cire/host`: 16 files at once outside the queue, at a load average of 250 to 340, failed 65 of 376 cases; the 12 files that failed, two at a time in one turn at 9 to 17, passed all 359.*
+
 **First come, first served, but for two.** A run of the session that fixes a red `main` goes before every other, and then one started in the worktree of the pull request that has the merge turn ([[#The line]]). They never stop the run that has the turn. The merge desk names them on its board; with no desk, or none that has had a good pass for 15 minutes, everything goes in the order it came. A worktree whose `scripts/heavy.ts` is older than this neither goes first nor lets another pass.
 
 - **Run a heavy command with the Bash tool's `run_in_background`**, never with `&`. A mutation run can hold the turn for ten minutes or more, and a foreground shell stops at ten. A waiter leaves the queue when the shell that started it ends, which is what `&` leads to. Do not start a command again while it waits.
