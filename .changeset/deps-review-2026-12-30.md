@@ -46,6 +46,7 @@
 "@tools/stryker": patch
 "@zap/api": patch
 "@zap/db": patch
+"@zap/infra": patch
 ---
 
 Move the dependencies to releases past their wait: Elysia 2.0.0-rc.13, UI SDK 0.1.0-beta.26, TypeScript 7.1.2, Astro 7.5.3, Vite 8.4.6, Wrangler 4.171.0 and the rest. The two Astro patches go, since their fix is released. Cire host setup links its own stylesheets before it opens.
