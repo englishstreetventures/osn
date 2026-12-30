@@ -1,5 +1,12 @@
 # @cire/host
 
+## 0.105.4
+
+### Patch Changes
+
+- c46adc2: The enquiry composer says that enquiries are not end-to-end encrypted and Cire can read them, that everyone at the vendor can read your message, and that we may email them a copy.
+- c46adc2: An enquiry or a reply sent after your session has expired takes you to sign in.
+
 ## 0.105.3
 
 ### Patch Changes
