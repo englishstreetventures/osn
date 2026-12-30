@@ -1,5 +1,12 @@
 # @cire/api
 
+## 0.104.8
+
+### Patch Changes
+
+- Updated dependencies [da357f4]
+  - @cire/db@0.63.3
+
 ## 0.104.7
 
 ### Patch Changes
