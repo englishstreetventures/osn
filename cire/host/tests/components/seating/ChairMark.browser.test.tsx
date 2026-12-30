@@ -31,27 +31,30 @@ function chairBesideCircle(state: ChairState, tone: MarkTone) {
 }
 
 describe("a chair on the floor", () => {
-  it("draws every glyph in the middle of the chair", () => {
-    const off: object[] = [];
-    for (const state of ["maybe", "declined", "withdrawn", "preview"] as const) {
-      for (const turn of [0, 90]) {
-        const { container } = render(() => (
-          <svg viewBox="-34 -34 68 68" width="68" height="68">
-            <ChairMark state={state} turn={turn} />
-          </svg>
-        ));
-        const glyph = container.querySelector<SVGGElement>("[data-glyph]")!;
-        const drawn = glyphMiddle(glyph);
-        const at = new DOMPoint(drawn.x, drawn.y).matrixTransform(glyph.getCTM()!);
-        const chair = new DOMPoint(0, 0).matrixTransform(
-          (glyph.parentElement as unknown as SVGGElement).getCTM()!,
-        );
-        if (Math.hypot(at.x - chair.x, at.y - chair.y) > 0.2) off.push({ state, turn, drawn });
-        cleanup();
+  for (const theme of THEMES) {
+    it(`draws every glyph in the middle of the chair, in ${theme}`, () => {
+      document.documentElement.dataset.theme = theme;
+      const off: object[] = [];
+      for (const state of ["maybe", "declined", "withdrawn", "preview"] as const) {
+        for (const turn of [0, 90]) {
+          const { container } = render(() => (
+            <svg viewBox="-34 -34 68 68" width="68" height="68">
+              <ChairMark state={state} turn={turn} />
+            </svg>
+          ));
+          const glyph = container.querySelector<SVGGElement>("[data-glyph]")!;
+          const drawn = glyphMiddle(glyph);
+          const at = new DOMPoint(drawn.x, drawn.y).matrixTransform(glyph.getCTM()!);
+          const chair = new DOMPoint(0, 0).matrixTransform(
+            (glyph.parentElement as unknown as SVGGElement).getCTM()!,
+          );
+          if (Math.hypot(at.x - chair.x, at.y - chair.y) > 0.2) off.push({ state, turn, drawn });
+          cleanup();
+        }
       }
-    }
-    expect(off).toEqual([]);
-  });
+      expect(off).toEqual([]);
+    });
+  }
 
   for (const theme of THEMES) {
     it(`rings a Maybe in the edge of its circle, which reads on the floor by itself, in ${theme}`, () => {
