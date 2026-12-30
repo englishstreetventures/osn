@@ -54,7 +54,7 @@ The photos of a listing, at most 12. The routes that write them, and what is sto
 | Column | Notes |
 |---|---|
 | `id` | `text PRIMARY KEY` — `dvp_<uuid>` |
-| `directory_vendor_id` | FK → `directory_vendors.id`, cascades on delete |
+| `directory_vendor_id` | Foreign key to `directory_vendors.id`, cascades on delete |
 | `image_key`, `card_image_key` | The two stored sizes in `cire-assets`, at most 1,600 and 800 pixels wide. Each is unique. No answer carries a key |
 | `alt_text` | What the vendor says the photo shows, up to 200 characters; empty until it says |
 | `position` | Its place, ties broken by `id`. The first photo is the cover |
@@ -67,7 +67,7 @@ What a listing sells, at most 6.
 | Column | Notes |
 |---|---|
 | `id` | `text PRIMARY KEY` — `dvk_<uuid>`, new at every save |
-| `directory_vendor_id` | FK → `directory_vendors.id`, cascades on delete |
+| `directory_vendor_id` | Foreign key to `directory_vendors.id`, cascades on delete |
 | `name`, `description` | The vendor's words; the description may be null |
 | `price_minor`, `currency`, `price_kind` | The price in the currency's minor units, its ISO code, and `from`, `per_person` or `fixed`. All three are set or all are null, by a CHECK: a package with no price has none of them |
 | `position` | Its place, unique within the listing |
@@ -398,7 +398,7 @@ Packages are saved with the listing's form, all of them at once, and only when t
 
 `DELETE /api/vendor/orgs/:orgId/listing/:listingId`, for an admin of the organisation, deletes the listing for good. The path names the listing, so a tab left open cannot delete a newer one.
 
-- **What goes:** the listing with its photos, packages, categories, calendar and claim links, and then the photos' objects in R2. The organisation can no longer read or answer its enquiries in the portal, since the listing is what ties them to it.
+- **What goes:** the listing with its photos, packages, categories, calendar and claim links, and then the photos' objects in R2. From then on the organisation cannot read or answer its enquiries in the portal, since the listing is what ties them to it.
 - **What stays:** each couple's own vendor row, with the name and contact details copied onto it, their budget lines, their enquiries and the `vendor_enquiry_sends` rows. A chat stays in Zap, and the couple can still read it. Cire Vendor Pro goes on until the vendor cancels it in Billing, and the portal says so before the delete.
 - **The enquiries close.** The batch that deletes the listing first sets `status = 'closed'` on every enquiry to it and clears `email_due_at` and `handoff_until`, so the daily run sends nothing more about it.
 - **A deletion record goes first.** `vendor_listing_deleted`, holding the listing's id and the time, is written to the deletion-record bucket before the database is touched, so a restore can delete the listing again ([[backup-dr]]). When it cannot be written the answer is 503 `Could not delete listing, try again`, and nothing is deleted.
@@ -474,9 +474,9 @@ A closed enquiry (`status = 'closed'`) is one whose vendor deleted its listing. 
 
 Elsewhere a couple meets a deleted listing in these ways:
 
-- **In Browse**, it is not listed. A page read earlier may still hold its card: opening it answers 404, and the card and the opened listing then say "This vendor is no longer on Cire.", with no contact details, packages, Enquire or Add.
-- **In the composer**, Send stores nothing and answers 404: "Nothing was sent: this vendor is no longer on Cire."
-- **In My vendors**, `listingGone` on the row is true and the row reads "No longer on Cire". Its Enquire goes, and the couple's own copy of the vendor's details stays.
+- **In Browse**, it is not listed. A page read earlier may still hold its card: opening it answers 404, and the card and the opened listing then say that the vendor has left Cire, with no contact details, packages, Enquire or Add.
+- **In the composer**, Send stores nothing and answers 404, and the composer says that nothing was sent and why.
+- **In My vendors**, `listingGone` on the row is true and the row is marked as gone. Its Enquire goes, and the couple's own copy of the vendor's details stays.
 
 ### Who writes in it
 
