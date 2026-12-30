@@ -9,6 +9,7 @@ import {
   guests,
   guestEvents,
   events,
+  removedHouseholds,
   rsvps,
   rsvpAnswers,
   rsvpHouseholdAnswers,
@@ -522,6 +523,19 @@ describe("retentionService.sweepExpiredGuestData", () => {
     const live = await runOn(db, makeWedding({ eventDates: ["2027-01-10"] }));
     answerBoth(gone);
     answerBoth(live);
+    for (const { weddingId } of [gone, live]) {
+      const removedAt = Temporal.Now.instant();
+      db.insert(removedHouseholds)
+        .values({
+          weddingId,
+          publicId: `GONE-${weddingId}`,
+          householdId: `gone_${weddingId}`,
+          nameKey: "gone",
+          createdAt: removedAt,
+          removedAt,
+        })
+        .run();
+    }
     db.$client.exec("PRAGMA foreign_keys = OFF;");
     const statements = recordStatements(db);
 
@@ -537,6 +551,9 @@ describe("retentionService.sweepExpiredGuestData", () => {
       db.select({ familyId: rsvpHouseholdAnswers.familyId }).from(rsvpHouseholdAnswers).all(),
     ).toEqual([{ familyId: live.familyId }]);
     expect(db.select({ id: rsvpQuestions.id }).from(rsvpQuestions).all()).toHaveLength(4);
+    expect(
+      db.select({ weddingId: removedHouseholds.weddingId }).from(removedHouseholds).all(),
+    ).toEqual([{ weddingId: live.weddingId }]);
   });
 
   it("deletes an expired wedding's email suppressions, households or not, and keeps a live wedding's", async () => {
@@ -2172,7 +2189,7 @@ describe("the parting gift summary", () => {
       }).pipe(Effect.provideService(DbService, db)),
     );
 
-    expect(statements).toHaveLength(20);
+    expect(statements).toHaveLength(21);
     expect(statements.filter((s) => s.sql.includes('join "events"'))).toHaveLength(1);
 
     const retainedFrom = new Map(seen.map((n) => [n.weddingId, n.retainedFrom]));

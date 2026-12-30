@@ -89,6 +89,19 @@ CREATE TABLE IF NOT EXISTS families (
 CREATE INDEX IF NOT EXISTS families_wedding_idx ON families(wedding_id);
 CREATE UNIQUE INDEX IF NOT EXISTS families_one_host_per_wedding ON families(wedding_id) WHERE kind = 'host';
 
+CREATE TABLE IF NOT EXISTS removed_households (
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  public_id TEXT NOT NULL,
+  household_id TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  code_changed_at INTEGER,
+  created_at INTEGER NOT NULL,
+  deactivated_at INTEGER,
+  removed_at INTEGER NOT NULL,
+  PRIMARY KEY (wedding_id, public_id)
+);
+CREATE INDEX IF NOT EXISTS removed_households_household_idx ON removed_households(household_id);
+
 CREATE TABLE IF NOT EXISTS guests (
   id TEXT PRIMARY KEY,
   family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,

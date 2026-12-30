@@ -124,6 +124,16 @@ describe("the revert question", () => {
     expect(text).toMatch(/restored to exactly the state before it was applied/);
   });
 
+  it.each([
+    ["sheet", true],
+    ["guests-2", true],
+    ["events-3", false],
+  ])("for %s says what becomes of a household's code: %s", async (id, says) => {
+    expect((await question(id)).includes("keeps its invite code where we still have it")).toBe(
+      says,
+    );
+  });
+
   it.each(["events-3", "guests-2"])("for %s, with none after it, counts none", async (id) => {
     expect(await question(id)).toMatch(/^Revert this change\? (Events|Households, guests) /);
     expect(String(confirm.mock.calls[0]![0])).not.toContain("later");

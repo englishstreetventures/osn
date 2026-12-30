@@ -392,7 +392,13 @@ owners, each with an `owner` seat. Two consequences:
   answers are stored that no screen or file shows
   ([[cire-rsvp-questions#What the couple reads]]), in two tables: a guest's own in `rsvp_answers`, read by
   **guest id**, and the household's in `rsvp_household_answers`, read by
-  **family id** (`guests.family_id`), which no guest id finds. A no leaves
+  **family id** (`guests.family_id`), which no guest id finds. When a change in
+  the portal deletes a household, `removed_households` keeps its name and invite
+  code for a revert ([[retention]]), and no screen shows it. Cire supplies those
+  rows for an access request and deletes them for an erasure: every row of the
+  wedding (`wedding_id`) with the household's `name_key` (its name in lower case,
+  spaces tidied), its code (`public_id`) or an id it had (`household_id`).
+  A no leaves
   none to read: it deletes the guest's own, with their dietary needs, and the
   household's once nobody of it may come ([[cire-rsvp-questions#A no removes the answers]]). The rest are
   hidden from the couple in four cases:

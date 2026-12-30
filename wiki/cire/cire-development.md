@@ -303,8 +303,8 @@ Platform conventions are in [[testing-patterns]]; the real-Chromium tier is in
   there too (`cire/api/tests/test-helpers/`, `cire/host/tests/test-support/`).
   Cire's Miniflare-backed D1 tier is the files `test:d1` names under
   `cire/api/tests/db/`, among them `d1-integration.test.ts`,
-  `d1-event-order.test.ts` and `migrate-wrapper.test.ts`, and the Worker entry
-  and guest email send tests under `cire/api/tests/workerd/`, run on their own
+  `d1-event-order.test.ts`, `d1-household-codes.test.ts` and
+  `migrate-wrapper.test.ts`, and the Worker entry and guest email send tests under `cire/api/tests/workerd/`, run on their own
   with `bun run --cwd cire/api test:d1`. The package's ordinary `test` script
   leaves out the slow ones and the `workerd` folder with
   `--path-ignore-patterns`, as the other packages leave out theirs, but workerd

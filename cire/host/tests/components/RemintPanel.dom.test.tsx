@@ -137,6 +137,22 @@ describe("RemintPanel", () => {
     expect(hasCachedHouseholds("wed_a")).toBe(true);
   });
 
+  it("asks to try again when the refusal is a page and not an answer", async () => {
+    await remintWith(new Response("<h1>Bad gateway</h1>", { status: 502 }));
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith("Could not re-mint the codes. Please try again."),
+    );
+  });
+
+  it("says another change is being saved when that is why the re-mint was refused", async () => {
+    await remintWith(json({ error: "Busy", reason: "change_in_progress" }, 409));
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        "Another change is being saved. Try again in a moment.",
+      ),
+    );
+  });
+
   it("counts an OPENED (but never-copied) family toward the already-sent warning", async () => {
     authFetchMock.mockResolvedValueOnce(json(OPENED_ONLY_GUESTS));
     render(() => <RemintPanel weddingId="wed_a" />);

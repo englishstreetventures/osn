@@ -125,6 +125,7 @@ function planToShow(
   | "emailAttestationDigest"
   | "invitationRemoves"
   | "guestMoves"
+  | "codeStyle"
   | "eventsChanged"
   | "eventsLeftAlone"
   | "loses"
@@ -136,6 +137,7 @@ function planToShow(
     emailAttestationDigest: _digest,
     invitationRemoves: _invitationRemoves,
     guestMoves = [],
+    codeStyle: _codeStyle,
     eventsChanged: _eventsChanged,
     eventsLeftAlone: _eventsLeftAlone,
     loses: _loses,

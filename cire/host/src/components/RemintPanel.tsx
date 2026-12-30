@@ -7,6 +7,7 @@ import { Notice } from "@shared/ui/ui/notice";
 import { createSignal, For, onSettled, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { isChangeInProgress } from "../lib/change-revision";
 import { BLOCK_CHOSEN, BLOCK_IDLE } from "../lib/chosen-block";
 import { CODE_STYLES } from "../lib/code-styles";
 import { guestListChanged } from "../lib/guest-list-changed";
@@ -83,8 +84,13 @@ export default function RemintPanel(props: RemintPanelProps) {
       });
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) {
+        const refused = (await res.json().catch(() => null)) as { reason?: unknown } | null;
         haptic("reject");
-        toast.error("Could not re-mint the codes. Please try again.");
+        toast.error(
+          isChangeInProgress(refused)
+            ? "Another change is being saved. Try again in a moment."
+            : "Could not re-mint the codes. Please try again.",
+        );
         return;
       }
       invalidateGuests(props.weddingId);

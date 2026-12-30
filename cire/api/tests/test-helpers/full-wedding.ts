@@ -15,6 +15,7 @@ import { SLOT_COLUMNS } from "../../src/services/invite";
 export const WEDDING_CHILD_TABLES = [
   "wedding_hosts",
   "families",
+  "removed_households",
   "guests",
   "events",
   "guest_events",
@@ -180,6 +181,7 @@ export function fullWeddingStatements(
     sql`INSERT INTO vendors (id, wedding_id, name, category, created_at, updated_at) VALUES (${vendor}, ${id}, 'Florist', 'florist', ${s}, ${s})`,
     sql`INSERT INTO vendor_enquiries (id, wedding_id, directory_vendor_id, vendor_id, created_by, last_message_at, created_at, updated_at) VALUES (${`enq_${id}`}, ${id}, ${dirVendor}, ${vendor}, ${owner}, ${s}, ${s}, ${s})`,
     sql`INSERT INTO vendor_enquiry_sends (wedding_id, directory_vendor_id, opened_at, email_at) VALUES (${id}, ${dirVendor}, ${s}, ${s})`,
+    sql`INSERT INTO removed_households (wedding_id, public_id, household_id, name_key, created_at, removed_at) VALUES (${id}, ${`GONE-${id}`}, ${`gone_${id}`}, 'gone', ${s}, ${s})`,
     sql`INSERT INTO wedding_entitlements (wedding_id, entitlement, source, granted_at, granted_by) VALUES (${id}, 'registry', 'comp', ${s}, ${owner})`,
     sql`INSERT INTO registry_settings (wedding_id, created_at, updated_at, published) VALUES (${id}, ${s}, ${s}, 1)`,
     sql`INSERT INTO registry_items (id, wedding_id, title, image_key, created_at, updated_at) VALUES (${item}, ${id}, 'Vase', ${assets.registry}, ${s}, ${s})`,

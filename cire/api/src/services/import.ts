@@ -3,6 +3,7 @@ import {
   families,
   guests,
   guestEvents,
+  removedHouseholds,
   rsvps,
   seatingAssignments,
   seatingPlans,
@@ -13,7 +14,7 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
-import { epochSecondsToInstant } from "@cire/db/instant";
+import { epochSecondsToInstant, toEpochSeconds } from "@cire/db/instant";
 import { formatDietaryCell, parsePresets } from "@cire/dietary";
 import { isValidGuestEmail, normaliseGuestEmail } from "@cire/guest-email";
 import { jsonEachIn } from "@shared/db-utils";
@@ -86,6 +87,7 @@ import { generateFamilyCode } from "./family-code";
 import type { CodeStyle } from "./family-code";
 import {
   HELD_EVENT_RULES,
+  normaliseName,
   REFUSED_EVENT_FIELDS,
   refusedEventFields,
   sameRunOfShow,
@@ -93,6 +95,7 @@ import {
 import type { RefusedEventField } from "./guest-event-validation";
 import { moveGuestsGroup } from "./guest-move";
 import { isPinItLink, resolvePinUrl } from "./pinterest-resolve";
+import { recordRemovedStatement } from "./removed-households";
 import { answersLoss, answersLossWarning, settleUninvited } from "./rsvp-answers";
 import { runOfShowColumn, runOfShowFrom, runOfShowStatements } from "./run-of-show";
 import { seatingLoss, seatingLossWarning } from "./seating";
@@ -151,10 +154,6 @@ export class InvalidEventFields extends Data.TaggedError("InvalidEventFields")<{
   /** Which fields, never their values. */
   readonly fields: readonly RefusedEventField[];
 }> {}
-
-function normaliseName(s: string): string {
-  return s.trim().replace(/\s+/g, " ").toLowerCase();
-}
 
 export function mintEventSlug(name: string): string {
   const base = name
@@ -946,6 +945,38 @@ export function diffAgainstDb(
     const familyUpdates: FamilyUpdate[] = [];
     const familyRemoves: FamilyRemove[] = [];
 
+    const goneSince = restore
+      ? desiredFamilies.filter(
+          (f) =>
+            f.id !== undefined &&
+            !existingFamilyById.has(f.id) &&
+            (f.publicId === undefined || !existingFamilyByCode.has(f.publicId)),
+        )
+      : [];
+    const lastCodes =
+      goneSince.length === 0
+        ? []
+        : yield* dbQuery(() =>
+            db
+              .select({ id: removedHouseholds.householdId, code: removedHouseholds.publicId })
+              .from(removedHouseholds)
+              .where(
+                and(
+                  sql`+${removedHouseholds.weddingId} = ${weddingId}`,
+                  inArray(removedHouseholds.householdId, jsonEachIn(goneSince.map((f) => f.id!))),
+                ),
+              )
+              .all(),
+          );
+    const lastCodeOf = new Map(lastCodes.map(({ id, code }) => [id, code]));
+    const liveByCode = (parsed: (typeof desiredFamilies)[number]) => {
+      const last = parsed.id === undefined ? undefined : lastCodeOf.get(parsed.id);
+      return (
+        (parsed.publicId === undefined ? undefined : existingFamilyByCode.get(parsed.publicId)) ??
+        (last === undefined ? undefined : existingFamilyByCode.get(last))
+      );
+    };
+
     const familyIdByParsedIndex: string[] = [];
     const matchedFamilyIds = new Set<string>();
 
@@ -953,11 +984,7 @@ export function diffAgainstDb(
       const norm = normaliseName(parsed.familyName);
       const byId = parsed.id !== undefined ? existingFamilyById.get(parsed.id) : undefined;
       if (parsed.id !== undefined && !byId) unresolvedIds += 1;
-      const certain =
-        byId ??
-        (restore && parsed.publicId !== undefined
-          ? existingFamilyByCode.get(parsed.publicId)
-          : undefined);
+      const certain = byId ?? (restore ? liveByCode(parsed) : undefined);
       const byName = matchByName && !restore && parsed.settled !== true;
       const candidate = certain ?? (byName ? existingFamilyByNorm.get(norm) : undefined);
       const existing = candidate && !matchedFamilyIds.has(candidate.id) ? candidate : undefined;
@@ -971,9 +998,12 @@ export function diffAgainstDb(
         const id = crypto.randomUUID();
         familyCreates.push({
           id,
-          publicId: parsed.publicId ?? generateFamilyCode(parsed.familyName, codeStyle),
+          publicId:
+            (restore ? undefined : parsed.publicId) ??
+            generateFamilyCode(parsed.familyName, codeStyle),
           familyName: parsed.familyName,
           source: options.createSource ?? parsed.source ?? "import",
+          restores: restore ? { id: parsed.id, publicId: parsed.publicId } : undefined,
         });
         familyIdByParsedIndex[i] = id;
       }
@@ -1302,10 +1332,12 @@ export function diffAgainstDb(
     );
     const warnings: string[] = [...clearWarnings, ...plusOneWarnings, ...emailWarnings];
 
+    const askedCodes = new Set(restore ? [] : desiredFamilies.map((d) => d.publicId));
     const carriedCodes = familyCreates
       .map((f, i) => ({ i, publicId: f.publicId }))
-      .filter((f) => desiredFamilies.some((d) => d.publicId === f.publicId));
+      .filter((f) => askedCodes.has(f.publicId));
     if (carriedCodes.length > 0) {
+      let kept = carriedCodes.length;
       const taken = yield* dbQuery(() =>
         db
           .select({ id: families.id, publicId: families.publicId })
@@ -1318,6 +1350,7 @@ export function diffAgainstDb(
       );
       for (const c of carriedCodes) {
         if (!liveCodes.has(c.publicId)) continue;
+        kept -= 1;
         const create = familyCreates[c.i]!;
         familyCreates[c.i] = {
           ...create,
@@ -1325,6 +1358,11 @@ export function diffAgainstDb(
         };
         warnings.push(
           `Household "${create.familyName}" asked for an invite code that is already in use, so a new code was minted for it.`,
+        );
+      }
+      if (kept > 0 && (options.warnings ?? true)) {
+        warnings.push(
+          `${kept === 1 ? "1 household will use the invite code" : `${kept} households will use the invite codes`} in this file. A code you have since deactivated or replaced will work again.`,
         );
       }
     }
@@ -1447,6 +1485,7 @@ export function diffAgainstDb(
       replyRemoves,
       budgetLinesLost,
       familyCreates,
+      codeStyle: familyCreates.length > 0 ? codeStyle : undefined,
       familyUpdates,
       familyRemoves,
       guestCreates,
@@ -1598,35 +1637,58 @@ function writeSet() {
   };
 }
 
-function insertHouseholds(
+export function insertHouseholds(
   db: Db,
   creates: readonly FamilyCreate[],
   weddingId: string,
+  codeStyle: CodeStyle | undefined,
   now: Temporal.Instant,
 ): BatchItem<"sqlite"> {
   const rows = JSON.stringify(
-    creates.map((fc) => [fc.id, fc.publicId, fc.familyName, fc.source ?? "import"]),
+    creates.map((fc) => [
+      fc.id,
+      fc.publicId,
+      fc.familyName,
+      fc.source ?? "import",
+      fc.restores?.id ?? null,
+      fc.restores?.publicId ?? null,
+    ]),
   );
+  const restores = creates.some((fc) => fc.restores !== undefined);
+  const planned = sql`json_extract("household".value, '$[1]')`;
+  const inStyle =
+    codeStyle === undefined
+      ? planned
+      : sql`CASE WHEN (SELECT "style"."code_style" FROM "weddings" AS "style" WHERE "style"."id" = ${weddingId}) = ${codeStyle} THEN ${planned} END`;
+  const keptBy = (column: AnySQLiteColumn, position: number) =>
+    sql`(SELECT "kept"."public_id" FROM "removed_households" AS "kept" WHERE "kept"."wedding_id" = ${weddingId} AND "kept".${sql.identifier(column.name)} = json_extract("household".value, ${`$[${position}]`}) AND NOT EXISTS (SELECT 1 FROM "families" AS "live" WHERE "live"."public_id" = "kept"."public_id") LIMIT 1)`;
+  const last = sql` LEFT JOIN "removed_households" AS "last" ON "last"."wedding_id" = ${weddingId} AND "last"."public_id" = coalesce(${keptBy(removedHouseholds.householdId, 4)}, ${keptBy(removedHouseholds.publicId, 5)})`;
   const field = (position: number, column: AnySQLiteColumn) =>
     sql`json_extract("household".value, ${`$[${position}]`})`.as(column.name);
   const unset = (column: AnySQLiteColumn) => sql`NULL`.as(column.name);
+  const kept = (column: AnySQLiteColumn) =>
+    restores ? sql.raw(`"last"."${column.name}"`).as(column.name) : unset(column);
   return db.insert(families).select(
     db
       .select({
         id: field(0, families.id),
         weddingId: bound(weddingId, families.weddingId),
-        publicId: field(1, families.publicId),
+        publicId: (restores ? sql`coalesce("last"."public_id", ${inStyle})` : inStyle).as(
+          families.publicId.name,
+        ),
         familyName: field(2, families.familyName),
         kind: bound("guest", families.kind),
         codeSharedAt: unset(families.codeSharedAt),
-        codeChangedAt: unset(families.codeChangedAt),
+        codeChangedAt: kept(families.codeChangedAt),
         firstOpenedAt: unset(families.firstOpenedAt),
-        deactivatedAt: unset(families.deactivatedAt),
+        deactivatedAt: kept(families.deactivatedAt),
         source: field(3, families.source),
-        createdAt: bound(now, families.createdAt),
+        createdAt: restores
+          ? sql`coalesce("last"."created_at", ${toEpochSeconds(now)})`.as(families.createdAt.name)
+          : bound(now, families.createdAt),
         updatedAt: bound(now, families.updatedAt),
       })
-      .from(sql`json_each(${rows}) AS "household"`),
+      .from(sql`json_each(${rows}) AS "household"${restores ? last : sql``}`),
   );
 }
 
@@ -1872,6 +1934,7 @@ export function applyImport(
     const removedFamilies = plan.familyRemoves.map((fr) => fr.id);
     if (removedFamilies.length > 0) {
       removals.push(
+        recordRemovedStatement(db, weddingId, plan.familyRemoves, now),
         db
           .delete(families)
           .where(
@@ -1913,13 +1976,14 @@ export function applyImport(
       );
       addGroup(
         madeForMoves.length > 0
-          ? [insertHouseholds(db, madeForMoves, weddingId, now), ...group]
+          ? [insertHouseholds(db, madeForMoves, weddingId, plan.codeStyle, now), ...group]
           : group,
       );
       guestsPlaced = placed;
     }
     if (removals.length > 0) addGroup(removals);
-    for (const fc of madeEmpty) statements.push(insertHouseholds(db, [fc], weddingId, now));
+    for (const fc of madeEmpty)
+      statements.push(insertHouseholds(db, [fc], weddingId, plan.codeStyle, now));
 
     for (const fu of plan.familyUpdates) {
       statements.push(
@@ -1973,7 +2037,9 @@ export function applyImport(
       );
       const emailWrite = emailOfCreate.get(guest.id);
       addGroup([
-        ...before.map((household) => insertHouseholds(db, [household], weddingId, now)),
+        ...before.map((household) =>
+          insertHouseholds(db, [household], weddingId, plan.codeStyle, now),
+        ),
         insertGuest(
           db,
           guest,

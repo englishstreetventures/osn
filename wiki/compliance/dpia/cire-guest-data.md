@@ -12,7 +12,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[cire-plus-ones]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # DPIA — Cire guest data (special-category dietary)
@@ -717,6 +717,7 @@ final sign-off now turns only on the residual retention gaps below.
 - **Retention.** Tied to the wedding lifecycle; see [[retention]]. A daily
   **1-year guest-data sweep now exists** (`retentionService.sweepExpiredGuestData`,
   PR #132): `rsvps` (incl. dietary + its consent record), `guests`, `families`,
+  `removed_households` (the name and code of a household a change deleted)
   and `imports` rows are deleted for any wedding whose final event is >365 days
   past, and the sheets their `imports` rows name are reaped from R2 in the same
   sweep. The sweep reads a final event only from Starts and Ends that begin with

@@ -102,12 +102,18 @@ const SAMPLE_ENTRIES: readonly ChangeEntry[] = [
   sampleEntry("sample-3", { eventCreates: 3 }),
 ];
 
+const CODES_BACK =
+  " A household it brings back keeps its invite code where we still have it, and gets a new one for you to send where we don't. One that keeps its code stays deactivated if it was.";
+
 const REVERT_CONFIRM = {
-  both: "Guests, households and events are restored to exactly the state before it was applied. RSVPs and seating-chart seats discarded by the change are not restored.",
+  both:
+    "Guests, households and events are restored to exactly the state before it was applied. RSVPs and seating-chart seats discarded by the change are not restored." +
+    CODES_BACK,
   events:
     "Events are restored to exactly the state before it was applied: events added since are removed, with their invitations, RSVPs and seating tables, and guests who were invited to an event it brings back are invited again. No household or guest is added, removed or changed. RSVPs and seating-chart seats discarded by the change are not restored.",
   guests:
-    "Households, guests and their invitations are restored to exactly the state before it was applied. Events are not changed: invitations to an event deleted since are not restored, and invitations to an event added since are kept. RSVPs and seating-chart seats discarded by the change are not restored.",
+    "Households, guests and their invitations are restored to exactly the state before it was applied. Events are not changed: invitations to an event deleted since are not restored, and invitations to an event added since are kept. RSVPs and seating-chart seats discarded by the change are not restored." +
+    CODES_BACK,
 } satisfies Record<ChangeScope, string>;
 
 const PART_OF = {

@@ -123,6 +123,36 @@ export const families = sqliteTable(
   ],
 );
 
+/**
+ * The invite code of each household a change deleted, as its row stood when it
+ * was deleted: the code, when it changed, and when its invite was turned off
+ * (NULL while on). A revert gives a household it makes again the code its row
+ * here holds, on or off as the row says, and a new code where there is no row.
+ * Ending a code deletes the row or sets `deactivated_at`.
+ */
+export const removedHouseholds = sqliteTable(
+  "removed_households",
+  {
+    weddingId: text("wedding_id")
+      .notNull()
+      .references(() => weddings.id, { onDelete: "cascade" }),
+    publicId: text("public_id").notNull(),
+    /** The deleted row's id, so no foreign key. */
+    householdId: text("household_id").notNull(),
+    /** The household's name as `normaliseName` spells it, to find others of the same name. */
+    nameKey: text("name_key").notNull(),
+    codeChangedAt: instant("code_changed_at"),
+    /** When the deleted household was created. */
+    createdAt: instant("created_at").notNull(),
+    deactivatedAt: instant("deactivated_at"),
+    removedAt: instant("removed_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.weddingId, t.publicId] }),
+    index("removed_households_household_idx").on(t.householdId),
+  ],
+);
+
 export const guests = sqliteTable(
   "guests",
   {
