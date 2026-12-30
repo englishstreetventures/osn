@@ -93,6 +93,11 @@ class RsvpDeadlineMoved extends Data.TaggedError("RsvpDeadlineMoved") {}
  */
 export class CurrencyLockedByCashGifts extends Data.TaggedError("CurrencyLockedByCashGifts") {}
 
+class BudgetCurrencyChanged extends Data.TaggedError("BudgetCurrencyChanged")<{
+  readonly currency: string;
+  readonly budgetTotalMinor: number | null;
+}> {}
+
 const PROFILE_COLUMNS = {
   id: weddings.id,
   slug: weddings.slug,
@@ -116,7 +121,12 @@ type SettingsSaveError =
   | UnknownCountry
   | UnknownCurrency
   | WeddingMonthInPast
-  | CurrencyLockedByCashGifts;
+  | CurrencyLockedByCashGifts
+  | BudgetCurrencyChanged;
+
+type SettingsPatch = UpdateSettingsBody & {
+  readonly budgetTotalTypedIn?: string;
+};
 
 type SavedProfile = Omit<WeddingProfile, "weddingDate">;
 
@@ -157,9 +167,15 @@ const passedMonthIn = (patch: UpdateSettingsBody): string | null => {
   return month && hasMonthPassed(month, Temporal.Now.instant()) ? month : null;
 };
 
-const refuseNewValues = (patch: UpdateSettingsBody, current: WeddingProfile) =>
+const refuseNewValues = (patch: SettingsPatch, current: WeddingProfile) =>
   Effect.gen(function* () {
-    const { displayName, country, currency } = patch;
+    const { displayName, country, currency, budgetTotalTypedIn } = patch;
+    if (budgetTotalTypedIn !== undefined && budgetTotalTypedIn !== current.currency) {
+      return yield* new BudgetCurrencyChanged({
+        currency: current.currency,
+        budgetTotalMinor: current.budgetTotalMinor,
+      });
+    }
     if (
       displayName !== undefined &&
       showsNothing(displayName) &&
@@ -182,12 +198,13 @@ const refuseNewValues = (patch: UpdateSettingsBody, current: WeddingProfile) =>
     if (hasPassed && isMoved) return yield* new RsvpDeadlineInPast({ date: date!, timezone });
   });
 
-const stillHolds = (patch: UpdateSettingsBody, current: WeddingProfile): (SQL | undefined)[] => {
-  const { country, currency } = patch;
+const stillHolds = (patch: SettingsPatch, current: WeddingProfile): (SQL | undefined)[] => {
+  const { country, currency, budgetTotalTypedIn } = patch;
   const starting = startingCurrencyIn(patch);
   const month = passedMonthIn(patch);
   const deadline = deadlineAfter(patch, current);
   return [
+    budgetTotalTypedIn === undefined ? undefined : eq(weddings.currency, budgetTotalTypedIn),
     country && !isCountryCode(country) ? eq(weddings.country, country) : undefined,
     currency === undefined
       ? undefined
@@ -274,7 +291,7 @@ export const weddingSettingsService = {
    */
   update(
     weddingId: string,
-    patch: UpdateSettingsBody,
+    patch: SettingsPatch,
     updatedByOsnProfileId: string,
   ): Effect.Effect<WeddingProfile, SettingsSaveError, DbService> {
     return weddingSettingsService
@@ -293,10 +310,12 @@ export const weddingSettingsService = {
    * A country or currency that is not on `@cire/places`' lists, and a month or
    * deadline that has passed, are refused only where they differ from the saved
    * ones, so a wedding that already holds one can still save the rest of its
-   * settings. The write's own `WHERE` holds each of these rules and the
-   * money-gifts lock to the row as it is written, so a save that another owner's
-   * lands inside is refused as if it had come after; `startingCurrency` moves the
-   * currency there too, or leaves it.
+   * settings. The write's own `WHERE` holds each of these rules, the money-gifts
+   * lock and `budgetTotalTypedIn` to the row as it is written, so a save that
+   * another owner's lands inside is refused as if it had come after;
+   * `startingCurrency` moves the currency there too, or leaves it.
+   * `budgetTotalTypedIn` is the currency the total was typed in: it sets none, and
+   * nothing is saved unless the wedding's is the same.
    *
    * A patch naming one half of the deadline takes the other from the wedding, and
    * writes only while the wedding still holds the pair it read; when another
@@ -304,7 +323,7 @@ export const weddingSettingsService = {
    */
   save(
     weddingId: string,
-    patch: UpdateSettingsBody,
+    patch: SettingsPatch,
     updatedByOsnProfileId: string,
   ): Effect.Effect<
     { wedding: WeddingProfile; tasksRedated: number },

@@ -1,5 +1,5 @@
 import { invalidateRegistry, peekCachedRegistry } from "./registry-store";
-import { setFreshSettings, type WeddingSettings } from "./settings-store";
+import { patchHeldBudget, setFreshSettings, type WeddingSettings } from "./settings-store";
 import { invalidateTasks } from "./tasks-store";
 import { createWriteQueue } from "./write-queue";
 
@@ -35,6 +35,10 @@ export function inSettingsTurn<T>(
   });
 }
 
+const registryCurrencyIs = (weddingId: string, currency: string) => {
+  if (peekCachedRegistry(weddingId)?.currency !== currency) invalidateRegistry(weddingId);
+};
+
 /**
  * A save of the wedding's settings landed, from Settings or from setup: `saved` is
  * the profile it answered with, and `sent` what went. The checklist's due dates
@@ -49,5 +53,18 @@ export function settingsSaved(
 ): void {
   setFreshSettings(weddingId, saved);
   if ("weddingMonth" in sent) invalidateTasks(weddingId);
-  if (peekCachedRegistry(weddingId)?.currency !== saved.currency) invalidateRegistry(weddingId);
+  registryCurrencyIs(weddingId, saved.currency);
+}
+
+/**
+ * A budget total was refused because another owner had changed the wedding's currency:
+ * `held` is what the wedding holds now. The budget is the caller's, as in
+ * {@link settingsSaved}.
+ */
+export function currencyChanged(
+  weddingId: string,
+  held: Pick<WeddingSettings, "currency" | "budgetTotalMinor">,
+): void {
+  patchHeldBudget(weddingId, held);
+  registryCurrencyIs(weddingId, held.currency);
 }

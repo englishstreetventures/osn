@@ -56,6 +56,15 @@ export function patchBudgetTotal(weddingId: string, budgetTotalMinor: number | n
   if (settings) cache.setCached(weddingId, { ...settings, budgetTotalMinor });
 }
 
+/** What the wedding holds now, as a refused budget total was answered, onto a loaded profile. */
+export function patchHeldBudget(
+  weddingId: string,
+  { currency, budgetTotalMinor }: Pick<WeddingSettings, "currency" | "budgetTotalMinor">,
+): void {
+  const settings = cache.peek(weddingId);
+  if (settings) cache.setCached(weddingId, { ...settings, currency, budgetTotalMinor });
+}
+
 export const dropSettings = (weddingId: string) => cache.drop(weddingId);
 /** Test-only. */
 export const __resetSettingsCache = () => cache.reset();

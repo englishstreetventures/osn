@@ -179,6 +179,11 @@ export const createOrganiserSettingsRoutes = (
                       set.status = 409;
                       return { error: "currency_locked_by_cash_gifts" };
                     }),
+                  BudgetCurrencyChanged: () =>
+                    Effect.sync(() => {
+                      set.status = 500;
+                      return { error: "Could not save settings" };
+                    }),
                   SettingsWriteError: () =>
                     Effect.sync(() => {
                       set.status = 500;
