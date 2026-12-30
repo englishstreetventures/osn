@@ -5,6 +5,7 @@ import { createSignal } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { downloadBlob } from "../lib/download";
+import { TOO_MANY_DOWNLOADS } from "../lib/download-limit";
 import { haptic } from "../lib/touch-feedback";
 import { Download } from "./icons";
 
@@ -135,9 +136,9 @@ export function createCsvDownload(props: CsvDownloadOf) {
   const [busy, setBusy] = createSignal(false);
   let running = false;
 
-  function failed(kind: CsvExportKind) {
+  function failed(kind: CsvExportKind, status?: number) {
     haptic("reject");
-    toast.error(EXPORTS[kind].failed);
+    toast.error(status === 429 ? TOO_MANY_DOWNLOADS : EXPORTS[kind].failed);
   }
 
   async function download(kind: CsvExportKind) {
@@ -147,7 +148,7 @@ export function createCsvDownload(props: CsvDownloadOf) {
     try {
       const res = await authFetch(apiUrl(weddingPath(props.weddingId, `/${kind}.csv`)));
       if (res.status === 401) return redirectToLogin();
-      if (!res.ok) return failed(kind);
+      if (!res.ok) return failed(kind, res.status);
       const blob = await res.blob();
       downloadBlob(`cire-${kind}-${props.weddingSlug ?? props.weddingId}.csv`, blob);
       toast.success(EXPORTS[kind].done);

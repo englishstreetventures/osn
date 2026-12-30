@@ -1321,6 +1321,15 @@ describe("SeatingView — the venue file", () => {
     await screen.findByText("Could not download the seating chart. Try again.");
     expect(saved).toHaveLength(1);
   });
+
+  it("says to wait a minute when the rate limit refuses it", async () => {
+    fakeApi({ refuse: { method: "GET", status: 429, error: "Too many requests", url: /csv$/ } });
+    await renderView({ canManage: true });
+    fireEvent.click(screen.getByRole("button", { name: "Download seating CSV" }));
+    expect(
+      await screen.findByText("Too many downloads. Wait a minute and try again."),
+    ).toBeTruthy();
+  });
 });
 
 describe("SeatingView — one venue file at a time", () => {

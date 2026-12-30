@@ -4,6 +4,7 @@ import { toast } from "@shared/toast";
 import { createSignal, createUniqueId, onSettled, Show } from "solid-js";
 
 import { isAuthExpired, redirectToLogin } from "../lib/api";
+import { TOO_MANY_DOWNLOADS } from "../lib/download-limit";
 import {
   downloadLockedExport,
   fetchModuleRows,
@@ -98,7 +99,11 @@ export default function LockedExport(props: {
     } catch (err) {
       if (sessionExpired(err)) return redirectToLogin();
       haptic("reject");
-      toast.error(`${props.spec.label} download failed. Try again.`);
+      toast.error(
+        err instanceof LockedExportError && err.status === 429
+          ? TOO_MANY_DOWNLOADS
+          : `${props.spec.label} download failed. Try again.`,
+      );
     } finally {
       setBusy(false);
     }

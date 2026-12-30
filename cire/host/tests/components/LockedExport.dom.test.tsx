@@ -128,4 +128,18 @@ describe("LockedExport", () => {
     expect(fileRequests()).toHaveLength(1);
     expect(toast.success).toHaveBeenCalledWith("Budget downloaded");
   });
+
+  it.each([
+    [429, "Too many downloads. Wait a minute and try again."],
+    [500, "Budget download failed. Try again."],
+  ])("says why a file answered %i was not saved", async (status, words) => {
+    answer(
+      () => COUNTS.clone(),
+      () => json({ error: "refused" }, status),
+    );
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Download as CSV" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(words));
+    expect(downloadBlob).not.toHaveBeenCalled();
+  });
 });
