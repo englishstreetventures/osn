@@ -96,9 +96,11 @@ async function show(
 
 const row = (name: string) => screen.getByRole("button", { name });
 const aud = (minor: number) => formatMinor(minor, "AUD", { wholeUnits: "exact" });
-const JUNE = new Intl.DateTimeFormat(undefined, { month: "short" }).format(
-  isoToEpochMilliseconds("2027-06-01T00:00:00"),
-);
+const FIRST_OF_JUNE = new Intl.DateTimeFormat("en-AU", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+}).format(isoToEpochMilliseconds("2027-06-01T00:00:00"));
 const side = () => within(screen.getByRole("complementary", { name: "Payments and details" }));
 const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
 const tap = (el: HTMLElement) => {
@@ -364,7 +366,7 @@ describe("what an item says of its payments", () => {
     server.state.payments[1]!.paidAt = 5;
     await show();
     expect(meta("Hall hire")).toBe(`${aud(100_000)} is 14 days late`);
-    expect(meta("Flowers")).toBe(`${aud(100_000)} due 1 ${JUNE} 2027`);
+    expect(meta("Flowers")).toBe(`${aud(100_000)} due ${FIRST_OF_JUNE}`);
     tap(row("Hall hire"));
     expect(inDetails("Deposit")).toHaveTextContent(/14 days late/);
     expect(inDetails("Balance")).toHaveTextContent(/BalancePaid/);
