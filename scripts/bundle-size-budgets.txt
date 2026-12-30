@@ -412,7 +412,10 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # cire/host is then lowered by 127 B (englishstreetventures/osn#2893, 2026-12-30): its calendar days are counted in one
 # place, src/lib/days.ts, and time is read through @shared/temporal/now and /iso. No Temporal polyfill ships, which
 # scripts/guard-no-temporal-polyfill.sh now checks at the end of its build. The threshold is the measured total.
-cire/host      static  848189   # measured 848189
+# cire/host is then raised by 1933 B for the designer's final monogram and lettering
+# (englishstreetventures/osn#3277, 2026-12-30): finer outlines than the traced ones, in the same two SVGs. No
+# dependency added. The threshold is the measured total.
+cire/host      static  850122   # measured 850122
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -490,7 +493,10 @@ cire/host      static  848189   # measured 848189
 # cire/vendor is then raised by 97 B for the snug step of @cire/ui's Card (englishstreetventures/osn#3125, 2026-12-29),
 # which its stylesheet scans and no page of its draws. The threshold is the measured total with main at 5d77b915c merged
 # in.
-cire/vendor    static  224095   # measured 224095
+# cire/vendor is then raised by 1915 B for the designer's final monogram and lettering
+# (englishstreetventures/osn#3277, 2026-12-30): finer outlines than the traced ones, in the same two SVGs. No
+# dependency added. The threshold is the measured total.
+cire/vendor    static  226010   # measured 226010
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
