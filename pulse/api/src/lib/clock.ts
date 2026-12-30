@@ -1,3 +1,4 @@
+import { epochSecondsToInstant, toEpochSeconds } from "@shared/db-utils/instant";
 import { localTimeZone, Temporal } from "@shared/temporal";
 import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { Schema, SchemaTransformation } from "effect";
@@ -56,6 +57,10 @@ export const MomentFromString = Schema.String.check(
     }),
   ),
 );
+
+/** The moment a whole-second column stores for `at`: the start of its second. */
+export const wholeSecond = (at: Temporal.Instant): Temporal.Instant =>
+  epochSecondsToInstant(toEpochSeconds(at));
 
 /** Midnight today in the server's own zone: UTC on Workers. */
 export const startOfToday = (): Temporal.Instant => {

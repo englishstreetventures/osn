@@ -2,7 +2,7 @@ import { events, eventSeries } from "@pulse/db/schema";
 import type { Event, EventSeries, NewEventSeries } from "@pulse/db/schema";
 import { Db, type DbService } from "@pulse/db/service";
 import { insertManyViaJsonEach } from "@shared/db-utils";
-import { epochSecondsToInstant, toEpochSeconds } from "@shared/db-utils/instant";
+import { toEpochSeconds } from "@shared/db-utils/instant";
 import type { Temporal } from "@shared/temporal";
 import {
   and,
@@ -22,7 +22,14 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { Data, Effect, Schema } from "effect";
 
 import { canBatch } from "../lib/batch";
-import { LAST_MOMENT, MomentFromString, after, currentTime, parseMoment } from "../lib/clock";
+import {
+  LAST_MOMENT,
+  MomentFromString,
+  after,
+  currentTime,
+  parseMoment,
+  wholeSecond,
+} from "../lib/clock";
 import {
   metricSeriesCancelled,
   metricSeriesCreated,
@@ -419,9 +426,6 @@ const writeSeries = async (
     throw cause;
   }
 };
-
-const wholeSecond = (at: Temporal.Instant): Temporal.Instant =>
-  epochSecondsToInstant(toEpochSeconds(at));
 
 /**
  * Creates a series and every instance its rule reaches within five years, as

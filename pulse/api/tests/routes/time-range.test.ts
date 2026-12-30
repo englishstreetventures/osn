@@ -112,6 +112,7 @@ describe("an event ends after it starts", () => {
   it.each([
     ["at its start", START],
     ["before its start", "2030-06-01T17:59:59.000Z"],
+    ["in the second it starts", "2030-06-01T18:00:00.900Z"],
   ])("POST /events refuses an end %s", async (_, endTime) => {
     const res = await send("POST", "/events", { title: "X", startTime: START, endTime });
     expect(res.status).toBe(422);
@@ -120,6 +121,11 @@ describe("an event ends after it starts", () => {
 
   it.each([
     ["an end at the stored start", { endTime: START }],
+    ["an end in the second of the stored start", { endTime: "2030-06-01T18:00:00.400Z" }],
+    [
+      "two times in one second",
+      { startTime: "2030-06-01T18:00:00.200Z", endTime: "2030-06-01T18:00:00.900Z" },
+    ],
     ["a start at the stored end", { startTime: END }],
   ])("PATCH /events/:id refuses %s", async (_, body) => {
     const event = await seed({ endTime: END });

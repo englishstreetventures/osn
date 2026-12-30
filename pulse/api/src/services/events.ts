@@ -22,7 +22,7 @@ import {
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { Data, Effect, Schema } from "effect";
 
-import { MomentFromString, after, currentTime, startOfToday } from "../lib/clock";
+import { MomentFromString, after, currentTime, startOfToday, wholeSecond } from "../lib/clock";
 import {
   MAX_PRICE_MAJOR,
   SUPPORTED_CURRENCIES,
@@ -650,19 +650,14 @@ export const createEvent = (
       return yield* Effect.fail(new ValidationError({ cause: "startTime must be in the future" }));
     }
 
-    if (
-      validated.endTime &&
-      validated.endTime.epochMilliseconds <= validated.startTime.epochMilliseconds
-    ) {
+    const start = wholeSecond(validated.startTime);
+    const end = validated.endTime ? wholeSecond(validated.endTime) : null;
+    if (end && end.epochMilliseconds <= start.epochMilliseconds) {
       metricEventValidationFailure("create", "end_not_after_start");
       return yield* Effect.fail(new ValidationError({ cause: "endTime must be after startTime" }));
     }
 
-    if (
-      validated.endTime &&
-      validated.endTime.epochMilliseconds - validated.startTime.epochMilliseconds >
-        MAX_EVENT_DURATION_MS
-    ) {
+    if (end && end.epochMilliseconds - start.epochMilliseconds > MAX_EVENT_DURATION_MS) {
       metricEventValidationFailure("create", "duration_exceeds_max");
       return yield* Effect.fail(
         new ValidationError({
@@ -767,8 +762,9 @@ export const updateEvent = (
       );
     }
 
-    const effectiveStart = validated.startTime ?? existing.startTime;
-    const effectiveEnd = validated.endTime ?? existing.endTime;
+    const effectiveStart = wholeSecond(validated.startTime ?? existing.startTime);
+    const givenEnd = validated.endTime ?? existing.endTime;
+    const effectiveEnd = givenEnd ? wholeSecond(givenEnd) : null;
     const timesChange = validated.startTime !== undefined || validated.endTime !== undefined;
     if (
       timesChange &&
