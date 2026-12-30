@@ -472,13 +472,29 @@ export const budgetItems = sqliteTable(
     createdAt: instant("created_at").notNull(),
     updatedAt: instant("updated_at").notNull(),
     vendorId: text("vendor_id").references(() => vendors.id, { onDelete: "set null" }),
+    extraKey: text("extra_key"),
   },
   (t) => [
     index("budget_items_wedding_category_sort_idx").on(t.weddingId, t.category, t.sortOrder),
     index("budget_items_vendor_idx")
       .on(t.vendorId)
       .where(sql`vendor_id IS NOT NULL`),
+    uniqueIndex("budget_items_wedding_extra_unique")
+      .on(t.weddingId, t.extraKey)
+      .where(sql`extra_key IS NOT NULL`),
   ],
+);
+
+export const budgetExtraDismissals = sqliteTable(
+  "budget_extra_dismissals",
+  {
+    weddingId: text("wedding_id")
+      .notNull()
+      .references(() => weddings.id, { onDelete: "cascade" }),
+    extraKey: text("extra_key").notNull(),
+    dismissedAt: instant("dismissed_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.weddingId, t.extraKey] })],
 );
 
 export const payments = sqliteTable(

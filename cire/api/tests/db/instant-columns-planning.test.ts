@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 
 import {
+  budgetExtraDismissals,
   budgetItems,
   events,
   families,
@@ -107,6 +108,7 @@ const ROWS = [
   [taskAssignees, { taskId: "tsk_1", hostId: HOST, weddingId: WEDDING }],
   [taskTemplateDismissals, { weddingId: WEDDING, templateId: "classic", templateItem: "x" }],
   [budgetItems, { id: "bit_1", weddingId: WEDDING, category: "venue", name: "Hall" }],
+  [budgetExtraDismissals, { weddingId: WEDDING, extraKey: "corkage" }],
   [payments, { id: "pay_1", budgetItemId: "bit_1", label: "Deposit", amountMinor: 1 }],
 ] as const;
 
@@ -210,7 +212,7 @@ function contract(open: () => Promise<Db>) {
         columns += 1;
       }
     }
-    expect(columns).toBe(30);
+    expect(columns).toBe(31);
   });
 
   it.each([

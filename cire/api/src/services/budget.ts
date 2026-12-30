@@ -194,6 +194,7 @@ export interface ItemRow {
   createdAt: Temporal.Instant;
   updatedAt: Temporal.Instant;
   vendorId: string | null;
+  extraKey: string | null;
 }
 
 interface AddVendorLineInput {
@@ -547,6 +548,7 @@ export const newVendorLine = (
           createdAt: bound(line.now, budgetItems.createdAt),
           updatedAt: bound(line.now, budgetItems.updatedAt),
           vendorId: bound(line.vendorId, budgetItems.vendorId),
+          extraKey: bound(null, budgetItems.extraKey),
         })
         .from(sql`(select 1)`)
         .where(where),
@@ -775,6 +777,7 @@ export const budgetService = {
         createdAt: now,
         updatedAt: now,
         vendorId: null,
+        extraKey: null,
       };
       if (weddingEvents === null) {
         yield* dbQuery(() => db.insert(budgetItems).values(row).run());

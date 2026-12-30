@@ -459,10 +459,20 @@ CREATE TABLE IF NOT EXISTS budget_items (
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  vendor_id TEXT REFERENCES vendors(id) ON DELETE SET NULL
+  vendor_id TEXT REFERENCES vendors(id) ON DELETE SET NULL,
+  extra_key TEXT
 );
 CREATE INDEX IF NOT EXISTS budget_items_wedding_category_sort_idx ON budget_items(wedding_id, category, sort_order);
 CREATE INDEX IF NOT EXISTS budget_items_vendor_idx ON budget_items(vendor_id) WHERE vendor_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS budget_items_wedding_extra_unique ON budget_items(wedding_id, extra_key) WHERE extra_key IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS budget_extra_dismissals (
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  extra_key TEXT NOT NULL,
+  dismissed_at INTEGER NOT NULL,
+  PRIMARY KEY (wedding_id, extra_key)
+);
+
 CREATE TABLE IF NOT EXISTS payments (
   id TEXT PRIMARY KEY,
   budget_item_id TEXT NOT NULL REFERENCES budget_items(id) ON DELETE CASCADE,
