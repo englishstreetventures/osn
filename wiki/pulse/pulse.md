@@ -78,7 +78,7 @@ A cancelled event records who cancelled it in `cancellationReason`, with `cancel
 | `organiser` | `PATCH /events/:id { status: "cancelled" }`, `createEvent` with that status, or `cancelSeries` for every future instance | Yes, unless the event has a `hardDeleteAt` |
 | `host_left` | `requestErasure` when the host leaves Pulse; `cancelErasure` restores it | No |
 
-`PATCH /events/:id` refuses (422, `metricEventValidationFailure("update", "system_cancelled")`) any change to an event that is `host_left` or has a `hardDeleteAt`. Create and update both refuse `status: "maybe_finished"` (`status_not_settable`), and an end that is not after its start (`end_not_after_start`); an update checks the pair only when it changes a time. Setting any other status clears `cancelledAt` and `cancellationReason`.
+`PATCH /events/:id` refuses (422, `metricEventValidationFailure("update", "system_cancelled")`) any change to an event that is `host_left` or has a `hardDeleteAt`. Create and update both refuse `status: "maybe_finished"` (`status_not_settable`), and an end that is not after its start (`end_not_after_start`); an update checks the pair only when it changes a time. An update that names one of the two times writes only while the other is still the one it was checked against, and answers 422 (`changed_meanwhile`) otherwise. Setting any other status clears `cancelledAt` and `cancellationReason`.
 
 `DELETE /events/:id` removes the event with its replies, messages and lineup in one batch. It refuses (422, operation `delete`) an event that is `host_left` or has a `hardDeleteAt`: those stay for their guests until the leave's sweep takes them.
 

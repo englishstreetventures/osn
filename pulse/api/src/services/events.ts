@@ -4,7 +4,21 @@ import { Db } from "@pulse/db/service";
 import { commitBatchResults, jsonEachIn } from "@shared/db-utils";
 import { toEpochSeconds } from "@shared/db-utils/instant";
 import type { Temporal } from "@shared/temporal";
-import { and, asc, eq, gt, gte, inArray, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { Data, Effect, Schema } from "effect";
 
@@ -461,7 +475,7 @@ export const listTodayEvents = (
           .where(
             and(
               gte(events.startTime, startOfDay),
-              lte(events.startTime, endOfDay),
+              lt(events.startTime, endOfDay),
               buildVisibilityFilter(viewerId),
             ),
           )
@@ -715,11 +729,16 @@ const refuseUnmatchedWrite = (
   Effect.gen(function* () {
     const { db } = yield* Db;
     const still = yield* Effect.tryPromise({
-      try: () => db.select({ id: events.id }).from(events).where(eq(events.id, id)).limit(1),
+      try: (): Promise<Event[]> =>
+        db.select().from(events).where(eq(events.id, id)).limit(1) as Promise<Event[]>,
       catch: (cause) => new DatabaseError({ cause }),
     });
     if (still.length === 0) return yield* Effect.fail(new EventNotFound({ id }));
-    return yield* refuseSystemCancelled(operation);
+    if (isLeaveOwned(still[0]!)) return yield* refuseSystemCancelled(operation);
+    metricEventValidationFailure(operation, "changed_meanwhile");
+    return yield* Effect.fail(
+      new ValidationError({ cause: "the event changed while this was being saved; try again" }),
+    );
   });
 
 export const updateEvent = (
@@ -794,12 +813,20 @@ export const updateEvent = (
       update.cancelledAt = null;
       update.cancellationReason = null;
     }
+    const otherTimeUnchanged =
+      validated.startTime && !validated.endTime
+        ? existing.endTime
+          ? eq(events.endTime, existing.endTime)
+          : isNull(events.endTime)
+        : validated.endTime && !validated.startTime
+          ? eq(events.startTime, existing.startTime)
+          : undefined;
     const written = yield* Effect.tryPromise({
       try: (): Promise<Event[]> =>
         db
           .update(events)
           .set(update)
-          .where(and(eq(events.id, id), notLeaveOwned))
+          .where(and(eq(events.id, id), notLeaveOwned, otherTimeUnchanged))
           .returning() as Promise<Event[]>,
       catch: (cause) => new DatabaseError({ cause }),
     });

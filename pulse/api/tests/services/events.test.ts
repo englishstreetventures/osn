@@ -685,7 +685,7 @@ it.effect("listTodayEvents starts at one local midnight and stops at the next", 
         "2030-06-14T23:59",
         "2030-06-15T00:00",
         "2030-06-15T23:59",
-        "2030-06-16T00:01",
+        "2030-06-16T00:00",
       ]) {
         yield* seedEvent({ title: text, startTime: iso(local(text)) });
       }
@@ -778,6 +778,41 @@ it.effect("a transition write leaves a row whose status changed since the read",
     }),
   ),
 );
+
+it.effect("updateEvent refuses a time checked against another that moved in between", () => {
+  let moved: string | null = null;
+  const { layer } = createCapturingTestLayer((text, sqlite) => {
+    if (moved === null || !text.startsWith("update")) return;
+    const statement = moved;
+    moved = null;
+    sqlite.run(statement);
+  });
+  return Effect.gen(function* () {
+    const { db } = yield* Db;
+    const seconds = (text: string) => moment(text).epochMilliseconds / 1_000;
+    const cases = [
+      [{ endTime: "2030-06-01T11:00:00.000Z" }, "start_time", "2030-06-01T11:30:00.000Z"],
+      [{ startTime: "2030-06-01T11:00:00.000Z" }, "end_time", "2030-06-01T10:30:00.000Z"],
+    ] as const;
+    for (const [edit, column, to] of cases) {
+      const event = yield* seedEvent({
+        title: "Dinner",
+        startTime: FUTURE,
+        endTime: "2030-06-01T12:00:00.000Z",
+        createdByProfileId: "usr_alice",
+      });
+      moved = `UPDATE events SET ${column} = ${seconds(to)} WHERE id = '${event.id}'`;
+      const error = yield* Effect.flip(updateEvent(event.id, edit, "usr_alice"));
+      expect(error._tag).toBe("ValidationError");
+      const [row] = yield* Effect.promise(() =>
+        db.select().from(eventsTable).where(eq(eventsTable.id, event.id)),
+      );
+      expect(row!.endTime!.epochMilliseconds).toBeGreaterThan(row!.startTime.epochMilliseconds);
+      const again = yield* updateEvent(event.id, { title: "Supper" }, "usr_alice");
+      expect(again.title).toBe("Supper");
+    }
+  }).pipe(Effect.provide(layer));
+});
 
 it.effect("listTodayEvents caps the result set at 200 rows", () =>
   provide(

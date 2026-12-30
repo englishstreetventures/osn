@@ -148,11 +148,13 @@ type EventsStatusTransitionAttrs = {
  * `system_cancelled`: the organiser tried to change or delete an event the erasure flow
  * owns (cancelled because the host left, or scheduled for hard delete).
  * `status_not_settable`: a status that is only ever derived on read.
+ * `changed_meanwhile`: the row changed between the check and the write.
  */
 type EventsValidationFailureReason =
   | "schema"
   | "past_start_time"
   | "end_not_after_start"
+  | "changed_meanwhile"
   | "duration_exceeds_max"
   | "system_cancelled"
   | "status_not_settable";
