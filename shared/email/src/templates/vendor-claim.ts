@@ -1,8 +1,10 @@
 import { emailButton, emailEscape } from "./button";
+import { plainName } from "./guest-frame";
 import type { RenderedEmail } from "./index";
 
 export interface VendorClaimInviteData {
   readonly claimUrl: string;
+  /** Who the greeting names, where `plainName` lets it: anyone may have typed it. */
   readonly vendorName: string;
   /** The privacy notice for vendors. */
   readonly noticeUrl: string;
@@ -15,8 +17,10 @@ const wrap = (bodyHtml: string): string =>
 
 export function renderVendorClaimInvite(data: VendorClaimInviteData): RenderedEmail {
   const subject = `Claim your listing on Cire Weddings`;
+  const name = plainName(data.vendorName);
+  const greeting = name === null ? "Hi," : `Hi ${name},`;
   const text = [
-    `Hi${data.vendorName ? ` ${data.vendorName}` : ""},`,
+    greeting,
     ``,
     `An organiser has created a directory listing for your wedding services on Cire Weddings.`,
     ``,
@@ -31,7 +35,7 @@ export function renderVendorClaimInvite(data: VendorClaimInviteData): RenderedEm
   ].join("\n");
   const html = wrap(
     `<h2>Claim your listing on Cire Weddings</h2>` +
-      `<p>Hi${data.vendorName ? ` ${emailEscape(data.vendorName)}` : ""},</p>` +
+      `<p>${emailEscape(greeting)}</p>` +
       `<p>An organiser has created a directory listing for your wedding services on Cire Weddings.</p>` +
       `<p>Claim your listing to manage your profile, respond to enquiries, and connect with couples:</p>` +
       emailButton(data.claimUrl, "Claim your listing") +

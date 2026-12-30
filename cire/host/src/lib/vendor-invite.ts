@@ -32,10 +32,13 @@ const refused = (words: string): InviteRefusal => ({ words, tone: "danger" });
 const LIMIT_WORDS =
   "This vendor has had five invites in 24 hours, counting any that did not send. Try again later.";
 
+const DAY_LIMIT_WORDS =
+  "Cire limits how many invites you can send in a day, and how many one address can get. Try again tomorrow.";
+
 /** A refusal as cire-api answers it. */
 export interface RefusalAnswer {
   readonly error?: string;
-  /** Past the daily limit, whether the listing took the new address all the same. */
+  /** Past a limit on invites, whether the listing took the new address all the same. */
   readonly addressChanged?: boolean;
 }
 
@@ -45,13 +48,15 @@ export function inviteRefusal(
   status: number,
   { error, addressChanged }: RefusalAnswer = {},
 ): InviteRefusal {
-  if (error === "invite_limit")
+  if (error === "invite_limit" || error === "invite_day_limit") {
+    const words = error === "invite_limit" ? LIMIT_WORDS : DAY_LIMIT_WORDS;
     return refused(
-      addressChanged
-        ? `${LIMIT_WORDS} The link sent to the old address has stopped working.`
-        : LIMIT_WORDS,
+      addressChanged ? `${words} The link sent to the old address has stopped working.` : words,
     );
+  }
   if (status === 429) return refused("Too many tries for now. Wait a minute, then try again.");
+  if (status === 400)
+    return refused("That email address doesn't look right. Check it, then try again.");
   if (status === 404) return refused(editRefusal(status, "vendor"));
   if (kind === "list")
     return refused(

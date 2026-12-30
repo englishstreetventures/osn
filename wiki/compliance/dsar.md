@@ -240,7 +240,9 @@ owners, each with an `owner` seat. Two consequences:
     account links (by the account or a
     profile), first clearing `submitted_via_link` on the replies their seats
     sent; `registry_stripe_oauth_states`, `realtime_subscribe_budget` and
-    the `actor:`, `asks:` and `asks-by:` rows of `owner_notice_budget`; an enquiry the person opened
+    the `actor:`, `asks:` and `asks-by:` rows of `owner_notice_budget` (the
+    day's `vendor_invite_counts` rows stay: they hold a keyed tag and no
+    profile id, and the next 04:00 UTC run after their day deletes them); an enquiry the person opened
     that never reached a chat, with the event details sent with it and the
     version of the words they saw as they chose to send events' names (one that
     did reach a chat keeps them with the wedding, as it keeps its messages); and every column that names a profile, cleared

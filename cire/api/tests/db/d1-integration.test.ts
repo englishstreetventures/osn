@@ -53,6 +53,7 @@ import {
   unlockCodes,
   vendorAvailability,
   vendorClaims,
+  vendorInviteCounts,
   vendorEnquiries,
   vendorEnquirySends,
   vendors,
@@ -132,6 +133,7 @@ import {
   createDirectoryService,
   OrgAlreadyHasListing,
   VendorAlreadyHasListing,
+  VendorInviteDayLimitReached,
   VendorNotInvitable,
 } from "../../src/services/directory";
 import {
@@ -232,6 +234,7 @@ import {
 import { r2Uploaded } from "../test-helpers/library-dates";
 import { Miniflare } from "../test-helpers/miniflare";
 import { everyoneHasAProfile } from "../test-helpers/profiles";
+import { inviteTags } from "../test-helpers/vendor-invite-tags";
 import { ownerSeat } from "../test-helpers/wedding";
 
 /* eslint-disable no-await-in-loop */
@@ -477,6 +480,7 @@ beforeEach(async () => {
   for (const table of [
     vendorAvailability,
     vendorClaims,
+    vendorInviteCounts,
     vendors,
     directoryVendorCategories,
     directoryVendors,
@@ -3103,6 +3107,15 @@ describe("cire/api over real D1 (Miniflare)", () => {
     return { raced, reached: () => atBatch };
   };
 
+  const invitesOf = async (name: string) =>
+    (
+      await db
+        .select({ invites: vendorInviteCounts.invites })
+        .from(vendorInviteCounts)
+        .where(like(vendorInviteCounts.tag, `%-${name}`))
+        .orderBy(asc(vendorInviteCounts.tag))
+    ).map((row) => row.invites);
+
   describe("seedFromCrm", () => {
     const listing = {
       name: "Seed Florals",
@@ -3152,7 +3165,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       const listVendor = () =>
         Effect.runPromiseExit(
           createDirectoryService()
-            .seedFromCrm(BOOTSTRAP_WEDDING_ID, "ven_seed_race", { ...listing, email })
+            .seedFromCrm(BOOTSTRAP_WEDDING_ID, "ven_seed_race", { ...listing, email }, inviteTags())
             .pipe(Effect.provideService(DbService, raced)),
         );
 
@@ -3175,7 +3188,12 @@ describe("cire/api over real D1 (Miniflare)", () => {
       const listVendor = () =>
         Effect.runPromiseExit(
           createDirectoryService()
-            .seedFromCrm(BOOTSTRAP_WEDDING_ID, "ven_seed_fails", { ...listing, email })
+            .seedFromCrm(
+              BOOTSTRAP_WEDDING_ID,
+              "ven_seed_fails",
+              { ...listing, email },
+              inviteTags("seed-fails"),
+            )
             .pipe(Effect.provideService(DbService, db)),
         );
       const categoryRows = async () =>
@@ -3193,6 +3211,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       }
       expect(await linkOf("ven_seed_fails")).toBeNull();
       expect(await held(email)).toEqual({ listings: [], claims: [] });
+      expect(await invitesOf("seed-fails")).toEqual([]);
       expect(await categoryRows()).toBe(categoriesBefore);
 
       const again = await listVendor();
@@ -3201,6 +3220,43 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(await linkOf("ven_seed_fails")).toBe(id);
       expect(await held(email)).toEqual({ listings: [id], claims: [id] });
       expect(await categoryRows()).toBe(categoriesBefore + 2);
+      expect(await invitesOf("seed-fails")).toEqual([1, 1]);
+    });
+
+    it("gives the mailbox's last place of the day to one of two listings at once", async () => {
+      const email = "seed-last@example.com";
+      const tags = inviteTags("seed-last");
+      const listVendor = (on: Db, id: string, organiser: string) =>
+        Effect.runPromiseExit(
+          createDirectoryService()
+            .seedFromCrm(BOOTSTRAP_WEDDING_ID, id, { ...listing, email }, { ...tags, organiser })
+            .pipe(Effect.provideService(DbService, on)),
+        );
+      for (const id of ["ven_last_1", "ven_last_2", "ven_last_3", "ven_last_4"])
+        await addVendor(id);
+      for (const id of ["ven_last_1", "ven_last_2"])
+        expect(Exit.isSuccess(await listVendor(db, id, tags.organiser))).toBe(true);
+      expect(await invitesOf("seed-last")).toEqual([2, 2]);
+      const { raced, reached } = twoAtTheBatch();
+
+      const exits = await Promise.all([
+        listVendor(raced, "ven_last_3", "organiser-seed-third"),
+        listVendor(raced, "ven_last_4", "organiser-seed-fourth"),
+      ]);
+
+      expect(reached()).toBe(2);
+      const won = exits.filter(Exit.isSuccess);
+      const lost = exits
+        .filter(Exit.isFailure)
+        .map((exit) => Option.getOrUndefined(Cause.findErrorOption(exit.cause)));
+      expect(won).toHaveLength(1);
+      expect(lost).toEqual([expect.any(VendorInviteDayLimitReached)]);
+      expect(await invitesOf("seed-last")).toEqual([3, 2]);
+      expect((await held(email)).listings).toHaveLength(3);
+      expect(
+        [await linkOf("ven_last_3"), await linkOf("ven_last_4")].filter((link) => link === null),
+      ).toHaveLength(1);
+      expect([await invitesOf("seed-third"), await invitesOf("seed-fourth")].flat()).toEqual([1]);
     });
   });
 
@@ -3218,25 +3274,30 @@ describe("cire/api over real D1 (Miniflare)", () => {
         updatedAt: Temporal.Now.instant(),
       });
       return run(
-        directory.seedFromCrm(BOOTSTRAP_WEDDING_ID, id, {
-          name: "Again Florals",
-          description: null,
-          email: FIRST,
-          phone: null,
-          website: null,
-          instagram: null,
-          locationText: null,
-          priceBand: null,
-          priceMinMinor: null,
-          priceMaxMinor: null,
-          categories: ["florals"],
-        }),
+        directory.seedFromCrm(
+          BOOTSTRAP_WEDDING_ID,
+          id,
+          {
+            name: "Again Florals",
+            description: null,
+            email: FIRST,
+            phone: null,
+            website: null,
+            instagram: null,
+            locationText: null,
+            priceBand: null,
+            priceMinMinor: null,
+            priceMaxMinor: null,
+            categories: ["florals"],
+          },
+          inviteTags(id),
+        ),
       );
     };
-    const send = (on: Db, id: string, email: string) =>
+    const send = (on: Db, id: string, email: string, tags = inviteTags(id)) =>
       Effect.runPromiseExit(
         directory
-          .inviteAgain(BOOTSTRAP_WEDDING_ID, id, email)
+          .inviteAgain(BOOTSTRAP_WEDDING_ID, id, email, tags)
           .pipe(Effect.provideService(DbService, on)),
       );
     const errorOf = <A, E>(exit: Exit.Exit<A, E>) =>
@@ -3333,7 +3394,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
 
     it("past the daily limit, saves a corrected address and stops the old links, and stores no new one", async () => {
       await listed("ven_again_limit");
-      for (let i = 0; i < 4; i++) await send(db, "ven_again_limit", FIRST);
+      for (let i = 0; i < 4; i++)
+        await send(db, "ven_again_limit", FIRST, inviteTags(`ven_again_limit_${i}`));
       const before = await stored();
       expect(before.claims).toHaveLength(5);
 
@@ -3352,6 +3414,26 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(
         after.claims.map(({ id, email, expiresAt }) => [id, email, expiresAt.epochMilliseconds]),
       ).toEqual(before.claims.map(({ id }) => [id, FIRST, 0]));
+    });
+
+    it("gives the day's last place to one of two sends at once, and counts it once", async () => {
+      await listed("ven_again_last");
+      await send(db, "ven_again_last", FIRST);
+      expect(await invitesOf("ven_again_last")).toEqual([2, 2]);
+      const { raced, reached } = twoAtTheBatch();
+
+      const exits = await Promise.all([
+        send(raced, "ven_again_last", FIRST),
+        send(raced, "ven_again_last", FIRST),
+      ]);
+
+      expect(reached()).toBe(2);
+      expect(exits.filter(Exit.isSuccess)).toHaveLength(1);
+      expect(exits.map(errorOf).filter(Boolean)).toEqual([
+        new VendorInviteDayLimitReached({ addressChanged: false }),
+      ]);
+      expect(await invitesOf("ven_again_last")).toEqual([3, 3]);
+      expect((await stored()).claims).toHaveLength(3);
     });
 
     it("reads the address an invite can go to beside the vendor", async () => {
@@ -3379,19 +3461,24 @@ describe("cire/api over real D1 (Miniflare)", () => {
       });
       const directory = createDirectoryService();
       const { claimToken, directoryVendorId } = await run(
-        directory.seedFromCrm(BOOTSTRAP_WEDDING_ID, "ven_claim", {
-          name: "Claim Florals",
-          description: null,
-          email: "claim@example.com",
-          phone: null,
-          website: null,
-          instagram: null,
-          locationText: null,
-          priceBand: null,
-          priceMinMinor: null,
-          priceMaxMinor: null,
-          categories: ["florals", "decor_styling"],
-        }),
+        directory.seedFromCrm(
+          BOOTSTRAP_WEDDING_ID,
+          "ven_claim",
+          {
+            name: "Claim Florals",
+            description: null,
+            email: "claim@example.com",
+            phone: null,
+            website: null,
+            instagram: null,
+            locationText: null,
+            priceBand: null,
+            priceMinMinor: null,
+            priceMaxMinor: null,
+            categories: ["florals", "decor_styling"],
+          },
+          inviteTags("claim"),
+        ),
       );
 
       const second = await run(

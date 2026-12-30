@@ -234,7 +234,17 @@ describe("sending an invite again", () => {
     [429, "Too many requests", "Too many tries for now. Wait a minute, then try again."],
     [404, "vendor_not_found", "Someone else on the wedding removed this vendor."],
     [500, "Internal error", "Couldn't send that invite. Try again."],
-    [400, "Missing or invalid fields", "Couldn't send that invite. Try again."],
+    [
+      429,
+      "invite_day_limit",
+      "Cire limits how many invites you can send in a day, and how many one address can get. Try again tomorrow.",
+    ],
+    [503, "invites_unavailable", "Couldn't send that invite. Try again."],
+    [
+      400,
+      "Missing or invalid fields",
+      "That email address doesn't look right. Check it, then try again.",
+    ],
   ])("on a %i %s says so and keeps the form", async (status, error, words) => {
     mount([LISTED]);
     fireEvent.click(againButton()!);
@@ -249,6 +259,21 @@ describe("sending an invite again", () => {
     fireEvent.click(againButton()!);
     expect(address()).toHaveValue("listing@bower.test");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [429, "invite_day_limit", /Cire limits how many invites you can send in a day/],
+    [400, "Missing or invalid fields", /That email address doesn't look right\./],
+  ])("on a first listing's %i %s says so and keeps the form", async (status, error, words) => {
+    mount([UNLISTED]);
+    fireEvent.click(listButton()!);
+    type("jo@bower.test");
+    press("List + invite");
+    await answer(0, { error }, status);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(words);
+    expect(address()).toHaveValue("jo@bower.test");
+    expect(againButton()).toBeNull();
   });
 
   it("says so when no answer comes, and can send again", async () => {

@@ -7,6 +7,7 @@ related:
   - "[[cire-checklist-tasks]]"
   - "[[access-control]]"
   - "[[cire-billing]]"
+  - "[[cire-guest-comms]]"
   - "[[cire-vendor-billing]]"
   - "[[toast]]"
 last-reviewed: 2026-12-30
@@ -138,10 +139,10 @@ The claim flow lets an organiser assert "this CRM entry is the same business as 
 ### Step-by-step
 
 1. **Organiser seeds the directory.** `POST /api/organiser/weddings/:weddingId/vendors/:vendorId/list-in-directory` (`weddingEditor()`-gated). cire-api (`directoryService.seedFromCrm`):
-   - Links the CRM row to a new listing id with an `UPDATE` that matches only while the row's `directory_vendor_id` is null. In the same batch it inserts the `listed = 'draft'` `directory_vendors` row from the request body, its categories, and a `vendor_claims` row holding the SHA-256 hash of a 256-bit token with a 7-day expiry. Each insert selects from the CRM row linked to that new id, so when the `UPDATE` matches nothing, nothing is written. A batch commits whole or not at all ([[d1-limits]]).
-   - Answers 404 `vendor_not_found` when the wedding has no such vendor, and 409 `vendor_has_listing` when the vendor has a listing, which one added from the directory does too. Of two requests at once, one lists the vendor and the other gets the 409. Neither refusal sends an email.
+   - Links the CRM row to a new listing id with an `UPDATE` that matches only while the row's `directory_vendor_id` is null and the day has room for the invite ([[#How many invites go in a day]]). In the same batch it inserts the `listed = 'draft'` `directory_vendors` row from the request body, its categories, and a `vendor_claims` row holding the SHA-256 hash of a 256-bit token with a 7-day expiry, and counts the invite. Each insert selects from the CRM row linked to that new id, so when the `UPDATE` matches nothing, nothing is written. A batch commits whole or not at all ([[d1-limits]]).
+   - Answers 404 `vendor_not_found` when the wedding has no such vendor, and 409 `vendor_has_listing` when the vendor has a listing, which one added from the directory does too. Of two requests at once, one lists the vendor and the other gets the 409. Past a day's limit it answers 429 `invite_day_limit`. No refusal writes a row or sends an email.
 
-2. **The claim link goes to the vendor by email only.** cire-api sends the `@shared/email` `vendor-claim-invite` template, carrying `/claim/?token=<raw>`, to the address the organiser entered. The response never carries the link. Nothing checks that the address belongs to the vendor, so a claim proves control of that inbox and nothing more. The response is `{ directoryVendorId, invited }`, and the portal says "we emailed <address>" or, when `invited` is false, warns that the invite did not send. The organiser can send the invite again until the vendor claims the listing ([[#Sending the invite again]]). A couple's enquiry to a listing that is `live` and unclaimed mints a further token and emails it to the listing address (`issueClaimForListing`), so a listing can hold several live tokens at once.
+2. **The claim link goes to the vendor by email only.** cire-api sends the `@shared/email` `vendor-claim-invite` template, carrying `/claim/?token=<raw>`, to the address the organiser entered. The address must be one `parseGuestEmail` takes (`@cire/guest-email`), else 400, and is stored and mailed trimmed and in lower case. The response never carries the link. Nothing checks that the address belongs to the vendor, so a claim proves control of that inbox and nothing more. The response is `{ directoryVendorId, invited }`, and the portal says "we emailed <address>" or, when `invited` is false, warns that the invite did not send. The organiser can send the invite again until the vendor claims the listing ([[#Sending the invite again]]). A couple's enquiry to a listing that is `live` and unclaimed mints a further token and emails it to the listing address (`issueClaimForListing`), so a listing can hold several live tokens at once.
 
 3. **Vendor consumes the claim.** The vendor navigates to `vendor.cireweddings.com/claim/?token=<raw>`, signs in with their OSN account, picks an OSN org they are an admin of (creating an org, if they have none, happens in the OSN app first — not the portal), and the portal calls `POST /api/vendor/claims/:token/consume` with the raw token in the path and `{ orgId }` in the body. cire-api:
    - **Refuses anyone who is not an admin of that org**: 403 `forbidden` for a member, 403 `not_org_member` for anyone else. The token stays unspent, so an admin can use the same link.
@@ -155,7 +156,9 @@ The claim flow lets an organiser assert "this CRM entry is the same business as 
 
 ### Fail-soft email
 
-The `vendor-claim-invite` email template (`shared/email/src/templates/vendor-claim.ts`) is sent with the claim link, a brief call-to-action, a link to the vendors' privacy notice (`VENDOR_NOTICE_URL` in [`vendor-email.ts`](../../cire/api/src/lib/vendor-email.ts)) and the mailbox that notice gives (`LEGAL_ENTITY.privacyEmail`). A failed send never fails the request: `sendClaimInviteEmail` logs it (`Effect.logWarning`) and resolves to `false`, and the endpoint returns 200 with `invited: false`. The organiser then sends the invite again, as below.
+The `vendor-claim-invite` email template (`shared/email/src/templates/vendor-claim.ts`) is sent with a greeting, the claim link, a brief call-to-action, a link to the vendors' privacy notice (`VENDOR_NOTICE_URL` in [`vendor-email.ts`](../../cire/api/src/lib/vendor-email.ts)) and the mailbox that notice gives (`LEGAL_ENTITY.privacyEmail`). A failed send never fails the request: `sendClaimInviteEmail` logs it (`Effect.logWarning`) and resolves to `false`, and the endpoint returns 200 with `invited: false`. The organiser then sends the invite again, as below.
+
+The greeting names the vendor only where `plainName` (`shared/email/src/templates/guest-frame.ts`) takes the name an organiser typed: letters, spaces, a few marks, at most 4 digits and 60 characters, so never a link, an address or a phone number. Any other name gives a plain "Hi,". The email shows nothing else an organiser typed.
 
 The claim page's preview (`GET /api/vendor/claims/:token`) returns 404 for a token that is spent or expired, or whose listing is gone, claimed or waiting on an operator.
 
@@ -170,11 +173,12 @@ The claim page's preview (`GET /api/vendor/claims/:token`) returns 404 for a tok
 
 The write also refuses while one of the listing's links was used in the last 60 seconds. `consumeClaim` spends a link in one round trip and records the claim in the next, and an invite between the two would send a link that is already dead, and change the address the operator reads as evidence.
 
-**What it writes**, in one batch (`directoryService.inviteAgain`), each statement carrying the rule above, and the first and last the daily limit too:
+**What it writes**, in one batch (`directoryService.inviteAgain`), each write to the listing or its links carrying the rule above, and the first and third below the daily limits too:
 
 1. The listing takes the typed address, and the vendor's current name from the CRM row, which the email greets. The CRM row's own `email` stays as it was.
 2. Links sent to another address, compared without case, expire at once: `expires_at` becomes 1970-01-01T00:00:00Z, so a claim that read the clock before the invite is refused too. A link that had already lapsed is left as it was. `consumed_at` stays null, since that column means a vendor used the link. Links to the same address keep working until they lapse, so a second send that fails loses nothing, and two co-hosts who send at once both send a link that works. A claim spends all of them.
 3. The new link's hash is stored.
+4. The invite is counted, only if that link was stored.
 
 The email goes out after the batch commits.
 
@@ -184,12 +188,33 @@ The email goes out after the batch commits.
 | 409 `vendor_not_listed` | The vendor has no listing |
 | 409 `vendor_not_invitable` | The rule above refuses it. The answer never says which part |
 | 429 `invite_limit` | The listing holds 5 links made in the last 24 hours, the first one included (`MAX_INVITES_A_DAY`). With `addressChanged: true` when the listing took the address all the same |
+| 429 `invite_day_limit` | The address or the organiser has no invite left today ([[#How many invites go in a day]]). `addressChanged` as above |
+| 503 `invites_unavailable` | cire-api holds no secret to count invites under |
 
-A 404 or a 409 writes nothing, and no refusal sends anything. **At the daily limit a wrong address can still be corrected:** when the typed address is not the listing's, compared without case, the listing takes it and links sent to any other expire, but no new link is stored and no email goes. The 429 then carries `addressChanged: true`, and the invite can go to the new address once the limit lets it. The same address writes nothing.
+The table is in the order the refusals are given. A 400, a 404, a 409 or a 503 writes nothing, and no refusal sends anything. The 400 for a body it cannot read, then the 503, come before the rest of the table. **At either 429 a wrong address can still be corrected:** when the typed address is not the listing's, compared without case, the listing takes it and links sent to any other expire, but no new link is stored and no email goes. The 429 then carries `addressChanged: true`, and the invite can go to the new address once the limit lets it. The same address writes nothing.
 
-The count is of the listing's `vendor_claims` rows, so a link whose email did not send counts. A failed answer can follow an email that arrived, so a failed send is counted like any other.
+`MAX_INVITES_A_DAY` counts the listing's `vendor_claims` rows, so a link whose email did not send counts. A failed answer can follow an email that arrived, so a failed send is counted like any other.
 
-`GET …/vendors` carries `inviteEmail` on each vendor: the listing's address while the invite may go again, else null. It leaves out the 60 seconds and the daily count, and no other route answers it.
+`GET …/vendors` carries `inviteEmail` on each vendor: the listing's address while the invite may go again, else null. It leaves out the 60 seconds and the daily limits, and no other route answers it.
+
+### How many invites go in a day
+
+Two limits cover `list-in-directory` and `invite` together, over every wedding and vendor, per UTC day ([`vendor-invite-counts.ts`](../../cire/api/src/services/vendor-invite-counts.ts)):
+
+| Limit | Constant |
+|---|---|
+| 3 invites to one mailbox, from every organiser together | `VENDOR_INVITES_PER_MAILBOX_PER_DAY` |
+| 20 invites from one organiser, an OSN profile | `VENDOR_INVITES_PER_ORGANISER_PER_DAY` |
+
+**The write holds them.** Both conditions sit in the `WHERE` of the statements that link the vendor, change the listing and store the link, so of two requests for the last place one gets it, whichever Worker each runs on. The batch counts the invite last, and only for a link it stored. Each route sends one batch of six statements, which reaches both counts by primary key.
+
+**What a row holds.** `vendor_invite_counts` (`day`, `tag`, `invites`) has one row a day for the mailbox and one for the organiser. Each tag is an HMAC-SHA-256 under a key of its own, derived from `CIRE_OWNER_NOTICE_MARK_SECRET` ([`vendor-invite-tags.ts`](../../cire/api/src/lib/vendor-invite-tags.ts)), so no row holds an address or a profile id. The mailbox's tag is of `guestMailbox`, as in [[cire-guest-comms]], so the spellings that function takes as one mailbox share a count. The daily cron deletes every earlier day's rows (`sweepVendorInviteCounts`).
+
+**What spends a place.** Every invite whose link is stored, whether or not its email arrives: a send that fails may have got through, and a tier whose email goes nowhere counts the same. A refused request spends none.
+
+**What the organiser is told.** One answer covers both limits, 429 `invite_day_limit`, and does not say which was met. The portal's words name both limits. `list-in-directory` writes nothing then, and the vendor stays unlisted; `invite` still corrects the address, since a link sent to a wrong inbox must stop whatever the day's count says.
+
+**Without the secret**, or with one under 32 characters, both routes answer 503 `invites_unavailable`, write nothing and log an error. Every deployed tier must hold it ([[production-deploy#5.12 The owner-notice mark key 🔑]]).
 
 ### Operator review of claims
 
@@ -256,10 +281,10 @@ Routes: `/api/organiser/weddings/:weddingId/vendors` — gated by `osnAuth()`, t
 | `POST` | `/vendors/:vendorId/book` | `weddingEditor()` | Book the vendor, with their budget line and the task for their service: [[#Booking a vendor]] |
 | `POST` | `/vendors/:vendorId/unbook` | `weddingEditor()` | Take that booking back, by the receipt it answered |
 | `POST` | `/vendors/:vendorId/budget-lines` | `weddingEditor()` | Put the vendor in the budget: [[cire-budget#A line's vendor]] |
-| `POST` | `/vendors/:vendorId/list-in-directory` | `weddingEditor()` | Seed a draft directory listing and email the vendor a claim link, once per vendor: 409 `vendor_has_listing` after that |
+| `POST` | `/vendors/:vendorId/list-in-directory` | `weddingEditor()` | Seed a draft directory listing and email the vendor a claim link, once per vendor: 409 `vendor_has_listing` after that. Limited per day: [[#How many invites go in a day]] |
 | `POST` | `/vendors/:vendorId/invite` | `weddingEditor()` | Send that claim link again: [[#Sending the invite again]] |
 
-**Per organiser.** Past the role and tier gates, every route here but the `GET` spends `vendorWriteLimiter`, 120 requests a minute (`defaultVendorWriteLimiter` in [`app.ts`](../../cire/api/src/app.ts)). `list-in-directory` and `invite`, which send email, also spend one allowance of `vendorListingLimiter` between them, 10 a minute (`defaultVendorListingLimiter`). Past either, 429 with `retry-after: 60`. A request that answers 400, 404 or 409 counts. Each limit counts per OSN profile, in each isolate's memory. `invite` has a limit per listing too, counted in the database ([[#Sending the invite again]]).
+**Per organiser.** Past the role and tier gates, every route here but the `GET` spends `vendorWriteLimiter`, 120 requests a minute (`defaultVendorWriteLimiter` in [`app.ts`](../../cire/api/src/app.ts)). `list-in-directory` and `invite`, which send email, also spend one allowance of `vendorListingLimiter` between them, 10 a minute (`defaultVendorListingLimiter`). Past either, 429 with `retry-after: 60`. A request that answers 400, 404 or 409 counts. Each limit counts per OSN profile, in each isolate's memory. `invite` has a limit per listing too ([[#Sending the invite again]]), and both have limits per mailbox and per organiser a day ([[#How many invites go in a day]]), all counted in the database.
 
 Services: `cire/api/src/services/vendors.ts` (`vendorsService`) and `cire/api/src/services/booking.ts` (`bookingService`), both Effect.
 

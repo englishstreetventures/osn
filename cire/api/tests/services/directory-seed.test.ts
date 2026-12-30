@@ -13,6 +13,7 @@ import { Effect } from "effect";
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import { createDirectoryService } from "../../src/services/directory";
+import { inviteTags } from "../test-helpers/vendor-invite-tags";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -43,19 +44,24 @@ describe("directoryService.seedFromCrm rows", () => {
     const from = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) * 1000;
     const { directoryVendorId } = await Effect.runPromise(
       createDirectoryService()
-        .seedFromCrm(BOOTSTRAP_WEDDING_ID, vendor.id, {
-          name: "Listing name",
-          description: "Description",
-          email: "listing@example.com",
-          phone: "0400 000 002",
-          website: "https://listing.example",
-          instagram: "@listing",
-          locationText: "Location",
-          priceBand: "$$",
-          priceMinMinor: 100,
-          priceMaxMinor: 200,
-          categories: ["florals", "venue"],
-        })
+        .seedFromCrm(
+          BOOTSTRAP_WEDDING_ID,
+          vendor.id,
+          {
+            name: "Listing name",
+            description: "Description",
+            email: "listing@example.com",
+            phone: "0400 000 002",
+            website: "https://listing.example",
+            instagram: "@listing",
+            locationText: "Location",
+            priceBand: "$$",
+            priceMinMinor: 100,
+            priceMaxMinor: 200,
+            categories: ["florals", "venue"],
+          },
+          inviteTags(),
+        )
         .pipe(Effect.provideService(DbService, db)),
     );
     const until = Temporal.Now.instant().epochMilliseconds;

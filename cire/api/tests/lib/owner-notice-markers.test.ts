@@ -6,6 +6,7 @@ import {
   LOCAL_OWNER_NOTICE_MARK_SECRET,
   type OwnerNoticeMarker,
   ownerNoticeMarkersFor,
+  workerMarkSecret,
   r2OwnerNoticeMarkers,
 } from "../../src/lib/owner-notice-markers";
 
@@ -221,5 +222,13 @@ describe("owner-notice markers", () => {
     expect(failure(await Effect.runPromiseExit(slowBody.read(MARKER)))).toContain(
       '"reason":"timeout"',
     );
+  });
+});
+
+describe("workerMarkSecret", () => {
+  it("is the secret a Worker holds, and none for the local one in this source", () => {
+    expect(workerMarkSecret("x".repeat(32))).toBe("x".repeat(32));
+    expect(workerMarkSecret(LOCAL_OWNER_NOTICE_MARK_SECRET)).toBeUndefined();
+    expect(workerMarkSecret(undefined)).toBeUndefined();
   });
 });

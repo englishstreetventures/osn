@@ -1,11 +1,12 @@
 import { EmailService } from "@shared/email";
 import type { RateLimiterBackend } from "@shared/rate-limit";
-import { Effect, Layer, Schema } from "effect";
+import { Data, Effect, Layer, Schema } from "effect";
 import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
 import { sendClaimInviteEmail } from "../lib/vendor-email";
+import type { VendorInviteTagger } from "../lib/vendor-invite-tags";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddlewareByUser } from "../middleware/rate-limit";
@@ -67,13 +68,25 @@ const bookingChanged = (set: { status?: number | string }) =>
     return { error: "booking_changed" };
   });
 
-const inviteLimit = (set: { status?: number | string }, addressChanged: boolean) =>
+const inviteLimit = (
+  set: { status?: number | string },
+  error: "invite_limit" | "invite_day_limit",
+  addressChanged: boolean,
+) =>
   Effect.sync(() => {
     set.status = 429;
-    return addressChanged
-      ? { error: "invite_limit", addressChanged: true }
-      : { error: "invite_limit" };
+    return addressChanged ? { error, addressChanged: true } : { error };
   });
+
+class InvitesUnavailable extends Data.TaggedError("InvitesUnavailable") {}
+
+const invitesUnavailable = (set: { status?: number | string }) =>
+  Effect.logError("vendor invites are off: no secret to count them under").pipe(
+    Effect.map(() => {
+      set.status = 503;
+      return { error: "invites_unavailable" };
+    }),
+  );
 
 const internal = (set: { status?: number | string }) =>
   Effect.sync(() => {
@@ -93,6 +106,8 @@ export interface VendorWriteDeps {
   limiter: RateLimiterBackend;
   /** Spent by the two routes that send email as well as `limiter`, per signed-in profile. */
   inviteLimiter: RateLimiterBackend;
+  /** What the day's counts of invites are kept under. Null answers 503 on those two routes. */
+  inviteTags: VendorInviteTagger | null;
   /** Told of a checklist task that a booking, or its undo, changed. */
   signals: WeddingSignals;
 }
@@ -171,6 +186,15 @@ export const createVendorReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =
  * sent. An address that is not the listing's still becomes the listing's and
  * stops links sent to any other, and the answer adds `addressChanged: true`.
  *
+ * Each invite takes a place from the mailbox's day and the organiser's, counted
+ * over every wedding and vendor (`vendor-invite-counts.ts`). With either day
+ * full, both routes answer 429 `invite_day_limit`, which does not say which.
+ * list-in-directory then writes nothing; invite makes no link, and treats the
+ * address as at `invite_limit`. An invite whose email the transport refuses, or
+ * does not send, has taken its places. With no secret to count under, both
+ * answer 503 `invites_unavailable` and write nothing. Every refusal about the
+ * vendor comes before `invite_day_limit`, and `invite_limit` does too.
+ *
  * The list-in-directory and invite handlers send the claim link by email only,
  * via `sendClaimInviteEmail` (error channel is `never`), to the address in the
  * request body. The response never carries the link. Nothing checks that the
@@ -183,7 +207,11 @@ export const createVendorWriteRoutes = (
   osnAuthOptions: OsnAuthOptions,
   deps: VendorWriteDeps,
 ) => {
-  const { directoryService, emailLayer, limiter, inviteLimiter, signals } = deps;
+  const { directoryService, emailLayer, limiter, inviteLimiter, inviteTags, signals } = deps;
+  const tagsFor = (osnProfileId: string, email: string) =>
+    inviteTags === null
+      ? Effect.fail(new InvitesUnavailable())
+      : Effect.promise(() => inviteTags(osnProfileId, email));
 
   return new Elysia({ prefix: "/api/organiser" })
     .use(osnAuth(osnAuthOptions))
@@ -355,25 +383,31 @@ export const createVendorWriteRoutes = (
         .post(
           "/vendors/:vendorId/list-in-directory",
           manualParse,
-          async ({ weddingId, params, request, set }) => {
-            if (!weddingId) return internalSync(set);
+          async ({ weddingId, osnProfileId, params, request, set }) => {
+            if (!weddingId || !osnProfileId) return internalSync(set);
             const raw: unknown = await request.json().catch(() => null);
             return runCire(
               Effect.gen(function* () {
                 const body = yield* Schema.decodeUnknownEffect(SeedListingBody)(raw);
-                const result = yield* directoryService.seedFromCrm(weddingId, params.vendorId, {
-                  name: body.name,
-                  email: body.email,
-                  description: body.description ?? null,
-                  phone: body.phone ?? null,
-                  website: body.website ?? null,
-                  instagram: body.instagram ?? null,
-                  locationText: body.locationText ?? null,
-                  priceBand: null,
-                  priceMinMinor: null,
-                  priceMaxMinor: null,
-                  categories: [...body.categories],
-                });
+                const tags = yield* tagsFor(osnProfileId, body.email);
+                const result = yield* directoryService.seedFromCrm(
+                  weddingId,
+                  params.vendorId,
+                  {
+                    name: body.name,
+                    email: body.email,
+                    description: body.description ?? null,
+                    phone: body.phone ?? null,
+                    website: body.website ?? null,
+                    instagram: body.instagram ?? null,
+                    locationText: body.locationText ?? null,
+                    priceBand: null,
+                    priceMinMinor: null,
+                    priceMaxMinor: null,
+                    categories: [...body.categories],
+                  },
+                  tags,
+                );
                 const invited = yield* sendClaimInviteEmail({
                   to: body.email,
                   claimUrl: result.claimUrl,
@@ -385,6 +419,10 @@ export const createVendorWriteRoutes = (
                 Effect.catchTag("SchemaError", () => badRequest(set)),
                 Effect.catchTag("VendorNotInWedding", () => vendorNotFound(set)),
                 Effect.catchTag("VendorAlreadyHasListing", () => vendorHasListing(set)),
+                Effect.catchTag("InvitesUnavailable", () => invitesUnavailable(set)),
+                Effect.catchTag("VendorInviteDayLimitReached", ({ addressChanged }) =>
+                  inviteLimit(set, "invite_day_limit", addressChanged),
+                ),
                 Effect.catchDefect(() => internal(set)),
               ),
             );
@@ -393,16 +431,18 @@ export const createVendorWriteRoutes = (
         .post(
           "/vendors/:vendorId/invite",
           manualParse,
-          async ({ weddingId, params, request, set }) => {
-            if (!weddingId) return internalSync(set);
+          async ({ weddingId, osnProfileId, params, request, set }) => {
+            if (!weddingId || !osnProfileId) return internalSync(set);
             const raw: unknown = await request.json().catch(() => null);
             return runCire(
               Effect.gen(function* () {
                 const { email } = yield* Schema.decodeUnknownEffect(InviteAgainBody)(raw);
+                const tags = yield* tagsFor(osnProfileId, email);
                 const { claimUrl, vendorName } = yield* directoryService.inviteAgain(
                   weddingId,
                   params.vendorId,
                   email,
+                  tags,
                 );
                 const invited = yield* sendClaimInviteEmail({
                   to: email,
@@ -417,7 +457,11 @@ export const createVendorWriteRoutes = (
                 Effect.catchTag("VendorNotListed", () => vendorNotListed(set)),
                 Effect.catchTag("VendorNotInvitable", () => vendorNotInvitable(set)),
                 Effect.catchTag("VendorInviteLimitReached", ({ addressChanged }) =>
-                  inviteLimit(set, addressChanged),
+                  inviteLimit(set, "invite_limit", addressChanged),
+                ),
+                Effect.catchTag("InvitesUnavailable", () => invitesUnavailable(set)),
+                Effect.catchTag("VendorInviteDayLimitReached", ({ addressChanged }) =>
+                  inviteLimit(set, "invite_day_limit", addressChanged),
                 ),
                 Effect.catchDefect(() => internal(set)),
               ),

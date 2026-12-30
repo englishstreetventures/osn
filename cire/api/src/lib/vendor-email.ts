@@ -10,7 +10,7 @@ interface ClaimInviteEmailInput {
   readonly to: string;
   /** The full claim URL the vendor follows to take ownership of their listing. */
   readonly claimUrl: string;
-  /** Vendor's display name for the greeting (may be empty string). */
+  /** Vendor's name for the greeting, which shows it only where it is a plain one. */
   readonly vendorName: string;
 }
 

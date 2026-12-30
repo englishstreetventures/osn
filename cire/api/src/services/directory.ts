@@ -26,9 +26,12 @@ import { alias } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
 import { bound, commitBatchResults, DbService, dbQuery } from "../db";
+import { utcDay } from "../lib/calendar-day";
+import type { VendorInviteTags } from "../lib/vendor-invite-tags";
 import { metricVendorClaimReview } from "../metrics";
 import { eventAvailability, type EventAvailabilityDto } from "./couple-availability";
 import { invitable, linkedListing } from "./vendor-invitable";
+import { countInvite, invitesLeft } from "./vendor-invite-counts";
 import { VendorNotInWedding } from "./vendors";
 
 /** No directory listing for this org / id. 404-class. */
@@ -66,6 +69,16 @@ export class VendorNotInvitable extends Data.TaggedError("VendorNotInvitable") {
  * stops the links sent to the old one. 429-class.
  */
 export class VendorInviteLimitReached extends Data.TaggedError("VendorInviteLimitReached")<{
+  readonly addressChanged: boolean;
+}> {}
+
+/**
+ * The mailbox has had `VENDOR_INVITES_PER_MAILBOX_PER_DAY` invites this UTC
+ * day, or the organiser has sent `VENDOR_INVITES_PER_ORGANISER_PER_DAY`. It does
+ * not say which: the first would tell the organiser of other people's invites.
+ * `addressChanged` as in {@link VendorInviteLimitReached}. 429-class.
+ */
+export class VendorInviteDayLimitReached extends Data.TaggedError("VendorInviteDayLimitReached")<{
   readonly addressChanged: boolean;
 }> {}
 
@@ -448,29 +461,32 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
       weddingId: string,
       vendorId: string,
       body: SeedFromCrmBody,
+      tags: VendorInviteTags,
     ): Effect.Effect<
       { claimToken: string; claimUrl: string; directoryVendorId: string },
-      VendorNotInWedding | VendorAlreadyHasListing,
+      VendorNotInWedding | VendorAlreadyHasListing | VendorInviteDayLimitReached,
       DbService
     > {
       return Effect.gen(function* () {
         const db = yield* DbService;
 
         const dvId = `dv_${crypto.randomUUID()}`;
+        const claimId = `clm_${crypto.randomUUID()}`;
         const token = generateToken();
         const tokenHash = yield* hashToken(token);
         const now = Temporal.Now.instant();
+        const day = utcDay(now);
         const expiresAt = now.add({ milliseconds: CLAIM_TTL_MS });
         const categories = JSON.stringify([...new Set(body.categories)]);
         const inWedding = and(eq(vendors.id, vendorId), eq(vendors.weddingId, weddingId));
         const linkedHere = and(inWedding, eq(vendors.directoryVendorId, dvId));
 
-        const [linked, , , , present] = (yield* dbQuery(() =>
+        const [linked, , , , , [vendor]] = (yield* dbQuery(() =>
           commitBatchResults(db, [
             db
               .update(vendors)
               .set({ directoryVendorId: dvId, updatedAt: now })
-              .where(and(inWedding, isNull(vendors.directoryVendorId)))
+              .where(and(inWedding, isNull(vendors.directoryVendorId), invitesLeft(db, tags, day)))
               .returning({ id: vendors.id }),
             db.insert(directoryVendors).select(
               db
@@ -498,7 +514,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
             db.insert(vendorClaims).select(
               db
                 .select({
-                  id: bound(`clm_${crypto.randomUUID()}`, vendorClaims.id),
+                  id: bound(claimId, vendorClaims.id),
                   directoryVendorId: bound(dvId, vendorClaims.directoryVendorId),
                   tokenHash: bound(tokenHash, vendorClaims.tokenHash),
                   email: bound(body.email, vendorClaims.email),
@@ -508,12 +524,26 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
                 .from(vendors)
                 .where(linkedHere),
             ),
-            db.select({ id: vendors.id }).from(vendors).where(inWedding),
+            countInvite(db, claimId, tags, day),
+            db
+              .select({ directoryVendorId: vendors.directoryVendorId })
+              .from(vendors)
+              .where(inWedding),
           ]),
-        )) as [{ id: string }[], unknown, unknown, unknown, { id: string }[]];
+        )) as [
+          { id: string }[],
+          unknown,
+          unknown,
+          unknown,
+          unknown,
+          { directoryVendorId: string | null }[],
+        ];
         if (linked.length === 0) {
+          if (!vendor) return yield* Effect.fail(new VendorNotInWedding());
           return yield* Effect.fail(
-            present.length === 0 ? new VendorNotInWedding() : new VendorAlreadyHasListing(),
+            vendor.directoryVendorId === null
+              ? new VendorInviteDayLimitReached({ addressChanged: false })
+              : new VendorAlreadyHasListing(),
           );
         }
 
@@ -529,17 +559,24 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
       weddingId: string,
       vendorId: string,
       email: string,
+      tags: VendorInviteTags,
     ): Effect.Effect<
       { claimUrl: string; vendorName: string },
-      VendorNotInWedding | VendorNotListed | VendorNotInvitable | VendorInviteLimitReached,
+      | VendorNotInWedding
+      | VendorNotListed
+      | VendorNotInvitable
+      | VendorInviteLimitReached
+      | VendorInviteDayLimitReached,
       DbService
     > {
       return Effect.gen(function* () {
         const db = yield* DbService;
 
+        const claimId = `clm_${crypto.randomUUID()}`;
         const token = generateToken();
         const tokenHash = yield* hashToken(token);
         const now = Temporal.Now.instant();
+        const day = utcDay(now);
         const ago = (ms: number) => now.subtract({ milliseconds: ms });
         const lapsed = ago(1000);
 
@@ -559,7 +596,8 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
           .from(vendorClaims)
           .where(and(ofListing, gt(vendorClaims.createdAt, ago(DAY_MS))));
         const correctable = and(inWedding, takesInvite);
-        const sendable = and(correctable, sql`${invitesToday} < ${MAX_INVITES_A_DAY}`);
+        const listingLeft = sql`${invitesToday} < ${MAX_INVITES_A_DAY}`;
+        const sendable = and(correctable, listingLeft, invitesLeft(db, tags, day));
         const listingIn = (state: typeof sendable) =>
           db
             .select({ id: directoryVendors.id })
@@ -567,7 +605,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
             .innerJoin(directoryVendors, linkedListing)
             .where(state);
 
-        const [[sent], [corrected], , , [vendor]] = (yield* dbQuery(() =>
+        const [[sent], [corrected], , , , [vendor]] = (yield* dbQuery(() =>
           commitBatchResults(db, [
             db
               .update(directoryVendors)
@@ -602,7 +640,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
             db.insert(vendorClaims).select(
               db
                 .select({
-                  id: bound(`clm_${crypto.randomUUID()}`, vendorClaims.id),
+                  id: bound(claimId, vendorClaims.id),
                   directoryVendorId: directoryVendors.id,
                   tokenHash: bound(tokenHash, vendorClaims.tokenHash),
                   email: bound(email, vendorClaims.email),
@@ -613,10 +651,12 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
                 .innerJoin(directoryVendors, linkedListing)
                 .where(sendable),
             ),
+            countInvite(db, claimId, tags, day),
             db
               .select({
                 directoryVendorId: vendors.directoryVendorId,
                 takesInvite: sql<number | null>`${takesInvite}`,
+                listingLeft: sql<number>`${listingLeft}`,
               })
               .from(vendors)
               .leftJoin(directoryVendors, linkedListing)
@@ -627,15 +667,18 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
           { id: string }[],
           unknown,
           unknown,
-          { directoryVendorId: string | null; takesInvite: number | null }[],
+          unknown,
+          { directoryVendorId: string | null; takesInvite: number | null; listingLeft: number }[],
         ];
         if (!sent) {
           if (!vendor) return yield* Effect.fail(new VendorNotInWedding());
           if (vendor.directoryVendorId === null) return yield* Effect.fail(new VendorNotListed());
+          if (!vendor.takesInvite) return yield* Effect.fail(new VendorNotInvitable());
+          const addressChanged = corrected !== undefined;
           return yield* Effect.fail(
-            vendor.takesInvite
-              ? new VendorInviteLimitReached({ addressChanged: corrected !== undefined })
-              : new VendorNotInvitable(),
+            vendor.listingLeft
+              ? new VendorInviteDayLimitReached({ addressChanged })
+              : new VendorInviteLimitReached({ addressChanged }),
           );
         }
 

@@ -28,6 +28,7 @@ import { createOwnerNotices } from "./lib/owner-notice-email";
 import type { OwnerNoticeMarkerStore } from "./lib/owner-notice-markers";
 import { rsvpBasisKeyFor } from "./lib/rsvp-basis";
 import type { RunSecret } from "./lib/run-secret";
+import { vendorInviteTagsFor } from "./lib/vendor-invite-tags";
 import { DEFAULT_VENDOR_PORTAL_ORIGIN } from "./lib/web-origin";
 import type { OsnAuthOptions } from "./middleware/osn-auth";
 import { runCireSync } from "./observability";
@@ -455,6 +456,13 @@ export interface AppOptions {
   /** Override the guest email link routes' rate limiter (useful for testing). */
   guestCommsLinkLimiter?: RateLimiterBackend;
   /**
+   * `CIRE_OWNER_NOTICE_MARK_SECRET`, read in `worker-app.ts` (and `local.ts`):
+   * the day's counts of vendor claim invites are kept under tags keyed from it
+   * (`lib/vendor-invite-tags.ts`). Absent or under 32 characters ⇒ listing a
+   * vendor and sending its invite again answer 503.
+   */
+  vendorInviteSecret?: string | null;
+  /**
    * Resolves an OSN profile id to its account id (server-to-server, ARC) for
    * the optional guest account-linking POST. When omitted, the link endpoint
    * answers 503 — linking is an additive, opt-in surface, so a deployment
@@ -806,6 +814,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     derivedKeySecret = null,
     digestStopLimiter = defaultDigestStopLimiter,
     guestLinkSecret = null,
+    vendorInviteSecret = null,
     guestCommsLinkLimiter = defaultGuestCommsLinkLimiter,
     resolveOsnAccountId,
     resolveOsnProfileByHandle,
@@ -1259,6 +1268,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         emailLayer: vendorEmailLayer,
         limiter: vendorWriteLimiter,
         inviteLimiter: vendorListingLimiter,
+        inviteTags: vendorInviteTagsFor(vendorInviteSecret),
         signals: weddingSignals,
       }),
     )

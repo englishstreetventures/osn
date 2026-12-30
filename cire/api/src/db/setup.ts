@@ -269,6 +269,13 @@ CREATE TABLE IF NOT EXISTS realtime_subscribe_budget (
   PRIMARY KEY (day, osn_profile_id)
 );
 
+CREATE TABLE IF NOT EXISTS vendor_invite_counts (
+  day TEXT NOT NULL,
+  tag TEXT NOT NULL,
+  invites INTEGER NOT NULL,
+  PRIMARY KEY (day, tag)
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY,
   family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,

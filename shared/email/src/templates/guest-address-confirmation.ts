@@ -1,5 +1,5 @@
 import { emailButtonWithUrl, emailEscape, emailFrame } from "./button";
-import { type GuestMailFrame, guestFooter } from "./guest-frame";
+import { type GuestMailFrame, guestFooter, plainName } from "./guest-frame";
 import type { RenderedEmail } from "./index";
 
 /** The email that asks whether an unsubscribed address may get a wedding's emails again. */
@@ -8,39 +8,12 @@ export interface GuestAddressConfirmationData extends GuestMailFrame {
   readonly confirmUrl: string;
 }
 
-const SHOWN_NAME_MAX = 60;
-const SHOWN_DIGITS_MAX = 4;
-
-const NEVER_SHOWN =
-  /[\p{C}\p{Default_Ignorable_Code_Point}\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Emoji_Modifier}⃣]/gu;
-const PLAIN_NAME = /^(?:[\p{L}\p{M}\p{Nd} &+'’\-–,()]|\.(?= |$))+$/u;
-
-function plainName(weddingName: string): string | null {
-  const name = weddingName
-    .normalize("NFKC")
-    .replaceAll(/\s+/gu, " ")
-    .replaceAll(NEVER_SHOWN, "")
-    .replaceAll(/ {2,}/g, " ")
-    .trim();
-  const plain =
-    PLAIN_NAME.test(name) &&
-    /\p{L}/u.test(name) &&
-    [...name].length <= SHOWN_NAME_MAX &&
-    (name.match(/\p{Nd}/gu) ?? []).length <= SHOWN_DIGITS_MAX;
-  return plain ? name : null;
-}
-
 /**
  * The one guest email that goes to an address after it was unsubscribed, so the
- * hosts' words in it are no more than a plain name: any other wedding name
- * gives way to neutral words, in the subject, the body and the footer alike.
- * It speaks of the address, not the reader, who may not be the guest.
- *
- * Emoji and characters nobody sees are taken out of the name first, and what is
- * left is both what is judged and what is shown. It is plain when it holds only
- * letters of any script, digits, spaces and `& + ' ’ - – , . ( )`, with a full
- * stop only at the end of a word, at most 4 digits and 60 characters, and at
- * least one letter: so never an address to follow, write to or ring.
+ * hosts' words in it are no more than a plain name ({@link plainName}): any
+ * other wedding name gives way to neutral words, in the subject, the body and
+ * the footer alike. It speaks of the address, not the reader, who may not be the
+ * guest.
  */
 export function renderGuestAddressConfirmation(data: GuestAddressConfirmationData): RenderedEmail {
   const name = plainName(data.weddingName);
