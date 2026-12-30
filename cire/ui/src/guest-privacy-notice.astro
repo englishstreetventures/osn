@@ -29,7 +29,7 @@ const { level = 2 } = Astro.props
 const Section = level === 2 ? 'h2' : 'h3'
 const Sub = level === 2 ? 'h3' : 'h4'
 
-const updated = '2026-12-24'
+const updated = '2026-12-30'
 
 // The third-party lists are generated from the consent vendor registry, so the
 // notice cannot disagree with what the guest site's consent framework governs:
@@ -552,6 +552,12 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
       <span class={ph(LEGAL_ENTITY.privacyEmail)}>{LEGAL_ENTITY.privacyEmail}</span></a> and we will act on it
     ourselves and tell your hosts only what we must. We respond as soon as we
     reasonably can, and within a month at the outside.
+  </p>
+  <p>
+    If you are, or your child is, in a photo on a vendor’s listing, you can ask us to take it off,
+    whether or not you use Cire. Write to us, saying which vendor and which photo, at
+    <a href={`mailto:${LEGAL_ENTITY.privacyEmail}`}>
+      <span class={ph(LEGAL_ENTITY.privacyEmail)}>{LEGAL_ENTITY.privacyEmail}</span></a>.
   </p>
   <p>
     If you linked your invitation to your Musubi account, you can remove the link, and the

@@ -135,7 +135,9 @@ const draft = draftPending()
     <li>When a listing is deleted, we keep a note of its identifier and the time for about 31 days,
       so that restoring a copy of our database does not bring it back.</li>
     <li>When you remove a photo, or delete your listing, we delete our copies of the photo. A
-      browser that has already shown it can keep its own copy for up to an hour.</li>
+      browser that has already shown it can keep its own copy for up to an hour. If someone in one
+      of your photos asks us to, we can take that photo off your listing, and we tell you when we
+      do.</li>
     <li>We keep the count of photos your organisation adds in a month until a vendor, yours or
       another, first adds a photo in a later month. Deleting your listing does not delete the
       count.</li>
@@ -208,6 +210,11 @@ const draft = draftPending()
     <a href={`mailto:${LEGAL_ENTITY.privacyEmail}`}><span class={ph(LEGAL_ENTITY.privacyEmail)}>{LEGAL_ENTITY.privacyEmail}</span></a>. You can also complain to a regulator —
     in Australia, the Office of the Australian Information Commissioner (OAIC), or your local data
     protection authority.
+  </p>
+  <p>
+    If you are, or your child is, in a photo on a vendor&rsquo;s listing, you can ask us to take it off,
+    whether or not you use Cire. Write to us, saying which vendor and which photo, at
+    <a href={`mailto:${LEGAL_ENTITY.privacyEmail}`}><span class={ph(LEGAL_ENTITY.privacyEmail)}>{LEGAL_ENTITY.privacyEmail}</span></a>.
   </p>
 
   <h2>Cookies</h2>
