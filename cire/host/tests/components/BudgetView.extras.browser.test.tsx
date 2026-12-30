@@ -1,6 +1,6 @@
 import { resetToasts, Toaster } from "@shared/toast";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -86,6 +86,12 @@ describe.each([
     expect(document.activeElement!.tagName).toBe("H3");
     expect(focused()).toBe(WAY_IN);
 
+    const gaps: string[] = [];
+    const seen = (event: AnimationEvent) => {
+      if (event.animationName === "row-open") gaps.push((event.target as Element).textContent);
+    };
+    document.addEventListener("animationstart", seen);
+    onTestFinished(() => document.removeEventListener("animationstart", seen));
     const release = server.hold("POST /budget/extras");
     await pressKey("Add Corkage to your budget");
     expect(focused()).toBe("Add Corkage to your budget");
@@ -93,6 +99,7 @@ describe.each([
     await waitFor(() =>
       expect(focused()).toBe("Add Weekend or public holiday surcharge to your budget"),
     );
+    await waitFor(() => expect(gaps).toEqual([expect.stringMatching(/^Corkage/)]));
     await pressKey("Add Insurance to your budget");
     await waitFor(() => expect(focused()).toBe("Add Postage to your budget"));
 

@@ -112,6 +112,8 @@ describe("the costs couples often miss", () => {
     await waitFor(() => expect(server.reads("/budget")).toBe(2));
     await press("Add Corkage to your budget");
     await waitFor(() => expect(items()).toEqual(["Hall hire", "Corkage"]));
+    expect(await screen.findByText("Added “Corkage” to your budget.")).toBeInTheDocument();
+    expect(screen.getByTestId("budget-sum-venue")).toHaveTextContent("A$9,000");
   });
 
   it("shows one item, as added, when a co-host has added the cost already", async () => {
@@ -135,6 +137,17 @@ describe("the costs couples often miss", () => {
     letToastsGo();
     await Promise.resolve();
     expect(server.writes()).toEqual([]);
+  });
+
+  it("keeps a cost off the list once its dismissal has been sent", async () => {
+    mount();
+    await openList();
+    await press("Dismiss Postage");
+    letToastsGo();
+    await waitFor(() => expect(server.state.dismissed).toContain("postage"));
+    await screen.findByRole("button", { name: "Show 1 dismissed" });
+    expect(screen.queryByRole("list", { name: "Stationery costs" })).toBeNull();
+    expect(screen.queryByText("Stationery")).toBeNull();
   });
 
   it("puts a cost back, and says why, when its dismissal is refused", async () => {
@@ -171,7 +184,17 @@ describe("the costs couples often miss", () => {
     await press("Add Corkage to your budget");
     await waitFor(() => expect(items()).toEqual(["Hall hire", "Corkage"]));
     expect(server.writes()).toEqual(["DELETE /budget/items/bit_corkage", "POST /budget/extras"]);
+    expect(costs(screen.getByRole("list", { name: "Dismissed costs" }))).toEqual(["Corkage"]);
+    await press("Hide dismissed");
+    expect(costs(screen.getByRole("list", { name: "Venue costs" }))).toContain("Corkage");
     expect(server.state.items.map((item) => item.id)).not.toContain("bit_corkage");
+
+    await press("Corkage");
+    await press("Delete item");
+    letToastsGo();
+    await waitFor(() => expect(server.state.items).toEqual([HALL]));
+    await openList();
+    expect(screen.getByRole("button", { name: "Show 1 dismissed" })).toBeInTheDocument();
   });
 
   it("sums no service whose costs have no price yet", async () => {
@@ -185,7 +208,7 @@ describe("the costs couples often miss", () => {
     server.state.items = [
       HALL,
       { ...CORKAGE, quotedMinor: 50_000 },
-      lineRow({ quotedMinor: null }),
+      lineRow({ category: "venue", quotedMinor: null }),
     ];
     server.state.dismissed.add("weekend-holiday-surcharge");
     mount(false);
