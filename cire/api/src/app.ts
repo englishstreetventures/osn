@@ -233,6 +233,11 @@ export interface AppOptions {
    */
   organiserOrigin?: string;
   /**
+   * The marketing site (`MARKETING_ORIGIN`), whose hosts' privacy notice a
+   * kept item of an erasure links. Absent or not `https:`, it has no link.
+   */
+  marketingOrigin?: string;
+  /**
    * Vendor portal origin (`vendor.cireweddings.com`) — base for the vendor
    * claim link (`/claim/?token=…`). Threaded into the default directory service
    * so dev/staging tiers mint claim URLs on the correct host. Ignored when a
@@ -769,6 +774,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   const {
     webOrigin = "http://localhost:4321",
     organiserOrigin = DEFAULT_ORGANISER_ORIGIN,
+    marketingOrigin,
     vendorPortalOrigin = DEFAULT_VENDOR_PORTAL_ORIGIN,
     allowedOrigins,
     claimLimiter = defaultClaimLimiter,
@@ -1053,6 +1059,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         limiter: operatorErasureLimiter,
         bridge: accountRemovalBridge,
         organiserOrigin,
+        marketingOrigin,
         deletionRecords,
         signals: weddingSignals,
         aiExpected: ai.expected,
@@ -1077,6 +1084,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       createInternalAccountDeletionRoutes(db, {
         osnArc: { osnIssuer: osnIssuerUrl, kidSecret: osnArcKidSecret },
         organiserOrigin,
+        marketingOrigin,
         ownerNotices,
         deletionRecords,
         ownerNoticeMarkers,

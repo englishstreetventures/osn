@@ -225,6 +225,7 @@ describe("the cire stack, evaluated offline", () => {
     expect({
       OSN_ENV: env.OSN_ENV,
       WEB_ORIGIN: env.WEB_ORIGIN,
+      MARKETING_ORIGIN: env.MARKETING_ORIGIN,
       OSN_JWKS_URL: env.OSN_JWKS_URL,
       OSN_ISSUER_URL: env.OSN_ISSUER_URL,
       OSN_AUDIENCE: env.OSN_AUDIENCE,
@@ -240,6 +241,7 @@ describe("the cire stack, evaluated offline", () => {
         `https://host.cire.${DEV_DOMAIN}`,
         `https://vendor.cire.${DEV_DOMAIN}`,
       ].join(","),
+      MARKETING_ORIGIN: `https://cire.${DEV_DOMAIN}`,
       OSN_JWKS_URL: `https://id.musubi.${DEV_DOMAIN}/.well-known/jwks.json`,
       OSN_ISSUER_URL: `https://id.musubi.${DEV_DOMAIN}`,
       OSN_AUDIENCE: "osn-access",

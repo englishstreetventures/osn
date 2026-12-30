@@ -54,6 +54,8 @@ export interface Env {
   CIRE_GUEST_LINK_SECRET?: string;
   IMAGES?: ImagesBinding;
   WEB_ORIGIN: string;
+  /** The marketing site's origin, for the privacy notice an erasure's kept item links. */
+  MARKETING_ORIGIN?: string;
   OSN_JWKS_URL: string;
   OSN_AUDIENCE: string;
   OSN_ISSUER_URL: string;
@@ -262,6 +264,7 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
   const appOptions: AppOptions = {
     effectDb: effectDbFor(d1, "fetch"),
     allowedOrigins: origins,
+    marketingOrigin: env.MARKETING_ORIGIN,
     claimLimiter: edgeLimiter,
     accountLinkLimiter: edgeLimiter,
     inviteLimiter: edgeLimiter,

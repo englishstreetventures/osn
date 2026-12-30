@@ -427,6 +427,7 @@ OSN_ENV = "production"
 # (apex — now the static marketing landing, makes no API calls) and
 # `app.cireweddings.com` (old organiser origin) were pruned after the cutover.
 WEB_ORIGIN = "https://invite.cireweddings.com,https://host.cireweddings.com,https://vendor.cireweddings.com"
+MARKETING_ORIGIN = "https://cireweddings.com"
 # OSN identity (osn-api) prod origin — served on its own zone at id.musubi.social
 # (moved off id.cireweddings.com 2026-07-27). OSN_ISSUER_URL MUST equal osn-api's
 # own OSN_ISSUER_URL or access-token verification fails, so these two flip in the

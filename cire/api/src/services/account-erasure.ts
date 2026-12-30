@@ -31,6 +31,7 @@ import { Data, Effect } from "effect";
 
 import { commitBatchResults, DbService, outerColumn } from "../db";
 import type { Db } from "../db";
+import { hostsNoticeUrl } from "../lib/hosts-notice-url";
 import { countsOnProfileOf } from "../lib/notice-budget";
 import { metricAccountDeletionWedding } from "../metrics";
 import { archivePageOf, linkOrigin } from "./account-export";
@@ -125,13 +126,13 @@ export type ErasureResult =
   | { readonly status: "done"; readonly kept: ReadonlyArray<KeptItem> }
   | { readonly status: "not_finished" };
 
-const keptItems = (heldWeddings: number): ReadonlyArray<KeptItem> => {
+const keptItems = (heldWeddings: number, marketingOrigin?: string): ReadonlyArray<KeptItem> => {
   if (heldWeddings <= 0) return [];
   const what =
     heldWeddings === 1
       ? "A deleted wedding you owned, kept until a payment or gift for it settles, then erased in Cire's daily clean-up."
       : `${heldWeddings} deleted weddings you owned, each kept until a payment or gift for it settles, then erased in Cire's daily clean-up.`;
-  return [{ what, erasedOn: null, requestUrl: null }];
+  return [{ what, erasedOn: null, requestUrl: hostsNoticeUrl(marketingOrigin) }];
 };
 
 /** What one call did to a wedding a profile of the account owned. */
@@ -455,6 +456,7 @@ interface EraseInput {
   readonly answeredDeletes?: ReadonlySet<string> | "all";
   readonly onPayoutHolderLeft?: (weddingId: string) => Effect.Effect<void>;
   readonly aiExpected: boolean;
+  readonly marketingOrigin?: string;
 }
 
 const ownedWeddingsPerCall = (aiExpected: boolean): number =>
@@ -1104,7 +1106,7 @@ function eraseWithOutcomes(
       );
     }
     return {
-      result: { status: "done", kept: keptItems(heldWeddings) } as const,
+      result: { status: "done", kept: keptItems(heldWeddings, input.marketingOrigin) } as const,
       owned: outcomes,
       lowerSeatWeddings,
       payoutHeld,

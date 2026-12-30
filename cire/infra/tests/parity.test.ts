@@ -216,6 +216,7 @@ describe("PA: cire on production against Wrangler's production config", () => {
       Object.entries(env).filter(([, value]) => typeof value === "string"),
     );
     expect(vars).toEqual(wrangler.env.production.vars);
+    expect(vars.MARKETING_ORIGIN).toBe("https://cireweddings.com");
     for (const name of [
       ...tierSecrets("cire-api", "production").secrets,
       ...tierSecrets("cire-api", "production").optional,
