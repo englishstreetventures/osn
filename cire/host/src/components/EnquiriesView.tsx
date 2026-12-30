@@ -1,4 +1,5 @@
 import { useAuth } from "@shared/rp-auth/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice } from "@shared/ui/ui/notice";
@@ -167,7 +168,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     }
     const current = selectedEnquiry();
     if (current) {
-      const now = Date.now();
+      const now = epochMilliseconds();
       upsertCachedEnquiry(props.weddingId, { ...current, lastMessageAt: now, updatedAt: now });
     }
     const loaded = messages();

@@ -1,6 +1,7 @@
 import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import { useAuth } from "@shared/rp-auth/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
@@ -10,6 +11,7 @@ import { createSignal, Errored, lazy, Loading, onCleanup, onSettled, Show } from
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { invalidateBudget, peekCachedBudget } from "../lib/budget-store";
+import { localDay } from "../lib/days";
 import { fieldHintClass, hintClass } from "../lib/form-field";
 import type { InAppLink } from "../lib/link-click";
 import { ANSWER_REFUSALS } from "../lib/settings-refusals";
@@ -192,16 +194,10 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     };
   }
 
-  function todayIso(): string {
-    const now = new Date();
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  }
-
   function deadlineMovedIntoPast(): boolean {
     const picked = rsvpDeadline();
     if (picked === "" || picked === seededRsvpDeadline()) return false;
-    return picked < todayIso();
+    return picked < localDay(epochMilliseconds());
   }
 
   function buildBody(): { body: WeddingSettingsPatch | RsvpDeadlinePatch } | { error: string } {

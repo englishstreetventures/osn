@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { resetToasts, toasts } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
@@ -33,7 +34,7 @@ vi.mock("@shared/rp-auth/solid", () => ({
   }),
 }));
 
-const NOON = new Date(2026, 11, 24, 12);
+const NOON = isoToEpochMilliseconds("2026-12-24T12:00:00");
 
 beforeEach(() => {
   __resetBudgetCache();
@@ -95,7 +96,9 @@ async function show(
 
 const row = (name: string) => screen.getByRole("button", { name });
 const aud = (minor: number) => formatMinor(minor, "AUD", { wholeUnits: "exact" });
-const JUNE = new Date(2027, 5, 1).toLocaleDateString(undefined, { month: "short" });
+const JUNE = new Intl.DateTimeFormat(undefined, { month: "short" }).format(
+  isoToEpochMilliseconds("2027-06-01T00:00:00"),
+);
 const side = () => within(screen.getByRole("complementary", { name: "Payments and details" }));
 const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
 const tap = (el: HTMLElement) => {

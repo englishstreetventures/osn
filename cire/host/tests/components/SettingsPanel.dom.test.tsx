@@ -1,7 +1,9 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { createSignal } from "solid-js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { rpAuthSolidMock } = await import("../test-support/mocks");
@@ -31,6 +33,7 @@ import {
   hasCachedBudget,
   setCachedBudget,
 } from "../../src/lib/budget-store";
+import { localDay } from "../../src/lib/days";
 import { __resetHostsCache, setFreshHosts } from "../../src/lib/hosts-store";
 import { __resetModuleRowsStore } from "../../src/lib/module-rows-store";
 import {
@@ -431,13 +434,12 @@ describe("SettingsPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /RSVP by, no date set/ }));
     await waitFor(() => expect(screen.getByRole("grid")).toBeTruthy());
-    const today = new Date();
     const todayLabel = new Intl.DateTimeFormat("en-AU", {
       weekday: "long",
       day: "numeric",
       month: "long",
       year: "numeric",
-    }).format(today);
+    }).format(epochMilliseconds());
     fireEvent.click(screen.getByRole("gridcell", { name: todayLabel }));
 
     authFetchMock.mockResolvedValueOnce(json({ wedding: EMPTY_PROFILE }));
@@ -446,10 +448,7 @@ describe("SettingsPanel", () => {
     await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
     const [, init] = authFetchMock.mock.calls[1] as [string, RequestInit];
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
-    const pad = (n: number) => String(n).padStart(2, "0");
-    expect(body.rsvpDeadline).toBe(
-      `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`,
-    );
+    expect(body.rsvpDeadline).toBe(localDay(epochMilliseconds()));
     expect(body.rsvpDeadlineTimezone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
   });
 
@@ -675,13 +674,12 @@ describe("SettingsPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /RSVP by, no date set/ }));
     await waitFor(() => expect(screen.getByRole("grid")).toBeTruthy());
-    const today = new Date();
     const todayLabel = new Intl.DateTimeFormat("en-AU", {
       weekday: "long",
       day: "numeric",
       month: "long",
       year: "numeric",
-    }).format(today);
+    }).format(epochMilliseconds());
     fireEvent.click(screen.getByRole("gridcell", { name: todayLabel }));
 
     authFetchMock.mockResolvedValueOnce(json({ wedding: EMPTY_PROFILE }));
@@ -690,10 +688,7 @@ describe("SettingsPanel", () => {
     await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
     const [, init] = authFetchMock.mock.calls[1] as [string, RequestInit];
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
-    const pad = (n: number) => String(n).padStart(2, "0");
-    expect(body.rsvpDeadline).toBe(
-      `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`,
-    );
+    expect(body.rsvpDeadline).toBe(localDay(epochMilliseconds()));
     expect(body.rsvpDeadlineTimezone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
     expect(Object.keys(body).toSorted()).toEqual(["rsvpDeadline", "rsvpDeadlineTimezone"]);
   });
@@ -726,6 +721,11 @@ describe("SettingsPanel", () => {
   });
 
   it("refuses to move the RSVP-by date into the past, without a request", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+    vi.setSystemTime(isoToEpochMilliseconds("2027-02-19T08:00:00"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     authFetchMock.mockResolvedValueOnce(json({ wedding: PROFILE }));
     render(() => (
       <SettingsPanel exportPage={EXPORT_PAGE} weddingId="wed_1" tier="gold" canManage />
@@ -734,9 +734,7 @@ describe("SettingsPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /20 February 2027/ }));
     await waitFor(() => expect(screen.getByRole("grid")).toBeTruthy());
-    const back = screen.getByRole("button", { name: /previous month/i });
-    for (let i = 0; i < 14; i++) fireEvent.click(back);
-    fireEvent.click(screen.getAllByRole("gridcell")[15]!);
+    fireEvent.click(screen.getByRole("gridcell", { name: /\b18 February 2027/ }));
 
     fireEvent.click(screen.getByText("Save settings"));
 

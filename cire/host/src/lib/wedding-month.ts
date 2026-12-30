@@ -1,21 +1,29 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
+
+import { localDay, realDay } from "./days";
 import { daysUntil } from "./event-day";
 import { toLocalDateKey } from "./overview-agenda";
 import type { WeddingSettings } from "./settings-store";
 
+let monthAndYear: Intl.DateTimeFormat | undefined;
+
 /** A wedding month (`YYYY-MM`) as the portal prints it, "June 2027"; a value
  *  that is not a month comes back as it is. */
 export function formatMonth(month: string): string {
-  const m = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(month);
-  if (!m) return month;
-  return new Intl.DateTimeFormat("en-AU", { month: "long", year: "numeric" }).format(
-    new Date(Number(m[1]), Number(m[2]) - 1, 1),
-  );
+  const first = realDay(`${month}-01`);
+  if (first === null) return month;
+  monthAndYear ??= new Intl.DateTimeFormat("en-AU", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  return monthAndYear.format(first);
 }
 
 /** The month it is now where the reader is (`YYYY-MM`). */
 export function thisMonth(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  return localDay(epochMilliseconds()).slice(0, 7);
 }
 
 /** The wedding's month (`YYYY-MM`), or null while it is not decided. An API
@@ -74,7 +82,7 @@ export function firstUpcomingEvent(
   for (const event of events) {
     const date = toLocalDateKey(event.startAt);
     if (date === null || date < today) continue;
-    const at = new Date(event.startAt).getTime();
+    const at = isoToEpochMilliseconds(event.startAt);
     if (first === null || date < first.date || (date === first.date && at < first.at)) {
       first = { name: event.name, date, at };
     }

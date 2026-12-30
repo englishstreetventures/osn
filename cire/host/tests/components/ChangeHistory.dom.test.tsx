@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -99,6 +100,32 @@ describe("ChangeHistory", () => {
     openHistory();
 
     expect(authFetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([Number.NaN, undefined])(
+    "draws a change with no date for an upload at %s",
+    async (at) => {
+      authFetchMock.mockResolvedValueOnce(
+        jsonResponse({ imports: [{ ...IMPORT_APPLIED, uploadedAt: at }], nextCursor: null }),
+      );
+      render(() => <ChangeHistory weddingId="wed_a" />);
+      openHistory();
+      await waitFor(() => expect(document.body.textContent).toContain("+12 guests"));
+      const today = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format();
+      expect(document.body.textContent).not.toContain(today);
+      expect(document.body.textContent).not.toContain("Invalid");
+    },
+  );
+
+  it("draws a change with the reader's own day and time", async () => {
+    const uploadedAt = isoToEpochMilliseconds("2027-01-08T09:30:00");
+    authFetchMock.mockResolvedValueOnce(
+      jsonResponse({ imports: [{ ...IMPORT_APPLIED, uploadedAt }], nextCursor: null }),
+    );
+    render(() => <ChangeHistory weddingId="wed_a" />);
+    openHistory();
+    await waitFor(() => expect(document.body.textContent).toContain("+12 guests"));
+    expect(document.body.textContent).toMatch(/\b8\b[^+]*2027[^+]*\b0?9:30/);
   });
 
   it("reads the list again when the disclosure is reopened after a failed read", async () => {

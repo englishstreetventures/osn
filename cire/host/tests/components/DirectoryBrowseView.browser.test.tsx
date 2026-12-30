@@ -1,4 +1,5 @@
 import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -60,7 +61,7 @@ describe("a vendor's days in the directory", () => {
 
   beforeAll(() => {
     vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-    vi.setSystemTime(Date.parse("2026-12-08T09:00:00Z"));
+    vi.setSystemTime(isoToEpochMilliseconds("2026-12-08T09:00:00Z"));
   });
   afterAll(() => vi.useRealTimers());
   beforeEach(() => {
@@ -232,7 +233,6 @@ describe("a vendor's days in the directory", () => {
   it("stays still when its calendar arrives, and closes in steps on a line in its place", async () => {
     await page.viewport(1280, 900);
     const top = () => openDialog().getBoundingClientRect().top;
-    const frame = () => new Promise((done) => requestAnimationFrame(done));
     let send: (res: Response) => void = () => {};
     answer = () => new Promise((resolve) => (send = resolve));
     rows = [{ ...LISTING, availability: [] }];
@@ -250,16 +250,27 @@ describe("a vendor's days in the directory", () => {
     const again = await openListing();
     await again.findByText("Loading calendar…");
     await settle();
-    send(json({ availability: calendar([], []) }));
     const box = again.getByText("Loading calendar…").closest<HTMLElement>(".scroll-m-4")!;
-    const heights = new Set<number>();
+    const open = box.getBoundingClientRect().height;
+    let steps: number[] = [];
+    box.addEventListener("transitionrun", (event) => {
+      if (event.target !== box || event.propertyName !== "height") return;
+      const closing = box
+        .getAnimations()
+        .find((a) => a instanceof CSSTransition && a.transitionProperty === "height")!;
+      const length = Number(closing.effect!.getComputedTiming().duration);
+      steps = [0, 0.25, 0.5, 0.75].map((part) => {
+        closing.currentTime = part * length;
+        return Math.round(box.getBoundingClientRect().height);
+      });
+    });
+    send(json({ availability: calendar([], []) }));
     await again.findByText(/hasn't marked any days yet/);
-    for (let i = 0; i < 30; i++) {
-      await frame();
-      heights.add(Math.round(box.getBoundingClientRect().height));
-    }
-    expect(heights.size).toBeGreaterThan(3);
-    expect(box.getAttribute("style")).toBeFalsy();
+    await waitFor(() => expect(steps).toHaveLength(4));
+    await waitFor(() => expect(box.getAttribute("style")).toBeFalsy());
+    const closed = Math.round(box.getBoundingClientRect().height);
+    expect(steps[0]).toBe(Math.round(open));
+    expect([...new Set([...steps, closed])].toSorted((x, y) => y - x)).toEqual([...steps, closed]);
   });
 
   it("turns the calendar to an event's month from its line, and brings it into view", async () => {

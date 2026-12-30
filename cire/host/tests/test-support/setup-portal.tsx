@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import { expect, vi } from "vitest";
 
@@ -73,10 +74,13 @@ export async function painted(): Promise<void> {
 /** Has the portal read its list again, as it does for a tab come back to after a minute. */
 export async function readListAgain(api: FakeApi): Promise<void> {
   const before = api.count("GET", /^\/weddings$/);
-  const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
+  const now = epochMilliseconds();
+  const wasFaked = vi.isFakeTimers();
+  vi.setSystemTime(now + 61_000);
   document.dispatchEvent(new Event("visibilitychange"));
   await waitFor(() => expect(api.count("GET", /^\/weddings$/)).toBeGreaterThan(before));
-  now.mockRestore();
+  if (wasFaked) vi.setSystemTime(now);
+  else vi.useRealTimers();
 }
 
 /** Long enough for the envelope, the seal and the wait for the wave's code. */

@@ -1,6 +1,7 @@
 import Button from "@cire/ui/button";
 import Eyebrow from "@cire/ui/eyebrow";
 import { useAuth } from "@shared/rp-auth/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { Modal } from "@shared/ui/ui/modal";
@@ -99,7 +100,7 @@ export function createStarter(props: StarterProps) {
   }
 
   function choose(loaded: Preview) {
-    const today = toLocalDateKey(Date.now())!;
+    const today = toLocalDateKey(epochMilliseconds())!;
     const pastKeys = new Set(
       loaded.items.filter((i) => i.dueAt !== null && i.dueAt < today).map((i) => i.key),
     );

@@ -1,4 +1,5 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, fireEvent, screen, within } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
@@ -212,7 +213,7 @@ const plan = (counts: object) => ({
 
 const change = (id: string, extra: object) => ({
   id,
-  uploadedAt: Date.UTC(2027, 0, 8, 9, 30),
+  uploadedAt: isoToEpochMilliseconds("2027-01-08T09:30:00Z"),
   format: "csv",
   status: "applied",
   kind: "import",

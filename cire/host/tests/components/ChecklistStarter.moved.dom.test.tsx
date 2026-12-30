@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -139,7 +140,7 @@ beforeEach(() => {
   __resetTasksCache();
   __resetStarterPreview();
   vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-  vi.setSystemTime(new Date(2026, 9, 1, 12));
+  vi.setSystemTime(isoToEpochMilliseconds("2026-10-01T12:00:00"));
 });
 
 afterEach(() => {
@@ -400,7 +401,7 @@ describe("pressing Add", () => {
     const answer = held();
     fireEvent.click(add(dialog));
     await escape(dialog);
-    vi.setSystemTime(new Date(2026, 9, 1, 12, 2));
+    vi.setSystemTime(isoToEpochMilliseconds("2026-10-01T12:02:00"));
     authFetchMock.mockResolvedValueOnce(near());
     dialog = await reopen();
     expect(dialog.getByRole("heading", { name: "Check these first" })).toBeInTheDocument();

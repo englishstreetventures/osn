@@ -1,8 +1,11 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { describe, expect, it } from "vitest";
 
 import { firstUpcomingEvent, formatMonth, legacyDate, monthOf } from "../../src/lib/wedding-month";
+import { two } from "../test-support/two";
 
-const at = (y: number, mo: number, d: number, h = 9) => new Date(y, mo - 1, d, h).getTime();
+const at = (y: number, mo: number, d: number, h = 9) =>
+  isoToEpochMilliseconds(`${y}-${two(mo)}-${two(d)}T${two(h)}:00:00`);
 
 describe("formatMonth", () => {
   it("names the month and the year", () => {

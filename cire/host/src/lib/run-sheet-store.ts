@@ -1,3 +1,5 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+
 import { apiUrl, weddingPath } from "./api";
 import { createRereadCache } from "./reread-cache";
 import { taskWrites } from "./task-writes";
@@ -243,7 +245,7 @@ export function readRunSheet(body: unknown): RunSheet {
       .map(readPerson)
       .filter((person): person is RunSheetPerson => person !== null),
   };
-  const readAt = Date.parse(text(value.readAt) ?? "");
+  const readAt = isoToEpochMilliseconds(text(value.readAt) ?? "");
   if (!Number.isNaN(readAt)) sheet.readAt = readAt;
   return sheet;
 }

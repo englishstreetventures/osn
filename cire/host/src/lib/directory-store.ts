@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { untrack } from "solid-js";
 
 import { createSharedSignal } from "./shared-signal";
@@ -223,7 +224,7 @@ const contacts = new Map<string, HeldContact>();
 
 const heldContact = (weddingId: string, listingId: string): HeldContact | null => {
   const held = contacts.get(placeOf(weddingId, listingId));
-  return held && Date.now() - held.askedAt < CACHE_MAX_AGE_MS ? held : null;
+  return held && epochMilliseconds() - held.askedAt < CACHE_MAX_AGE_MS ? held : null;
 };
 
 /** A listing's contact details, when they have been read and are still fresh. */
@@ -253,7 +254,7 @@ export function readListingContact(
       throw error;
     },
   );
-  const asked: HeldContact = { askedAt: Date.now(), read, contact: null };
+  const asked: HeldContact = { askedAt: epochMilliseconds(), read, contact: null };
   if (!isWeddingClosed(weddingId)) contacts.set(place, asked);
   return read;
 }

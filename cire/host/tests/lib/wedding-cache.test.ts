@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createWeddingCache } from "../../src/lib/wedding-cache";
@@ -25,7 +26,7 @@ describe("createWeddingCache", () => {
   beforeEach(() => {
     cache = createWeddingCache<string>({ maxAgeMs: MAX_AGE });
     vi.useFakeTimers();
-    vi.setSystemTime(Date.parse("2026-10-01T00:00:00Z"));
+    vi.setSystemTime(isoToEpochMilliseconds("2026-10-01T00:00:00Z"));
   });
 
   afterEach(() => {

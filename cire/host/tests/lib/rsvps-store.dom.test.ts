@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { createRoot } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -51,7 +52,7 @@ const watch = () =>
 
 beforeEach(async () => {
   vi.useFakeTimers();
-  vi.setSystemTime(Date.parse("2026-10-01T09:00:00Z"));
+  vi.setSystemTime(isoToEpochMilliseconds("2026-10-01T09:00:00Z"));
   __resetRsvpsCache();
   reads.mockClear();
   setVisibility("visible");

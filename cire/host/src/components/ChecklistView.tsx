@@ -1,6 +1,7 @@
 import Button from "@cire/ui/button";
 import { cardBoxClass, cardClass } from "@cire/ui/card";
 import { useAuth } from "@shared/rp-auth/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { EmptyState } from "@shared/ui/ui/empty-state";
@@ -178,7 +179,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
   const waiting = createMemo<boolean>((was = true) => {
     const rows = tasks();
     if (!was || rows === null) return was;
-    return dayUnread() && rows.some((t) => isOpen(t) && !isReadable(t.dueAt, today()));
+    return dayUnread() && rows.some((t) => isOpen(t) && !isReadable(t.dueAt));
   });
 
   const seats = hostsAccessor(weddingId);
@@ -453,7 +454,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
     const before = find(taskId);
     if (!before) return editRefusal(404, "task");
     const shown: Partial<TaskRow> = patch.status
-      ? { ...patch, completedAt: patch.status === "done" ? Date.now() : null }
+      ? { ...patch, completedAt: patch.status === "done" ? epochMilliseconds() : null }
       : patch;
     patchRow(taskId, shown);
     haptic("commit");

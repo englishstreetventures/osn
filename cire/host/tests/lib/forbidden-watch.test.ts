@@ -65,20 +65,20 @@ describe("watchForbidden", () => {
   });
 
   it("reports when the refused request was sent, not when the answer came", async () => {
-    const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    vi.setSystemTime(1_000);
     try {
       let answer: (res: Response) => void = () => {};
       const inner = vi.fn(() => new Promise<Response>((resolve) => (answer = resolve)));
       const onRefused = vi.fn();
       const pending = watchForbidden(inner, onRefused)(WEDDING_URL);
 
-      clock.mockReturnValue(5_000);
+      vi.setSystemTime(5_000);
       answer(new Response(null, { status: 403 }));
       await pending;
 
       expect(onRefused).toHaveBeenCalledWith(1_000);
     } finally {
-      clock.mockRestore();
+      vi.useRealTimers();
     }
   });
 

@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,7 +26,7 @@ import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetWeddingScope } from "../../src/lib/wedding-scope";
 import { authFetchMock, redirectSpy, resetOrganiserMocks } from "../test-support/mocks";
 
-const ARRIVAL = Date.parse("2099-06-20T14:30:00+10:00");
+const ARRIVAL = isoToEpochMilliseconds("2099-06-20T14:30:00+10:00");
 
 const task = (over: Partial<RunSheetTaskItem> & { id: string }): RunSheetTaskItem => ({
   kind: "task",
@@ -255,7 +256,7 @@ describe("RunSheetView", () => {
 
   it("never flags a done task", async () => {
     vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-    vi.setSystemTime(Date.parse("2099-06-20T13:50:00+10:00"));
+    vi.setSystemTime(isoToEpochMilliseconds("2099-06-20T13:50:00+10:00"));
     authFetchMock.mockResolvedValue(
       json({
         ...DAY,
@@ -574,7 +575,7 @@ describe("RunSheetView", () => {
 
   it("keeps the run of show inside its event: no row of its own, nothing to press, never coming up", async () => {
     vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-    vi.setSystemTime(Date.parse("2099-06-20T18:50:00+05:30"));
+    vi.setSystemTime(isoToEpochMilliseconds("2099-06-20T18:50:00+05:30"));
     authFetchMock.mockResolvedValue(json({ ...DAY, items: [RECEPTION], people: [] }));
     view();
     await waitFor(() => expect(rowOf("evt_reception")).toBeTruthy());

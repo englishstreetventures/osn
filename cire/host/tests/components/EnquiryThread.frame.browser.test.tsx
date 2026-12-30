@@ -1,4 +1,5 @@
 import { createAutoSize } from "@cire/ui/lib/auto-size";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -23,9 +24,9 @@ const enquiry: EnquiryListItem = {
   status: "open",
   createdBy: "p_organiser",
   quotedMinor: null,
-  lastMessageAt: Date.UTC(2026, 9, 14, 9),
-  createdAt: Date.UTC(2026, 9, 14, 9),
-  updatedAt: Date.UTC(2026, 9, 14, 9),
+  lastMessageAt: isoToEpochMilliseconds("2026-10-14T09:00:00Z"),
+  createdAt: isoToEpochMilliseconds("2026-10-14T09:00:00Z"),
+  updatedAt: isoToEpochMilliseconds("2026-10-14T09:00:00Z"),
   vendorName: "Blue Roses",
   category: "florals",
 };
@@ -60,7 +61,7 @@ function Framed(props: {
               mine: false,
               senderName: "Priya Raman",
               body: "We have your date free.",
-              createdAt: Date.UTC(2026, 9, 14, 9),
+              createdAt: isoToEpochMilliseconds("2026-10-14T09:00:00Z"),
             },
           ]}
           ended={null}

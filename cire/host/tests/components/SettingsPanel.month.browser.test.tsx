@@ -1,6 +1,9 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
+
+import { localDay } from "../../src/lib/days";
 
 import "../../src/styles/global.css";
 
@@ -136,7 +139,7 @@ describe("Settings, the wedding month", () => {
     await userEvent.keyboard("Sep");
     await waitFor(() => expect(month().value).toBe("09"));
     const filled = Number(year().value);
-    expect(filled).toBeGreaterThanOrEqual(new Date().getFullYear());
+    expect(filled).toBeGreaterThanOrEqual(Number(localDay(epochMilliseconds()).slice(0, 4)));
 
     await userEvent.tab();
     expect(document.activeElement).toBe(year());

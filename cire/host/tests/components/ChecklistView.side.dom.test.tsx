@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { resetToasts, toasts } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
@@ -28,7 +29,7 @@ vi.mock("@shared/rp-auth/solid", () => ({
   }),
 }));
 
-const NOON = new Date(2026, 11, 24, 12);
+const NOON = isoToEpochMilliseconds("2026-12-24T12:00:00");
 const ROSA = seat("Rosa", { role: "owner" });
 const SAM = seat("Sam");
 const JO = seat("Jo");
@@ -196,13 +197,13 @@ describe("the groups", () => {
 
   it("move a task to Overdue as midnight passes its day", async () => {
     server.state.tasks[1]!.dueAt = "2026-12-24";
-    vi.setSystemTime(new Date(2026, 11, 24, 23, 59));
+    vi.setSystemTime(isoToEpochMilliseconds("2026-12-24T23:59:00"));
     const timers = vi.spyOn(window, "setTimeout");
     await show();
     expect(inList("soon")).toEqual(["Order the cake"]);
     const midnight = timers.mock.calls.find(([, wait]) => wait === 65_000)![0] as () => void;
     timers.mockRestore();
-    vi.setSystemTime(new Date(2026, 11, 25, 0, 0, 5));
+    vi.setSystemTime(isoToEpochMilliseconds("2026-12-25T00:00:05"));
     midnight();
     flush();
     expect(inList("late")).toEqual(["Book the band", "Order the cake"]);

@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -125,7 +126,7 @@ describe("the day and times", () => {
 
   it("carries a new event from picked-date to a full zone-derived timestamp", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    vi.setSystemTime(new Date("2026-11-01T09:00:00+11:00"));
+    vi.setSystemTime(isoToEpochMilliseconds("2026-11-01T09:00:00+11:00"));
     onTestFinished(() => {
       vi.useRealTimers();
     });

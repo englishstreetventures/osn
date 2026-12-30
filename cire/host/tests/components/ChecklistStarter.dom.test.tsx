@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -408,7 +409,7 @@ describe("the starter with a day to count from", () => {
       key: "book-venues",
       title: "Visit and book your venues",
       timeframeBucket: "12m",
-      dueAt: "2026-06-05",
+      dueAt: "2026-10-19",
       state: "new",
     },
     {
@@ -443,7 +444,7 @@ describe("the starter with a day to count from", () => {
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-    vi.setSystemTime(new Date(2026, 9, 20, 12));
+    vi.setSystemTime(isoToEpochMilliseconds("2026-10-20T08:00:00"));
   });
 
   it("leaves a past-due item and a removed one unticked, and sends neither", async () => {
@@ -457,7 +458,7 @@ describe("the starter with a day to count from", () => {
     expect(
       await dialog.findByRole("checkbox", { name: /visit and book your venues/i }),
     ).not.toBeChecked();
-    expect(dialog.getByText("usual date 2026-06-05")).toBeInTheDocument();
+    expect(dialog.getByText("usual date 2026-10-19")).toBeInTheDocument();
     expect(dialog.getByRole("checkbox", { name: /confirm final guest numbers/i })).toBeChecked();
     expect(dialog.getByText("due 2026-10-20")).toBeInTheDocument();
     expect(dialog.getByRole("checkbox", { name: /send your invitations/i })).toBeChecked();

@@ -1,4 +1,5 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, screen, within } from "@tools/solid-testing";
 import { afterEach, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -23,6 +24,7 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 }));
 
 import { __resetBudgetCache } from "../../src/lib/budget-store";
+import { addDays, localDay } from "../../src/lib/days";
 import { renderOrganiserPage } from "../test-support/organiser-page";
 import { backdrop, over } from "../test-support/painted";
 
@@ -33,11 +35,7 @@ const VIEWPORTS = [
   { name: "390", width: 390, height: 844 },
 ] as const;
 
-function dayKey(days: number): string {
-  const now = new Date();
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
+const dayKey = (days: number): string => addDays(localDay(epochMilliseconds()), days);
 
 const EVENTS = [
   { id: "ev_1", name: "Sangeet night and welcome dinner", attending: 186 },

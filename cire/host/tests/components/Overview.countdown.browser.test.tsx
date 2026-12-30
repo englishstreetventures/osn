@@ -1,3 +1,5 @@
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, screen, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -22,6 +24,7 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 }));
 
 import { __resetBudgetCache } from "../../src/lib/budget-store";
+import { addDays, localDay } from "../../src/lib/days";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
@@ -37,9 +40,14 @@ const ARABIC_NAME = "حفل الزفاف والعشاء في البيت القد
 const ARABIC_FIRST_WORD = "حفل";
 
 const eventIn = (days: number, name: string) => {
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 15);
-  return { id: `ev_${name}`, name, slug: "event", sortOrder: 0, startAt: start.toISOString() };
+  const start = isoToEpochMilliseconds(`${addDays(localDay(epochMilliseconds()), days)}T15:00:00`);
+  return {
+    id: `ev_${name}`,
+    name,
+    slug: "event",
+    sortOrder: 0,
+    startAt: epochMillisecondsToIso(start),
+  };
 };
 
 const GUEST = {

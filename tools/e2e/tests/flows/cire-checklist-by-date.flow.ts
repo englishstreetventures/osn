@@ -68,6 +68,16 @@ const ADDED = {
   band: "6m",
 };
 
+const CEREMONY = {
+  id: "evt_e2e_by_date",
+  name: "By Date Ceremony",
+  day: dayAfter(TODAY, 60),
+} as const;
+const inWords = (day: string): string =>
+  new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", timeZone: "UTC" }).format(
+    Date.parse(day),
+  );
+
 const TASKS_API = `${ORIGINS.cireApi}/api/organiser/weddings/${WEDDING.id}/tasks`;
 
 function writeTasks(...tasks: (typeof LATE | typeof SOON | typeof LATER)[]): void {
@@ -357,4 +367,63 @@ test("cire-checklist-by-date", async ({ page, context, flow }) => {
     true,
     finished.split("|").includes(FINISHED.title),
   );
+
+  const bare = await flow.step("open the portal in a browser with no Temporal", async () => {
+    writeRow(
+      DB_FILES.cire,
+      "INSERT INTO events (id, wedding_id, slug, name, start_at, end_at, timezone) VALUES (?, ?, 'ceremony', ?, ?, ?, 'UTC')",
+      CEREMONY.id,
+      WEDDING.id,
+      CEREMONY.name,
+      `${CEREMONY.day}T10:00:00+00:00`,
+      `${CEREMONY.day}T12:00:00+00:00`,
+    );
+    const other = await flow.newPage(context);
+    const errors: string[] = [];
+    other.on("pageerror", (error) => errors.push(error.message));
+    await other.addInitScript(() => {
+      Reflect.deleteProperty(globalThis, "Temporal");
+    });
+    await other.setViewportSize({ width: 1280, height: 900 });
+    await other.goto(`${ORIGINS.cireHost}/#/w/${WEDDING.id}/checklist`);
+    await expect(taskRow(other, LATE.title)).toBeVisible();
+    const groups = await groupsOnPage(other);
+    await shot(other, "no-temporal-checklist.png");
+    await other.goto(`${ORIGINS.cireHost}/#/w/${WEDDING.id}/overview`);
+    const agenda = other.locator(".overview-agenda");
+    await expect(agenda).toContainText(CEREMONY.name);
+    const dates = await agenda.locator("li").evaluateAll((rows) =>
+      rows.map((entry) => {
+        const time = entry.querySelector("time");
+        return `${time?.previousElementSibling?.textContent?.trim()}: ${time?.textContent?.trim()}`;
+      }),
+    );
+    await shot(other, "no-temporal-overview.png");
+    const temporal = await other.evaluate(() => "Temporal" in globalThis);
+    await other.close();
+    return { temporal, groups, dates: dates.join(" | "), errors: errors.join(" | ") };
+  });
+  flow.check("that browser has no Temporal", false, bare.temporal);
+  flow.check(
+    "no Temporal: each task is in the group its date puts it in",
+    `late:  / soon: ${NEAR.title}|${LATE.title} / later: ${[month, LATER.dueAt.slice(0, 7)].toSorted().join(" ")} done`,
+    bare.groups,
+  );
+  flow.check(
+    "no Temporal: What's next gives each day as it is",
+    [
+      `${NEAR.title}: ${inWords(NEAR.dueAt)}`,
+      `${LATE.title}: ${inWords(LATE.movedTo)}`,
+      `${ADDED.title}: ${inWords(ADDED.dueAt)}`,
+      `${CEREMONY.name}: ${inWords(CEREMONY.day)}`,
+    ]
+      .toSorted()
+      .join(" | "),
+    bare.dates
+      .split(" | ")
+      .filter((entry) => !entry.startsWith(LATER.title))
+      .toSorted()
+      .join(" | "),
+  );
+  flow.check("no Temporal: no script on the page fails", "", bare.errors);
 });

@@ -1,8 +1,8 @@
-import { For, Show } from "solid-js";
+import { createMemo, For, Show } from "solid-js";
 
-import { type MonthAhead, monthWords } from "../lib/checklist-groups";
+import { isReadable, type MonthAhead, monthWords } from "../lib/checklist-groups";
+import { localDay } from "../lib/days";
 import { dayWords } from "../lib/due-dates";
-import { daysUntil } from "../lib/event-day";
 import type { EventRow } from "../lib/events-store";
 import type { TaskRow } from "../lib/tasks-store";
 import { SidePanel } from "./Bench";
@@ -81,6 +81,7 @@ export default function ChecklistRun(props: {
 }
 
 function Month(props: { month: MonthAhead<EventRow>; nowMs: number }) {
+  const today = createMemo(() => localDay(props.nowMs));
   return (
     <>
       <span class="text-text text-ui-base leading-ui-snug">
@@ -90,9 +91,7 @@ function Month(props: { month: MonthAhead<EventRow>; nowMs: number }) {
         <Show when={props.month.tasks.length > 0}>
           <span aria-hidden="true" class="mt-0.5 flex flex-wrap gap-1">
             <For each={props.month.tasks} keyed={(task) => task.id}>
-              {(task) => (
-                <span class={["rounded-hair size-3.5 border", mark(task(), props.nowMs)]} />
-              )}
+              {(task) => <span class={["rounded-hair size-3.5 border", mark(task(), today())]} />}
             </For>
           </span>
         </Show>
@@ -111,8 +110,7 @@ function Month(props: { month: MonthAhead<EventRow>; nowMs: number }) {
   );
 }
 
-function mark(task: TaskRow, nowMs: number): string {
+function mark(task: TaskRow, today: string): string {
   if (task.status === "done") return DONE_MARK;
-  const days = task.dueAt === null ? null : daysUntil(task.dueAt, nowMs);
-  return days !== null && days < 0 ? LATE_MARK : "border-border-strong";
+  return isReadable(task.dueAt) && task.dueAt < today ? LATE_MARK : "border-border-strong";
 }

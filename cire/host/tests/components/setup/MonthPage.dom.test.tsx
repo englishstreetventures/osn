@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, fireEvent, screen } from "@tools/solid-testing";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -28,7 +29,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-  vi.setSystemTime(new Date(YEAR, 5, 10));
+  vi.setSystemTime(isoToEpochMilliseconds(`${YEAR}-06-10T00:00:00`));
 });
 
 afterEach(() => {
@@ -126,7 +127,7 @@ describe("the month page", () => {
   });
 
   it("says the season a month falls in where they are based, and none nobody has checked", async () => {
-    vi.setSystemTime(new Date(2027, 0, 10));
+    vi.setSystemTime(isoToEpochMilliseconds("2027-01-10T00:00:00"));
     await open("2027-07", "AU");
     expect(await screen.findByText("Winter in Australia, 6 months to go.")).toBeTruthy();
     cleanup();
@@ -136,10 +137,10 @@ describe("the month page", () => {
   });
 
   it("sends no month that passes while the page is open, and says so", async () => {
-    vi.setSystemTime(new Date(2027, 4, 31, 23));
+    vi.setSystemTime(isoToEpochMilliseconds("2027-05-31T23:00:00"));
     const api = await open();
     pick("May");
-    vi.setSystemTime(new Date(2027, 5, 1, 1));
+    vi.setSystemTime(isoToEpochMilliseconds("2027-06-01T01:00:00"));
     fireEvent.click(button("Continue"));
     await wrongMonth("May");
     fireEvent(window, new Event("focus"));

@@ -1,3 +1,4 @@
+import { epochMillisecondsToLocalIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, screen } from "@tools/solid-testing";
 import { afterEach, expect, it, vi } from "vitest";
 import { cdp, page } from "vitest/browser";
@@ -44,6 +45,8 @@ it("gives guests' last day to reply as chosen, to a host west of Greenwich", asy
     },
   });
   renderOrganiserPage({ module: "settings", sub: "wedding" });
-  expect(new Date("2099-05-01T00:00:00Z").getDate()).toBe(30);
+  expect(epochMillisecondsToLocalIso(isoToEpochMilliseconds("2099-05-01T00:00:00Z"))).toBe(
+    "2099-04-30T17:00:00.000",
+  );
   expect(await screen.findByText("RSVP by Friday 1 May")).toBeVisible();
 });
