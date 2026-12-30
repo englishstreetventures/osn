@@ -642,6 +642,26 @@
       }
     },
     {
+      // Miniflare 4 lets one D1 call wake the next one's wait, and the shared
+      // helper guards it, so a test that imports the package itself brings the
+      // flake back (wiki/conventions/testing-patterns.md).
+      "files": ["cire/api/tests/**"],
+      "excludeFiles": ["cire/api/tests/test-helpers/miniflare.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "miniflare",
+                "message": "Import it from tests/test-helpers/miniflare, which guards Miniflare's synchronous calls (wiki/conventions/testing-patterns.md, Miniflare in cire's fast tier)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       // The two token-contract browser tests assert that a component's `base:`
       // default is zero-specificity and a call-site class beats it. That call
       // site IS the violation `no-restyle` exists to report, so any class

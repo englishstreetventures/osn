@@ -1,5 +1,14 @@
 import { Database } from "bun:sqlite";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, setSystemTime } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+  setSystemTime,
+} from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -71,7 +80,6 @@ import { Temporal } from "@shared/temporal";
 import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { and, asc, count, eq, inArray, isNotNull, like, type Query, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
-import { Miniflare } from "miniflare";
 
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 import {
@@ -220,6 +228,7 @@ import {
   WEDDING_CHILD_TABLES,
 } from "../test-helpers/full-wedding";
 import { r2Uploaded } from "../test-helpers/library-dates";
+import { Miniflare } from "../test-helpers/miniflare";
 import { everyoneHasAProfile } from "../test-helpers/profiles";
 import { ownerSeat } from "../test-helpers/wedding";
 
@@ -290,6 +299,7 @@ let d1: D1Database;
 let db: Db;
 
 const MF_TIMEOUT_MS = 30_000;
+setDefaultTimeout(MF_TIMEOUT_MS);
 
 const runEffect = <A, E>(eff: Effect.Effect<A, E, EffectDbService>): Promise<A> =>
   Effect.runPromise(eff.pipe(Effect.provideService(EffectDbService, effectDbFor(d1, "fetch"))));
