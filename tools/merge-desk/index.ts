@@ -109,7 +109,7 @@ interface Note {
 interface MainVersion {
   readonly version: string;
   readonly entries: string;
-  readonly since: number | null;
+  readonly differsSince: number | null;
 }
 
 interface State {
@@ -129,7 +129,7 @@ interface State {
   version: string | null;
   main: MainVersion | null;
   versionAt: number;
-  versionOk: number;
+  uncheckedSince: number | null;
   red: Red;
   turns: Turns;
   offers: Record<string, Offer>;
@@ -476,7 +476,7 @@ const EMPTY: State = {
   version: null,
   main: null,
   versionAt: 0,
-  versionOk: 0,
+  uncheckedSince: null,
   red: NO_RED,
   turns: NO_TURNS,
   offers: {},
@@ -565,9 +565,11 @@ const bare = findBare();
 const desk = join(home, "Library/Application Support/osn-merge-desk");
 const installed = join(desk, "merge-desk.ts");
 const recordPath = join(desk, "installed.json");
-const isInstalled = import.meta.dir === desk;
+const isInstalled = existsSync(desk) && import.meta.dir === realpathSync(desk);
 const COMMAND = isInstalled ? `bun "${installed}"` : `bun ${SOURCE}`;
-const INSTALL = `From main/: bun "${installed}" install`;
+const ALONE = ["--no-env-file", "--no-install", "--config=/dev/null"];
+const INSTALL = `From main/: bun ${ALONE.join(" ")} "${installed}" install`;
+const READ_FIRST = `Read the change: https://github.com/${REPO}/commits/main/${PACKAGE}. ${INSTALL}`;
 const statePath = join(desk, "state.json");
 const lockPath = join(desk, "lock");
 const boardPath = join(desk, "board.json");
@@ -1516,7 +1518,7 @@ function clearWorktree(
   }
 }
 
-const raise = (text: string) =>
+const showNotice = (text: string) =>
   run(["osascript", "-e", `display notification ${JSON.stringify(text)} with title "Merge desk"`]);
 
 function notify(pass: Pass, before: Readonly<Record<string, string>>): void {
@@ -1527,7 +1529,7 @@ function notify(pass: Pass, before: Readonly<Record<string, string>>): void {
   );
   if (fresh.length === 0) return;
   const text = fresh.length === 1 ? pass.items[fresh[0] ?? ""] : `${fresh.length} new entries`;
-  raise(text ?? "");
+  showNotice(text ?? "");
 }
 
 interface WorkflowRun {
@@ -5013,8 +5015,6 @@ function sayLine(turns: Turns): void {
   }
 }
 
-const ALONE = ["--no-env-file", "--no-install", "--config=/dev/null"];
-
 function sayTests(): void {
   const script = join(import.meta.dir, "../../scripts/heavy.ts");
   if (isInstalled || !existsSync(script))
@@ -5200,9 +5200,9 @@ function installedVersion(): string | null {
 const ownVersion = () =>
   isInstalled
     ? installedVersion()
-    : versionFrom(readFileSync(join(import.meta.dir, "package.json"), "utf8"));
+    : versionFrom(readPlain(join(import.meta.dir, "package.json"), LOG_CAP)?.toString() ?? "");
 
-const fileOnMain = (name: string, commit = "main") =>
+const packageFile = (name: string, commit = "main") =>
   must([
     "gh",
     "api",
@@ -5224,29 +5224,36 @@ function entriesBetween(changelog: string, own: string, main: string): string {
       .filter((one) => one !== "" && !one.startsWith("Updated dependencies"));
     if (said.length > 0) entries.push(`${version}: ${said.join(" ")}`);
   }
-  return entries
-    .join(" ")
-    .replaceAll(/[\s\p{Cc}\p{Cf}]+/gu, " ")
-    .slice(0, LINE_CAP);
+  const letters = Array.from(entries.join(" ").replaceAll(/[\s\p{Cc}\p{Cf}]+/gu, " "));
+  return letters.length > LINE_CAP ? `${letters.slice(0, LINE_CAP).join("")}…` : letters.join("");
+}
+
+function changesOnMain(pass: Pass, own: string, main: string): string {
+  try {
+    return entriesBetween(packageFile("CHANGELOG.md"), own, main);
+  } catch (error) {
+    pass.log(`the changelog: ${String(error).slice(0, 300)}`);
+    return "";
+  }
 }
 
 function checkVersion(pass: Pass, state: State, own: string | null): void {
   if (!isInstalled || now - state.versionAt < HOUR) return;
   state.versionAt = now;
-  state.versionOk ||= now;
   try {
-    const version = versionFrom(fileOnMain("package.json"));
+    const version = versionFrom(packageFile("package.json"));
     if (!version) throw new Error(`${PACKAGE}/package.json on main has no version`);
     const isBehind = own !== null && isOlder(own, version);
     const { sha } = gh<{ sha: string }>(`repos/${REPO}/contents/${SOURCE}`);
     const isSameScript = sha === blobSha(readFileSync(import.meta.path));
     state.main = {
       version,
-      entries: isBehind ? entriesBetween(fileOnMain("CHANGELOG.md"), own, version) : "",
-      since: isBehind || isSameScript ? null : (state.main?.since ?? now),
+      entries: isBehind ? changesOnMain(pass, own, version) : "",
+      differsSince: isBehind || isSameScript ? null : (state.main?.differsSince ?? now),
     };
-    state.versionOk = now;
+    state.uncheckedSince = null;
   } catch (error) {
+    state.uncheckedSince ??= now;
     pass.log(`the version check: ${String(error).slice(0, 300)}`);
   }
 }
@@ -5260,10 +5267,10 @@ function versionItem(state: State, own: string | null): string | null {
   const { main } = state;
   if (main && isBehindMain(state, own)) {
     const changes = main.entries === "" ? "" : `. What changes: ${main.entries}`;
-    return `Merge desk ${main.version} is on main and this Mac runs ${own}. ${INSTALL}${changes}`;
+    return `Merge desk ${main.version} is on main and this Mac runs ${own}. ${READ_FIRST}${changes}`;
   }
-  if (main?.since && now - main.since >= SIX_HOURS)
-    return `The merge desk changed on main and its version did not: it is still ${main.version}. ${INSTALL}`;
+  if (main?.differsSince && now - main.differsSince >= SIX_HOURS)
+    return `The merge desk on main differs from this Mac's under no newer version: ${main.version} there, ${own} here. ${READ_FIRST}`;
   return null;
 }
 
@@ -5284,7 +5291,7 @@ function stopTooOld(state: State, own: string, dry: boolean): void {
   const { needs } = JSON.parse(board) as { needs?: readonly string[] };
   if (!needs?.includes(text)) {
     appendFileSync(join(desk, "desk.log"), `${new Date(now).toISOString()} ${text}\n`);
-    raise(text);
+    showNotice(text);
   }
   const shown = { ...state.shown, question: null };
   writeBoard({ state: { ...state, shown, items: { stopped: text, ...state.items } }, mail: [] });
@@ -5301,7 +5308,7 @@ function work(pass: Pass): void {
   if (isInstalled) state.version = own ?? state.version;
   const version = versionItem(state, own);
   if (version) items.version = version;
-  if (isInstalled && now - state.versionOk > DAY)
+  if (isInstalled && state.uncheckedSince !== null && now - state.uncheckedSince >= DAY)
     items.unchecked = "The merge desk has not learned main's version for a day; desk.log says why";
 
   let sessions: Session[] | null = null;
@@ -5468,10 +5475,13 @@ function install(): void {
   let version: string | null = null;
   try {
     const { sha: commit } = gh<{ sha: string }>(`repos/${REPO}/commits/main`);
-    script = fileOnMain("index.ts", commit);
-    version = versionFrom(fileOnMain("package.json", commit));
+    script = packageFile("index.ts", commit);
+    version = versionFrom(packageFile("package.json", commit));
   } catch (error) {
-    complain(`merge-desk: ${String(error).slice(0, 300)}`);
+    complain(
+      `merge-desk: could not read the desk on GitHub's main: ${String(error).slice(0, 300)}`,
+    );
+    process.exit(1);
   }
   if (script === "" || !version) {
     complain(`merge-desk: GitHub's main has no ${SOURCE} with a version to install`);
@@ -5505,7 +5515,8 @@ function install(): void {
     const state = loadState();
     if (state.version && isOlder(version, state.version))
       copyFileSync(statePath, join(desk, `state-${state.version}.json`));
-    saveState({ ...state, version, main: null, versionAt: 0, versionOk: 0 });
+    delete state.items.version;
+    saveState({ ...state, version, main: null, versionAt: 0, uncheckedSince: null });
   }
   writeFileSync(plistPath, plist(tools[0] ?? "", path));
   rmSync(lockPath, { force: true });

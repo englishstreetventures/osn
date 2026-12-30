@@ -100,7 +100,7 @@ else if (path.includes("/contents/tools/merge-desk/") && fix.desk) {
   appendFileSync(process.env.STUBS + "/desk-files.log", name + " " + (q.get("ref") ?? "main") + "\\n");
   if (fix.desk.down) die("HTTP 502");
   const text = name === "index.ts" ? readFileSync(fix.desk.script, "utf8") : name === "package.json" ? fix.desk.package : fix.desk.changelog;
-  if (text === null) die("HTTP 404");
+  if (text === null || fix.desk.missing === name) die("HTTP 404");
   if (args.includes("-H")) process.stdout.write(text);
   else out({ sha: new Bun.CryptoHasher("sha1").update("blob " + Buffer.byteLength(text) + "\\0" + text).digest("hex") });
 } else if (path.includes("/contents/scripts/")) fix.contentsDown ? die("HTTP 502") : out({ sha: fix.hookSha ?? "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391" });
@@ -179,6 +179,7 @@ interface Release {
   readonly changelog?: string;
   readonly script?: string;
   readonly down?: boolean;
+  readonly missing?: string;
 }
 
 export const roots: string[] = [];

@@ -1703,9 +1703,10 @@ whether the job runs again and whether the test counts as a flake
 
 | Step (`.github/workflows/ci.yml`) | Runs | Each run cut at |
 |---|---|---|
-| `Build & Test`, "Test" | `bun run test` for every package but `@cire/api` and `@cire/invites` | 8 minutes |
+| `Build & Test`, "Test" | `bun run test` for every package but `@cire/api`, `@cire/invites` and `@tools/merge-desk` | 8 minutes |
 | `Unit tests (@cire/api)` and `Unit tests (@cire/invites)`, "Test" | that package's `test` | 5 minutes |
 | `Scripts`, "Test the scripts" | `bun run test:scripts` | 5 minutes |
+| `Scripts`, "Test the merge desk" | `bun test ./tools/merge-desk/` | 5 minutes |
 | `Browser tests (<leg>)`, "Browser tests" | `turbo run test:browser` with the leg's filters | 7 minutes |
 
 - **Only after a failure.** A run that passes never runs again, and no step

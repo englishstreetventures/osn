@@ -190,7 +190,7 @@ export const register: Register = (on) => {
         {now.minutesOld !== null ? (
           <Text color="warning">
             {now.hasStopped
-              ? `Merge desk: stopped, no pass for ${now.minutesOld} minutes. In a terminal: launchctl print gui/(id -u)/social.osn.merge-desk says why, then, from main/, bun tools/merge-desk/index.ts install starts it.`
+              ? `Merge desk: stopped, no pass for ${now.minutesOld} minutes. In a terminal: launchctl print gui/(id -u)/social.osn.merge-desk says why, then, from main/, bun --no-env-file --no-install --config=/dev/null "$HOME/${DESK}/merge-desk.ts" install starts it.`
               : `Merge desk: no good pass for ${now.minutesOld} minutes. bun tools/merge-desk/index.ts status says why.`}
           </Text>
         ) : null}

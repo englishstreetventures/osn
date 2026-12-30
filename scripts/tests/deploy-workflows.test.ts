@@ -1394,7 +1394,9 @@ describe("deploy.yml's and production-release.yml's Build & Test jobs test `@cir
     expect([invites, api]).toEqual(["@cire/invites", "@cire/api"]);
     const steps = stepsOf(workflow.jobs.build);
     const runs = steps.map((step) => step.run ?? "");
-    const rest = runs.indexOf(`bun run test --filter='!${invites}' --filter='!${api}' --summarize`);
+    const rest = runs.indexOf(
+      `bun run test --filter='!${invites}' --filter='!${api}' --filter='!${nameOf("tools/merge-desk")}' --summarize`,
+    );
     const invitesAlone = runs.indexOf(`bun run test --filter=${invites} --summarize`);
     const apiAlone = runs.indexOf(`bun run test --filter=${api} --summarize -- --parallel`);
     expect(rest).toBeGreaterThanOrEqual(0);
@@ -1414,6 +1416,7 @@ describe("deploy.yml's and production-release.yml's Build & Test jobs test `@cir
       );
     expect(running("cire/invites", invites)).toEqual([`build#${invitesAlone}`]);
     expect(running("cire/api", api)).toEqual([`build#${apiAlone}`]);
+    expect(running("tools/merge-desk", nameOf("tools/merge-desk"))).toEqual([]);
   });
 });
 
