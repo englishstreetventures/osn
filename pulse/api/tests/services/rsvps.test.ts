@@ -107,13 +107,16 @@ it.effect("upsertRsvp ensures pulse_users row is created", () =>
 it.effect("upsertRsvp persists shareSource as both first- and last-touch on first insert", () =>
   Effect.gen(function* () {
     const event = yield* seedEvent({ title: "Party", startTime: "2030-06-01T10:00:00.000Z" });
+    const before = Math.floor(nowMs() / 1000) * 1000;
     const rsvp = yield* upsertRsvp(event.id, "usr_bob", {
       status: "going",
       shareSource: "instagram",
     });
+    const after = nowMs();
     expect(rsvp.shareSourceFirst).toBe("instagram");
     expect(rsvp.shareSourceLast).toBe("instagram");
-    expect(nowMs() - rsvp.shareSourceFirstSeenAt!.epochMilliseconds).toBeLessThan(60_000);
+    expect(rsvp.shareSourceFirstSeenAt!.epochMilliseconds).toBeGreaterThanOrEqual(before);
+    expect(rsvp.shareSourceFirstSeenAt!.epochMilliseconds).toBeLessThanOrEqual(after);
     expect(rsvp.shareSourceLastSeenAt).toEqual(rsvp.shareSourceFirstSeenAt);
   }).pipe(Effect.provide(createTestLayer())),
 );

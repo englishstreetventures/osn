@@ -66,6 +66,18 @@ it.effect("validate resolves a live token to its login-time identity snapshot", 
   }).pipe(Effect.provide(createTestLayer())),
 );
 
+it.effect("validate fails `expired` for a session whose stored expiry is no time", () =>
+  Effect.gen(function* () {
+    const { db } = yield* Db;
+    const { token } = yield* webSessionService.create(identity, moment());
+    yield* Effect.promise(async () =>
+      db.run(sql`UPDATE pulse_web_sessions SET expires_at = 'zzz'`),
+    );
+    const err = yield* Effect.flip(webSessionService.validate(token));
+    expect(err.reason).toBe("expired");
+  }).pipe(Effect.provide(createTestLayer())),
+);
+
 it.effect("validate fails `expired` for a lapsed token and leaves the row in place", () =>
   Effect.gen(function* () {
     const { token } = yield* webSessionService.create(identity, moment(), -1);

@@ -154,6 +154,45 @@ it.effect("returns a single entry when the viewer hosts AND RSVP'd their own eve
   }).pipe(Effect.provide(createTestLayer())),
 );
 
+it.effect("starts at local midnight today, for a hosted event and an answered one", () =>
+  Effect.gen(function* () {
+    const local = (text: string) =>
+      Temporal.PlainDateTime.from(text).toZonedDateTime(localTimeZone()).epochMilliseconds;
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+    vi.setSystemTime(local("2030-06-15T12:00"));
+    for (const [text, host] of [
+      ["2030-06-14T23:59", VIEWER],
+      ["2030-06-14T23:59", OTHER],
+      ["2030-06-15T00:00", VIEWER],
+      ["2030-06-15T00:00", OTHER],
+    ] as const) {
+      const event = yield* seedEvent({
+        title: `${text} ${host}`,
+        startTime: iso(local(text)),
+        createdByProfileId: host,
+      });
+      const { db } = yield* Db;
+      yield* Effect.promise(() =>
+        db.insert(eventRsvps).values({
+          id: `rsvp_${event.id}`,
+          eventId: event.id,
+          profileId: VIEWER,
+          status: "going",
+          createdAt: moment(),
+        }),
+      );
+    }
+    const entries = yield* listMyCalendarEvents(VIEWER);
+    expect(entries.map((e) => e.event.title).toSorted()).toEqual([
+      `2030-06-15T00:00 ${OTHER}`,
+      `2030-06-15T00:00 ${VIEWER}`,
+    ]);
+  }).pipe(
+    Effect.ensuring(Effect.sync(() => vi.useRealTimers())),
+    Effect.provide(createTestLayer()),
+  ),
+);
+
 it.effect("keeps myStatus/isHost paired to the right event when transitions interleave", () =>
   Effect.gen(function* () {
     vi.useFakeTimers({ toFake: ["Date", "Temporal"] });

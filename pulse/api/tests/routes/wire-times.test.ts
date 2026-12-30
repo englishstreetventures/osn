@@ -10,7 +10,7 @@ import {
 import { Db } from "@pulse/db/service";
 import { makeAccessTokenSigner, type AccessTokenSigner } from "@shared/crypto/testing";
 import { Effect } from "effect";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../src/services/graphBridge", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/services/graphBridge")>()),
@@ -151,7 +151,10 @@ beforeAll(async () => {
     createOnboardingRoutes(layer, TEST_VERIFICATION, signer.publicKey),
   ] as const;
   const route = { events: 0, series: 1, venues: 2, me: 3 } as const;
-  const tokens = { host: await signer.sign(HOST), guest: await signer.sign("usr_guest") };
+  const tokens = {
+    host: await signer.sign(HOST, { expiresIn: "20y" }),
+    guest: await signer.sign("usr_guest", { expiresIn: "20y" }),
+  };
   answer = async (path, init) => {
     const [, first] = path.split("/");
     const { who = "host", ...headers } = (init?.headers ?? {}) as Record<string, string>;
@@ -203,36 +206,52 @@ describe("the times in Pulse's answers are ISO text with three digits of millise
     expect(await read(path)).toEqual(expected);
   });
 
-  it("POST an RSVP, a blast and the end of onboarding", async () => {
-    expect(
-      await read("/events/evt/rsvps", {
-        method: "POST",
-        headers: { who: "guest" },
-        body: JSON.stringify({ status: "going" }),
-      }),
-    ).toEqual([
-      `rsvp.createdAt="${WROTE_TEXT}"`,
-      `rsvp.shareSourceFirstSeenAt="${WROTE_TEXT}"`,
-      `rsvp.shareSourceLastSeenAt="${WROTE_TEXT}"`,
-    ]);
-
-    const [sentAt] = await read("/events/evt/comms/blasts", {
-      method: "POST",
-      body: JSON.stringify({ channels: ["email"], body: "Doors at six" }),
+  describe("POST, at a quarter of a second past the hour", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+      vi.setSystemTime(moment("2030-05-02T10:00:00.250Z").epochMilliseconds);
     });
-    expect(sentAt).toMatch(/sentAt="[^"]*\.\d{3}Z"$/);
-
-    const [completedAt] = await read("/me/onboarding/complete", {
-      method: "POST",
-      body: JSON.stringify({
-        interests: [],
-        notificationsOptIn: false,
-        eventRemindersOptIn: false,
-        notificationsPerm: "prompt",
-        locationPerm: "prompt",
-      }),
+    afterEach(() => {
+      vi.useRealTimers();
     });
-    expect(completedAt).toMatch(/completedAt="[^"]*\.000Z"$/);
+
+    it("an RSVP keeps the times it was first stored with", async () => {
+      expect(
+        await read("/events/evt/rsvps", {
+          method: "POST",
+          headers: { who: "guest" },
+          body: JSON.stringify({ status: "going" }),
+        }),
+      ).toEqual([
+        `rsvp.createdAt="${WROTE_TEXT}"`,
+        `rsvp.shareSourceFirstSeenAt="${WROTE_TEXT}"`,
+        `rsvp.shareSourceLastSeenAt="${WROTE_TEXT}"`,
+      ]);
+    });
+
+    it("a blast answers the time it was sent", async () => {
+      expect(
+        await read("/events/evt/comms/blasts", {
+          method: "POST",
+          body: JSON.stringify({ channels: ["email"], body: "Doors at six" }),
+        }),
+      ).toEqual([`blasts.0.sentAt="2030-05-02T10:00:00.250Z"`]);
+    });
+
+    it("the end of onboarding answers the stored second", async () => {
+      expect(
+        await read("/me/onboarding/complete", {
+          method: "POST",
+          body: JSON.stringify({
+            interests: [],
+            notificationsOptIn: false,
+            eventRemindersOptIn: false,
+            notificationsPerm: "prompt",
+            locationPerm: "prompt",
+          }),
+        }),
+      ).toEqual([`completedAt="2030-05-02T10:00:00.000Z"`]);
+    });
   });
 
   it("GET the calendar file: whole seconds, and an ETag that holds the time as a number", async () => {

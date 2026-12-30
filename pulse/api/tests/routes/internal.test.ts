@@ -1,4 +1,10 @@
-import { eventRsvps, events, pulseEnrollmentNotices, pulseWebSessions } from "@pulse/db/schema";
+import {
+  eventRsvps,
+  events,
+  pulseCloseFriends,
+  pulseEnrollmentNotices,
+  pulseWebSessions,
+} from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -360,6 +366,10 @@ describe("internal routes — ARC-gated account-export", () => {
             },
           ]),
         );
+        const createdAt = moment("2030-05-01T09:00:00Z");
+        for (const table of [events, eventRsvps, pulseCloseFriends]) {
+          yield* Effect.promise(() => db.update(table).set({ createdAt }));
+        }
       }).pipe(Effect.provide(layer)),
     );
 
@@ -396,7 +406,7 @@ describe("internal routes — ARC-gated account-export", () => {
 
     expect(hosted.record.startTime).toBe("2030-06-01T10:00:00.000Z");
     for (const written of [rsvp, hosted, cf]) {
-      expect(written.record.createdAt).toMatch(/T\d{2}:\d{2}:\d{2}\.000Z$/);
+      expect(written.record.createdAt).toBe("2030-05-01T09:00:00.000Z");
     }
 
     expect(lines.filter((l) => l.section === "pulse.enrolment")).toEqual([

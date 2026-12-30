@@ -144,6 +144,19 @@ describe("zapBridge", () => {
       }).pipe(Effect.provide(layer));
     });
 
+    it.effect("overlapping repeats make that chat once", () => {
+      const { layer, pulseDb, zapDb } = createDualTestLayer();
+      return Effect.gen(function* () {
+        yield* seedEvent(pulseDb, "evt_half", "usr_alice");
+        yield* Effect.promise(async () => pulseDb.update(events).set({ chatId: "chat_half" }));
+        const repeat = provisionEventChat("evt_half", "usr_alice", "Event Chat");
+        const both = yield* Effect.all([repeat, repeat], { concurrency: "unbounded" });
+        expect(both.map((chat) => chat.id)).toEqual(["chat_half", "chat_half"]);
+        const members = yield* Effect.promise(async () => zapDb.select().from(chatMembers));
+        expect(members.map((m) => m.profileId)).toEqual(["usr_alice"]);
+      }).pipe(Effect.provide(layer));
+    });
+
     it.effect("a repeat does not put back an admin who left", () => {
       const { layer, pulseDb, zapDb } = createDualTestLayer();
       return Effect.gen(function* () {

@@ -14,7 +14,7 @@ import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-import { moment, nowMs } from "../helpers/time";
+import { iso, moment, nowMs } from "../helpers/time";
 
 vi.mock("../../src/services/graphBridge", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/services/graphBridge")>()),
@@ -442,8 +442,9 @@ describe("GET /api/auth/session", () => {
       displayName: "Alice",
       avatarUrl: null,
     });
-    expect(moment(String(body["expiresAt"])).epochMilliseconds).toBeGreaterThan(nowMs());
-    expect(body["expiresAt"]).toMatch(/\.000Z$/);
+    expect(body["expiresAt"]).toBe(
+      iso(Math.floor(created.expiresAt.epochMilliseconds / 1000) * 1000),
+    );
     expect(JSON.stringify(body)).not.toContain(created.token);
   });
 

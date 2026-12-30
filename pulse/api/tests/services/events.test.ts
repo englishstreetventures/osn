@@ -674,6 +674,27 @@ it.effect("listTodayEvents returns transitioned statuses", () =>
   ),
 );
 
+it.effect("listTodayEvents starts at one local midnight and stops at the next", () =>
+  provide(
+    Effect.gen(function* () {
+      const local = (text: string) =>
+        Temporal.PlainDateTime.from(text).toZonedDateTime(localTimeZone()).epochMilliseconds;
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+      vi.setSystemTime(local("2030-06-15T12:00"));
+      for (const text of [
+        "2030-06-14T23:59",
+        "2030-06-15T00:00",
+        "2030-06-15T23:59",
+        "2030-06-16T00:01",
+      ]) {
+        yield* seedEvent({ title: text, startTime: iso(local(text)) });
+      }
+      const results = yield* listTodayEvents(null);
+      expect(results.map((e) => e.title)).toEqual(["2030-06-15T00:00", "2030-06-15T23:59"]);
+    }).pipe(Effect.ensuring(Effect.sync(() => vi.useRealTimers()))),
+  ),
+);
+
 it.effect("listEvents persists batched status transitions grouped by (from → to)", () =>
   provide(
     Effect.gen(function* () {
@@ -776,13 +797,16 @@ it.effect("listTodayEvents caps the result set at 200 rows", () =>
 it.effect("createEvent returns DB defaults in the same round-trip", () =>
   provide(
     Effect.gen(function* () {
+      const before = Math.floor(nowMs() / 1000) * 1000;
       const event = yield* createEvent({ title: "Defaults", startTime: FUTURE }, ALICE);
+      const after = nowMs();
       expect(event.visibility).toBe("public");
       expect(event.guestListVisibility).toBe("public");
       expect(event.joinPolicy).toBe("open");
       expect(event.allowInterested).toBe(true);
       expect(JSON.parse(event.commsChannels)).toEqual(["email"]);
-      expect(nowMs() - event.createdAt.epochMilliseconds).toBeLessThan(60_000);
+      expect(event.createdAt.epochMilliseconds).toBeGreaterThanOrEqual(before);
+      expect(event.createdAt.epochMilliseconds).toBeLessThanOrEqual(after);
     }),
   ),
 );
