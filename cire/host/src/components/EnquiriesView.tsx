@@ -245,6 +245,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
         setMessagesLoading(false);
       }
       if (enquiryIsGone(err)) enquiryGone(row);
+      if (isAuthExpired(err) || enquirySignedOut(err)) redirectToLogin();
       throw err;
     }
     const sent = reply.message;
