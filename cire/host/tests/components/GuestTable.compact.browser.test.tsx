@@ -24,7 +24,11 @@ vi.mock("../../src/lib/osn", () => ({
 
 import GuestTable from "../../src/components/GuestTable";
 import { __resetEventsCache } from "../../src/lib/events-store";
-import { __resetGuestsCache } from "../../src/lib/guests-store";
+import {
+  __resetGuestsCache,
+  type OrganiserGuestRow,
+  setCachedGuests,
+} from "../../src/lib/guests-store";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -488,4 +492,22 @@ describe("the one household menu", () => {
       }
     },
   );
+});
+
+describe("a household's narrow menu left open", () => {
+  it("follows the household as another host changes who may bring a plus-one", async () => {
+    await mount(true, { guests: [ACTIVE] });
+    await menuOf("Sharma");
+    const greyed = () =>
+      EDITOR_ITEMS.slice(0, 2).map(
+        (name) => screen.getByRole("menuitem", { name }).getAttribute("aria-disabled") === "true",
+      );
+    expect(greyed()).toEqual([false, true]);
+
+    setCachedGuests("wed_a", [{ ...ACTIVE, plusOneAllowed: true }] as OrganiserGuestRow[]);
+    await vi.waitFor(() => expect(greyed()).toEqual([true, false]));
+
+    setCachedGuests("wed_a", [ACTIVE] as OrganiserGuestRow[]);
+    await vi.waitFor(() => expect(greyed()).toEqual([false, true]));
+  });
 });
