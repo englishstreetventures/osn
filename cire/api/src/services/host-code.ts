@@ -61,9 +61,12 @@ export const hostCodeService = {
 
       const readHost = dbQuery(() =>
         db
-          .select({ id: families.id, publicId: families.publicId })
+          .select({ id: families.id, publicId: families.publicId, guestId: guests.id })
           .from(families)
+          .leftJoin(guests, eq(guests.familyId, families.id))
           .where(and(eq(families.weddingId, weddingId), eq(families.kind, "host")))
+          .orderBy(guests.sortOrder, guests.id)
+          .limit(1)
           .all(),
       );
       let [host] = yield* readHost;
@@ -90,14 +93,8 @@ export const hostCodeService = {
       }
       const { id: familyId, publicId } = host;
 
-      const [hostGuest] = yield* dbQuery(() =>
-        db.select({ id: guests.id }).from(guests).where(eq(guests.familyId, familyId)).all(),
-      );
-      let hostGuestId: string;
-      if (hostGuest) {
-        hostGuestId = hostGuest.id;
-      } else {
-        hostGuestId = `${familyId}-host`;
+      const hostGuestId = host.guestId ?? `${familyId}-host`;
+      if (host.guestId === null) {
         yield* write("insert guest", () =>
           db
             .insert(guests)
@@ -116,17 +113,17 @@ export const hostCodeService = {
       }
 
       const eventRows = yield* dbQuery(() =>
-        db.select({ id: events.id }).from(events).where(eq(events.weddingId, weddingId)).all(),
-      );
-      const existingLinks = yield* dbQuery(() =>
         db
-          .select({ eventId: guestEvents.eventId })
-          .from(guestEvents)
-          .where(eq(guestEvents.guestId, hostGuestId))
+          .select({ id: events.id, linkedGuestId: guestEvents.guestId })
+          .from(events)
+          .leftJoin(
+            guestEvents,
+            and(eq(guestEvents.eventId, events.id), eq(guestEvents.guestId, hostGuestId)),
+          )
+          .where(eq(events.weddingId, weddingId))
           .all(),
       );
-      const linked = new Set(existingLinks.map((l) => l.eventId));
-      const missing = eventRows.filter((e) => !linked.has(e.id));
+      const missing = eventRows.filter((e) => e.linkedGuestId === null);
       if (missing.length > 0) {
         const statements = missing.map((e) =>
           db
