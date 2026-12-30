@@ -1,3 +1,4 @@
+import { hasHiddenCharacter } from "@cire/dietary";
 import { CURRENCY_CODES, currencyOf, type PriceKind, priceWords } from "@cire/places";
 import Button from "@cire/ui/button";
 import ReorderControls, { reorderRowClass } from "@cire/ui/reorder-controls";
@@ -29,6 +30,13 @@ const KINDS = [
   { value: "per_person", label: "Per person" },
   { value: "fixed", label: "Fixed price" },
 ] as const satisfies readonly { value: PriceKind; label: string }[];
+
+const nameProblem = (name: string): string | null => {
+  if (name === "") return "Give this package a name.";
+  return hasHiddenCharacter(name)
+    ? "This has characters we can't store. Please type it again."
+    : null;
+};
 
 function regionsCurrency(): string {
   try {
@@ -99,8 +107,8 @@ export interface PackageDrafts {
   readonly remove: (id: string) => void;
   readonly move: (from: number, to: number) => void;
   /**
-   * What a save sends: `null` when a name is missing or an amount cannot be
-   * read, and `undefined`, which leaves the saved ones alone, while no answer
+   * What a save sends: `null` when a name is missing or cannot be stored or an
+   * amount cannot be read, and `undefined`, which leaves the saved ones alone, while no answer
    * of the API's has carried packages and none has been written here.
    */
   readonly read: () => ListingPackage[] | null | undefined;
@@ -132,7 +140,7 @@ export function createPackageDrafts(from: readonly ListingPackage[] | undefined)
     for (const row of all) {
       const name = row.name().trim();
       const kind = row.kind();
-      if (name === "") return null;
+      if (nameProblem(name) !== null) return null;
       let price: ListingPackage["price"] = null;
       if (kind !== "") {
         const amount = readAmount(row.amount(), currency());
@@ -265,7 +273,7 @@ export default function ListingPackages(props: { drafts: PackageDrafts }) {
       const now = amount();
       return checked() && priced() && "problem" in now ? now.problem : null;
     };
-    const nameWrong = () => checked() && draft.name().trim() === "";
+    const nameWrong = () => (checked() ? nameProblem(draft.name().trim()) : null);
     const hint = () => {
       const kind = draft.kind();
       if (kind === "") return "Couples see no price.";
@@ -307,7 +315,7 @@ export default function ListingPackages(props: { drafts: PackageDrafts }) {
                 <Required />
               </>
             }
-            errors={nameWrong() ? ["Give this package a name."] : []}
+            errors={nameWrong() === null ? [] : [nameWrong()!]}
           >
             {(field) => (
               <Input

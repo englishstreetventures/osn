@@ -2,6 +2,7 @@ import { PACKAGE_PRICE_KINDS, VENDOR_AVAILABILITY_STATUSES, VENDOR_STATUSES } fr
 import { Schema } from "effect";
 
 import { SERVICE_CATEGORIES } from "../lib/service-categories";
+import { noHiddenCharacter } from "./no-hidden-character";
 import { CalendarDate, Currency } from "./settings";
 
 /** One of the service categories, by its key. */
@@ -99,7 +100,7 @@ export const InviteAgainBody = Schema.Struct({ email: Email });
 export const MAX_LISTING_PACKAGES = 6;
 
 const ListingPackage = Schema.Struct({
-  name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+  name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100), noHiddenCharacter),
   description: Schema.Union([Schema.String.check(Schema.isMaxLength(1000)), Schema.Null]),
   price: Schema.Union([
     Schema.Struct({
@@ -144,7 +145,7 @@ export const MAX_PHOTO_ALT = 200;
 
 /** Vendor says what a photo of its listing shows; empty takes the words away. */
 export const DescribePhotoBody = Schema.Struct({
-  altText: Schema.String.check(Schema.isMaxLength(MAX_PHOTO_ALT)),
+  altText: Schema.String.check(Schema.isMaxLength(MAX_PHOTO_ALT), noHiddenCharacter),
 });
 
 /** Vendor orders its listing's photos by naming every one, each once. */

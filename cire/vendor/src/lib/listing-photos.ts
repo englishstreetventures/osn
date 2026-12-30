@@ -1,3 +1,4 @@
+import { hasHiddenCharacter } from "@cire/dietary";
 import { type Accessor, createSignal } from "solid-js";
 
 import {
@@ -25,6 +26,8 @@ export const PHOTOS_FULL = "You can have 12 photos. Remove one to add another.";
 const MONTH_SPENT =
   "We can't take more photos this month. Everything else on your listing still saves.";
 const CHANGED = "Someone else at your organisation changed the photos.";
+const NOT_STORABLE =
+  "That description has characters we can't store, so it has been put back. Please type it again.";
 const TOO_FAST = "Too many requests. Wait a minute, then try again.";
 const NOT_AN_ADMIN = "Only an admin of this organisation can change the photos.";
 const CLAIM_WAITS = "You can't change the photos until we confirm your claim on this listing.";
@@ -402,6 +405,11 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
       return true;
     }
     startChange();
+    if (hasHiddenCharacter(words)) {
+      failed(`unstorable:${id}`, [NOT_STORABLE]);
+      letGo();
+      return false;
+    }
     const done = inTurn(() =>
       change(
         `describe:${id}`,
