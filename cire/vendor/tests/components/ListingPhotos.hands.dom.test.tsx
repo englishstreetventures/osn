@@ -6,7 +6,7 @@ import ListingEditor from "../../src/components/ListingEditor";
 import { haptic } from "../../src/lib/touch-feedback";
 import { dragTo } from "../test-support/drag";
 import { holdNext, refuseNext, resetHeld } from "../test-support/held-listing-api";
-import { api, photo, resetApi, stored } from "../test-support/listing-api";
+import { api, photo, resetApi, sentTo, stored } from "../test-support/listing-api";
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { heldListingFetch: authFetch } = await import("../test-support/held-listing-api");
@@ -60,7 +60,12 @@ describe("what a change to the photos does to the hand", () => {
     press("Move photo 1 down");
     expect(haptic).toHaveBeenCalledExactlyOnceWith("commit");
     await waitFor(() => expect(screen.getByText(/moved to position 2 of 3/)).toBeInTheDocument());
+    const field = screen.getAllByRole("textbox", { name: "Describe this photo" })[0]!;
+    fireEvent.input(field, { target: { value: "The barn" } });
+    fireEvent.blur(field);
     await answer();
+    await waitFor(() => expect(sentTo("PATCH /photos")).toHaveLength(1));
+    expect(screen.getByText(/moved to position 2 of 3/)).toBeInTheDocument();
     press("Move photo 1 down");
     await waitFor(() => expect(api.listing!.photos[0]!.id).toBe("dvp_a"));
     expect(vi.mocked(haptic).mock.calls).toEqual([["commit"], ["commit"]]);
