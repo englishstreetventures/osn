@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   __resetEnquiriesCache,
@@ -12,6 +12,7 @@ import {
   upsertCachedEnquiry,
   enquiriesNextCursor,
   loadMoreEnquiries,
+  refreshEnquiries,
   type EnquiryListItem,
   type EnquiryPage,
 } from "../../src/lib/enquiries-store";
@@ -455,5 +456,181 @@ describe("enquiries-store paging", () => {
       }),
     ).rejects.toThrow("403");
     expect(enquiriesNextCursor("wed_1")()).toBeNull();
+  });
+});
+
+describe("enquiries-store refresh", () => {
+  const FRESH_MS = 10_000;
+  const at = (id: string, seconds: number, over: Partial<EnquiryListItem> = {}) =>
+    item({ id, lastMessageAt: seconds * 1000, ...over });
+  const ids = () => peekCachedEnquiries("wed_1")?.map((e) => e.id);
+  const refresh = (
+    fetcher: () => Promise<EnquiryPage>,
+    clearsOnError: (err: unknown) => boolean = () => false,
+  ) => refreshEnquiries("wed_1", fetcher, FRESH_MS, clearsOnError);
+
+  async function loadTwoPages(end: string | null = "100.enq_a") {
+    await ensureEnquiriesLoaded("wed_1", async () =>
+      page([at("enq_d", 400), at("enq_c", 300)], "300.enq_c"),
+    );
+    await loadMoreEnquiries("wed_1", async () => page([at("enq_b", 200), at("enq_a", 100)], end));
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("reads again once the list is as old as it may be, and not before", async () => {
+    const fetcher = vi.fn(async () => page([at("enq_a", 100)]));
+    await ensureEnquiriesLoaded("wed_1", fetcher);
+    vi.advanceTimersByTime(FRESH_MS - 1);
+    await expect(refresh(fetcher)).resolves.toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    await expect(refresh(fetcher)).resolves.toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    await refresh(fetcher);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads a stale list again however young it is", async () => {
+    await ensureEnquiriesLoaded("wed_1", async () => page([at("enq_a", 100)]));
+    invalidateEnquiries("wed_1");
+    await refresh(async () => page([at("enq_b", 200), at("enq_a", 100)]));
+    expect(ids()).toEqual(["enq_b", "enq_a"]);
+    expect(hasCachedEnquiries("wed_1")).toBe(true);
+  });
+
+  it("joins a read that is already out", async () => {
+    const first = held<EnquiryPage>();
+    const loading = ensureEnquiriesLoaded("wed_1", () => first.promise);
+    const second = vi.fn(async () => page([]));
+    const refreshing = refresh(second);
+    first.resolve(page([at("enq_a", 100)]));
+    await expect(Promise.all([loading, refreshing])).resolves.toEqual([true, true]);
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  it("keeps the later pages, the cursor and every row that has not changed", async () => {
+    await loadTwoPages();
+    const before = peekCachedEnquiries("wed_1")!;
+    vi.advanceTimersByTime(FRESH_MS);
+    await refresh(async () =>
+      page([at("enq_a", 500, { status: "quoted" }), at("enq_d", 400)], "400.enq_d"),
+    );
+    const after = peekCachedEnquiries("wed_1")!;
+    expect(ids()).toEqual(["enq_a", "enq_d", "enq_c", "enq_b"]);
+    expect(after[0]!.status).toBe("quoted");
+    expect(after[1]).toBe(before[0]);
+    expect(enquiriesNextCursor("wed_1")()).toBe("100.enq_a");
+  });
+
+  it("keeps the very list it holds when nothing has changed", async () => {
+    await loadTwoPages();
+    const before = peekCachedEnquiries("wed_1");
+    vi.advanceTimersByTime(FRESH_MS);
+    await refresh(async () => page([at("enq_d", 400), at("enq_c", 300)], "300.enq_c"));
+    expect(peekCachedEnquiries("wed_1")).toBe(before);
+  });
+
+  it("still offers no next page once every page is loaded", async () => {
+    await loadTwoPages(null);
+    vi.advanceTimersByTime(FRESH_MS);
+    await refresh(async () => page([at("enq_e", 500), at("enq_d", 400)], "400.enq_d"));
+    expect(ids()).toEqual(["enq_e", "enq_d", "enq_c", "enq_b", "enq_a"]);
+    expect(enquiriesNextCursor("wed_1")()).toBeNull();
+  });
+
+  it("drops a row that page one would hold and does not", async () => {
+    await loadTwoPages();
+    vi.advanceTimersByTime(FRESH_MS);
+    await refresh(async () => page([at("enq_c", 300), at("enq_b", 200)], "200.enq_b"));
+    expect(ids()).toEqual(["enq_c", "enq_b", "enq_a"]);
+  });
+
+  it("takes page one as the whole list when no page follows it", async () => {
+    await loadTwoPages();
+    vi.advanceTimersByTime(FRESH_MS);
+    await refresh(async () => page([at("enq_d", 400)]));
+    expect(ids()).toEqual(["enq_d"]);
+    expect(enquiriesNextCursor("wed_1")()).toBeNull();
+  });
+
+  it("goes on from page one's cursor when every row on it is new, keeping the rows loaded", async () => {
+    await loadTwoPages();
+    vi.advanceTimersByTime(FRESH_MS);
+    await refresh(async () => page([at("enq_h", 800), at("enq_g", 700)], "700.enq_g"));
+    expect(ids()).toEqual(["enq_h", "enq_g", "enq_d", "enq_c", "enq_b", "enq_a"]);
+    expect(enquiriesNextCursor("wed_1")()).toBe("700.enq_g");
+  });
+
+  it("goes on from page one's cursor where its last row ties with the newest one held", async () => {
+    await loadTwoPages();
+    vi.advanceTimersByTime(FRESH_MS);
+    await refresh(async () => page([at("enq_h", 800), at("enq_d", 400)], "400.enq_d"));
+    expect(ids()).toEqual(["enq_h", "enq_d", "enq_c", "enq_b", "enq_a"]);
+    expect(enquiriesNextCursor("wed_1")()).toBe("400.enq_d");
+  });
+
+  it("keeps the rows when the read fails, and tries again the next time", async () => {
+    await loadTwoPages();
+    vi.advanceTimersByTime(FRESH_MS);
+    await expect(refresh(() => Promise.reject(new Error("down")))).rejects.toThrow("down");
+    expect(ids()).toEqual(["enq_d", "enq_c", "enq_b", "enq_a"]);
+    await refresh(async () => page([at("enq_e", 500), at("enq_d", 400)], "400.enq_d"));
+    expect(ids()?.[0]).toBe("enq_e");
+  });
+
+  it("empties the list on a failure the caller says must", async () => {
+    await loadTwoPages();
+    vi.advanceTimersByTime(FRESH_MS);
+    const refused = refresh(
+      () => Promise.reject(new Error("forbidden")),
+      (err) => err instanceof Error && err.message === "forbidden",
+    );
+    await expect(refused).rejects.toThrow("forbidden");
+    expect(peekCachedEnquiries("wed_1")).toBeNull();
+    expect(enquiriesNextCursor("wed_1")()).toBeNull();
+  });
+
+  it("drops what it read when a row is written meanwhile", async () => {
+    await loadTwoPages();
+    vi.advanceTimersByTime(FRESH_MS);
+    const answer = held<EnquiryPage>();
+    const refreshing = refresh(() => answer.promise);
+    upsertCachedEnquiry("wed_1", at("enq_b", 900));
+    answer.resolve(page([at("enq_d", 400), at("enq_c", 300)], "300.enq_c"));
+    await expect(refreshing).resolves.toBe(false);
+    expect(ids()).toEqual(["enq_b", "enq_d", "enq_c", "enq_a"]);
+    expect(hasCachedEnquiries("wed_1")).toBe(false);
+  });
+
+  it("reads nothing for a wedding that is closed", async () => {
+    await loadTwoPages();
+    vi.advanceTimersByTime(FRESH_MS);
+    closeWeddingScope("wed_1");
+    const fetcher = vi.fn(async () => page([]));
+    await expect(refresh(fetcher)).resolves.toBe(false);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("lets a later page that lands after it change neither a newer row nor the cursor it set", async () => {
+    await ensureEnquiriesLoaded("wed_1", async () =>
+      page([at("enq_d", 400), at("enq_c", 300)], "300.enq_c"),
+    );
+    vi.advanceTimersByTime(FRESH_MS);
+    const later = held<EnquiryPage>();
+    const more = loadMoreEnquiries("wed_1", () => later.promise);
+    await refresh(async () =>
+      page([at("enq_b", 800, { status: "quoted" }), at("enq_g", 700)], "700.enq_g"),
+    );
+    later.resolve(page([at("enq_b", 200), at("enq_a", 100)], "100.enq_a"));
+    await more;
+    expect(ids()).toEqual(["enq_b", "enq_g", "enq_d", "enq_c", "enq_a"]);
+    expect(peekCachedEnquiries("wed_1")![0]!.status).toBe("quoted");
+    expect(enquiriesNextCursor("wed_1")()).toBe("700.enq_g");
   });
 });

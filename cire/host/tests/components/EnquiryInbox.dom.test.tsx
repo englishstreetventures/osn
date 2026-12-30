@@ -207,4 +207,63 @@ describe("EnquiryInbox", () => {
     ));
     expect(screen.getByRole("button")).not.toHaveTextContent(/2,?500/);
   });
+
+  it("looks again at no row but the two that open and close", async () => {
+    const looked = new Set<string>();
+    const watched = (id: string) =>
+      Object.defineProperty(item({ vendorName: id }), "id", {
+        enumerable: true,
+        get: () => {
+          looked.add(id);
+          return id;
+        },
+      });
+    const items = ["enq_1", "enq_2", "enq_3", "enq_4", "enq_5"].map(watched);
+    const [selectedId, setSelectedId] = createSignal<string | null>(null);
+    render(() => (
+      <EnquiryInbox
+        items={items}
+        canEdit={true}
+        currency="AUD"
+        selectedId={selectedId()}
+        onOpen={() => {}}
+      />
+    ));
+    const marked = () =>
+      screen
+        .getAllByRole("button")
+        .filter((row) => row.getAttribute("aria-current") === "true")
+        .map((row) => row.textContent?.slice(0, 5));
+    looked.clear();
+
+    setSelectedId("enq_2");
+    await waitFor(() => expect(marked()).toEqual(["enq_2"]));
+    expect([...looked].filter((id) => id !== "enq_2")).toEqual([]);
+
+    looked.clear();
+    setSelectedId("enq_4");
+    await waitFor(() => expect(marked()).toEqual(["enq_4"]));
+    expect([...looked].filter((id) => id !== "enq_2" && id !== "enq_4")).toEqual([]);
+
+    looked.clear();
+    setSelectedId(null);
+    await waitFor(() => expect(marked()).toEqual([]));
+    expect([...looked].filter((id) => id !== "enq_4")).toEqual([]);
+  });
+
+  it("keeps the focus on a row that new activity moves to the top", async () => {
+    const first = item({ id: "enq_a", vendorName: "Blue Roses" });
+    const second = item({ id: "enq_b", vendorName: "Ivy & Ash" });
+    const third = item({ id: "enq_c", vendorName: "Old Oak Films" });
+    const [items, setItems] = createSignal([first, second, third]);
+    render(() => <EnquiryInbox items={items()} canEdit={true} currency="AUD" onOpen={() => {}} />);
+    const row = screen.getByRole("button", { name: /Old Oak Films/ });
+    row.focus();
+
+    setItems([{ ...third, lastMessageAt: 9, quotedMinor: 480000 }, first, second]);
+
+    await waitFor(() => expect(row).toHaveTextContent("$4,800"));
+    expect(screen.getAllByRole("button")[0]).toBe(row);
+    expect(row).toHaveFocus();
+  });
 });

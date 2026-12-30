@@ -810,6 +810,15 @@ describe("POST /api/vendor/enquiries/:id/messages (reply)", () => {
     expect(body.message.body).toBe("Thanks for reaching out!");
   });
 
+  it("answers a vendor's reply with the message alone, and nothing of the couple's row", async () => {
+    const { app, db } = buildApp();
+    const { enquiryId } = seedProvisionedEnquiry(db);
+    const res = await req(app, "POST", `/api/vendor/enquiries/${enquiryId}/messages`, VENDOR, {
+      message: "Thanks for reaching out!",
+    });
+    expect(Object.keys((await res.json()) as object)).toEqual(["message"]);
+  });
+
   it("is 404 for a cross-tenant enquiry", async () => {
     const { app, db } = buildApp();
     const foreign = seedProvisionedEnquiry(db, {

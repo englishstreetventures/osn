@@ -1,0 +1,326 @@
+import { epochMilliseconds } from "@shared/temporal/now";
+import { toast } from "@shared/toast";
+import "@testing-library/jest-dom/vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
+vi.mock("@shared/rp-auth/solid", () => ({
+  useAuth: () => ({ authFetch, activeProfileId: () => "p_me" }),
+}));
+vi.mock("@shared/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+const redirectToLogin = vi.hoisted(() => vi.fn());
+vi.mock("../../src/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/lib/api")>()),
+  redirectToLogin,
+}));
+
+import EnquiriesView from "../../src/components/EnquiriesView";
+import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
+import {
+  __resetEnquiriesCache,
+  type EnquiryListItem,
+  type EnquiryMessage,
+  peekCachedEnquiries,
+} from "../../src/lib/enquiries-store";
+import { REPLIES_FOCUS_FRESH_MS } from "../../src/lib/rsvps-store";
+import { enquiryRow, NO_BUDGET } from "../test-support/vendor-budget-server";
+
+const NOW = 1_800_000_000_000;
+const DAY = 86_400_000;
+
+const roses = enquiryRow({
+  id: "enq_roses",
+  vendorName: "Blue Roses",
+  zapChatId: "chat_roses",
+  status: "open",
+  quotedMinor: null,
+  lastMessageAt: NOW - 2 * DAY,
+});
+const strings = enquiryRow({
+  id: "enq_strings",
+  vendorName: "Southbank Strings",
+  zapChatId: "chat_strings",
+  status: "open",
+  quotedMinor: null,
+  lastMessageAt: NOW - DAY,
+});
+const message = (over: Partial<EnquiryMessage> = {}): EnquiryMessage => ({
+  id: "msg_1",
+  side: "vendor",
+  mine: false,
+  senderName: "Priya Raman",
+  body: "We are free that day.",
+  createdAt: NOW - 2 * DAY,
+  ...over,
+});
+const sentReply = message({
+  id: "msg_sent",
+  side: "couple",
+  mine: true,
+  senderName: null,
+  body: "Lovely!",
+  createdAt: NOW + 1_234,
+});
+
+let rows: EnquiryListItem[];
+let messages: EnquiryMessage[];
+let list: () => Response | Promise<Response>;
+let thread: () => Response | Promise<Response>;
+let reply: () => Response | Promise<Response>;
+
+const listReads = () =>
+  authFetch.mock.calls.filter(([url]) => /\/enquiries(\?.*)?$/.test(String(url))).length;
+const threadReads = () =>
+  authFetch.mock.calls.filter(
+    ([url, init]) => String(url).endsWith("/messages") && init?.method !== "POST",
+  ).length;
+
+const setVisibility = (state: "visible" | "hidden") => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+  document.dispatchEvent(new Event("visibilitychange"));
+};
+const awayFor = (ms: number) => {
+  setVisibility("hidden");
+  vi.setSystemTime(epochMilliseconds() + ms);
+  setVisibility("visible");
+};
+const settled = async () => {
+  await Promise.all(authFetch.mock.results.map(({ value }) => value));
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+};
+const show = () => render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
+const row = (name: RegExp) => screen.findByRole("button", { name });
+const cached = (id: string) => peekCachedEnquiries("wed_1")?.find((e) => e.id === id);
+const send = async (words: string) => {
+  fireEvent.input(await screen.findByPlaceholderText(/write a reply/i), {
+    target: { value: words },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+};
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+  vi.setSystemTime(NOW);
+  __resetEnquiriesCache();
+  __resetBudgetCache();
+  setCachedBudget("wed_1", NO_BUDGET);
+  vi.mocked(toast.error).mockClear();
+  redirectToLogin.mockReset();
+  rows = [strings, roses];
+  messages = [message()];
+  list = () => Response.json({ enquiries: rows, nextCursor: null });
+  thread = () => Response.json({ messages, ended: false });
+  reply = () => Response.json({ message: sentReply }, { status: 201 });
+  authFetch.mockReset();
+  authFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    const { pathname } = new URL(url, location.href);
+    if (init?.method === "POST" && pathname.endsWith("/messages")) return reply();
+    if (pathname.endsWith("/messages")) return thread();
+    if (pathname.endsWith("/enquiries")) return list();
+    return Response.json({ vendors: [] });
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  Reflect.deleteProperty(document, "visibilityState");
+  vi.useRealTimers();
+});
+
+describe("EnquiriesView: a reply's time", () => {
+  it.each([
+    { clock: "three days ahead", skew: 3 * DAY },
+    { clock: "three days behind", skew: -3 * DAY },
+  ])("gives the row the server's time on a browser $clock", async ({ skew }) => {
+    vi.setSystemTime(NOW + skew);
+    const { vendorName: _name, category: _category, ...stored } = roses;
+    reply = () =>
+      Response.json(
+        { message: sentReply, enquiry: { ...stored, lastMessageAt: NOW + 1_000 } },
+        { status: 201 },
+      );
+    show();
+    fireEvent.click(await row(/^Blue Roses/));
+    await send("Lovely!");
+    await waitFor(() => expect(cached("enq_roses")?.lastMessageAt).toBe(NOW + 1_000));
+    expect(cached("enq_roses")).toMatchObject({ vendorName: "Blue Roses", category: "florals" });
+    expect(peekCachedEnquiries("wed_1")?.map((e) => e.id)).toEqual(["enq_roses", "enq_strings"]);
+    expect(listReads()).toBe(1);
+  });
+
+  it("gives the row the message's time where the answer holds no enquiry", async () => {
+    vi.setSystemTime(NOW + 3 * DAY);
+    show();
+    fireEvent.click(await row(/^Blue Roses/));
+    await send("Lovely!");
+    await waitFor(() => expect(cached("enq_roses")?.lastMessageAt).toBe(sentReply.createdAt));
+  });
+
+  it("changes the row that was replied to when another is open by the time it lands", async () => {
+    let land: (res: Response) => void = () => {};
+    reply = () => new Promise<Response>((resolve) => (land = resolve));
+    show();
+    fireEvent.click(await row(/^Blue Roses/));
+    await send("Lovely!");
+    fireEvent.click(await row(/^Southbank Strings/));
+    land(Response.json({ message: sentReply }, { status: 201 }));
+    await waitFor(() => expect(cached("enq_roses")?.lastMessageAt).toBe(sentReply.createdAt));
+    expect(cached("enq_strings")?.lastMessageAt).toBe(strings.lastMessageAt);
+  });
+});
+
+describe("EnquiriesView: coming back to the tab", () => {
+  const quoted = {
+    ...roses,
+    status: "quoted" as const,
+    quotedMinor: 480_000,
+    lastMessageAt: NOW + 5_000,
+  };
+
+  it("shows a quote sent meanwhile, with one read of the list", async () => {
+    show();
+    await row(/^Southbank Strings/);
+    rows = [quoted, strings];
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    await waitFor(async () => expect(await row(/^Blue Roses/)).toHaveTextContent("$4,800"));
+    expect(screen.getAllByRole("button")[0]).toHaveTextContent("Blue Roses");
+    expect(listReads()).toBe(2);
+    expect(threadReads()).toBe(0);
+  });
+
+  it("shows a vendor's answer in the open thread, keeping the draft and the focus", async () => {
+    show();
+    fireEvent.click(await row(/^Blue Roses/));
+    await screen.findByText("We are free that day.");
+    const box = await screen.findByPlaceholderText(/write a reply/i);
+    fireEvent.input(box, { target: { value: "Could you also" } });
+    box.focus();
+
+    rows = [quoted, strings];
+    messages = [
+      message({ id: "msg_2", body: "Here is our quote.", createdAt: NOW + 5_000 }),
+      message(),
+    ];
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+
+    expect(await screen.findByText("Here is our quote.")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/write a reply/i)).toBe(box);
+    expect(box).toHaveValue("Could you also");
+    expect(box).toHaveFocus();
+    expect(await row(/^Blue Roses/)).toHaveAttribute("aria-current", "true");
+    expect(listReads()).toBe(2);
+    expect(threadReads()).toBe(2);
+  });
+
+  it("leaves the open thread unread when its enquiry has nothing new", async () => {
+    show();
+    fireEvent.click(await row(/^Blue Roses/));
+    await screen.findByText("We are free that day.");
+    rows = [{ ...strings, lastMessageAt: NOW + 5_000 }, roses];
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    await waitFor(() => expect(cached("enq_strings")?.lastMessageAt).toBe(NOW + 5_000));
+    await settled();
+    expect(threadReads()).toBe(1);
+  });
+
+  it("reads nothing while hidden, nor when the list was read moments ago, nor once it has gone", async () => {
+    const { unmount } = show();
+    await row(/^Blue Roses/);
+    awayFor(REPLIES_FOCUS_FRESH_MS - 1);
+    vi.setSystemTime(NOW + DAY);
+    setVisibility("hidden");
+    await settled();
+    expect(listReads()).toBe(1);
+    unmount();
+    setVisibility("visible");
+    await settled();
+    expect(listReads()).toBe(1);
+  });
+
+  it("keeps the messages when their read fails, and asks again on the next return", async () => {
+    show();
+    fireEvent.click(await row(/^Blue Roses/));
+    await screen.findByText("We are free that day.");
+    rows = [quoted, strings];
+    thread = () => Response.json({ error: "vendor_chat_unavailable" }, { status: 503 });
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    await waitFor(() => expect(threadReads()).toBe(2));
+    await settled();
+    expect(screen.getByText("We are free that day.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    messages = [
+      message({ id: "msg_2", body: "Here is our quote.", createdAt: NOW + 5_000 }),
+      message(),
+    ];
+    thread = () => Response.json({ messages, ended: false });
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    expect(await screen.findByText("Here is our quote.")).toBeInTheDocument();
+  });
+
+  it("closes an open enquiry that a co-host has deleted, and says so", async () => {
+    show();
+    fireEvent.click(await row(/^Blue Roses/));
+    (await screen.findByPlaceholderText(/write a reply/i)).focus();
+    rows = [strings];
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    expect(await screen.findByText(/pick an enquiry/i)).toBeInTheDocument();
+    expect(toast.error).toHaveBeenCalledWith(
+      "Your enquiry with Blue Roses is no longer in this wedding.",
+    );
+    expect(document.activeElement).not.toBe(document.body);
+    expect(listReads()).toBe(2);
+  });
+
+  it("keeps the list, and says nothing, when the read fails", async () => {
+    show();
+    await row(/^Blue Roses/);
+    list = () => Response.json({ error: "internal" }, { status: 500 });
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    await waitFor(() => expect(listReads()).toBe(2));
+    await settled();
+    expect(await row(/^Blue Roses/)).toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(redirectToLogin).not.toHaveBeenCalled();
+  });
+
+  it("empties the list, and closes the thread, for a host who has lost the wedding", async () => {
+    show();
+    fireEvent.click(await row(/^Blue Roses/));
+    await screen.findByText("We are free that day.");
+    list = () => Response.json({ error: "forbidden" }, { status: 403 });
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load your enquiries.");
+    expect(screen.queryByText("We are free that day.")).not.toBeInTheDocument();
+    expect(screen.getByText(/pick an enquiry/i)).toBeInTheDocument();
+  });
+
+  it("sends a host who is signed out to sign in", async () => {
+    show();
+    await row(/^Blue Roses/);
+    list = () => Response.json({ error: "unauthorised" }, { status: 401 });
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    await waitFor(() => expect(redirectToLogin).toHaveBeenCalled());
+  });
+
+  it("reads the list again when a reply lands during the read", async () => {
+    show();
+    fireEvent.click(await row(/^Blue Roses/));
+    await screen.findByText("We are free that day.");
+    let land: (res: Response) => void = () => {};
+    list = () => new Promise<Response>((resolve) => (land = resolve));
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    await waitFor(() => expect(listReads()).toBe(2));
+    const before = rows;
+    await send("Lovely!");
+    await waitFor(() => expect(cached("enq_roses")?.lastMessageAt).toBe(sentReply.createdAt));
+
+    rows = [{ ...roses, lastMessageAt: NOW + 9_000 }, strings];
+    list = () => Response.json({ enquiries: rows, nextCursor: null });
+    land(Response.json({ enquiries: before, nextCursor: null }));
+    await waitFor(() => expect(cached("enq_roses")?.lastMessageAt).toBe(NOW + 9_000));
+    expect(listReads()).toBe(3);
+    expect(screen.getByText("Lovely!")).toBeInTheDocument();
+  });
+});
