@@ -12,6 +12,7 @@ import { __resetSettingsCache } from "../../src/lib/settings-store";
 import { TasksChangedContext } from "../../src/lib/tasks-changed";
 import { __resetTasksCache, setCachedTasks, type TaskRow } from "../../src/lib/tasks-store";
 import { taskRow } from "../test-support/checklist-server";
+import { dateButton } from "../test-support/date-picker";
 
 const authFetch = vi.fn();
 vi.mock("@shared/rp-auth/solid", () => ({
@@ -64,7 +65,7 @@ describe("ChecklistView", () => {
     setCachedTasks("wed_1", []);
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
     expect(await screen.findByText("No tasks yet")).toBeInTheDocument();
-    expect(screen.getByText(/^Add one with the date/)).toBeInTheDocument();
+    expect(screen.getByText(/^Press Add task to add one/)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Next 30 days" })).toBeNull();
   });
 
@@ -73,7 +74,7 @@ describe("ChecklistView", () => {
     render(() => <ChecklistView weddingId="wed_1" canEdit={false} />);
     expect(await screen.findByText("No tasks yet")).toBeInTheDocument();
     expect(screen.getByText(/owners and editors add its planning tasks/)).toBeInTheDocument();
-    expect(screen.queryByText(/^Add one with the date/)).toBeNull();
+    expect(screen.queryByText(/^Press Add task to add one/)).toBeNull();
   });
 
   it("checks a task off (PATCH status done) and updates the row", async () => {
@@ -101,10 +102,12 @@ describe("ChecklistView", () => {
 
   it("adds a task to a loaded list without reading the list again", async () => {
     setCachedTasks("wed_1", [row({ id: "old", title: "Book venue" })]);
-    authFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ task: row({ id: "new", title: "Send invites" }) }), {
-        status: 201,
-      }),
+    authFetch.mockImplementation(async (_url: string, init?: RequestInit) =>
+      init?.method === "POST"
+        ? new Response(JSON.stringify({ task: row({ id: "new", title: "Send invites" }) }), {
+            status: 201,
+          })
+        : new Response("{}", { status: 500 }),
     );
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
     await screen.findByText("Book venue");
@@ -113,8 +116,10 @@ describe("ChecklistView", () => {
 
     expect(await screen.findByText("Send invites")).toBeInTheDocument();
     expect(screen.getByText("Book venue")).toBeInTheDocument();
-    expect(authFetch).toHaveBeenCalledTimes(1);
-    expect(authFetch.mock.calls[0]![1].method).toBe("POST");
+    const sent = authFetch.mock.calls.map(
+      ([url, init]) => `${init?.method ?? "GET"} ${url.split("/wed_1")[1]}`,
+    );
+    expect(sent).toEqual(["GET /tasks/templates/starter", "POST /tasks"]);
   });
 
   it("removes a deleted task before the server answers", async () => {
@@ -402,7 +407,8 @@ describe("ChecklistView — a task's time on the run sheet", () => {
     await openTask("Book venue");
     const trigger = screen.getByRole("button", { name: /Set a time for Book venue/ });
     fireEvent.click(trigger);
-    fireEvent.input(await screen.findByLabelText("Date"), { target: { value: "2099-06-20" } });
+    fireEvent.click(await waitFor(() => dateButton("Date")));
+    fireEvent.click(screen.getByRole("button", { name: "Today" }));
     fireEvent.input(screen.getByLabelText("Time"), { target: { value: "12:00" } });
     fireEvent.change(screen.getByLabelText("Time zone"), {
       target: { value: "Australia/Sydney" },

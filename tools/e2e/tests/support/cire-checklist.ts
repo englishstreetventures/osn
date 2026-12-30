@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 
+import { chosenDay, dateButton, expectDay } from "./date-picker";
 import { expect } from "./fixtures";
 
 /** A task's row, once the group it is in is open. */
@@ -50,11 +51,34 @@ export async function closeTask(page: Page): Promise<void> {
 
 /** The day a task is due, read from its details once they say `expected`. */
 export async function taskDueDate(page: Page, title: string, expected: string): Promise<string> {
-  const due = (await openTask(page, title)).getByLabel("Due", { exact: true });
-  await expect(due)
-    .toHaveValue(expected)
-    .catch(() => undefined);
-  const day = await due.inputValue();
+  const due = dateButton(await openTask(page, title), "Due");
+  await expectDay(due, expected).catch(() => undefined);
+  const day = await chosenDay(due);
   await closeTask(page);
-  return day || "none";
+  return day;
+}
+
+/** A people picker's button, found by its label. */
+export const peoplePicker = (scope: Page | Locator, label: "Who" | "Whose tasks"): Locator =>
+  scope.getByRole("combobox", { name: new RegExp(`^${label}: `) });
+
+/** Narrows the checklist to one row of the filter: "Everyone, 3 to do". */
+export async function chooseWhose(page: Page, row: string): Promise<void> {
+  await peoplePicker(page, "Whose tasks").click();
+  await page.getByRole("option", { name: row, exact: true }).click();
+  await expectWhose(page, row);
+}
+
+/** Waits until the filter says a row is chosen: "Everyone, 3 to do". */
+export const expectWhose = (page: Page, row: string): Promise<void> =>
+  expect(peoplePicker(page, "Whose tasks")).toHaveAttribute("aria-label", `Whose tasks: ${row}`);
+
+/** Opens the starter list from the Add task form, opening the form first. */
+export async function openStarterList(page: Page): Promise<Locator> {
+  const add = page.locator('[data-pick="new"]');
+  if ((await add.getAttribute("aria-expanded")) === "false") await add.click();
+  await page.getByRole("button", { name: "Start from a list" }).click();
+  const list = page.getByRole("dialog", { name: "Start from a list" });
+  await expect(list).toBeVisible();
+  return list;
 }

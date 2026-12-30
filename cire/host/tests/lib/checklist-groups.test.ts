@@ -296,7 +296,6 @@ describe("where a month in the side column leads", () => {
 
   it("is nowhere with nothing listed for it", () => {
     expect(lead("2027-06", [])).toBeNull();
-    expect(lead("2026-12", [task("done", { dueAt: "2026-12-02", status: "done" })])).toBeNull();
   });
 });
 

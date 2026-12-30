@@ -1,15 +1,11 @@
 import Button from "@cire/ui/button";
-import { cardClass } from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
-import LateIn from "@cire/ui/late-in";
-import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
-import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
 
 import { apiUrl, redirectToLogin, weddingPath } from "../lib/api";
 import { TIMEFRAME_BUCKETS } from "../lib/checklist-buckets";
@@ -30,42 +26,15 @@ import { haptic } from "../lib/touch-feedback";
 import { monthOf } from "../lib/wedding-month";
 import { needsSignIn, readWeddingJson } from "../lib/wedding-read";
 
-const STARTER_CLASS = `${cardClass({ padding: "sm" })} w-full items-start`;
-
-interface ChecklistStarterProps {
-  weddingId: string;
-  /** Owner? Only an owner can set the wedding month the due dates count from. */
-  canManage?: boolean;
-  /** Tasks on the checklist, or null before they load. An empty checklist gets
-   *  the full offer; a full one a quiet button. */
-  taskCount: number | null;
-  /** The page's own action, drawn beside this one. */
-  children?: JSX.Element;
-}
-
 const PREVIEW_PATH = "/tasks/templates/starter";
 const TITLE_ID = "checklist-starter-title";
-
-const SAMPLE_ITEMS: readonly PreviewItem[] = [
-  "Choose a month",
-  "Write the first guest list",
-  "Visit a few places",
-  "Ask friends to stand with you",
-  "Find a photographer",
-  "Taste some menus",
-].map((title, i) => ({
-  key: `sample-${i}`,
-  title,
-  timeframeBucket: "12m",
-  dueAt: "2099-01-01",
-  state: "new",
-}));
 
 const NEW_DATES = "The wedding date has changed, so these dates are new. Check them, then add.";
 const NO_DATES =
   "The wedding date has been removed, so these tasks have no due dates. Check them, then add.";
 const MOVED_WHILE_CLOSED =
-  "The wedding date changed, so nothing was added. Open the starter checklist to see the new dates.";
+  "The wedding date changed, so nothing was added. Open the list again to see the new dates.";
+const NOT_READ = "Couldn't load the list. Try again in a moment.";
 const ALL_REMOVED = "Those tasks were removed while this was open, so nothing was added.";
 
 function removedSince(before: Preview | null, now: Preview): string[] {
@@ -73,12 +42,24 @@ function removedSince(before: Preview | null, now: Preview): string[] {
   return now.items.filter((i) => i.state === "removed" && listed.has(i.key)).map((i) => i.key);
 }
 
+interface StarterProps {
+  weddingId: string;
+  /** Owner? Only an owner can set the wedding month the due dates count from. */
+  canManage?: boolean;
+}
+
+/** The starter list, shared by the link that opens it and the dialog it opens. */
+export type Starter = ReturnType<typeof createStarter>;
+
 /**
- * The starter checklist: a preview of suggested tasks, each due a set time
- * before the first event in or after the wedding's month (or the month's 1st
- * until there is one), or with no month before the first event of any kind,
- * from which the couple picks what to add. Rendered for an owner or editor
- * only.
+ * The starter list: a preview of suggested tasks, each due a set time before
+ * the first event in or after the wedding's month (or the month's 1st until
+ * there is one), or with no month before the first event of any kind, from
+ * which the couple picks what to add.
+ *
+ * {@link StarterLink} opens it from the Add task form, and
+ * {@link ChecklistStarter} draws it. It opens only once its tasks have been
+ * read, so it never changes size as they come.
  *
  * Ticked at first: every item not yet on the checklist whose date is still
  * ahead (or that has no date yet). Left for the couple to tick: an item whose
@@ -92,11 +73,10 @@ function removedSince(before: Preview | null, now: Preview): string[] {
  * that somebody removed since is left out, and stays off until it is ticked
  * again. Add keeps keyboard focus through all of it.
  */
-export default function ChecklistStarter(props: ChecklistStarterProps) {
+export function createStarter(props: StarterProps) {
   const { authFetch } = useAuth();
   const [open, setOpen] = createSignal(false);
   const [preview, setPreview] = createSignal<Preview | null>(null);
-  const [loadError, setLoadError] = createSignal<string | null>(null);
   const [applyError, setApplyError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [picked, setPicked] = createSignal<ReadonlySet<string>>(new Set());
@@ -132,33 +112,39 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
     setPreview(loaded);
   }
 
-  let opening = 0;
+  const cached = starterPreviewAccessor(untrack(() => props.weddingId));
+  const read = () => ensureStarterPreviewLoaded(props.weddingId, fetchPreview);
 
-  async function show(retried = false) {
-    const mine = ++opening;
-    setOpen(true);
+  function show(loaded: Preview) {
     setPreview(null);
     setPicked(new Set<string>());
     byHand.clear();
     setTold(null);
-    setLoadError(null);
     setApplyError(null);
-    const cached = starterPreviewAccessor(props.weddingId);
-    const fresh = hasStarterPreview(props.weddingId) ? cached() : null;
-    if (fresh) return choose(fresh);
+    choose(loaded);
+    setOpen(true);
+  }
+
+  async function openWhenRead(gone: () => boolean): Promise<string | null> {
     try {
-      const loaded = await ensureStarterPreviewLoaded(props.weddingId, fetchPreview);
-      if (mine !== opening || !open()) return;
+      const isRead =
+        hasStarterPreview(props.weddingId) || (await read()) || (!gone() && (await read()));
+      if (gone()) return null;
       const value = cached();
-      if (loaded && value) choose(value);
-      else if (!loaded && !retried) await show(true);
-      else if (!loaded) setLoadError("Couldn't load the starter checklist. Try again in a moment.");
+      if (!isRead || value === null) return NOT_READ;
+      show(value);
+      return null;
     } catch (err) {
-      if (needsSignIn(err)) return redirectToLogin();
-      if (mine === opening) {
-        setLoadError("Couldn't load the starter checklist. Try again in a moment.");
-      }
+      if (!needsSignIn(err)) return NOT_READ;
+      redirectToLogin();
+      return null;
     }
+  }
+
+  function readAhead() {
+    read().catch((err: unknown) => {
+      if (needsSignIn(err)) redirectToLogin();
+    });
   }
 
   function close() {
@@ -211,7 +197,7 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
   function redraw(latest: Preview, message: string, whenClosed: string) {
     invalidateStarterPreview(props.weddingId);
     haptic("reject");
-    if (!open() || !preview()) {
+    if (!open()) {
       toast.error(whenClosed);
       return;
     }
@@ -283,12 +269,88 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
     }
   }
 
+  return {
+    open,
+    close,
+    openWhenRead,
+    readAhead,
+    preview,
+    canManage: () => props.canManage === true,
+    dueRule,
+    items,
+    isPast,
+    late,
+    groups,
+    removed,
+    addedCount,
+    picked,
+    count,
+    toggle,
+    told,
+    applyError,
+    busy,
+    apply,
+  };
+}
+
+/**
+ * The way in to the starter list, under the Add task form's button. The form
+ * opening reads the list, and a press before it has come waits for it here.
+ */
+export function StarterLink(props: { starter: Starter }) {
+  const starter = untrack(() => props.starter);
+  const [waiting, setWaiting] = createSignal(false);
+  const [unread, setUnread] = createSignal<string | null>(null);
+  let gone = false;
+  onSettled(starter.readAhead);
+  onCleanup(() => (gone = true));
+
+  const press = async () => {
+    if (waiting()) return;
+    setUnread(null);
+    setWaiting(true);
+    const why = await starter.openWhenRead(() => gone);
+    if (gone) return;
+    setWaiting(false);
+    setUnread(why);
+  };
+
+  return (
+    <div class="flex flex-col items-start gap-2">
+      <Button
+        variant="link"
+        size="form"
+        type="button"
+        aria-disabled={waiting() ? "true" : undefined}
+        onClick={() => void press()}
+      >
+        {waiting() ? "Opening…" : "Start from a list"}
+      </Button>
+      <Show when={unread()}>
+        {(why) => (
+          <Notice size="inline" tone="danger" alert>
+            {why()}
+          </Notice>
+        )}
+      </Show>
+    </div>
+  );
+}
+
+/**
+ * The starter list's dialog. The page draws it outside the Add task form, which
+ * moves in the document as the page changes shape: a dialog that moves closes.
+ */
+export default function ChecklistStarter(props: { starter: Starter }) {
+  const starter = untrack(() => props.starter);
+  const { preview, items, isPast, late, groups, removed, addedCount, count, busy, told } = starter;
+
   const row = (item: PreviewItem) => (
     <li class="py-1">
       <Checkbox
         box="native"
-        checked={picked().has(item.key)}
-        onChange={() => toggle(item.key)}
+        checked={starter.picked().has(item.key)}
+        onChange={() => starter.toggle(item.key)}
         label={
           <span class="flex flex-col">
             <span>{item.title}</span>
@@ -306,147 +368,105 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
   );
 
   return (
-    <>
-      <div class="flex shrink-0 items-center gap-2">
-        <Show when={(props.taskCount ?? 0) > 0}>
-          <Button variant="quiet" size="form" onClick={() => void show()}>
-            Starter checklist
-          </Button>
-        </Show>
-        {props.children}
-      </div>
-      <Show when={props.taskCount === 0}>
-        <section class={STARTER_CLASS}>
-          <h3 class="font-display text-text text-ui-md font-light">
-            Start from a suggested checklist
-          </h3>
-          <p class="text-text-muted text-ui-sm leading-ui-snug max-w-prose">
-            About twenty common planning tasks, each with its usual time before your wedding. Pick
-            the ones that fit; they become ordinary tasks you can change or delete.
-          </p>
-          <Button variant="primary" onClick={() => void show()}>
-            Preview the starter checklist
-          </Button>
-        </section>
-      </Show>
-
-      <Modal open={open()} onClose={close} labelledBy={TITLE_ID} frame class="w-full max-w-lg">
-        <h2 id={TITLE_ID} class="font-display text-text text-ui-md px-6 pt-6 pb-1 font-light">
-          Starter checklist
-        </h2>
-        <div
-          class="flex min-h-0 flex-col gap-4 overflow-y-auto px-6 pb-4"
-          aria-busy={!preview() && !loadError() ? "true" : "false"}
-        >
-          <p class="text-text-muted text-ui-sm leading-ui-snug -mb-1">
-            {dueRule()} Tick only what fits; you can change or delete any task later.
-          </p>
-          <Show when={loadError()}>
-            <Notice tone="danger" alert>
-              {loadError()}
-            </Notice>
-          </Show>
-          <Show when={!preview() && !loadError()}>
-            <output class="sr-only">Loading…</output>
-            <LateIn>
-              <SkeletonOutline>
+    <Modal
+      open={starter.open()}
+      onClose={starter.close}
+      labelledBy={TITLE_ID}
+      frame
+      class="w-full max-w-lg"
+    >
+      <h2 id={TITLE_ID} class="font-display text-text text-ui-md px-6 pt-6 pb-1 font-light">
+        Start from a list
+      </h2>
+      <div class="flex min-h-0 flex-col gap-4 overflow-y-auto px-6 pb-4">
+        <p class="text-text-muted text-ui-sm leading-ui-snug -mb-1">
+          {starter.dueRule()} Tick only what fits; you can change or delete any task later.
+        </p>
+        <Show when={preview()}>
+          {(shown) => (
+            <>
+              <Show when={shown().countsFrom === null}>
+                <Notice tone="info">
+                  {starter.canManage()
+                    ? "Set your wedding month in Settings, or add your first event, and the tasks still ahead get due dates. Until then they are added without one."
+                    : "When the wedding month or a first event is added, the tasks still ahead get due dates. Until then they are added without one."}
+                </Notice>
+              </Show>
+              <Show when={items().every((i) => i.state === "added")}>
+                <p class="text-text-muted text-ui-sm">
+                  Everything in the list is already on your checklist.
+                </p>
+              </Show>
+              <Show when={late().length > 0}>
                 <section class="flex flex-col gap-1">
                   <Eyebrow as="h3" tone="muted">
-                    A year before
+                    Check these first
                   </Eyebrow>
+                  <p class="text-text-muted text-ui-sm leading-ui-snug">
+                    Their usual dates have passed. Tick any you still need to do; they are added
+                    with no due date.
+                  </p>
                   <ul class="flex flex-col">
-                    <For each={SAMPLE_ITEMS}>{row}</For>
+                    <For each={late()}>{row}</For>
                   </ul>
                 </section>
-              </SkeletonOutline>
-            </LateIn>
-          </Show>
-          <Show when={preview()}>
-            {(shown) => (
-              <>
-                <Show when={shown().countsFrom === null}>
-                  <Notice tone="info">
-                    {props.canManage
-                      ? "Set your wedding month in Settings, or add your first event, and the tasks still ahead get due dates. Until then they are added without one."
-                      : "When the wedding month or a first event is added, the tasks still ahead get due dates. Until then they are added without one."}
-                  </Notice>
-                </Show>
-                <Show when={items().every((i) => i.state === "added")}>
-                  <p class="text-text-muted text-ui-sm">
-                    Everything in the starter checklist is already on yours.
-                  </p>
-                </Show>
-                <Show when={late().length > 0}>
+              </Show>
+              <For each={groups()}>
+                {(group) => (
                   <section class="flex flex-col gap-1">
                     <Eyebrow as="h3" tone="muted">
-                      Check these first
-                    </Eyebrow>
-                    <p class="text-text-muted text-ui-sm leading-ui-snug">
-                      Their usual dates have passed. Tick any you still need to do; they are added
-                      with no due date.
-                    </p>
-                    <ul class="flex flex-col">
-                      <For each={late()}>{row}</For>
-                    </ul>
-                  </section>
-                </Show>
-                <For each={groups()}>
-                  {(group) => (
-                    <section class="flex flex-col gap-1">
-                      <Eyebrow as="h3" tone="muted">
-                        {group.label}
-                      </Eyebrow>
-                      <ul class="flex flex-col">
-                        <For each={group.items}>{row}</For>
-                      </ul>
-                    </section>
-                  )}
-                </For>
-                <Show when={removed().length > 0}>
-                  <section class="flex flex-col gap-1">
-                    <Eyebrow as="h3" tone="muted">
-                      You removed these earlier
+                      {group.label}
                     </Eyebrow>
                     <ul class="flex flex-col">
-                      <For each={removed()}>{row}</For>
+                      <For each={group.items}>{row}</For>
                     </ul>
                   </section>
-                </Show>
-                <Show when={addedCount() > 0}>
-                  <p class="text-text-muted text-ui-sm" data-numeric>
-                    {addedCount()} already on your checklist.
-                  </p>
-                </Show>
-              </>
-            )}
-          </Show>
+                )}
+              </For>
+              <Show when={removed().length > 0}>
+                <section class="flex flex-col gap-1">
+                  <Eyebrow as="h3" tone="muted">
+                    You removed these earlier
+                  </Eyebrow>
+                  <ul class="flex flex-col">
+                    <For each={removed()}>{row}</For>
+                  </ul>
+                </section>
+              </Show>
+              <Show when={addedCount() > 0}>
+                <p class="text-text-muted text-ui-sm" data-numeric>
+                  {addedCount()} already on your checklist.
+                </p>
+              </Show>
+            </>
+          )}
+        </Show>
+      </div>
+      <div class="border-border flex flex-col gap-3 border-t px-6 py-4">
+        <Show when={starter.applyError()}>
+          <Notice tone="danger" alert>
+            {starter.applyError()}
+          </Notice>
+        </Show>
+        <Show when={told()}>
+          <Notice tone="warn" alert>
+            {told()}
+          </Notice>
+        </Show>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="quiet" onClick={starter.close} disabled={busy()}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            onClick={() => void starter.apply()}
+            disabled={count() === 0 && !told()}
+            aria-disabled={busy() || count() === 0 ? "true" : undefined}
+          >
+            {busy() ? "Adding…" : `Add ${count()} ${count() === 1 ? "task" : "tasks"}`}
+          </Button>
         </div>
-        <div class="border-border flex flex-col gap-3 border-t px-6 py-4">
-          <Show when={applyError()}>
-            <Notice tone="danger" alert>
-              {applyError()}
-            </Notice>
-          </Show>
-          <Show when={told()}>
-            <Notice tone="warn" alert>
-              {told()}
-            </Notice>
-          </Show>
-          <div class="flex flex-wrap justify-end gap-2">
-            <Button variant="quiet" onClick={close} disabled={busy()}>
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              onClick={() => void apply()}
-              disabled={!preview() || (count() === 0 && !told())}
-              aria-disabled={busy() || count() === 0 ? "true" : undefined}
-            >
-              {busy() ? "Adding…" : `Add ${count()} ${count() === 1 ? "task" : "tasks"}`}
-            </Button>
-          </div>
-        </div>
-      </Modal>
-    </>
+      </div>
+    </Modal>
   );
 }

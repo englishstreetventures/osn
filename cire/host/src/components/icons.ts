@@ -8,6 +8,7 @@ import {
   CalendarDays as CalendarDaysNode,
   CalendarOff as CalendarOffNode,
   CalendarPlus as CalendarPlusNode,
+  Check as CheckNode,
   ChevronDown as ChevronDownNode,
   ChevronsUpDown as ChevronsUpDownNode,
   Compass as CompassNode,
@@ -87,6 +88,7 @@ export const CalendarClock = /* @__PURE__ */ lucideIcon("calendar-clock", Calend
 export const CalendarDays = /* @__PURE__ */ lucideIcon("calendar-days", CalendarDaysNode);
 export const CalendarOff = /* @__PURE__ */ lucideIcon("calendar-off", CalendarOffNode);
 export const CalendarPlus = /* @__PURE__ */ lucideIcon("calendar-plus", CalendarPlusNode);
+export const Check = /* @__PURE__ */ lucideIcon("check", CheckNode);
 export const ChevronDown = /* @__PURE__ */ lucideIcon("chevron-down", ChevronDownNode);
 export const ChevronsUpDown = /* @__PURE__ */ lucideIcon("chevrons-up-down", ChevronsUpDownNode);
 export const Compass = /* @__PURE__ */ lucideIcon("compass", CompassNode);

@@ -14,7 +14,7 @@ describe("field-shaped triggers", () => {
   it("sit level with a form field: the date picker's trigger and its read-only box", async () => {
     await page.viewport(1280, 800);
     render(() => (
-      <div class="bg-bg text-text flex items-end gap-3 p-4">
+      <div class="bg-bg text-text grid grid-cols-3 items-end gap-3 p-4">
         <DatePicker label="Date" value="2099-06-20" onChange={() => {}} />
         <DatePicker label="Fixed date" value="2099-06-20" onChange={() => {}} readOnly />
         <Input size="form" aria-label="Time" type="time" />

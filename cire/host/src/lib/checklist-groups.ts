@@ -53,6 +53,7 @@ export interface ChecklistGroups {
   /** No date, and nothing to place it by that is still ahead. */
   undated: TaskRow[];
   months: MonthGroup[];
+  /** By the month a task was due, the latest first, then by when it was finished. */
   done: TaskRow[];
 }
 
@@ -76,6 +77,11 @@ const byDay = (a: Placed, b: Placed) =>
   (a.day ?? "").localeCompare(b.day ?? "") ||
   bandOrder(a.task) - bandOrder(b.task) ||
   a.task.sortOrder - b.task.sortOrder;
+
+const byMonthThenFinish = (a: Placed, b: Placed) =>
+  monthOfDay(b.day ?? "").localeCompare(monthOfDay(a.day ?? "")) ||
+  (b.spot.completedAt ?? -Infinity) - (a.spot.completedAt ?? -Infinity) ||
+  0;
 
 function place(task: TaskRow, spot: TaskRow, weddingDay: string | null, nowMs: number): Placed {
   const dated = isReadable(spot.dueAt, nowMs);
@@ -120,7 +126,7 @@ export function checklistGroups(
   groups.months = [...months].map(([key, rows]) => ({ key, tasks: rows }));
   groups.done = placed
     .filter(({ spot }) => spot.status === "done")
-    .toSorted((a, b) => (b.spot.completedAt ?? -Infinity) - (a.spot.completedAt ?? -Infinity) || 0)
+    .toSorted(byMonthThenFinish)
     .map(({ task }) => task);
   return groups;
 }
@@ -129,6 +135,9 @@ const GROUPS = ["late", "soon", "undated"] as const;
 
 /** Where a task can be listed: a group above the months, a month (`YYYY-MM`), or `done`. */
 export type Place = (typeof GROUPS)[number] | "done" | (string & {});
+
+/** The place is a line of its own that opens and closes, not a group above them. */
+export const isLine = (at: Place): boolean => !GROUPS.some((group) => group === at);
 
 const holds = (tasks: readonly TaskRow[], id: string) => tasks.some((task) => task.id === id);
 
@@ -191,13 +200,14 @@ export function monthsAhead<Event extends { startAt: string }>(
 }
 
 /** Where the side column's month leads in the list: its own row, or else the
- *  first group that holds one of its tasks; `null` for nowhere. */
+ *  first group that holds one of its tasks, Done last; `null` for nowhere. */
 export function placeOfMonth(
   month: { key: string; tasks: readonly TaskRow[] },
   groups: ChecklistGroups,
 ): Place | null {
   if (groups.months.some(({ key }) => key === month.key)) return month.key;
-  return GROUPS.find((group) => month.tasks.some(({ id }) => holds(groups[group], id))) ?? null;
+  const places = [...GROUPS, "done"] as const;
+  return places.find((group) => month.tasks.some(({ id }) => holds(groups[group], id))) ?? null;
 }
 
 const monthName = new Intl.DateTimeFormat("en-AU", { month: "long", timeZone: "UTC" });

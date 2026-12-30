@@ -10,6 +10,7 @@ import BudgetView from "../../src/components/BudgetView";
 import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { formatMinor } from "../../src/lib/money";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
+import { chosenDay, dateButton, pickDay } from "../test-support/date-picker";
 import { PanelShell } from "../test-support/panel-shell";
 import {
   createVendorBudgetServer,
@@ -162,10 +163,10 @@ describe.each(both)("the page changing width, %s", (_, from, to) => {
     await start();
     await userEvent.fill(field("Payment"), "Bond");
     await userEvent.fill(field("Amount"), "350.50");
-    await userEvent.fill(field("Due (optional)"), "2027-05-01");
+    pickDay(dateButton("Due"), "2027-05-01");
     await cross();
-    expect(focusedName()).toBe("Due (optional)");
-    expect([field("Payment").value, field("Amount").value, field("Due (optional)").value]).toEqual([
+    expect(document.activeElement).toBe(dateButton("Due"));
+    expect([field("Payment").value, field("Amount").value, chosenDay(dateButton("Due"))]).toEqual([
       "Bond",
       "350.50",
       "2027-05-01",

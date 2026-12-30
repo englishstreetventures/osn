@@ -14,6 +14,7 @@ import {
 } from "../../src/config";
 import {
   closeTask,
+  openStarterList,
   openTask,
   showTask,
   taskDueDate,
@@ -23,6 +24,7 @@ import {
 import { deleteEvent, eventForm, openEvent, pickDate, saveEvent } from "../support/cire-events";
 import { SETUP_ARRIVAL, setUpWedding } from "../support/cire-setup";
 import { buyGold, refundGold } from "../support/cire-upgrade";
+import { dateButton, expectDay, pickDay } from "../support/date-picker";
 import {
   expect,
   onSuiteClock,
@@ -261,13 +263,12 @@ test("cire-checklist-starter", async ({ page, flow }) => {
 
   await flow.step("open the wedding's checklist", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/checklist`);
-    await expect(page.getByRole("button", { name: "Preview the starter checklist" })).toBeVisible();
+    await expect(page.getByText("No tasks yet", { exact: true })).toBeVisible();
   });
 
   let lateGroups = -1;
-  const offered = await flow.step("preview the starter checklist", async () => {
-    await page.getByRole("button", { name: "Preview the starter checklist" }).click();
-    const dialog = page.getByRole("dialog", { name: "Starter checklist" });
+  const offered = await flow.step("open the starter list from the Add task form", async () => {
+    const dialog = await openStarterList(page);
     const add = dialog.getByRole("button", { name: /^Add \d+ tasks$/ });
     await expect(add).toBeEnabled();
     await expect(dialog.getByRole("checkbox", { name: firstItem.title })).toBeChecked();
@@ -286,7 +287,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     );
     await page.getByRole("button", { name: `Add ${offered} tasks` }).click();
     const status = (await response).status();
-    await expect(page.getByRole("dialog", { name: "Starter checklist" })).toBeHidden();
+    await expect(page.getByRole("dialog", { name: "Start from a list" })).toBeHidden();
     await expect(page.getByText(`Added ${offered} tasks to your checklist.`)).toBeVisible();
     return status;
   });
@@ -524,7 +525,13 @@ test("cire-checklist-starter", async ({ page, flow }) => {
 
   const stuck = await flow.step("scroll the checklist under the top bar", async () => {
     const tall = page.viewportSize() ?? { width: 1280, height: 720 };
+    const longest = page
+      .getByRole("heading", { level: 4 })
+      .getByRole("button", { name: /^May 2099/ });
+    await longest.click();
+    await expect(longest).toHaveAttribute("aria-expanded", "true");
     await page.setViewportSize({ width: tall.width, height: 400 });
+    await page.evaluate(() => window.scrollTo(0, 0));
     const railTop = (await nav.boundingBox())?.y ?? 0;
     const want = Math.round(railTop) - 10;
     await page.evaluate((by) => window.scrollBy(0, by), want);
@@ -533,6 +540,8 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     const rail = await nav.boundingBox();
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.setViewportSize(tall);
+    await longest.click();
+    await expect(longest).toHaveAttribute("aria-expanded", "false");
     return {
       far: scrolled >= want,
       below: bar !== null && rail !== null && rail.y >= bar.y + bar.height,
@@ -720,7 +729,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   };
   const retitled = await flow.step("change a starter task's title", () =>
     saveTask(takenBack.title, async (details) => {
-      await expect(details.getByLabel("Due", { exact: true })).toHaveValue(seededDue);
+      await expectDay(dateButton(details, "Due"), seededDue);
       const field = details.getByLabel("Task", { exact: true });
       await field.fill(newTitle);
       await page.screenshot({
@@ -738,7 +747,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   );
   const redated = await flow.step("change its due date", async () => {
     const sent = await saveTask(newTitle, (details) =>
-      details.getByLabel("Due", { exact: true }).fill("2098-09-01"),
+      pickDay(page, dateButton(details, "Due"), "2098-09-01"),
     );
     await expect(
       page.getByTestId("tasks-2098-09").getByRole("checkbox", { name: newTitle, exact: true }),
@@ -794,7 +803,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     (method: string, path: string, base = `${ORIGINS.cireApi}${weddingApi}`) =>
     () =>
       page.waitForResponse((r) => r.request().method() === method && r.url() === `${base}${path}`);
-  const STARTER_BUTTON: ViewContent = { selector: "button", text: "Preview the starter checklist" };
+  const NO_TASKS: ViewContent = { selector: "p", text: "Press Add task to add one" };
   const STARTER_ITEM: ViewContent = {
     selector: '[aria-labelledby="checklist-starter-title"] input[type="checkbox"]',
   };
@@ -803,14 +812,14 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   const GUEST_EDITOR: ViewContent = { selector: `[aria-label="Remove ${cached.ada}"]` };
   const RSVPS: ViewContent = { selector: `[aria-label="Edit reply for ${cached.ada} Alpha"]` };
   const EVENTS: ViewContent = { selector: "[data-event]" };
-  const starterDialog = page.getByRole("dialog", { name: "Starter checklist" });
+  const starterDialog = page.getByRole("dialog", { name: "Start from a list" });
   const cancelStarter = () =>
-    flow.step("close the starter checklist", async () => {
+    flow.step("close the starter list", async () => {
       await starterDialog.getByRole("button", { name: "Cancel" }).click();
       await expect(starterDialog).toBeHidden();
     });
 
-  await logged("checklist, first visit", "events · rsvps · settings · tasks", STARTER_BUTTON, () =>
+  await logged("checklist, first visit", "events · rsvps · settings · tasks", NO_TASKS, () =>
     page.goto(`${ORIGINS.cireHost}/#/w/${cached.weddingId}/checklist`),
   );
   const weddingCard = nav.getByRole("group", { name: "Countdown and replies" });
@@ -822,8 +831,8 @@ test("cire-checklist-starter", async ({ page, flow }) => {
       (await weddingCard.textContent()) ?? "",
     ),
   );
-  await logged("starter checklist, first opening", "tasks/templates/starter", STARTER_ITEM, () =>
-    page.getByRole("button", { name: "Preview the starter checklist" }).click(),
+  await logged("starter list, first opening", "tasks/templates/starter", STARTER_ITEM, () =>
+    openStarterList(page),
   );
   await cancelStarter();
   await logged(
@@ -832,10 +841,8 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     { selector: "p", text: "No budget items yet" },
     toModule("Budget"),
   );
-  await logged("checklist, second visit", "", STARTER_BUTTON, toModule("Checklist"));
-  await logged("starter checklist, second opening", "", STARTER_ITEM, () =>
-    page.getByRole("button", { name: "Preview the starter checklist" }).click(),
-  );
+  await logged("checklist, second visit", "", NO_TASKS, toModule("Checklist"));
+  await logged("starter list, second opening", "", STARTER_ITEM, () => openStarterList(page));
   await cancelStarter();
 
   await logged("overview, first visit", "guests · rsvp-changes", OVERVIEW, toModule("Overview"));
@@ -1179,7 +1186,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     await page.goto("about:blank");
     await page.goto(`${ORIGINS.cireHost}/#/w/${LATE.weddingId}/checklist`);
     await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
-    await page.getByRole("button", { name: "Preview the starter checklist" }).click();
+    await openStarterList(page);
     await expect(starterDialog.getByRole("checkbox").first()).toBeVisible();
     const groups = await starterDialog.locator("section").evaluateAll((sections) =>
       sections.map((section) => ({
@@ -1342,7 +1349,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     await page.goto("about:blank");
     await page.goto(`${ORIGINS.cireHost}/#/w/${undecidedId}/checklist`);
     await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
-    await page.getByRole("button", { name: "Preview the starter checklist" }).click();
+    await openStarterList(page);
     const add = starterDialog.getByRole("button", { name: /^Add \d+ tasks$/ });
     await expect(add).toHaveText(`Add ${offered} tasks`);
     const addOnceMonthIs = async (month: string, says: string) => {

@@ -17,7 +17,9 @@ import {
   taskRow,
   WEDDING,
 } from "../test-support/checklist-server";
+import { chosenDay, dateButton, pickDay } from "../test-support/date-picker";
 import { PanelShell } from "../test-support/panel-shell";
+import { chosenIn, peopleIn, personIn } from "../test-support/people-picker";
 
 let server: ReturnType<typeof createChecklistServer>;
 vi.mock("@shared/rp-auth/solid", () => ({
@@ -121,13 +123,10 @@ const inList = (list: string) =>
     .getAllByRole("checkbox")
     .map((box) => box.getAttribute("aria-label"));
 const opened = (title: string) => row(title).getAttribute("aria-expanded");
-const whose = (name: string) => screen.getByRole("radio", { name: new RegExp(`^${name}, `) });
-const choices = () =>
-  screen.queryAllByRole("radio").map((radio) => radio.getAttribute("aria-label"));
-const who = (name: string) =>
-  within(screen.getByRole("group", { name: "Who" })).getByRole("button", {
-    name: new RegExp(`^${name}`),
-  });
+const whose = (name: string) => personIn("Whose tasks", name);
+const choices = () => peopleIn("Whose tasks").map((option) => option.getAttribute("aria-label"));
+const who = (name: string) => personIn("Who", name);
+const peopleRead = () => waitFor(() => expect(whose("Sam")).toBeTruthy());
 const left = (name: string) =>
   Number(
     /\d+/.exec(screen.getByRole("heading", { name, level: 3 }).parentElement!.textContent)![0],
@@ -261,7 +260,7 @@ describe("opening a task", () => {
     expect([opened("Order the cake"), opened("Book the band")]).toEqual(["false", "true"]);
     press(side().getByRole("button", { name: "Close" }));
     expect(row("Book the band")).toHaveFocus();
-    expect(side().getByRole("heading", { name: "The run to the wedding" })).toBeVisible();
+    expect(side().getByRole("heading", { name: "Tasks by month" })).toBeVisible();
   });
 
   it("shows it under its row where there is no side column", async () => {
@@ -310,7 +309,7 @@ describe("opening a task", () => {
 describe("whose tasks", () => {
   it("offers everyone, the reader, each person who holds a task and nobody, with what each has left", async () => {
     await show();
-    await screen.findByRole("radio", { name: /^Sam/ });
+    await peopleRead();
     expect(choices()).toEqual([
       "Everyone, 5 to do",
       "Mine, 1 to do",
@@ -327,7 +326,8 @@ describe("whose tasks", () => {
 
   it("leaves only the tasks a person holds", async () => {
     await show();
-    fireEvent.click(await screen.findByRole("radio", { name: /^Sam/ }));
+    await peopleRead();
+    fireEvent.click(whose("Sam"));
     expect(inList("late")).toEqual(["Book the band"]);
     expect(gone("Order the cake")).toBe(true);
     expect(screen.queryByTestId("tasks-undated")).toBeNull();
@@ -341,25 +341,26 @@ describe("whose tasks", () => {
 
   it("closes the open task when it is not theirs, and keeps it when it is", async () => {
     await show();
-    await screen.findByRole("radio", { name: /^Sam/ });
+    await peopleRead();
     tap(row("Book the band"));
     fireEvent.click(whose("Sam"));
     expect(opened("Book the band")).toBe("true");
     fireEvent.click(whose("Mine"));
-    expect(side().getByRole("heading", { name: "The run to the wedding" })).toBeVisible();
+    expect(side().getByRole("heading", { name: "Tasks by month" })).toBeVisible();
   });
 
   it("keeps a task taken off the person until the choice changes, and never traps the reader", async () => {
     server.state.tasks[3]!.assigneeHostIds = [];
     await show({ width: NARROW });
-    fireEvent.click(await screen.findByRole("radio", { name: /^Sam/ }));
+    await peopleRead();
+    fireEvent.click(whose("Sam"));
     tap(row("Book the band"));
     press(who("Sam"));
     expect(who("Sam")).toHaveFocus();
-    expect(who("Sam")).toHaveAttribute("aria-pressed", "false");
+    expect(who("Sam")).toHaveAttribute("aria-selected", "false");
     press(row("Book the band"));
     expect(row("Book the band")).toHaveFocus();
-    expect(whose("Sam")).toHaveAttribute("aria-label", "Sam, 0 to do");
+    expect(chosenIn("Whose tasks")).toBe("Sam, 0 to do");
     fireEvent.click(whose("Everyone"));
     expect(inList("late")).toEqual(["Book the band"]);
     expect(choices()).toEqual([]);
@@ -367,11 +368,12 @@ describe("whose tasks", () => {
 
   it("keeps a task a co-host takes off the person until the choice changes", async () => {
     await show();
-    fireEvent.click(await screen.findByRole("radio", { name: /^Sam/ }));
+    await peopleRead();
+    fireEvent.click(whose("Sam"));
     tap(row("Book the band"));
     server.state.tasks[0]!.assigneeHostIds = [];
     signal();
-    await waitFor(() => expect(whose("Sam")).toHaveAttribute("aria-label", "Sam, 0 to do"));
+    await waitFor(() => expect(chosenIn("Whose tasks")).toBe("Sam, 0 to do"));
     expect(inList("late")).toEqual(["Book the band"]);
     expect(opened("Book the band")).toBe("true");
     fireEvent.click(whose("Mine"));
@@ -380,13 +382,14 @@ describe("whose tasks", () => {
 
   it("goes back to everyone when the person leaves the wedding", async () => {
     await show();
-    fireEvent.click(await screen.findByRole("radio", { name: /^Sam/ }));
+    await peopleRead();
+    fireEvent.click(whose("Sam"));
     server.state.hosts = [ROSA, JO];
     server.state.tasks[0]!.assigneeHostIds = [];
     const { setFreshHosts } = await import("../../src/lib/hosts-store");
     setFreshHosts(WEDDING, server.state.hosts);
     flush();
-    expect(whose("Everyone")).toHaveAttribute("aria-checked", "true");
+    expect(chosenIn("Whose tasks")).toMatch(/^Everyone/);
     expect(inList("soon")).toEqual(["Order the cake"]);
   });
 });
@@ -401,7 +404,7 @@ describe("adding a task", () => {
     openForm();
     expect(form().getByLabelText("Task")).toHaveFocus();
     type(form().getByLabelText<HTMLInputElement>("Task"), "Hire the marquee");
-    type(form().getByLabelText<HTMLInputElement>(/^Due/), "2027-02-10");
+    pickDay(dateButton("Due", screen.getByRole("form")), "2027-02-10");
     submit();
     await waitFor(() => expect(inList("2027-02")).toEqual(["Hire the marquee"]));
     expect(side().getByRole("heading", { name: "Hire the marquee" })).toHaveFocus();
@@ -414,7 +417,7 @@ describe("adding a task", () => {
     await show();
     openForm();
     type(form().getByLabelText<HTMLInputElement>("Task"), "Post the thank-you cards");
-    type(form().getByLabelText<HTMLInputElement>(/^Due/), "2027-07-30");
+    pickDay(dateButton("Due", screen.getByRole("form")), "2027-07-30");
     submit();
     await waitFor(() => expect(inList("2027-07")).toEqual(["Post the thank-you cards"]));
     expect(server.writes()[0]![1]).toMatchObject({ timeframeBucket: "week_of" });
@@ -436,33 +439,34 @@ describe("adding a task", () => {
 
   it("puts the person filtered to on it", async () => {
     await show();
-    fireEvent.click(await screen.findByRole("radio", { name: /^Sam/ }));
+    await peopleRead();
+    fireEvent.click(whose("Sam"));
     openForm();
     type(form().getByLabelText<HTMLInputElement>("Task"), "Hire the marquee");
     submit();
     await waitFor(() =>
       expect(writes()).toEqual(["POST /tasks", `PUT /tasks/tsk_new_1/assignees/${SAM.hostId}`]),
     );
-    expect(whose("Sam")).toHaveAttribute("aria-label", "Sam, 2 to do");
+    expect(chosenIn("Whose tasks")).toBe("Sam, 2 to do");
     expect(opened("Hire the marquee")).toBe("true");
   });
 
   it("puts nobody on it under Nobody yet", async () => {
     await show();
-    fireEvent.click(await screen.findByRole("radio", { name: "Nobody yet, 3 to do" }));
+    await peopleRead();
+    fireEvent.click(whose("Nobody yet"));
     openForm();
     type(form().getByLabelText<HTMLInputElement>("Task"), "Hire the marquee");
     submit();
-    await waitFor(() =>
-      expect(whose("Nobody yet")).toHaveAttribute("aria-label", "Nobody yet, 4 to do"),
-    );
+    await waitFor(() => expect(chosenIn("Whose tasks")).toBe("Nobody yet, 4 to do"));
     await new Promise((done) => setTimeout(done, 0));
     expect(writes()).toEqual(["POST /tasks"]);
   });
 
   it("keeps the task open and listed when that person is refused", async () => {
     await show();
-    fireEvent.click(await screen.findByRole("radio", { name: /^Sam/ }));
+    await peopleRead();
+    fireEvent.click(whose("Sam"));
     server.answer((request) =>
       request.method === "PUT" ? Response.json({}, { status: 500 }) : undefined,
     );
@@ -470,7 +474,7 @@ describe("adding a task", () => {
     type(form().getByLabelText<HTMLInputElement>("Task"), "Hire the marquee");
     submit();
     await waitFor(() => expect(lastToast()?.message).toBe("Couldn't change who holds that task."));
-    await waitFor(() => expect(whose("Sam")).toHaveAttribute("aria-label", "Sam, 1 to do"));
+    await waitFor(() => expect(chosenIn("Whose tasks")).toBe("Sam, 1 to do"));
     expect(opened("Hire the marquee")).toBe("true");
   });
 
@@ -488,18 +492,6 @@ describe("adding a task", () => {
     expect(form().getByLabelText("Task")).toHaveValue("Hire the marquee");
   });
 
-  it("is refused with a year nobody means, and keeps what was typed", async () => {
-    await show();
-    openForm();
-    type(form().getByLabelText<HTMLInputElement>("Task"), "Hire the marquee");
-    type(form().getByLabelText<HTMLInputElement>(/^Due/), "0026-01-01");
-    submit();
-    expect(form().getByText("Check the year.")).toBeVisible();
-    expect(form().getByLabelText("Task")).toHaveValue("Hire the marquee");
-    expect(form().getByLabelText(/^Due/)).toHaveValue("0026-01-01");
-    expect(server.writes()).toEqual([]);
-  });
-
   describe("while the last one is still being added", () => {
     let land: () => void;
     const send = async () => {
@@ -511,7 +503,7 @@ describe("adding a task", () => {
       await show();
       openForm();
       type(form().getByLabelText<HTMLInputElement>("Task"), "Hire the marquee");
-      type(form().getByLabelText<HTMLInputElement>(/^Due/), "2026-12-31");
+      pickDay(dateButton("Due", screen.getByRole("form")), "2026-12-31");
       submit();
     };
 
@@ -548,8 +540,7 @@ describe("a task's fields", () => {
     type(field("Task"), "Order the cake and its stand");
     leave(field("Task"));
     expect(row("Order the cake and its stand")).toBeVisible();
-    type(field("Due"), "2027-04-02");
-    leave(field("Due"));
+    pickDay(dateButton("Due"), "2027-04-02");
     expect(inList("2027-04")).toEqual(["Order the cake and its stand"]);
     await waitFor(() =>
       expect(server.writes()).toEqual([
@@ -559,27 +550,26 @@ describe("a task's fields", () => {
     );
   });
 
-  it("put the row back when a date is refused, and keep it in the field with the reason", async () => {
+  it("put the row and the date back when a date is refused, with the reason", async () => {
     await show();
     tap(row("Order the cake"));
     server.answer((request) =>
       request.method === "PATCH" ? Response.json({}, { status: 500 }) : undefined,
     );
-    type(field("Due"), "2027-04-02");
-    leave(field("Due"));
+    pickDay(dateButton("Due"), "2027-04-02");
     expect(await screen.findByText("Couldn't save those changes. Try again.")).toBeVisible();
     expect(inList("soon")).toEqual(["Order the cake"]);
-    expect(field("Due")).toHaveValue("2027-04-02");
+    expect(chosenDay(dateButton("Due"))).toBe("2026-12-30");
   });
 
-  it("send nothing for a date the server moved while nobody typed", async () => {
+  it("show a date the server moved, and send nothing", async () => {
     await show();
     tap(row("Order the cake"));
-    field("Due").focus();
+    dateButton("Due").focus();
     server.state.tasks[1]!.dueAt = "2027-01-05";
     signal();
-    await waitFor(() => expect(field("Due")).toHaveValue("2027-01-05"));
-    field("Due").blur();
+    await waitFor(() => expect(chosenDay(dateButton("Due"))).toBe("2027-01-05"));
+    dateButton("Due").blur();
     server.state.tasks[1]!.title = "Order both cakes";
     signal();
     await waitFor(() => expect(field("Task")).toHaveValue("Order both cakes"));
@@ -604,27 +594,9 @@ describe("a task's fields", () => {
       expect(server.writes()).toEqual([["PATCH /tasks/soon", { title: "Order the big cake" }]]),
     );
   });
-
-  it("refuse a year nobody means", async () => {
-    await show();
-    tap(row("Order the cake"));
-    type(field("Due"), "0002-08-01");
-    leave(field("Due"));
-    expect(screen.getByText("Check the year.")).toBeVisible();
-    expect(server.writes()).toEqual([]);
-  });
-
-  it("refuse a year too far ahead", async () => {
-    await show();
-    tap(row("Order the cake"));
-    type(field("Due"), "2200-01-01");
-    leave(field("Due"));
-    expect(screen.getByText("Check the year.")).toBeVisible();
-    expect(server.writes()).toEqual([]);
-  });
 });
 
-describe("the run to the wedding", () => {
+describe("tasks by month", () => {
   const months = () =>
     side()
       .getAllByRole("listitem")
@@ -661,7 +633,7 @@ describe("the run to the wedding", () => {
 
   it("is not shown where there is no side column", async () => {
     await show({ width: NARROW });
-    expect(screen.queryByRole("heading", { name: "The run to the wedding" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Tasks by month" })).toBeNull();
   });
 });
 
@@ -675,7 +647,7 @@ describe("a viewer", () => {
     await waitFor(() =>
       expect(side().getByText("Sam", { selector: "[data-mention]" })).toBeVisible(),
     );
-    expect(document.querySelectorAll("input, select, textarea")).toHaveLength(0);
+    expect(document.querySelectorAll("input, select, textarea:not([aria-hidden])")).toHaveLength(0);
     expect(screen.queryAllByRole("checkbox")).toEqual([]);
     expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual([
       "Book the band",

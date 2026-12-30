@@ -17,7 +17,6 @@ vi.mock("../../src/lib/api", async () => {
   return organiserApiMock();
 });
 
-import ChecklistStarter from "../../src/components/ChecklistStarter";
 import {
   ensureSettingsLoaded,
   setFreshSettings,
@@ -32,12 +31,13 @@ import {
   toastError,
   toastSuccess,
 } from "../test-support/mocks";
+import { STARTER, StarterList } from "../test-support/starter-list";
 
 const MOVED = "The wedding date has changed, so these dates are new. Check them, then add.";
 const UNDATED =
   "The wedding date has been removed, so these tasks have no due dates. Check them, then add.";
 const CLOSED =
-  "The wedding date changed, so nothing was added. Open the starter checklist to see the new dates.";
+  "The wedding date changed, so nothing was added. Open the list again to see the new dates.";
 const GONE = "Those tasks were removed while this was open, so nothing was added.";
 const FAILED = "Couldn't add those tasks. Try again in a moment.";
 
@@ -96,13 +96,13 @@ const applied = () => json({ added: 1, tasks: [{ templateItem: "book-venues" }] 
 
 async function open(...answers: Response[]) {
   for (const answer of answers) authFetchMock.mockResolvedValueOnce(answer);
-  render(() => <ChecklistStarter weddingId="wed_1" canManage taskCount={0} />);
+  render(() => <StarterList weddingId="wed_1" canManage />);
   return reopen();
 }
 
 async function reopen() {
-  fireEvent.click(screen.getByRole("button", { name: "Preview the starter checklist" }));
-  const dialog = within(await screen.findByRole("dialog", { name: "Starter checklist" }));
+  fireEvent.click(screen.getByRole("button", { name: STARTER }));
+  const dialog = within(await screen.findByRole("dialog", { name: STARTER }));
   await dialog.findAllByRole("checkbox");
   return dialog;
 }
@@ -130,7 +130,7 @@ function held() {
 
 async function escape(dialog: Dialog) {
   await dialog.findByRole("button", { name: "Adding…" });
-  const element = screen.getByRole<HTMLDialogElement>("dialog", { name: "Starter checklist" });
+  const element = screen.getByRole<HTMLDialogElement>("dialog", { name: STARTER });
   fireEvent.keyDown(element, { key: "Escape" });
   await waitFor(() => expect(element.open).toBe(false));
 }
@@ -278,7 +278,7 @@ describe("pressing Add once the day the dates count from has moved", () => {
     const dialog = await open(far(), near(), near(), applied());
     fireEvent.click(add(dialog));
     await dialog.findByRole("alert");
-    const element = screen.getByRole<HTMLDialogElement>("dialog", { name: "Starter checklist" });
+    const element = screen.getByRole<HTMLDialogElement>("dialog", { name: STARTER });
     const exit = {
       timeline: document.timeline,
       currentTime: 0,
