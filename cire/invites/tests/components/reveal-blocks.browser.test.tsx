@@ -572,7 +572,7 @@ function stubMemberApi() {
 
 const emailBox = () => screen.queryByRole("region", { name: "Wedding emails" });
 
-describe("the household's email and musubi boxes", () => {
+describe("the household's email and Musubi boxes", () => {
   it("grow open as one block once a member is chosen", async () => {
     stubMemberApi();
     const [result, setResult] = createSignal<ClaimResult>(household);
@@ -591,7 +591,7 @@ describe("the household's email and musubi boxes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Maximiliana" }));
     const box = await screen.findByRole("region", { name: "Wedding emails" });
     const wrapper = revealOf(box);
-    const link = await screen.findByText("Link your musubi account");
+    const link = await screen.findByText("Link your Musubi account");
     expect(revealOf(link)).toBe(wrapper);
     expectGrowsOpen(await sampleOpening(wrapper));
   });

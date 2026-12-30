@@ -108,9 +108,9 @@ export const Idle = state(
 export const Connecting = state(
   "connecting",
   <>
-    Press <Mono>Continue with musubi</Mono>: the label turns to "Connecting to musubi…" at full
+    Press <Mono>Continue with Musubi</Mono>: the label turns to "Connecting to Musubi…" at full
     strength, and a second press does nothing. This story's sign-in never leaves the page, so the
-    label stays; in the app a Back from musubi, or ten seconds with the browser still here, puts it
+    label stays; in the app a Back from Musubi, or ten seconds with the browser still here, puts it
     back.
   </>,
   null,
@@ -119,7 +119,7 @@ export const Connecting = state(
 export const Declined = state(
   "declined",
   <>
-    Back from musubi with <Mono>?auth_error=sign_in_declined</Mono>: the danger notice, read out as
+    Back from Musubi with <Mono>?auth_error=sign_in_declined</Mono>: the danger notice, read out as
     an alert, above the same button.
   </>,
   "sign_in_declined",

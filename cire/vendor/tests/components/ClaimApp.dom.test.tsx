@@ -370,7 +370,7 @@ describe("ClaimApp", () => {
     renderClaim("valid-token");
 
     const button = await waitFor(() =>
-      screen.getByRole("button", { name: /Continue with musubi/i }),
+      screen.getByRole("button", { name: /Continue with Musubi/i }),
     );
     expect(screen.queryByTestId("mock-org-picker")).not.toBeInTheDocument();
 
@@ -378,18 +378,18 @@ describe("ClaimApp", () => {
     expect(signInMock).toHaveBeenCalledWith(`${window.location.origin}/claim/`);
   });
 
-  it("presses 'Continue with musubi' as the sign-in page does: once, then connecting", async () => {
+  it("presses 'Continue with Musubi' as the sign-in page does: once, then connecting", async () => {
     mockSession = null;
     renderClaim("valid-token");
     const button = await waitFor(() =>
-      screen.getByRole("button", { name: "Continue with musubi" }),
+      screen.getByRole("button", { name: "Continue with Musubi" }),
     );
     expect(screen.getByRole("status")).toHaveTextContent("");
 
     button.click();
     flush();
-    expect(button).toHaveTextContent("Connecting to musubi…");
-    expect(screen.getByRole("status")).toHaveTextContent("Connecting to musubi…");
+    expect(button).toHaveTextContent("Connecting to Musubi…");
+    expect(screen.getByRole("status")).toHaveTextContent("Connecting to Musubi…");
     button.click();
     flush();
     expect(signInMock).toHaveBeenCalledTimes(1);
@@ -398,7 +398,7 @@ describe("ClaimApp", () => {
     Object.defineProperty(restore, "persisted", { value: true });
     window.dispatchEvent(restore);
     flush();
-    expect(button).toHaveTextContent("Continue with musubi");
+    expect(button).toHaveTextContent("Continue with Musubi");
     button.click();
     flush();
     expect(signInMock).toHaveBeenCalledTimes(2);

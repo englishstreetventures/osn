@@ -133,7 +133,7 @@ it("says so when the choice is not saved, and asks again", async () => {
   expect(result().member).toBeNull();
 });
 
-it("'Not you?' clears the member and ends the musubi sign-in", async () => {
+it("'Not you?' clears the member and ends the Musubi sign-in", async () => {
   const fetchMock = vi.fn(() => Promise.resolve(new Response(null, { status: 204 })));
   vi.stubGlobal("fetch", fetchMock);
   const { view, result } = renderPanel(household([member("Chidi"), member("Ada")], "g-Chidi"));
@@ -165,7 +165,7 @@ it("'Not you?' keeps the member and asks again when the server did not clear it"
   expect(result().accountLink).toEqual({ enabled: true, signedIn: true, linkedGuestIds: [] });
 });
 
-it("'Not you?' keeps the member when the musubi sign-out fails", async () => {
+it("'Not you?' keeps the member when the Musubi sign-out fails", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(() => Promise.resolve(new Response(null, { status: 204 }))),

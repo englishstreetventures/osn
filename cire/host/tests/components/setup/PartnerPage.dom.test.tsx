@@ -92,7 +92,7 @@ describe("the partner page", () => {
 
   it("says a refused handle as the Hosts panel does, and keeps it", async () => {
     const api = await open();
-    api.next("POST", /hosts/, () => json({ error: "No OSN account with that handle" }, 404));
+    api.next("POST", /hosts/, () => json({ error: "No Musubi account with that handle" }, 404));
     add("nobody");
     await confirm();
     expect(await screen.findByText("No Musubi account found for @nobody.")).toBeTruthy();

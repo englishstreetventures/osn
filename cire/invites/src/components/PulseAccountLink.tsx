@@ -22,7 +22,7 @@ type Question =
   | { kind: "confirm"; picked: NamedGuest; pickedName: string };
 
 /**
- * Guest-facing "Link your musubi account" box, shown in the claim and welcome
+ * Guest-facing "Link your Musubi account" box, shown in the claim and welcome
  * panel (`LoginSection`) once the household has said who is at the keyboard
  * ("Who are you?"). Purely ADDITIVE: the core invite never depends on this —
  * every failure path degrades to a quiet control rather than breaking the
@@ -37,11 +37,11 @@ type Question =
  *
  * | Member linked? | Signed in? | Account matches? | Shows |
  * |---|---|---|---|
- * | no | no | — | "Sign in with musubi" |
+ * | no | no | — | "Sign in with Musubi" |
  * | no | yes | — | picture, name and `@handle`, where the wedding's emails go once linked, and one of the three questions below |
  * | yes | yes | yes | picture, name and `@handle`, with "Unlink" |
- * | yes | yes | no | "{name} is linked to a different musubi account" — no account shown |
- * | yes | no | — | "{name} · linked to musubi", and "Sign in to manage" |
+ * | yes | yes | no | "{name} is linked to a different Musubi account" — no account shown |
+ * | yes | no | — | "{name} · linked to Musubi", and "Sign in to manage" |
  *
  * A linked member's box also says that wedding emails go to the linked
  * account, when the API says they do (`delivery`).
@@ -273,11 +273,11 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
         if (now === "failed") return failed(LINK_FAILED);
         if (now === "unlinked") {
           return failed(
-            "This musubi account is already linked to someone else on your invitation.",
+            "This Musubi account is already linked to someone else on your invitation.",
           );
         }
         setQuestion(null);
-        setStatus(`${guest.firstName} is already linked to musubi.`);
+        setStatus(`${guest.firstName} is already linked to Musubi.`);
         return "heading";
       }
       if (res.status === 422) {
@@ -317,7 +317,7 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
     }
     if (now === "linked") {
       setQuestion(null);
-      setStatus(`${guest.firstName} is already linked to musubi.`);
+      setStatus(`${guest.firstName} is already linked to Musubi.`);
       return "heading";
     }
     const next = await link(guest, false);
@@ -337,13 +337,13 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
       });
       if (res.ok || res.status === 404) {
         const { delivery } = readMail(await res.json().catch(() => null));
-        setStatus(`${firstName} is no longer linked to musubi.`);
+        setStatus(`${firstName} is no longer linked to Musubi.`);
         props.onUnlinked(guestId, delivery);
         return "heading";
       }
       return failed(
         res.status === 403
-          ? "Only the musubi account this seat is linked to can unlink it."
+          ? "Only the Musubi account this seat is linked to can unlink it."
           : UNLINK_FAILED,
       );
     } catch {
@@ -389,10 +389,10 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
         tabindex={-1}
         class="font-display text-gold-ink text-ui-lg leading-ui-tight mb-1 font-light italic"
       >
-        Link your musubi account
+        Link your Musubi account
       </h3>
       <p class="text-text-muted text-ui-sm leading-ui-normal mb-4 font-light">
-        Connect your musubi account so this invitation appears in Pulse. Optional — your invite
+        Connect your Musubi account so this invitation appears in Pulse. Optional — your invite
         works either way.
       </p>
       <output class="sr-only">{status()}</output>
@@ -422,14 +422,14 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
         </Match>
         <Match when={linked() && signedIn()}>
           <p class="text-text text-ui-sm mb-3 font-light">
-            {props.member.firstName} is linked to a different musubi account.
+            {props.member.firstName} is linked to a different Musubi account.
           </p>
           {notYouButton()}
         </Match>
         <Match when={linked()}>
           <div class="flex flex-wrap items-center gap-3">
             <p class="text-text text-ui-sm font-light">
-              {props.member.firstName} · linked to musubi
+              {props.member.firstName} · linked to Musubi
             </p>
             <Button variant="subtle" size="sm" type="button" onClick={signIn}>
               Sign in to manage
@@ -516,7 +516,7 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
         </Match>
         <Match when={true}>
           <Button variant="cta" type="button" onClick={signIn} class="self-start">
-            Sign in with musubi
+            Sign in with Musubi
           </Button>
         </Match>
       </Switch>

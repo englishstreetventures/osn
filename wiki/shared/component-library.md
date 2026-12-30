@@ -184,7 +184,7 @@ cire/ui/src/
 ├── sign-in-card.astro      ← SignInCard: the sign-in page's label, heading and card around the panel
 ├── site-footer.astro       ← SiteFooter: both guest-facing sites' footer — sign-off, rule, links, version
 ├── legal-layout.astro      ← LegalLayout: the legal pages' document, its four slots and the .legal type
-├── sign-in-press.ts        ← createSignInPress: what a "Continue with musubi" button does once pressed
+├── sign-in-press.ts        ← createSignInPress: what a "Continue with Musubi" button does once pressed
 ├── skeleton.tsx            ← Skeleton: a loading placeholder, in the corner and fill of what it stands in for
 ├── skeleton-outline.tsx    ← SkeletonOutline: a loading placeholder that is the real row, drawn hollow
 ├── lib/pulse.ts            ← PULSE: the loaders' pulse on the motion tokens, for Loading and Skeleton (SkeletonOutline writes the same values out); not exported
@@ -2600,19 +2600,19 @@ labels are the owner's choices.
 
 `SignInPanel` (`cire/ui/src/sign-in-panel.tsx`, props `apiBase` and an
 optional `auth`) is the island: copy at the small step, one large primary
-pill, "Continue with musubi", and a danger `Notice` read out as an alert when
+pill, "Continue with Musubi", and a danger `Notice` read out as an alert when
 the address carries `?auth_error=` — a line each for `sign_in_declined`,
 `sign_in_failed` and `sign_in_unavailable`, the failed line for any other —
 after which the marker is wiped from the address. It never leaves on its
 own: it asks `resumeSession`, behind the page, whether this browser is
 signed in already. Both that and the button return to `?returnTo` only when
 it is a same-origin path with no `//`, no backslash and not `/login`, else to
-`/`. After the press the label reads "Connecting to musubi…" at full
+`/`. After the press the label reads "Connecting to Musubi…" at full
 strength and a hidden status line says the same; a second press does
 nothing; a `pageshow` from the back-forward cache, or ten seconds
 (`SIGN_IN_PENDING_RESET_MS`) with the browser still on the page, puts the
 button back. That press is `createSignInPress` (`sign-in-press.ts`), which
-holds no markup, so any other "Continue with musubi" — the vendor's claim
+holds no markup, so any other "Continue with Musubi" — the vendor's claim
 page's — shares it and renders its own status line. `auth` is the four `@shared/rp-auth` calls, so a story or a test
 can show every state without navigating; the portals pass nothing.
 

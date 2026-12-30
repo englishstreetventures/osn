@@ -682,8 +682,8 @@ describe("the reply key", () => {
       "Recorded by a host (phone/paper RSVP)",
       "Host-updated",
       "Household-entered",
-      "linked musubi",
-      "Sent from a signed-in linked musubi account",
+      "linked Musubi",
+      "Sent from a signed-in linked Musubi account",
     ]) {
       expect([words, dialog.textContent?.includes(words)]).toEqual([words, true]);
     }

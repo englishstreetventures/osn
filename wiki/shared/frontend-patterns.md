@@ -134,7 +134,7 @@ The compiler turns a conditional prop into a getter, and gives it a memo when th
 
 ### A press that shows a pending state flushes before it hands off
 
-A handler that sets a pending label and then starts something that takes the page away draws nothing unless it flushes first: the page leaves before the next flush. `@cire/ui`'s `createSignInPress` sets "Connecting to musubi…" on the button and its status line, calls `flush()`, and only then calls `start()`, which sends the page to the sign-in leg (`cire/ui/src/sign-in-press.ts`).
+A handler that sets a pending label and then starts something that takes the page away draws nothing unless it flushes first: the page leaves before the next flush. `@cire/ui`'s `createSignInPress` sets "Connecting to Musubi…" on the button and its status line, calls `flush()`, and only then calls `start()`, which sends the page to the sign-in leg (`cire/ui/src/sign-in-press.ts`).
 
 ### `refresh()` holds the writes made in its frame
 

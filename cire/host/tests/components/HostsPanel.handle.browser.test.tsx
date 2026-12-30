@@ -48,7 +48,7 @@ const CONNECTIONS = [
 
 function routeApi(profiles: unknown[] = []) {
   authFetch.mockImplementation(async (url: string, init?: RequestInit) => {
-    if (init?.method === "POST") return json({ error: "No OSN account with that handle" }, 404);
+    if (init?.method === "POST") return json({ error: "No Musubi account with that handle" }, 404);
     if (url.includes("/handle-search")) return json({ profiles });
     return json({ hosts: HOSTS, total: HOSTS.length, peopleLimit: null });
   });
