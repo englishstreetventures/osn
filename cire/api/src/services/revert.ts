@@ -356,7 +356,8 @@ function restoreBeforeImage(
  * has gone to another household since goes back with their reply. A household
  * whose row is gone is found by its invite code, or the one kept for it when it
  * was deleted, never by its name, which another household may share; one found
- * by neither is made again with the code kept for it. A guest whose row is gone is made again under the id the before-image has for them,
+ * by neither is made again, with the code kept for it or a new one. A guest
+ * whose row is gone is made again under the id the before-image has for them,
  * unless a row holds it. A change with no before-image left is refused before
  * anything is written: no earlier upload stands in for it.
  *

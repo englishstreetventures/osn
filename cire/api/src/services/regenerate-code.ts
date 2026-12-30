@@ -35,11 +35,10 @@ export const regenerateCodeService = {
    * host's preview household has a code of its own kind, which this leaves
    * alone), having ended the code kept for one that a change has deleted
    * ({@link endDeletedStatements}); it then carries the time, as a new code
-   * does. Fails `CodeReplaced` when
-   * the household's code or the wedding's code style changed after it was read:
-   * nothing was written then. `changedAt` is the time the write gave the row
-   * ({@link codeChangeTime}), in unix milliseconds; a failed write carries it
-   * too, since it may have landed.
+   * does. Fails `CodeReplaced` when the household's code or the wedding's code
+   * style changed after it was read: nothing was written then. `changedAt` is
+   * the time the write gave the row ({@link codeChangeTime}), in unix
+   * milliseconds; a failed write carries it too, since it may have landed.
    */
   regenerate(
     weddingId: string,
