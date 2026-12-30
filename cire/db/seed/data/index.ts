@@ -16,7 +16,7 @@ export type { SeedHost } from "./hosts";
 export { previousDate, PREVIOUS_HERO_SUBTITLE } from "./redate";
 export { registryClaims, registryItems, registrySettings } from "./registry";
 export type { SeedRegistryClaim, SeedRegistryItem, SeedRegistrySettings } from "./registry";
-export { DIETARY_CONSENT_VERSION, ORGANISER_DIETARY_CONSENT_VERSION, rsvps } from "./rsvps";
+export { GUEST_RSVP_CONSENT_VERSION, ORGANISER_RSVP_ATTESTATION_VERSION, rsvps } from "./rsvps";
 export type { SeedRsvp } from "./rsvps";
 export { seatingFeatures, seatingPlans, seatingTables, seats } from "./seating";
 export type { SeedSeat, SeedSeatingFeature, SeedSeatingPlan, SeedSeatingTable } from "./seating";

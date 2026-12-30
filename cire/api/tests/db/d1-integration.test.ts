@@ -70,11 +70,7 @@ import {
   weddingUpgradePurchases,
   BOOTSTRAP_WEDDING_ID,
 } from "@cire/db";
-import {
-  GUEST_RSVP_CONSENT,
-  ORGANISER_RSVP_ATTESTATION,
-  PLUS_ONE_RSVP_ATTESTATION,
-} from "@cire/dietary";
+import { GUEST_RSVP_CONSENT, ORGANISER_RSVP_ATTESTATION } from "@cire/dietary";
 import { hashRecoveryCode } from "@shared/crypto/recovery";
 import { insertManyViaJsonEach, jsonEachIn } from "@shared/db-utils";
 import { EmailError, EmailService, type SendEmailInput } from "@shared/email";
@@ -5123,7 +5119,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
               status: "attending",
               ...dietary,
               consentSource: "inviter_attested",
-              consentVersion: PLUS_ONE_RSVP_ATTESTATION.version,
+              plusOne: true,
             },
             {
               guestId: GUEST_2,
@@ -5131,7 +5127,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
               status: "attending",
               ...dietary,
               consentSource: "organiser_attested",
-              consentVersion: ORGANISER_RSVP_ATTESTATION.version,
             },
           ],
           FAMILY_ID,
@@ -9873,7 +9868,6 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
     dietary: "",
     dietaryPresets: [],
     dietaryConsent: true,
-    consentVersion: GUEST_RSVP_CONSENT.version,
   });
 
   const writes = (optionId: string, rev = 1): AnswerWrites => ({
@@ -9980,7 +9974,6 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
               {
                 ...reply(GUEST_1),
                 consentSource: "organiser_attested",
-                consentVersion: ORGANISER_RSVP_ATTESTATION.version,
                 recordedByOsnProfileId: "usr_host",
                 attestedName,
               },
@@ -10025,7 +10018,7 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
     expect(await db.select().from(rsvpAnswers)).toHaveLength(1);
   });
 
-  it("a clear or a tick refused inside the write leaves the answer and its record stored, by every path", async () => {
+  it("a clear refused inside the write leaves the answer and its record stored, by every path", async () => {
     await seedQuestions();
     await run(save("rqo_d1_beef"));
     const stored = async () => ({
@@ -10041,13 +10034,12 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
       personClears: [{ questionId: MEAL, guestId: GUEST_1 }],
       householdClears: [BUS],
     };
-    const unticked = { ...reply(GUEST_1), dietaryConsent: false, consentVersion: undefined };
+    const unticked = { ...reply(GUEST_1), dietaryConsent: false };
     const renamed = { ...unticked, attestedName: "Somebody Else" };
     const organisers = {
       consentSource: "organiser_attested",
       recordedByOsnProfileId: "usr_host",
     } as const;
-    const dietaryOnly = { ...unticked, dietary: "Halal", dietaryConsent: true, ...organisers };
     const refusals: [string, Effect.Effect<unknown, { _tag: string }, DbService>][] = [
       ["PlusOneChanged", rsvpService.submitRsvpsAndList([renamed], FAMILY_ID, undefined, clears)],
       ["PlusOneChanged", rsvpService.recordReply({ ...renamed, ...organisers }, clears)],
@@ -10065,8 +10057,6 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
           answers: { writes: clears, consentVersion: null },
         }),
       ],
-      ["ConsentOutdated", rsvpService.recordReply(dietaryOnly)],
-      ["ConsentOutdated", rsvpService.submitRsvpsAndList([reply(GUEST_2), dietaryOnly], FAMILY_ID)],
     ];
     for (const [tag, refusal] of refusals) {
       expect((await run(Effect.flip(refusal)))._tag).toBe(tag);
@@ -10091,7 +10081,6 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
       ...reply(GUEST_1),
       status: "declined",
       dietaryConsent: false,
-      consentVersion: undefined,
       attestedName,
     });
     const organisers = {

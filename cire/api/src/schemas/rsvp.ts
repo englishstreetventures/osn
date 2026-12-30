@@ -109,9 +109,9 @@ export const BulkRsvpBody = Schema.Struct({
    *  changed is left out, and the last write of it wins. */
   rsvps: Schema.Array(RsvpItem).check(Schema.isMinLength(1), Schema.isMaxLength(MAX_RSVP_BATCH)),
   memberGuestId: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
-  /** The version of the RSVP consent wording the page showed beside the box.
-   *  Only the current guest RSVP copy covers answers; without it a ticked box
-   *  stamps the dietary-only wording. */
+  /** The version of the RSVP consent wording the page showed beside the box. A
+   *  member's dietary needs and answers are stored only under the current guest
+   *  copy's; a save that gives neither needs none. */
   consentVersion: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
   answers: Schema.optionalKey(Answers(RsvpAnswerItem)),
 });

@@ -2,70 +2,22 @@ import { describe, expect, it } from "bun:test";
 
 import {
   consentCoversAnswers,
-  GUEST_DIETARY_CONSENT,
   GUEST_RSVP_CONSENT,
-  ORGANISER_DIETARY_ATTESTATION,
-  ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
   ORGANISER_PLUS_ONE_RSVP_ATTESTATION,
   ORGANISER_RSVP_ATTESTATION,
-  PLUS_ONE_DIETARY_ATTESTATION,
   PLUS_ONE_RSVP_ATTESTATION,
   rsvpConsentVersionFor,
 } from "../src/index";
 
 const stem = (version: string): string => version.replace(/-\d{4}-\d{2}-\d{2}$/, "");
 
-describe("PLUS_ONE_DIETARY_ATTESTATION", () => {
-  it("pins the wording to its version", () => {
-    expect(PLUS_ONE_DIETARY_ATTESTATION.version).toBe("inviter-2026-09-27");
-    expect(PLUS_ONE_DIETARY_ATTESTATION.text("Sam")).toBe(
-      "I confirm that Sam agreed to their dietary requirements above being stored and shared with the caterers for this wedding.",
-    );
-  });
-
-  it("can never be mistaken for a date-only consent version", () => {
-    expect(PLUS_ONE_DIETARY_ATTESTATION.version).not.toMatch(/^\d{4}-\d{2}-\d{2}$/);
-  });
-});
-
-describe("ORGANISER_DIETARY_ATTESTATION", () => {
-  it("pins the wording to its version", () => {
-    expect(ORGANISER_DIETARY_ATTESTATION.version).toBe("organiser-2026-10-01");
-    expect(ORGANISER_DIETARY_ATTESTATION.text).toBe(
-      "I confirm the guest consented to their dietary requirements being stored and shared with the caterers for this wedding.",
-    );
-  });
-
-  it("can never be mistaken for another copy's version", () => {
-    expect(ORGANISER_DIETARY_ATTESTATION.version).not.toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(ORGANISER_DIETARY_ATTESTATION.version.split("-")[0]).not.toBe(
-      PLUS_ONE_DIETARY_ATTESTATION.version.split("-")[0],
-    );
-  });
-});
-
-describe("ORGANISER_PLUS_ONE_DIETARY_ATTESTATION", () => {
-  it("pins the wording to its version", () => {
-    expect(ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version).toBe("organiser-plus-one-2026-10-01");
-    expect(ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.text).toBe(
-      "I confirm the plus-one consented to their dietary requirements being stored and shared with the caterers for this wedding.",
-    );
-  });
-
-  it("speaks of the plus-one, not the guest", () => {
-    expect(ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.text).toContain("the plus-one");
-    expect(ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.text).not.toContain("the guest");
-  });
-});
-
-describe("GUEST_DIETARY_CONSENT", () => {
-  it("pins the wording to its version", () => {
-    expect(GUEST_DIETARY_CONSENT.version).toBe("2026-09-17");
-    expect(GUEST_DIETARY_CONSENT.text("Ada and Bo")).toBe(
-      "I agree to the dietary requirements above — for Ada and Bo — being stored and shared with the caterers for this wedding.",
-    );
-  });
-});
+const OLD_VERSIONS = [
+  "2026-06-17",
+  "2026-09-17",
+  "inviter-2026-09-27",
+  "organiser-2026-10-01",
+  "organiser-plus-one-2026-10-01",
+];
 
 describe("the RSVP consent copies", () => {
   it("pin each wording to its version", () => {
@@ -116,21 +68,14 @@ describe("consentCoversAnswers", () => {
     ).toBe(true);
   });
 
-  it("refuses a dietary-only copy, which never named answers", () => {
-    expect(consentCoversAnswers(GUEST_DIETARY_CONSENT.version, "guest", false)).toBe(false);
-    expect(
-      consentCoversAnswers(PLUS_ONE_DIETARY_ATTESTATION.version, "inviter_attested", true),
-    ).toBe(false);
-    expect(
-      consentCoversAnswers(ORGANISER_DIETARY_ATTESTATION.version, "organiser_attested", false),
-    ).toBe(false);
-    expect(
-      consentCoversAnswers(
-        ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version,
-        "organiser_attested",
-        true,
-      ),
-    ).toBe(false);
+  it("refuses every old version, which never named answers", () => {
+    for (const version of OLD_VERSIONS) {
+      for (const source of ["guest", "inviter_attested", "organiser_attested"] as const) {
+        for (const isPlusOne of [false, true]) {
+          expect(consentCoversAnswers(version, source, isPlusOne)).toBe(false);
+        }
+      }
+    }
   });
 
   it("refuses another writer's copy, or the copy for the other person", () => {
@@ -157,30 +102,19 @@ describe("consentCoversAnswers", () => {
 });
 
 describe("consent versions", () => {
-  const guestCopies = [GUEST_DIETARY_CONSENT.version, GUEST_RSVP_CONSENT.version];
   const attestations = [
-    PLUS_ONE_DIETARY_ATTESTATION.version,
-    ORGANISER_DIETARY_ATTESTATION.version,
-    ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version,
     PLUS_ONE_RSVP_ATTESTATION.version,
     ORGANISER_RSVP_ATTESTATION.version,
     ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version,
   ];
 
-  it("each names one copy", () => {
-    const all = [...guestCopies, ...attestations];
+  it("each names one copy, and never one a stored reply already names", () => {
+    const all = [...OLD_VERSIONS, GUEST_RSVP_CONSENT.version, ...attestations];
     expect(new Set(all).size).toBe(all.length);
   });
 
   it("date a guest's own consent bare, and prefix every attestation with its writer", () => {
-    for (const version of guestCopies) expect(version).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(attestations.map(stem).toSorted()).toEqual([
-      "inviter",
-      "inviter",
-      "organiser",
-      "organiser",
-      "organiser-plus-one",
-      "organiser-plus-one",
-    ]);
+    expect(GUEST_RSVP_CONSENT.version).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(attestations.map(stem)).toEqual(["inviter", "organiser", "organiser-plus-one"]);
   });
 });

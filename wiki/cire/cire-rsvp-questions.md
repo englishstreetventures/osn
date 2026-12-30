@@ -13,7 +13,7 @@ related:
   - "[[cire-invite-designs]]"
   - "[[dpia/cire-guest-data]]"
   - "[[retention]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 # Cire RSVP questions and meal choices
 
@@ -95,9 +95,8 @@ The list reads an event's questions, options and answer counts in **4** statemen
 |---|---|---|
 | 409 | `question_changed` | The question or option has changed or been retired since the page loaded, or the save gives an answer while the wedding is below Gold |
 | 422 | `answer_invalid` | Another household's guest, a new or changed value for a guest not attending, any value for a guest the save declines, a new or changed household value with nobody attending, a value of the wrong kind, an unknown question |
-| 422 | `consent_required` | The reply carries no tick on the wording that names answers |
-| 422 | `dietary_consent_outdated` | A member's dietary-only tick over an answered reply whose consent an organiser recorded (see [[#Consent]]); the invite asks for a reload |
-| 422 | `plus_one_dietary_unavailable` | The same for a plus-one's reply |
+| 422 | `consent_required` | An answer, or a member's dietary needs, with no tick on the current wording ([[#Consent]]); the invite asks for a reload |
+| 422 | `plus_one_dietary_unavailable` | A plus-one's dietary needs without the household's current attestation, or a member's in a save that names no `consentVersion` |
 | 409 | `reply_changed` | A part of a reply that `unchanged` names is no longer what is stored |
 | 409 | `plus_one_changed` | A plus-one's reply gives a `dietaryAttestedName` that is not the name their row carries, or gives none where one is needed ([[cire-plus-ones#The reply]]) |
 | 400 | `too_many_answers` | The answers and their replies do not fit one D1 batch |
@@ -163,9 +162,8 @@ The body is `status`, the dietary fields with their attestation, and `answers`, 
 | 422 | `plus_one_dietary_unavailable`, `dietary_attestation_mismatch` | Dietary needs under the attestation for the other kind of guest |
 | 402 | `payment_required` | An answer is given below Gold. Clearing one passes |
 | 422, 409 | `answer_invalid`, `question_changed`, `consent_required` | By the household's rules ([[#The guest's answers]]), the tick being the organiser's. So a no takes no value of the guest's own, and a maybe no new one |
-| 422 | `dietary_attestation_outdated` | A dietary-only attestation over a reply holding answers that the guest's or household's own record covers |
 
-Before any of these, a body that does not decode is 400, one over 256 KB is 413, and dietary needs on a yes or a maybe with no tick, or with a version the API does not know, are 422.
+Before any of these, a body that does not decode is 400, one over 256 KB is 413, and dietary needs on a yes or a maybe are 422 with no tick, and 422 `dietary_attestation_outdated` under any version but the organiser's two current ones.
 
 - **A save that deletes something needs two things: the `basis` it was read under, and each kind in `confirmedRemoval`.** So what goes is exactly what the organiser was shown. A kind the same save takes away by `clear` is not asked about. A save that deletes nothing needs neither.
 - **With `basis`, a save over a newer reply is refused**; without it, a yes or a maybe is written over whatever is stored, answers it would delete excepted (next).
@@ -209,7 +207,7 @@ It opens in the column beside the guests on RSVPs ([[cire-rsvp-table#The event's
 | A no | Deleted | Deleted once nobody may come | — |
 | A maybe, which an organiser records (the invite does not offer it) | Kept, like the dietary needs | Kept, unless it is a plus-one's and nobody else may come | The household. The couple sees the household's only while someone attends, and of the rest learns only the kinds ([[#The read]]) |
 
-- **A no keeps its consent records only while one of them covers an answer still held**, which can only be the household's, on a member's reply. A record of a dietary-only wording covers none. A record left with nothing under it also goes from any other no of the household there, and from a reply there by a member no longer invited. If such a record named answers, or a host's stood beside it, `consent_source` then says who wrote that reply.
+- **A no keeps its consent records only while one of them covers an answer still held**, which can only be the household's, on a member's reply. A record of an older wording, which named dietary needs alone, covers none. A record left with nothing under it also goes from any other no of the household there, and from a reply there by a member no longer invited. If such a record named answers, or a host's stood beside it, `consent_source` then says who wrote that reply.
 - **The daily run does the same for every stored no** (`sweepDeclinedDietary` in `cire/api/src/services/maintenance-sweeps.ts`): it empties the dietary needs of any that still holds some and drops each record with nothing left under it. On a reply of any status it also clears a host's record that has no first record to stand beside ([[#Two records on one reply]]). An older Worker, live while a release lands or after a rollback, may still write such rows. Until the run, the couple's reads leave a no's dietary needs out.
 - **The deletes commit with the no.** They are in its D1 batch (`declineStatements`), so a save refused for any reason deletes nothing. In a household's save too long for one batch, all its replies to an event someone stays away from are in one batch with that event's deletes, save the one reply per plus-one that goes first to test their name. An event with more than 47 such replies takes several, and the household's answers go with the last.
 - **A no for a plus-one is checked against the name it was shown under**, since it deletes what they hold ([[cire-plus-ones#The reply]]).
@@ -217,15 +215,16 @@ It opens in the column beside the guests on RSVPs ([[cire-rsvp-table#The event's
 
 ## Consent
 
-**One tick covers dietary needs, meals and every answer.** `@cire/dietary` (`cire/dietary/src/attestation.ts`) holds the four wordings that say so, each with its own version: the guest's, the household's for a plus-one, and the organiser's for a guest and for a plus-one. The older dietary-only wordings stay valid for dietary needs, but an answer is stored only under the version that names answers (`consentCoversAnswers`).
+**One tick covers dietary needs, meals and every answer.** `@cire/dietary` (`cire/dietary/src/attestation.ts`) holds the four wordings that say so, each with its own version: the guest's, the household's for a plus-one, and the organiser's for a guest and for a plus-one. Dietary needs and answers are stored only under these four (`consentCoversAnswers`).
 
-- A guest's save says which wording it showed, in `consentVersion`. Without it the tick stamps the dietary-only version.
+- **A save names the wording it showed, and any other than the current one is refused with 422, writing nothing.** A member's is `consentVersion`, one for the whole save; a plus-one's and an organiser's is `dietaryAttestation` on the reply. A reply that brings no dietary need and no answer needs no version. A no drops the dietary needs sent with it, so it needs one only to carry a household answer.
+- **Each refusal carries a code its page has words for.** They ask for a reload, except the portal's for `consent_required`, which ask the host to confirm that the guest, or the plus-one, consented, and point at the box. A member's dietary needs under an old version answer `consent_required`. A save that names no `consentVersion` comes from a page older than the field, whose only words for a 422 that ask for a reload are those for `plus_one_dietary_unavailable`, so it gets that code. The page keeps what was typed until it is reloaded.
+- **A reply stored under an older wording stays as it is**: its version, its dietary needs, and where they show, the RSVPs table and `catering.csv` among them. It covers no answer. The writer's own tick on the current wording, over dietary needs or an answer, replaces it; an organiser's over a guest's or household's goes beside it ([[#Two records on one reply]]). What each older version said is in [[data-map#The older RSVP consent wordings]].
 - A household answer needs the tick of a **member's** reply, never only the plus-one's.
 - **One test decides whether a reply's records cover answers**: the first record's version must be the one its own writer (`consent_source`) ticks for that person, a guest or a plus-one, or the version of a host's record beside it the one an organiser ticks. Every writer and every reader asks it (`consentCovers`, the SQL twin of `consentCoversAnswers`).
-- A reply that keeps an answer keeps its consent records, even when a later save ticks nothing. A no is stricter ([[#A no removes the answers]]).
+- A reply that keeps an answer keeps its consent records while either covers it, even when a later save ticks nothing. A no is no different ([[#A no removes the answers]]).
 - **A tick on the wording that names answers stamps the reply it is on**, a member's or a plus-one's, over answers the save does not change. So a household's fresh tick replaces a record an organiser made and drops one beside its own. An organiser's tick never replaces the household's ([[#Two records on one reply]]).
 - **The invite's box opens ticked only on a record of the words it shows**: `consentCurrent`, on each reply of the claim and of a save, is true only for a record made by that box's own writer under the version that names answers, with no host's record beside it (`isConsentCurrent` in `cire/api/src/services/rsvp.ts`). A host's record there means that part of what the box covers rests on the host's word.
-- **A dietary-only tick never takes the record from under an answer.** Over a first record the same kind of writer made, the save stores the dietary needs and the record stays. Over one another kind of writer made, it is refused with 422, since keeping the record would put one person's tick under another's. A host's record beside the first stays while it covers an answer. A reply with no answer takes the tick as it comes.
 - **The records go with the last thing they stood for, together.** Clearing the last answer from a reply with no dietary needs drops both, and clearing a household answer does so for each of the household's replies to that event, in the save or not (`dropSpentConsent`). An answer neither covers does not keep them there.
 - A household that renames its plus-one to another name clears that person's answers and dietary needs. The same name sent again clears nothing. The organiser's name correction keeps both. Both writes say what they did, in `dietaryCleared` and `answersCleared`.
 
@@ -382,7 +381,7 @@ A no takes its answers and dietary needs at once, and the daily run clears any a
 | `cire.rsvp.answer.saved` | `kind`, `writer` |
 | `cire.rsvp_question.changed` | `action`, `kind` |
 | `cire.rsvp_question.refused` | `reason` |
-| `cire.rsvp.blocked` | `reason` holds `answer_invalid`, `question_changed`, `consent_required`, `consent_outdated`, `reply_changed` and `too_many_answers` beside the replies' own |
+| `cire.rsvp.blocked` | `reason` holds `answer_invalid`, `question_changed`, `consent_required`, `reply_changed` and `too_many_answers` beside the replies' own |
 
 Spans: `cire.rsvp_question.*` (one per write and the list), `cire.maintenance.sweepDeclinedDietary`, `cire.organiser-rsvp.read` and `.record`, `cire.rsvp.answers.validate`, `cire.rsvp.answers.loss`, `cire.rsvp-answers.view`, `cire.rsvp-export.answersCsv`, `cire.catering.csv`, `cire.catering.totalsCsv`. No log line, span or metric carries a prompt, a label, an answer or a name, and the logger redacts `textValue` and `text_value` by key. An organiser's refused save logs a fixed line: `organiser rsvp: the reply changed since it was read` at warning, `organiser rsvp: a removal was not confirmed` at info, being a question and no fault.
 
