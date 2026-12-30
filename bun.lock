@@ -488,6 +488,25 @@
         "vitest": "5.1.2",
       },
     },
+    "musubi/support": {
+      "name": "@musubi/support",
+      "version": "0.0.0",
+      "dependencies": {
+        "@shared/db-utils": "workspace:*",
+        "@shared/email": "workspace:*",
+        "@shared/observability": "workspace:*",
+        "@shared/temporal": "workspace:*",
+        "drizzle-orm": "1.0.0-rc.6",
+        "effect": "4.1.7",
+        "jose": "6.2.19",
+      },
+      "devDependencies": {
+        "@cloudflare/workers-types": "5.20261201.1",
+        "@shared/typescript-config": "workspace:*",
+        "drizzle-kit": "1.0.0-rc.6",
+        "vitest": "5.1.2",
+      },
+    },
     "osn/api": {
       "name": "@osn/api",
       "version": "3.67.1",
@@ -1168,6 +1187,28 @@
       "version": "0.1.1",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
+        "typescript": "7.1.0-beta",
+      },
+    },
+    "tools/local-support": {
+      "name": "@tools/local-support",
+      "version": "0.0.0",
+      "dependencies": {
+        "@alchemy.run/cloudflare": "2.0.0-beta.85",
+        "@effect/platform-bun": "4.1.7",
+        "@musubi/infra": "workspace:*",
+        "@musubi/support": "workspace:*",
+        "effect": "4.1.7",
+        "jose": "6.2.19",
+        "miniflare": "^4.20260730.0",
+      },
+      "devDependencies": {
+        "@opentelemetry/api": "^1.10.0",
+        "@opentelemetry/sdk-metrics": "2.12.1",
+        "@shared/dev-urls": "workspace:*",
+        "@shared/temporal": "workspace:*",
+        "@shared/typescript-config": "workspace:*",
+        "jsdom": "^31.0.1",
         "typescript": "7.1.0-beta",
       },
     },
@@ -1871,6 +1912,8 @@
 
     "@musubi/social": ["@musubi/social@workspace:musubi/social"],
 
+    "@musubi/support": ["@musubi/support@workspace:musubi/support"],
+
     "@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@1.2.4", "", { "dependencies": { "@tybys/wasm-util": "^0.10.3" }, "peerDependencies": { "@emnapi/core": "^1.7.1 || ^2.0.0-alpha.4", "@emnapi/runtime": "^1.7.1 || ^2.0.0-alpha.4" } }, "sha512-AJxoUD2/15ESHbvpcyjU274nsAPLuOtPHCk0vKJM5pj//Fg/B1FXNWjPnXTT9PymCYYiHo4zPj0ZomXBKhoy7g=="],
 
     "@observablehq/plot": ["@observablehq/plot@0.6.19", "", { "dependencies": { "d3": "^7.9.2", "interval-tree-1d": "^1.0.4", "isoformat": "^0.2.1" } }, "sha512-8Tg8+doIBDKTG6gL9Px7Tws+Tuni+bwjhaJufAKR3V8HFi2dtGQf57fH0UKwOrMYgjmEdX2PP1E4LIi7gyhgYw=="],
@@ -2290,6 +2333,8 @@
     "@tools/local-billing": ["@tools/local-billing@workspace:tools/local-billing"],
 
     "@tools/local-stripe": ["@tools/local-stripe@workspace:tools/local-stripe"],
+
+    "@tools/local-support": ["@tools/local-support@workspace:tools/local-support"],
 
     "@tools/merge-desk": ["@tools/merge-desk@workspace:tools/merge-desk"],
 
