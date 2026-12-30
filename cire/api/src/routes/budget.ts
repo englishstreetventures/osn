@@ -3,6 +3,7 @@ import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
+import { isBudgetExtraKey } from "../lib/budget-extras";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { weddingEditor } from "../middleware/wedding-editor";
@@ -11,6 +12,7 @@ import { weddingOwner } from "../middleware/wedding-owner";
 import { weddingTier } from "../middleware/wedding-tier";
 import { runCire } from "../observability";
 import {
+  AddBudgetExtrasBody,
   CreateBudgetItemBody,
   CreatePaymentBody,
   LinkVendorBody,
@@ -57,6 +59,17 @@ const anotherVendor = (set: { status?: number | string }) =>
   Effect.sync(() => {
     set.status = 409;
     return { error: "line_has_another_vendor" };
+  });
+
+const extraNotFound = (set: { status?: number | string }) => {
+  set.status = 404;
+  return { error: "extra_not_found" };
+};
+
+const extraOnBudget = (set: { status?: number | string }) =>
+  Effect.sync(() => {
+    set.status = 409;
+    return { error: "extra_on_budget" };
   });
 
 const weddingNotFound = (set: { status?: number | string }) =>
@@ -119,12 +132,19 @@ export const createBudgetReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =
  *   PATCH  /budget/items/:itemId/payments/:paymentId       (weddingEditor)
  *   DELETE /budget/items/:itemId/payments/:paymentId       (weddingEditor)
  *   PUT    /budget/items/:itemId/vendor                    (weddingEditor, Crimson)
+ *   POST   /budget/extras                                  (weddingEditor)
+ *   POST   /budget/extras/:key/dismiss                     (weddingEditor)
  *   PUT    /budget/total                                   (weddingOwner)
  *
  * Gold only, like the read: a wedding below it gets 402 `payment_required`
  * after the role gate's 403. Linking a line to a vendor needs Crimson, as the
  * vendors do; on Gold the line keeps the link it has, and everything else about
  * it still reads and edits.
+ *
+ * The two `extras` routes add costs couples often miss as ordinary items, or
+ * dismiss them. Both can be repeated: adding answers the item that is there. A
+ * key that is not on the list is a 400 when adding and a 404 `extra_not_found`
+ * when dismissing, and one with an item is a 409 `extra_on_budget` to dismiss.
  *
  * A per-head line naming an event outside the wedding is a 400 `unknown_event`.
  * A viewer gets 403 `read_only_role` on the editor writes; an editor gets 403 on
@@ -188,6 +208,33 @@ export const createBudgetWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) 
               Effect.map(() => ({ ok: true as const })),
               Effect.provideService(DbService, db),
               Effect.catchTag("BudgetItemNotInWedding", () => itemNotFound(set)),
+              Effect.catchDefect(() => internal(set)),
+            ),
+          );
+        })
+        .post("/budget/extras", manualParse, async ({ weddingId, request, set }) => {
+          if (!weddingId) return internalSync(set);
+          const raw: unknown = await request.json().catch(() => null);
+          return runCire(
+            Effect.gen(function* () {
+              const { keys } = yield* Schema.decodeUnknownEffect(AddBudgetExtrasBody)(raw);
+              return yield* budgetService.addExtras(weddingId, keys);
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.catchTag("SchemaError", () => badRequest(set)),
+              Effect.catchDefect(() => internal(set)),
+            ),
+          );
+        })
+        .post("/budget/extras/:key/dismiss", manualParse, async ({ weddingId, params, set }) => {
+          if (!weddingId) return internalSync(set);
+          const { key } = params;
+          if (!isBudgetExtraKey(key)) return extraNotFound(set);
+          return runCire(
+            budgetService.dismissExtra(weddingId, key).pipe(
+              Effect.map(() => ({ ok: true as const })),
+              Effect.provideService(DbService, db),
+              Effect.catchTag("ExtraOnBudget", () => extraOnBudget(set)),
               Effect.catchDefect(() => internal(set)),
             ),
           );

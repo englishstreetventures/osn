@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 
+import { BUDGET_EXTRA_KEYS } from "../lib/budget-extras";
 import { SERVICE_CATEGORIES } from "../lib/service-categories";
 import type { ServiceCategory } from "../lib/service-categories";
 
@@ -77,6 +78,15 @@ export type LinkVendorBody = Schema.Schema.Type<typeof LinkVendorBody>;
 /** A vendor's line: their first with no name, a further one with its own. */
 export const AddVendorLineBody = Schema.Struct({ name: Schema.optional(Name) });
 export type AddVendorLineBody = Schema.Schema.Type<typeof AddVendorLineBody>;
+
+/** The often-missed costs to add, each a key on the list. */
+export const AddBudgetExtrasBody = Schema.Struct({
+  keys: Schema.Array(Schema.Literals(BUDGET_EXTRA_KEYS)).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(50),
+  ),
+});
+export type AddBudgetExtrasBody = Schema.Schema.Type<typeof AddBudgetExtrasBody>;
 
 export const CreatePaymentBody = Schema.Struct({
   label: Label,

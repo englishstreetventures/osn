@@ -59,6 +59,7 @@ export const CIRE_METRICS = {
   guestEmailChanged: "cire.guest_email.changed",
   guestEmailBlocked: "cire.guest_email.blocked",
   checklistTemplateApplied: "cire.tasks.template.applied",
+  budgetExtrasChanged: "cire.budget.extras.changed",
   taskAssignmentChanged: "cire.tasks.assignment.changed",
   taskRunTimeChanged: "cire.tasks.run_time.changed",
   taskNotesChanged: "cire.tasks.notes.changed",
@@ -622,6 +623,10 @@ type GuestEmailBlockReason =
   | "attestation_stale";
 type GuestEmailBlockedAttrs = { reason: GuestEmailBlockReason };
 type ChecklistTemplateAppliedAttrs = { template: ChecklistTemplateId };
+/** `added` made a budget item of an often-missed cost; `dismissed` recorded
+ *  that the couple do not need it. */
+type BudgetExtrasAction = "added" | "dismissed";
+type BudgetExtrasChangedAttrs = { action: BudgetExtrasAction };
 /** `add` puts a seat on a task; `remove` takes one off. */
 export type TaskAssignmentAction = "add" | "remove";
 /** `ok` — the write changed the task's holders; `unchanged` — the seat was
@@ -1277,6 +1282,12 @@ const checklistTemplateApplied = createCounter<ChecklistTemplateAppliedAttrs>({
   unit: "{task}",
 });
 
+const budgetExtrasChanged = createCounter<BudgetExtrasChangedAttrs>({
+  name: CIRE_METRICS.budgetExtrasChanged,
+  description: "Often-missed costs added to a budget or dismissed, by action",
+  unit: "{extra}",
+});
+
 const taskAssignmentChanged = createCounter<TaskAssignmentChangedAttrs>({
   name: CIRE_METRICS.taskAssignmentChanged,
   description: "Seats put on or taken off a checklist task, by action and outcome",
@@ -1806,6 +1817,11 @@ export const metricChecklistTemplateApplied = (
   template: ChecklistTemplateId,
   count: number,
 ): void => checklistTemplateApplied.add(count, { template });
+
+/** Often-missed costs one request added or dismissed (none when each was
+ *  already so). Deleting an extra's item is not counted. */
+export const metricBudgetExtrasChanged = (action: BudgetExtrasAction, count: number): void =>
+  budgetExtrasChanged.add(count, { action });
 
 /** One seat put on or taken off a checklist task, and how it ended. */
 export const metricTaskAssignmentChanged = (

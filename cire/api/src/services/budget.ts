@@ -1,4 +1,5 @@
 import {
+  budgetExtraDismissals,
   budgetItems,
   events,
   families,
@@ -10,6 +11,7 @@ import {
   weddings,
 } from "@cire/db";
 import { toEpochSeconds } from "@cire/db/instant";
+import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import { Temporal } from "@shared/temporal";
 import {
   and,
@@ -17,6 +19,7 @@ import {
   desc,
   eq,
   exists,
+  inArray,
   isNotNull,
   isNull,
   ne,
@@ -29,11 +32,13 @@ import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
 import { type Db, DbService, bound, commitBatchResults, dbQuery } from "../db";
+import { BUDGET_EXTRAS, type BudgetExtraKey } from "../lib/budget-extras";
 import { displayRank } from "../lib/display-rank";
 import { startOrder } from "../lib/event-order";
 import { isRsvpClosed } from "../lib/rsvp-deadline";
 import { isServiceCategory, SERVICE_CATEGORY_KEYS } from "../lib/service-categories";
 import type { ServiceCategory } from "../lib/service-categories";
+import { metricBudgetExtrasChanged } from "../metrics";
 import { VendorNotInWedding } from "./vendors";
 
 /** No item with this id under this wedding (missing or another wedding's). 404-class. */
@@ -44,6 +49,8 @@ export class PaymentNotInItem extends Data.TaggedError("PaymentNotInItem") {}
 export class EventNotInWedding extends Data.TaggedError("EventNotInWedding") {}
 /** The line is linked to a vendor the caller did not know of. 409-class. */
 export class LineHasAnotherVendor extends Data.TaggedError("LineHasAnotherVendor") {}
+/** The extra to dismiss has an item on the budget. 409-class. */
+export class ExtraOnBudget extends Data.TaggedError("ExtraOnBudget") {}
 
 /** Guests at a per-head line's events. */
 interface Headcount {
@@ -78,6 +85,9 @@ export interface BudgetItemDto {
   headcount: Headcount | null;
   /** The wedding's vendor the line is with, or `null`. */
   vendorId: string | null;
+  /** The often-missed cost the line was added from, or `null`. It stays when
+   *  the line is renamed or moved to another service. */
+  extraKey: string | null;
 }
 
 /**
@@ -115,6 +125,19 @@ interface BudgetRollup {
   spentSoFarMinor: number;
 }
 
+/** `new`: not on the budget. `added`: an item on it came from this one.
+ *  `dismissed`: the couple said they do not need it, or deleted its item. */
+type BudgetExtraState = "new" | "added" | "dismissed";
+
+/** A cost couples often miss, as the wedding stands on it. It has no price. */
+interface BudgetExtraDto {
+  key: BudgetExtraKey;
+  category: ServiceCategory;
+  name: string;
+  ask: string;
+  state: BudgetExtraState;
+}
+
 /** The budget as the CSV export prints it. */
 interface BudgetExportSnapshot {
   /** Lines in the portal's order: category, then `sortOrder`. */
@@ -140,6 +163,8 @@ export interface BudgetSnapshot {
   /** Always `true`: this API links lines to vendors. The portal can be served
    *  before the API it was built with, and offers no link without this. */
   vendorLinks: true;
+  /** Every cost on the often-missed list, in its order. */
+  extras: BudgetExtraDto[];
 }
 
 /** A per-head line's settings on a write. `eventIds` absent keeps the line's
@@ -243,6 +268,7 @@ export const toLinkedLineDto = (r: ItemRow): LinkedLineDto => ({
   updatedAt: r.updatedAt.epochMilliseconds,
   unitPriceMinor: r.unitPriceMinor,
   vendorId: r.vendorId,
+  extraKey: r.extraKey,
 });
 
 const toItemDto = (r: ItemRow, perHead: PerHeadFields): BudgetItemDto => ({
@@ -555,6 +581,20 @@ export const newVendorLine = (
     )
     .returning();
 
+const pickedExtra = (field: "id" | "key" | "category" | "name" | "rank"): SQL =>
+  sql`json_extract(picked.value, ${`$.${field}`})`;
+
+function pickedExtras(keys: readonly BudgetExtraKey[]) {
+  const wanted = new Set(keys);
+  return BUDGET_EXTRAS.filter((extra) => wanted.has(extra.key)).map((extra, rank) => ({
+    id: `bit_${crypto.randomUUID()}`,
+    key: extra.key,
+    category: extra.category,
+    name: extra.name,
+    rank,
+  }));
+}
+
 function nextSortOrder(
   weddingId: string,
   category: ServiceCategory,
@@ -596,7 +636,7 @@ export const budgetService = {
   get(weddingId: string): Effect.Effect<BudgetSnapshot, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const [itemRows, paymentRows, wedding, weddingEvents] = yield* Effect.all(
+      const [itemRows, paymentRows, wedding, weddingEvents, dismissedRows] = yield* Effect.all(
         [
           dbQuery(() =>
             db
@@ -624,10 +664,19 @@ export const budgetService = {
           ),
           loadBudgetWedding(weddingId),
           loadEvents(weddingId),
+          dbQuery(() =>
+            db
+              .select({ key: budgetExtraDismissals.extraKey })
+              .from(budgetExtraDismissals)
+              .where(eq(budgetExtraDismissals.weddingId, weddingId))
+              .all(),
+          ),
         ],
-        { concurrency: 4 },
+        { concurrency: 5 },
       );
       const rows = itemRows as ItemRow[];
+      const added = new Set(rows.map((r) => r.extraKey));
+      const dismissed = new Set(dismissedRows.map((r) => r.key));
       const invitations = rows.some((r) => r.unitPriceMinor !== null)
         ? yield* loadInvitations(weddingId)
         : [];
@@ -654,6 +703,13 @@ export const budgetService = {
         events: weddingEvents,
         rsvpsClosed,
         vendorLinks: true as const,
+        extras: BUDGET_EXTRAS.map((extra): BudgetExtraDto => ({
+          key: extra.key,
+          category: extra.category,
+          name: extra.name,
+          ask: extra.ask,
+          state: added.has(extra.key) ? "added" : dismissed.has(extra.key) ? "dismissed" : "new",
+        })),
       };
     }).pipe(Effect.withSpan("cire.budget.get"));
   },
@@ -789,6 +845,126 @@ export const budgetService = {
       );
       return describePerHead(row, weddingEvents, invitations);
     }).pipe(Effect.withSpan("cire.budget.createItem"));
+  },
+
+  /**
+   * Add the often-missed costs in `keys` that the budget does not already hold,
+   * and return the item of every one of them, whoever added it.
+   *
+   * One batch, no read before it: the unique index skips a cost already there,
+   * so two presses at once make one item and both are answered it. Adding a
+   * dismissed cost is asking for it back, so its dismissal goes in the same
+   * batch. New items go after their service's others, in the list's order.
+   */
+  addExtras(
+    weddingId: string,
+    keys: readonly BudgetExtraKey[],
+  ): Effect.Effect<{ added: number; items: BudgetItemDto[] }, never, DbService> {
+    return Effect.gen(function* () {
+      const db = yield* DbService;
+      const now = Temporal.Now.instant();
+      const picks = pickedExtras(keys);
+      const pickedKeys = jsonEachIn(picks.map((pick) => pick.key));
+      const results = yield* dbQuery(() =>
+        commitBatchResults(db, [
+          db
+            .delete(budgetExtraDismissals)
+            .where(
+              and(
+                eq(budgetExtraDismissals.weddingId, weddingId),
+                inArray(budgetExtraDismissals.extraKey, pickedKeys),
+              ),
+            ),
+          db
+            .insert(budgetItems)
+            .select(
+              db
+                .select({
+                  id: sql<string>`${pickedExtra("id")}`.as("id"),
+                  weddingId: bound(weddingId, budgetItems.weddingId),
+                  category: sql<string>`${pickedExtra("category")}`.as("category"),
+                  name: sql<string>`${pickedExtra("name")}`.as("name"),
+                  estimateMinor: bound(null, budgetItems.estimateMinor),
+                  quotedMinor: bound(null, budgetItems.quotedMinor),
+                  actualMinor: bound(null, budgetItems.actualMinor),
+                  unitPriceMinor: bound(null, budgetItems.unitPriceMinor),
+                  perHeadEventIds: bound(null, budgetItems.perHeadEventIds),
+                  notes: bound(null, budgetItems.notes),
+                  sortOrder:
+                    sql<number>`(SELECT coalesce(max(${budgetItems.sortOrder}), -1) FROM ${budgetItems} WHERE ${budgetItems.weddingId} = ${weddingId} AND ${budgetItems.category} = ${pickedExtra("category")}) + 1 + ${pickedExtra("rank")}`.as(
+                      "sort_order",
+                    ),
+                  createdAt: bound(now, budgetItems.createdAt),
+                  updatedAt: bound(now, budgetItems.updatedAt),
+                  vendorId: bound(null, budgetItems.vendorId),
+                  extraKey: sql<string>`${pickedExtra("key")}`.as("extra_key"),
+                })
+                .from(sql`json_each(${JSON.stringify(picks)}) AS picked`)
+                .where(sql`true`),
+            )
+            .onConflictDoNothing(),
+          db
+            .select()
+            .from(budgetItems)
+            .where(
+              and(eq(budgetItems.weddingId, weddingId), inArray(budgetItems.extraKey, pickedKeys)),
+            )
+            .orderBy(asc(budgetItems.category), asc(budgetItems.sortOrder)),
+        ]),
+      );
+      const added = rowsChanged(results[1]);
+      metricBudgetExtrasChanged("added", added);
+      const rows = results[2] as ItemRow[];
+      if (rows.every((row) => row.unitPriceMinor === null)) {
+        return { added, items: rows.map(toFixedLineDto) };
+      }
+      const [weddingEvents, invitations] = yield* Effect.all(
+        [loadEvents(weddingId), loadInvitations(weddingId)],
+        { concurrency: 2 },
+      );
+      return {
+        added,
+        items: rows.map((row) => describePerHead(row, weddingEvents, invitations)),
+      };
+    }).pipe(Effect.withSpan("cire.budget.addExtras"));
+  },
+
+  /**
+   * Record that the couple do not need an often-missed cost. Asked twice, it
+   * keeps the first answer. One that has an item is `ExtraOnBudget` and is not
+   * dismissed: deleting the item does that.
+   */
+  dismissExtra(
+    weddingId: string,
+    key: BudgetExtraKey,
+  ): Effect.Effect<void, ExtraOnBudget, DbService> {
+    return Effect.gen(function* () {
+      const db = yield* DbService;
+      const itsItem = db
+        .select({ id: budgetItems.id })
+        .from(budgetItems)
+        .where(and(eq(budgetItems.weddingId, weddingId), eq(budgetItems.extraKey, key)));
+      const [written, held] = yield* dbQuery(() =>
+        commitBatchResults(db, [
+          db
+            .insert(budgetExtraDismissals)
+            .select(
+              db
+                .select({
+                  weddingId: bound(weddingId, budgetExtraDismissals.weddingId),
+                  extraKey: bound(key, budgetExtraDismissals.extraKey),
+                  dismissedAt: bound(Temporal.Now.instant(), budgetExtraDismissals.dismissedAt),
+                })
+                .from(sql`(select 1)`)
+                .where(notExists(itsItem)),
+            )
+            .onConflictDoNothing(),
+          itsItem,
+        ]),
+      );
+      if ((held as readonly unknown[]).length > 0) return yield* Effect.fail(new ExtraOnBudget());
+      metricBudgetExtrasChanged("dismissed", rowsChanged(written));
+    }).pipe(Effect.withSpan("cire.budget.dismissExtra"));
   },
 
   /**
@@ -978,19 +1154,34 @@ export const budgetService = {
     }).pipe(Effect.withSpan("cire.budget.updateItem"));
   },
 
+  /** Delete a line and its payments. One that came from an often-missed cost
+   *  dismisses that cost in the same batch, so it is not offered again. */
   removeItem(
     weddingId: string,
     itemId: string,
   ): Effect.Effect<void, BudgetItemNotInWedding, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const [removed] = yield* dbQuery(() =>
-        db
-          .delete(budgetItems)
-          .where(and(eq(budgetItems.id, itemId), eq(budgetItems.weddingId, weddingId)))
-          .returning({ id: budgetItems.id })
-          .all(),
+      const ours = and(eq(budgetItems.id, itemId), eq(budgetItems.weddingId, weddingId));
+      const results = yield* dbQuery(() =>
+        commitBatchResults(db, [
+          db
+            .insert(budgetExtraDismissals)
+            .select(
+              db
+                .select({
+                  weddingId: budgetItems.weddingId,
+                  extraKey: sql<string>`${budgetItems.extraKey}`.as("extra_key"),
+                  dismissedAt: bound(Temporal.Now.instant(), budgetExtraDismissals.dismissedAt),
+                })
+                .from(budgetItems)
+                .where(and(ours, isNotNull(budgetItems.extraKey))),
+            )
+            .onConflictDoNothing(),
+          db.delete(budgetItems).where(ours).returning({ id: budgetItems.id }),
+        ]),
       );
+      const [removed] = results[1] as readonly { id: string }[];
       if (!removed) return yield* Effect.fail(new BudgetItemNotInWedding());
     }).pipe(Effect.withSpan("cire.budget.removeItem"));
   },

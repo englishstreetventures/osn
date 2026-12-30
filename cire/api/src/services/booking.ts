@@ -105,6 +105,7 @@ const freeItems = (db: Db, weddingId: string, category: string | SQL) =>
         eq(budgetItems.category, category),
         isNull(budgetItems.vendorId),
         isNull(budgetItems.actualMinor),
+        isNull(budgetItems.extraKey),
       ),
     );
 
@@ -376,6 +377,8 @@ export const bookingService = {
    * A vendor with one line has it take their quote. One with none takes the
    * only free item of their service, unless that service is Other, and else gets
    * a line of their own at their quote. One with several keeps them as they are.
+   * An item added from the often-missed costs is never the free one: it is a
+   * cost on top of the vendor's price.
    *
    * Every statement repeats what was read, so a write that lands in between
    * leaves all of them undone; the booking is then tried once more on what is
