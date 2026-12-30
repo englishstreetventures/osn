@@ -1,0 +1,22 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    // tests/solid-mutants.test.ts compiles with the Solid compiler that
+    // cire/host resolves, whose version only bun.lock holds, and reads the
+    // plugin order out of cire/host's and cire/vendor's mutation configs, each
+    // built on that package's own vitest.config.ts.
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.md",
+        "$TURBO_ROOT$/bun.lock",
+        "$TURBO_ROOT$/cire/host/package.json",
+        "$TURBO_ROOT$/cire/host/stryker/vitest.config.ts",
+        "$TURBO_ROOT$/cire/host/vitest.config.ts",
+        "$TURBO_ROOT$/cire/vendor/stryker/vitest.config.ts",
+        "$TURBO_ROOT$/cire/vendor/vitest.config.ts"
+      ]
+    }
+  }
+}
