@@ -41,7 +41,11 @@ const path = args.find((a) => a.startsWith("repos/"));
 const url = new URL("https://x/" + path);
 const out = (v) => console.log(JSON.stringify(v));
 if (fix.refuse && url.pathname.includes(fix.refuse)) { console.error("HTTP 502"); process.exit(1); }
-if (url.pathname.endsWith("/contents/tools/merge-desk/index.ts")) {
+if (url.pathname.endsWith("/commits/main")) {
+  out({ sha: "c".repeat(40) });
+} else if (url.pathname.endsWith("/contents/tools/merge-desk/package.json")) {
+  out({ version: "1.0.0" });
+} else if (url.pathname.endsWith("/contents/tools/merge-desk/index.ts")) {
   if (!fix.script) { console.error("HTTP 404"); process.exit(1); }
   if (args.includes("-H")) process.stdout.write(fix.script);
   else out({ sha: fix.scriptSha });
@@ -1309,12 +1313,12 @@ describe("install", () => {
     const file = join(d.app, "state.json");
     writeFileSync(
       file,
-      JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), outdated: true }),
+      JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), versionAt: NOW }),
     );
     writeFileSync(lock, `${Bun.spawnSync(["true"]).pid} x`);
     d.run(["install"]);
     expect(existsSync(lock)).toBe(false);
-    expect(JSON.parse(readFileSync(file, "utf8")).outdated).toBe(false);
+    expect(JSON.parse(readFileSync(file, "utf8")).versionAt).toBe(0);
 
     writeFileSync(lock, `${process.pid} x`);
     const released = Bun.spawn(["sh", "-c", 'sleep 2; rm "$1"', "sh", lock]);
@@ -1322,19 +1326,5 @@ describe("install", () => {
     d.run(["install"]);
     released.kill();
     expect(performance.now() - start).toBeGreaterThan(1000);
-  });
-
-  test("the installed copy says when main has another version", () => {
-    const d = desk();
-    const text = readFileSync(SCRIPT, "utf8");
-    const blob = Bun.spawnSync(["git", "hash-object", SCRIPT], { env: GIT_ENV });
-    d.script(text, blob.stdout.toString().trim());
-    d.run(["install"]);
-    const installed = join(d.app, "merge-desk.ts");
-    d.tickWith(installed);
-    expect(d.list()).toContain("nothing needs you");
-    d.script(text, "another");
-    d.tickWith(installed, 61 * MINUTE);
-    expect(d.list()).toContain("changed on main");
   });
 });

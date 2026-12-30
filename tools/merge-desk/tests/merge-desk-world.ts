@@ -94,7 +94,16 @@ if (/actions(?:\\/workflows\\/[\\w.-]+)?\\/runs$/.test(path)) {
 } else if (/actions\\/jobs\\/\\d+\\/logs$/.test(path)) {
   process.stdout.write((fix.log ?? "##[error]src/a.ts(1,2): error TS2322: SECRET-LOG-WORDS") + "\\n");
 } else if (path.includes("/compare/main...")) out({ status: "identical", merge_base_commit: { sha: "a".repeat(40) } });
-else if (path.includes("/contents/scripts/")) fix.contentsDown ? die("HTTP 502") : out({ sha: fix.hookSha ?? "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391" });
+else if (path.endsWith("/commits/main") && fix.desk) out({ sha: fix.desk.commit });
+else if (path.includes("/contents/tools/merge-desk/") && fix.desk) {
+  const name = path.split("/").at(-1);
+  appendFileSync(process.env.STUBS + "/desk-files.log", name + " " + (q.get("ref") ?? "main") + "\\n");
+  if (fix.desk.down) die("HTTP 502");
+  const text = name === "index.ts" ? readFileSync(fix.desk.script, "utf8") : name === "package.json" ? fix.desk.package : fix.desk.changelog;
+  if (text === null) die("HTTP 404");
+  if (args.includes("-H")) process.stdout.write(text);
+  else out({ sha: new Bun.CryptoHasher("sha1").update("blob " + Buffer.byteLength(text) + "\\0" + text).digest("hex") });
+} else if (path.includes("/contents/scripts/")) fix.contentsDown ? die("HTTP 502") : out({ sha: fix.hookSha ?? "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391" });
 else if (path.includes("/git/trees/")) out({ truncated: false, tree: fix.tree ?? [] });
 else if (path.endsWith("/pulls") && q.get("state") === "closed") out(q.get("head") ? [] : (fix.closed ?? []));
 else if (path.endsWith("/pulls")) {
@@ -164,6 +173,14 @@ export function git(cwd: string, ...args: readonly string[]): string {
   return r.stdout.toString().trim();
 }
 
+interface Release {
+  readonly version?: string;
+  readonly package?: string | null;
+  readonly changelog?: string;
+  readonly script?: string;
+  readonly down?: boolean;
+}
+
 export const roots: string[] = [];
 let template = "";
 export const standIns = () => join(template, "bin");
@@ -184,7 +201,9 @@ export function buildTemplate(): void {
       { mode: 0o755 },
     );
   }
-  writeFileSync(join(bin, "osascript"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  writeFileSync(join(bin, "osascript"), '#!/bin/sh\necho "$@" >> "$STUBS/notices.log"\n', {
+    mode: 0o755,
+  });
   writeFileSync(join(bin, "launchctl"), '#!/bin/sh\necho "$@" >> "$STUBS/launchctl.log"\n', {
     mode: 0o755,
   });
@@ -255,6 +274,7 @@ export async function desk() {
   git(root, "clone", "-q", hub, work);
   git(bare, "worktree", "add", "-q", join(bare, "main"), "main");
   const app = join(home, "Library/Application Support/osn-merge-desk");
+  const copy = join(app, "merge-desk.ts");
   const requests = join(bare, "merge-turns");
   const file = join(stubs, "gh.json");
   writeFileSync(file, JSON.stringify({ pulls: {}, queue: [], runs: [] }));
@@ -423,9 +443,34 @@ export async function desk() {
       ]);
       return { code, out: out + err };
     },
-    async tick(later = 2 * MINUTE, env: Record<string, string> = {}): Promise<string> {
+    release(o: Release) {
+      change((fix) => {
+        fix.desk = {
+          commit: "c".repeat(40),
+          script: SCRIPT,
+          changelog: "",
+          down: false,
+          ...fix.desk,
+          ...(o.version ? { package: JSON.stringify({ version: o.version }) } : {}),
+          ...o,
+        };
+      });
+    },
+    copy,
+    async install(script = SCRIPT) {
+      const r = await self.run(["install"], {}, script);
+      if (r.code !== 0) throw new Error(`exit ${r.code}: ${r.out}`);
+      return r.out;
+    },
+    deskFiles: () => lines("desk-files.log"),
+    notices: () => lines("notices.log"),
+    async tick(
+      later = 2 * MINUTE,
+      env: Record<string, string> = {},
+      script = SCRIPT,
+    ): Promise<string> {
       clock += later;
-      const r = await self.run(["tick"], env);
+      const r = await self.run(["tick"], env, script);
       if (r.code !== 0) throw new Error(`exit ${r.code}: ${r.out}`);
       return r.out;
     },
