@@ -292,6 +292,9 @@ gap needs.
 
 - "Applies immediately" (`InstantBadge`, host §7) stands beside "Photos", since
   the form above waits for "Save listing" and nothing here does.
+- In a frame under 20rem (§5 of the host's document, The narrow frame) a photo's
+  row puts the grip and "Remove" on a line of their own over the photo, and
+  "Cover" may stand under it.
 - The line under the picker says what it takes, or, at twelve, "You can have 12
   photos. Remove one to add another."; both hold the same room.
 - Each chosen file holds a hollow row at the end of the list until its photo

@@ -48,7 +48,7 @@ function RowBody(props: {
   return (
     <div class="flex flex-wrap items-center gap-x-2 gap-y-3 @2xl/frame:flex-nowrap @2xl/frame:gap-x-4">
       {props.controls}
-      <div class="flex min-w-0 flex-1 items-center gap-3 @2xl/frame:w-52 @2xl/frame:flex-none">
+      <div class="flex min-w-0 flex-1 items-center gap-3 @max-[20rem]/frame:order-last @max-[20rem]/frame:basis-full @max-[20rem]/frame:flex-wrap @2xl/frame:w-52 @2xl/frame:flex-none">
         {props.picture}
         <div class="flex min-w-0 flex-col items-start gap-1">
           <span class="text-text text-ui-sm leading-ui-normal">Photo {props.place}</span>
@@ -60,12 +60,12 @@ function RowBody(props: {
       <div class="order-last min-w-0 basis-full @2xl/frame:order-none @2xl/frame:flex-1 @2xl/frame:basis-0">
         {props.describe}
       </div>
-      {props.remove}
+      <div class="ml-auto flex">{props.remove}</div>
     </div>
   );
 }
 
-const THUMB = "w-24 shrink-0 @2xl/frame:w-32";
+const THUMB = "w-24 max-w-full shrink-0 @2xl/frame:w-32";
 
 function StillRow() {
   return (

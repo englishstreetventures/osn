@@ -122,6 +122,41 @@ describe("what the Photos card says of saving", () => {
   });
 });
 
+it.each([
+  [320, 16],
+  [390, 16],
+  [390, 32],
+  [834, 16],
+])("holds a photo's row at %ipx with %ipx text", async (width, text) => {
+  await open(width, 900, text);
+  const row = document.querySelector("[data-photo]")!;
+  row.scrollIntoView({ block: "center" });
+  const parts = [
+    row.querySelector('button[aria-label^="Reorder"]')!,
+    row.querySelector("img")!,
+    screen.getByText("Photo 1"),
+    screen.getByText("Cover"),
+    row.querySelector('button[aria-label^="Remove"]')!,
+  ].map(box);
+  for (const part of parts) {
+    expect(part.left).toBeGreaterThanOrEqual(box(row).left);
+    expect(part.right).toBeLessThanOrEqual(box(row).right);
+  }
+  const alone = row.querySelector<HTMLElement>('button[aria-label^="Remove"]')!;
+  const at = box(alone);
+  expect(
+    alone.contains(document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2)),
+  ).toBe(true);
+  const over = parts.flatMap((a, place) =>
+    parts
+      .slice(place + 1)
+      .filter(
+        (b) => a.left < b.right && b.left < a.right && a.top < b.bottom - 1 && b.top < a.bottom - 1,
+      ),
+  );
+  expect(over).toEqual([]);
+});
+
 it("draws the page's one focus ring on the headings that take the focus", async () => {
   await open(834, 900);
   button("Delete listing").focus();
