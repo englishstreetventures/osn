@@ -167,9 +167,10 @@ test("S3: a run with nothing to mutate never queues, and a changed one leaves it
   expect(some.spawned[0]?.cmd).toEqual([...QUEUED, "--changed"]);
 });
 
-const MARKUP = "name the lines outside its markup with --mutate";
+const MARKUP =
+  "puts solidMutants() before Solid's plugin, and that no component is given its ref as an arrow";
 
-test("a failed run on a component says how to mutate around its markup", async () => {
+test("a failed run on a component says what in the markup can fail it", async () => {
   const h = harness({ exit: 1 });
   await h.go(["--mutate", "src/components/A.tsx"]);
   expect(h.out.stderr).toContain(MARKUP);

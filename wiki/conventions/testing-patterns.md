@@ -14,7 +14,7 @@ related:
   - "[[tracing]]"
   - "[[billing-worker]]"
   - "[[sessions]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # Testing Patterns
@@ -927,12 +927,23 @@ value then makes a memo each time it is read, and `Checkbox`, `RadioGroup` and
 `[PRIMITIVE_IN_FORBIDDEN_SCOPE]` and stops every later update.
 `cire/host/stryker/vitest.config.ts` and `cire/vendor/stryker/vitest.config.ts`
 put [`solidMutants()`](../../tools/stryker/src/solid-mutants.ts) before Solid's
-plugin, which rewrites the switches so that they add no memo; every mutant
-stays. Another package whose dry run fails this way needs the same line.
+plugin, which rewrites the switches so that they add no memo to a prop. It
+takes out no mutant. Another package whose dry run fails this way needs the
+same line.
 
 *Measured 2026-12-30 — `RunTimeEditor`, `ChecklistView` and six more of the 12
 `@cire/host` components tried, instrumented by Stryker and run against their
 jsdom tests, fail without the plugin; all 12 pass with it.*
+
+Two things the plugin leaves as they are. A child written `{n() > 3 && <Foo />}`
+ships with a memo and has none in a mutation run, so `Foo` is built again on
+each change of `n`; a ternary keeps its memo. And Solid's compiler leaves out a
+component's `ref` that Stryker has put a switch in, mutant and all: 20 of the
+39,355 mutants in `@cire/host` and `@cire/vendor` markup files (the `ref` rule
+under [[#How the runners differ]]).
+
+*Measured 2026-12-31 — Stryker's instrumenter, then Solid's compiler, over the
+198 `.tsx` files of both packages, counting the mutant IDs the output lacks.*
 
 **The dry run is Vitest on Node, in worker threads.** The package's `test:run`
 under Bun can pass where it stops, and it stops at the first failure. Setting
@@ -1065,8 +1076,8 @@ What the configs depend on, and what breaks without it:
   a kill.
 - **A Solid component's `ref` is a named function or a variable, never an
   arrow written in the JSX.** The instrumenter wraps every arrow in a condition
-  that picks the mutant or the original, and Solid compiles a component's `ref`
-  expression as written, so a wrapped one is never called. The dry run then
+  that picks the mutant or the original, and Solid's compiler leaves out a
+  component's `ref` that is a condition, so a wrapped one is never called. The dry run then
   fails on whatever the `ref` set up, though the plain suite passes.
   `SeatingView`'s print-sheet portal takes `ref={markPrintSheet}` for this.
 
