@@ -36,6 +36,7 @@ const PACKAGES = [
   "@shared/design-tokens",
   "@shared/legal",
   "@shared/rp-auth",
+  "@shared/sortable",
   "@shared/temporal",
   "@shared/toast",
   "@shared/ui",

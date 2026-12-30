@@ -388,7 +388,7 @@ than the floor whatever `lib` says.
 | Packages | Shipped-source `tsconfig.json` |
 |---|---|
 | `@cire/dietary`, `@cire/invite-designs`, `@cire/places`, `@cire/theme`, `@shared/color`, `@shared/design-tokens`, `@shared/legal` | Extends `base.json`; `lib` ES2022, `types: []` |
-| `@cire/ui`, `@shared/ui`, `@shared/rp-auth`, `@shared/toast` | Extends `solid.json`; `lib` ES2022 + DOM, restated |
+| `@cire/ui`, `@shared/ui`, `@shared/rp-auth`, `@shared/sortable`, `@shared/toast` | Extends `solid.json`; `lib` ES2022 + DOM, restated |
 | `@cire/envelope` | Extends `base.json`; `lib` ES2022 + DOM, `types: []`. Its catalog entry (`.`) uses no DOM name, which cire-api's own `typecheck` holds, since cire-api has no DOM |
 
 The Worker, the organiser and vendor portals, musubi and pulse load the same
