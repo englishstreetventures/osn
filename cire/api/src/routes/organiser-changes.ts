@@ -8,6 +8,7 @@ import { Elysia } from "elysia";
 
 import { DbService, dbQuery } from "../db";
 import type { Db } from "../db";
+import { PAYLOAD_TOO_LARGE, readBoundedJson } from "../lib/bounded-json";
 import { afterWrite } from "../lib/deletion-records";
 import { metricGuestEmailBlocked } from "../metrics";
 import { osnAuth } from "../middleware/osn-auth";
@@ -166,9 +167,12 @@ const UNCONFIRMED_REMOVALS = {
     "This upload deletes events or households. Reload the page, then confirm it from the preview.",
 } as const;
 
+const MAX_APPLY_BYTES = 64 * 1024;
+const MAX_REVERT_BYTES = 1024;
+
 const manualParse = { parse: () => ({}) };
 
-const capped = (limiter: RateLimiterBackend) => ({
+const manual = (limiter: RateLimiterBackend) => ({
   ...manualParse,
   beforeHandle: limitByUser(limiter),
 });
@@ -399,28 +403,23 @@ export const createOrganiserChangeRoutes = (
             ),
           );
         })
-        .post("/preview", capped(limits.preview), async ({ request, weddingId, set }) => {
+        .post("/preview", manual(limits.preview), async ({ request, weddingId, set }) => {
           if (!weddingId) {
             set.status = 500;
             return { error: "Internal error" };
           }
 
-          const contentLengthHeader = request.headers.get("content-length");
-          if (contentLengthHeader) {
-            const declared = Number.parseInt(contentLengthHeader, 10);
-            if (Number.isFinite(declared) && declared > MAX_CHANGE_BYTES) {
-              set.status = 413;
-              return { error: "Payload too large" };
-            }
+          const raw = await readBoundedJson(request, MAX_CHANGE_BYTES);
+          if (raw === null) {
+            set.status = 413;
+            return PAYLOAD_TOO_LARGE;
           }
-
-          const raw: unknown = await request.json().catch(() => null);
 
           return runCire(
             Effect.gen(function* () {
               const baseRevision = yield* headRevision(weddingId);
 
-              const decoded = yield* decodeChangeBody(raw, weddingId);
+              const decoded = yield* decodeChangeBody(raw.value, weddingId);
 
               if (decoded.baseRevision !== null && decoded.baseRevision !== baseRevision) {
                 yield* Effect.logWarning("change refused: draft older than the latest change", {
@@ -586,18 +585,22 @@ export const createOrganiserChangeRoutes = (
             ),
           );
         })
-        .post("/apply", capped(limits.apply), async ({ request, weddingId, osnProfileId, set }) => {
+        .post("/apply", manual(limits.apply), async ({ request, weddingId, osnProfileId, set }) => {
           if (!weddingId || !osnProfileId) {
             set.status = 500;
             return { error: "Internal error" };
           }
 
-          const raw: unknown = await request.json().catch(() => null);
+          const raw = await readBoundedJson(request, MAX_APPLY_BYTES);
+          if (raw === null) {
+            set.status = 413;
+            return PAYLOAD_TOO_LARGE;
+          }
 
           return runCire(
             Effect.gen(function* () {
               const { changeId, confirmClears, removeLinkedTasks, emailAttestation } =
-                yield* Schema.decodeUnknownEffect(ApplyBody)(raw);
+                yield* Schema.decodeUnknownEffect(ApplyBody)(raw.value);
               const dbService = yield* DbService;
 
               const [found] = yield* dbQuery(() =>
@@ -912,17 +915,21 @@ export const createOrganiserChangeRoutes = (
             ),
           );
         })
-        .post("/revert", capped(limits.revert), async ({ request, weddingId, set }) => {
+        .post("/revert", manual(limits.revert), async ({ request, weddingId, set }) => {
           if (!weddingId) {
             set.status = 500;
             return { error: "Internal error" };
           }
 
-          const raw: unknown = await request.json().catch(() => null);
+          const raw = await readBoundedJson(request, MAX_REVERT_BYTES);
+          if (raw === null) {
+            set.status = 413;
+            return PAYLOAD_TOO_LARGE;
+          }
 
           return runCire(
             Effect.gen(function* () {
-              const { changeId } = yield* Schema.decodeUnknownEffect(RevertBody)(raw);
+              const { changeId } = yield* Schema.decodeUnknownEffect(RevertBody)(raw.value);
               const summary = yield* revertImport(changeId, weddingId).pipe(
                 Effect.tapError((e) =>
                   e._tag === "ImportError" ? signals.tasksChanged(weddingId, request) : Effect.void,

@@ -300,6 +300,8 @@ Gated `weddingEditor()` (owner or `editor` co-host; a `viewer` gets 403 `read_on
 
 **Ten a minute.** An organiser can preview ten changes a minute, apply ten and revert ten, each counted apart; past that the route answers 429 before it reads the body, and stores nothing. `head` and `list` have no limit. The Events page and the guests editor keep the edits and say to save again in a minute, `ImportPanel` keeps the file (and, where the apply was refused, its preview), and Change history keeps its Revert button. Details: [[rate-limiting#Cire per-organiser change limits]].
 
+**The longest body** is 1 MB for a preview, 64 KB for an apply, which fits the 500 task ids it may name, and 1 KB for a revert. Past it the route answers 413 `Payload too large` and stores nothing (`readBoundedJson`).
+
 The `/import/{preview,apply,revert,list}` one-release alias (the repo's decided route-move convention) is deleted — `/changes/*` is now the only mount. The apply/revert body field is `changeId` (was `importId` while the alias lived).
 
 ## 8. Frontend (cire/host)

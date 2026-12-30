@@ -378,7 +378,7 @@ describe("a WithJoy file through preview and apply", () => {
     const statements = recordStatements(db);
     const res = await post("preview", { guestsCsv: withJoy(large, ["Note"]) });
     expect(res.status).toBe(413);
-    expect(await res.json()).toEqual({ error: "Upload too large (max 1MB total)" });
+    expect(await res.json()).toEqual({ error: "Payload too large" });
     expect(
       statements.filter(({ sql: text }) => /from "(events|guests|families)"/.test(text)),
     ).toEqual([]);
