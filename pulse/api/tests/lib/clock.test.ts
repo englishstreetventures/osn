@@ -16,16 +16,22 @@ describe("parseMoment", () => {
     ["2030-09-01", "2030-09-01T00:00:00.000Z"],
     ["2030-02-31T00:00:00Z", "2030-03-03T00:00:00.000Z"],
     ["9999-12-31T23:59:59.999Z", "9999-12-31T23:59:59.999Z"],
+    ["0000-01-01T00:00:00Z", "0000-01-01T00:00:00.000Z"],
   ])("reads %s", (text, iso) => {
     expect(read(text)).toBe(iso);
   });
 
-  it.each(["", "nope", "20300901T000000Z", "+010000-01-01T00:00:00Z", "+275760-09-13T00:00:00Z"])(
-    "refuses %p",
-    (text) => {
-      expect(read(text)).toBeNull();
-    },
-  );
+  it.each([
+    "",
+    "nope",
+    "20300901T000000Z",
+    "+010000-01-01T00:00:00Z",
+    "+275760-09-13T00:00:00Z",
+    "-000001-12-31T23:59:59.999Z",
+    "0000-01-01T00:00:00+00:01",
+  ])("refuses %p", (text) => {
+    expect(read(text)).toBeNull();
+  });
 });
 
 describe("MomentFromString", () => {
@@ -45,5 +51,12 @@ describe("MomentFromString", () => {
 describe("toIso", () => {
   it("keeps three digits of milliseconds, which an Instant's own text drops", () => {
     expect(toIso(Temporal.Instant.from("2030-06-01T10:00:00Z"))).toBe("2030-06-01T10:00:00.000Z");
+  });
+
+  it.each([
+    ["-000001-12-31T00:01:00Z", "0000-01-01T00:00:00.000Z"],
+    ["+010000-01-15T00:00:00Z", "9999-12-31T23:59:59.999Z"],
+  ])("writes %s as the nearest moment a four-digit year can name", (text, wire) => {
+    expect(toIso(Temporal.Instant.from(text))).toBe(wire);
   });
 });

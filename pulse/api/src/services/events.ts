@@ -566,9 +566,24 @@ export const createEvent = (
     const id = "evt_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
     const now = currentTime();
 
+    if (validated.status === "maybe_finished") {
+      metricEventValidationFailure("create", "status_not_settable");
+      return yield* Effect.fail(
+        new ValidationError({ cause: "status maybe_finished cannot be set" }),
+      );
+    }
+
     if (validated.startTime.epochMilliseconds <= now.epochMilliseconds) {
       metricEventValidationFailure("create", "past_start_time");
       return yield* Effect.fail(new ValidationError({ cause: "startTime must be in the future" }));
+    }
+
+    if (
+      validated.endTime &&
+      validated.endTime.epochMilliseconds <= validated.startTime.epochMilliseconds
+    ) {
+      metricEventValidationFailure("create", "end_not_after_start");
+      return yield* Effect.fail(new ValidationError({ cause: "endTime must be after startTime" }));
     }
 
     if (
@@ -658,6 +673,15 @@ export const updateEvent = (
 
     const effectiveStart = validated.startTime ?? existing.startTime;
     const effectiveEnd = validated.endTime ?? existing.endTime;
+    const timesChange = validated.startTime !== undefined || validated.endTime !== undefined;
+    if (
+      timesChange &&
+      effectiveEnd &&
+      effectiveEnd.epochMilliseconds <= effectiveStart.epochMilliseconds
+    ) {
+      metricEventValidationFailure("update", "end_not_after_start");
+      return yield* Effect.fail(new ValidationError({ cause: "endTime must be after startTime" }));
+    }
     if (
       effectiveEnd &&
       effectiveEnd.epochMilliseconds - effectiveStart.epochMilliseconds > MAX_EVENT_DURATION_MS

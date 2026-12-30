@@ -8,7 +8,7 @@ import { and, eq, gt, gte, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 
 import { canBatch } from "../lib/batch";
-import { MomentFromString, after, currentTime, parseMoment } from "../lib/clock";
+import { LAST_MOMENT, MomentFromString, after, currentTime, parseMoment } from "../lib/clock";
 import {
   metricSeriesCancelled,
   metricSeriesCreated,
@@ -22,6 +22,9 @@ import { applyTransitions, DatabaseError, NotEventOwner, ValidationError } from 
 export const MAX_SERIES_INSTANCES = 260;
 
 const MAX_EXPANSION_STEPS = MAX_SERIES_INSTANCES;
+
+const CREATE_HORIZON_MS = 365 * 24 * 3_600_000 * 5;
+const MAX_DURATION_MINUTES = 60 * 24 * 14;
 
 class SeriesNotFound extends Data.TaggedError("SeriesNotFound")<{
   readonly id: string;
@@ -287,7 +290,10 @@ const CreateSeriesSchema = Schema.Struct({
   category: Schema.optional(CategoryString),
   imageUrl: Schema.optional(ValidUrl),
   durationMinutes: Schema.optional(
-    Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 60 * 24 * 14 })),
+    Schema.Number.check(
+      Schema.isInt(),
+      Schema.isBetween({ minimum: 1, maximum: MAX_DURATION_MINUTES }),
+    ),
   ),
   visibility: Schema.optional(VisibilityEnum),
   guestListVisibility: Schema.optional(GuestListVisibilityEnum),
@@ -313,7 +319,10 @@ const UpdateSeriesSchema = Schema.Struct({
   category: Schema.optional(CategoryString),
   imageUrl: Schema.optional(ValidUrl),
   durationMinutes: Schema.optional(
-    Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 60 * 24 * 14 })),
+    Schema.Number.check(
+      Schema.isInt(),
+      Schema.isBetween({ minimum: 1, maximum: MAX_DURATION_MINUTES }),
+    ),
   ),
   visibility: Schema.optional(VisibilityEnum),
   guestListVisibility: Schema.optional(GuestListVisibilityEnum),
@@ -347,7 +356,7 @@ export const materializeInstances = (
     const { db } = yield* Db;
     const horizon =
       trigger === "create"
-        ? after(series.dtstart, 365 * 24 * 3_600_000 * 5)
+        ? after(series.dtstart, CREATE_HORIZON_MS)
         : after(currentTime(), 90 * 24 * 3_600_000);
     const starts = expandRRule(parsed, series.dtstart, horizon);
 
@@ -430,6 +439,11 @@ export const createSeries = (
 
     if (validated.dtstart.epochMilliseconds <= currentTime().epochMilliseconds) {
       return yield* Effect.fail(new ValidationError({ cause: "dtstart must be in the future" }));
+    }
+    const latestEndMs =
+      validated.dtstart.epochMilliseconds + CREATE_HORIZON_MS + MAX_DURATION_MINUTES * 60_000;
+    if (latestEndMs > LAST_MOMENT.epochMilliseconds) {
+      return yield* Effect.fail(new ValidationError({ cause: "dtstart is too far in the future" }));
     }
 
     const parsed = yield* parseRRule(validated.rrule, validated.dtstart);

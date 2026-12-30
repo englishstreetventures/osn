@@ -23,6 +23,7 @@ import {
 import {
   createCapturingTestLayer,
   createTestLayer,
+  createTestLayerWithDb,
   seedCloseFriend,
   seedEvent,
   statementKinds,
@@ -1026,6 +1027,23 @@ it.effect("updateEvent refuses an organiser cancel that erasure has scheduled fo
       expect((yield* readRow(created.id)).status).toBe("cancelled");
     }),
   ),
+);
+
+it.effect("createEvent refuses the display-only maybe_finished status and stores nothing", () =>
+  Effect.gen(function* () {
+    const spy = vi.spyOn(metrics, "metricEventValidationFailure");
+    const { layer, db } = createTestLayerWithDb();
+    const error = yield* Effect.flip(
+      createEvent(
+        { title: "X", startTime: "2030-06-01T10:00:00.000Z", status: "maybe_finished" },
+        ALICE,
+      ).pipe(Effect.provide(layer)),
+    );
+    expect(error._tag).toBe("ValidationError");
+    expect(spy).toHaveBeenCalledWith("create", "status_not_settable");
+    expect(yield* Effect.promise(async () => db.select().from(eventsTable))).toEqual([]);
+    spy.mockRestore();
+  }),
 );
 
 it.effect("updateEvent refuses the display-only maybe_finished status", () =>

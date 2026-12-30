@@ -150,6 +150,7 @@ type EventsStatusTransitionAttrs = {
 type EventsValidationFailureReason =
   | "schema"
   | "past_start_time"
+  | "end_not_after_start"
   | "duration_exceeds_max"
   | "system_cancelled"
   | "status_not_settable";

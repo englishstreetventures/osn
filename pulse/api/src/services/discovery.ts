@@ -4,7 +4,7 @@ import { jsonEachIn } from "@shared/db-utils";
 import { and, asc, eq, gt, gte, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 
-import { MomentFromString, currentTime, toIso } from "../lib/clock";
+import { LAST_MOMENT, MomentFromString, currentTime, toIso } from "../lib/clock";
 import { SUPPORTED_CURRENCIES, toMinorUnits } from "../lib/currency";
 import {
   metricDiscoveryFilterApplied,
@@ -135,9 +135,7 @@ export const discoverEvents = (
     const now = currentTime();
     const fromTime = params.from ?? now;
     filters.push(gte(events.startTime, fromTime));
-    if (params.to != null) {
-      filters.push(lte(events.startTime, params.to));
-    }
+    filters.push(lte(events.startTime, params.to ?? LAST_MOMENT));
 
     if (params.category != null) {
       filters.push(eq(events.category, params.category));
