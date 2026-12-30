@@ -5,10 +5,13 @@ import {
   type PulseAccountOnboarding,
 } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
-import { commitBatch, commitBatchResults, rowsChanged } from "@shared/db-utils";
+import { commitBatchResults, rowsChanged } from "@shared/db-utils";
+import { epochSecondsToInstant, toEpochSeconds } from "@shared/db-utils/instant";
+import type { Temporal } from "@shared/temporal";
 import { and, eq, exists, sql } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 
+import { currentTime } from "../lib/clock";
 import {
   metricOnboardingCompleted,
   metricOnboardingProfileAccountResolved,
@@ -66,7 +69,7 @@ const CompleteOnboardingSchema = Schema.Struct({
 });
 
 export interface OnboardingStatus {
-  completedAt: Date | null;
+  completedAt: Temporal.Instant | null;
   interests: readonly InterestCategory[];
   notificationsOptIn: boolean;
   eventRemindersOptIn: boolean;
@@ -133,8 +136,8 @@ export const resolveAccountId = (
     const results = yield* Effect.tryPromise({
       try: () =>
         commitBatchResults(db, [
-          mapProfile(db, profileId, accountId, new Date()),
-          askJoinedOnArrival(db, accountId, profileId, Math.floor(Date.now() / 1_000)),
+          mapProfile(db, profileId, accountId, currentTime()),
+          askJoinedOnArrival(db, accountId, profileId, toEpochSeconds(currentTime())),
         ]),
       catch: (cause) => new DatabaseError({ cause }),
     });
@@ -246,11 +249,11 @@ export const completeOnboarding = (
       return rowToStatus(existing[0]);
     }
 
-    const now = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const now = epochSecondsToInstant(toEpochSeconds(currentTime()));
     const interestsJson = JSON.stringify(validated.interests);
-    yield* Effect.tryPromise({
+    const results = yield* Effect.tryPromise({
       try: () =>
-        commitBatch(db, [
+        commitBatchResults(db, [
           db
             .insert(pulseAccountOnboarding)
             .values({
@@ -263,7 +266,7 @@ export const completeOnboarding = (
               locationPerm: validated.locationPerm,
             })
             .onConflictDoNothing(),
-          askJoinedOnOnboarding(db, accountId, profileId, Math.floor(now.getTime() / 1_000)),
+          askJoinedOnOnboarding(db, accountId, profileId, toEpochSeconds(now)),
           db.delete(pulseAccountOnboarding).where(
             and(
               eq(pulseAccountOnboarding.accountId, accountId),
@@ -275,20 +278,15 @@ export const completeOnboarding = (
               ),
             ),
           ),
+          db
+            .select()
+            .from(pulseAccountOnboarding)
+            .where(eq(pulseAccountOnboarding.accountId, accountId))
+            .limit(1),
         ]),
       catch: (cause) => new DatabaseError({ cause }),
     });
-
-    const finalRows = yield* Effect.tryPromise({
-      try: () =>
-        db
-          .select()
-          .from(pulseAccountOnboarding)
-          .where(eq(pulseAccountOnboarding.accountId, accountId))
-          .limit(1),
-      catch: (cause) => new DatabaseError({ cause }),
-    });
-    const finalRow = finalRows[0];
+    const [finalRow] = results.at(-1) as PulseAccountOnboarding[];
     if (!finalRow) return yield* Effect.fail(new ProfileNotFoundError({ profileId }));
     const finalStatus = rowToStatus(finalRow);
 

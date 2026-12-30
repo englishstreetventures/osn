@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 
 import {
-  toDatetimeLocal,
   composeLabel,
   isEndBeforeOrAtStart,
   displayNameOf,
@@ -10,13 +9,6 @@ import {
   deriveEndFromDuration,
   type PhotonFeature,
 } from "../src/lib/utils";
-
-describe("toDatetimeLocal", () => {
-  it("output matches YYYY-MM-DDTHH:mm format", () => {
-    const d = new Date("2030-06-15T14:37:00.000Z");
-    expect(toDatetimeLocal(d)).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
-  });
-});
 
 describe("composeLabel", () => {
   it("joins all present fields with ', '", () => {
@@ -141,8 +133,6 @@ describe("deriveEndFromDuration", () => {
   });
 
   it("adds exactly N hours to start and returns a datetime-local string", () => {
-    const start = "2030-06-01T10:00";
-    const expected = toDatetimeLocal(new Date(new Date(start).getTime() + 2 * 60 * 60 * 1000));
-    expect(deriveEndFromDuration(start, 2)).toBe(expected);
+    expect(deriveEndFromDuration("2030-06-01T10:00", 2)).toBe("2030-06-01T12:00");
   });
 });

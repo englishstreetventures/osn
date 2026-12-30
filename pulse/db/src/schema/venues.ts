@@ -1,3 +1,5 @@
+import { instant } from "@shared/db-utils/instant";
+import { Temporal } from "@shared/temporal";
 import { sqliteTable, text, integer, real, index, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 /**
@@ -47,12 +49,12 @@ export const venues = sqliteTable(
     instagramHandle: text("instagram_handle"),
     /** IANA timezone (e.g. "Europe/London"). Lineup slot times render in this zone. */
     timezone: text("timezone").notNull().default("UTC"),
-    createdAt: integer("created_at", { mode: "timestamp" })
+    createdAt: instant("created_at")
       .notNull()
-      .$defaultFn(() => new Date()),
-    updatedAt: integer("updated_at", { mode: "timestamp" })
+      .$defaultFn(() => Temporal.Now.instant()),
+    updatedAt: instant("updated_at")
       .notNull()
-      .$defaultFn(() => new Date()),
+      .$defaultFn(() => Temporal.Now.instant()),
   },
   (t) => [
     index("venues_kind_idx").on(t.kind),

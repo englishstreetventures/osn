@@ -1,4 +1,4 @@
-import { toEpochSeconds } from "@cire/db/instant";
+import { toEpochSeconds } from "@shared/db-utils/instant";
 import type { Temporal } from "@shared/temporal";
 
 /** The most enquiries one page holds, and the page size when the request names none. */

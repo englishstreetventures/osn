@@ -13,7 +13,7 @@
   "scripts": {
     "dev": "portless",
     "dev:app": "dev-env vite dev",
-    "build": "vite build",
+    "build": "vite build && bash ../../scripts/guard-no-temporal-polyfill.sh dist",
     "preview": "vite preview",
     "typecheck": "bun check --no-script",
     "test": "bunx --bun vitest --project 'unit*'",
@@ -28,6 +28,7 @@
     "@shared/design-tokens": "workspace:*",
     "@shared/legal": "workspace:*",
     "@shared/rp-auth": "workspace:*",
+    "@shared/temporal": "workspace:*",
     "@shared/toast": "workspace:*",
     "@shared/ui": "workspace:*",
     "@solidjs/router": "^2.0.1",

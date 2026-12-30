@@ -1,3 +1,5 @@
+import { instant } from "@shared/db-utils/instant";
+import { Temporal } from "@shared/temporal";
 import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core";
 
 import { events } from "./events";
@@ -34,8 +36,8 @@ export const eventLineup = sqliteTable(
     })
       .notNull()
       .default("support"),
-    slotStart: integer("slot_start", { mode: "timestamp" }).notNull(),
-    slotEnd: integer("slot_end", { mode: "timestamp" }).notNull(),
+    slotStart: instant("slot_start").notNull(),
+    slotEnd: instant("slot_end").notNull(),
     /**
      * Render order within the night. Mostly redundant with `slotStart`,
      * but kept so two simultaneous stages can be ordered deterministically
@@ -43,9 +45,9 @@ export const eventLineup = sqliteTable(
      * for now, so all rows on an event share an event_id ordering domain).
      */
     orderIndex: integer("order_index").notNull().default(0),
-    createdAt: integer("created_at", { mode: "timestamp" })
+    createdAt: instant("created_at")
       .notNull()
-      .$defaultFn(() => new Date()),
+      .$defaultFn(() => Temporal.Now.instant()),
   },
   (t) => [index("event_lineup_event_id_idx").on(t.eventId, t.slotStart)],
 );

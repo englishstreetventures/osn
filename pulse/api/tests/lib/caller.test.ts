@@ -10,6 +10,7 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { makeCallerResolver, type ResolveCaller } from "../../src/lib/caller";
 import { webSessionService, type WebIdentity } from "../../src/services/webSession";
 import { createTestLayer } from "../helpers/db";
+import { moment } from "../helpers/time";
 
 const VERIFICATION = {
   jwksUrl: "http://localhost:4000/.well-known/jwks.json",
@@ -45,7 +46,7 @@ beforeEach(() => {
 
 const mintCookieSession = async (over: Partial<WebIdentity> = {}): Promise<string> => {
   const created = await runtime.runPromise(
-    webSessionService.create({ ...identity, ...over }, new Date()),
+    webSessionService.create({ ...identity, ...over }, moment()),
   );
   return `pulse_web_session=${created.token}`;
 };
@@ -83,7 +84,7 @@ describe("makeCallerResolver", () => {
   });
 
   it("returns null for an expired session cookie", async () => {
-    const created = await runtime.runPromise(webSessionService.create(identity, new Date(), -1));
+    const created = await runtime.runPromise(webSessionService.create(identity, moment(), -1));
     expect(await resolveCaller({ cookie: `pulse_web_session=${created.token}` })).toBeNull();
   });
 
@@ -118,7 +119,7 @@ describe("makeCallerResolver", () => {
       testKey: signer.publicKey,
       secureCookies: true,
     });
-    const created = await runtime.runPromise(webSessionService.create(identity, new Date()));
+    const created = await runtime.runPromise(webSessionService.create(identity, moment()));
     expect(await secureResolver({ cookie: `pulse_web_session=${created.token}` })).toBeNull();
     const claims = await secureResolver({ cookie: `__Host-pulse_web_session=${created.token}` });
     expect(claims?.profileId).toBe("usr_alice");

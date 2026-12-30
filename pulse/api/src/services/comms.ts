@@ -3,6 +3,7 @@ import { Db } from "@pulse/db/service";
 import { desc, eq } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 
+import { currentTime } from "../lib/clock";
 import { metricCommsBlastSent } from "../metrics";
 import { EventNotFound } from "./events";
 
@@ -99,7 +100,7 @@ export const sendBlast = (
     }
 
     const { db } = yield* Db;
-    const now = new Date();
+    const now = currentTime();
     const rows: EventComm[] = validated.channels.map((channel) => ({
       id: genCommId(),
       eventId,
@@ -129,12 +130,19 @@ export const sendBlast = (
  */
 export const listBlasts = (
   eventId: string,
-  limit = 10,
+  options: {
+    limit?: number;
+    /**
+     * The event row, when the caller has read it: the read here, and its 404,
+     * are skipped.
+     */
+    event?: Event;
+  } = {},
 ): Effect.Effect<EventComm[], EventNotFound | DatabaseError, Db> =>
   Effect.gen(function* () {
-    yield* loadEvent(eventId);
+    if (options.event?.id !== eventId) yield* loadEvent(eventId);
     const { db } = yield* Db;
-    const clamped = Math.min(Math.max(1, limit), 50);
+    const clamped = Math.min(Math.max(1, options.limit ?? 10), 50);
     return yield* Effect.tryPromise({
       try: (): Promise<EventComm[]> =>
         db

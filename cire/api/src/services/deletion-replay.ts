@@ -7,7 +7,6 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
-import { epochSecondsToInstant } from "@cire/db/instant";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import type { DeletionRecord } from "@shared/db-utils/deletion-records";
 import {
@@ -22,6 +21,7 @@ import {
   type ReplayWindowTooLarge,
   writeHoldsList,
 } from "@shared/db-utils/deletion-replay";
+import { epochSecondsToInstant } from "@shared/db-utils/instant";
 import {
   type Evaluated,
   type ReplayCallInput,

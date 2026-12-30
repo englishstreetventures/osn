@@ -166,6 +166,7 @@ export function createApp(options: AppOptions = {}) {
         {
           eventCreate: write.event_create,
           eventUpdate: write.event_update,
+          eventDelete: write.event_delete,
           rsvpUpsert: write.rsvp_upsert,
           eventInvite: write.event_invite,
           commsBlast: write.comms_blast,
@@ -182,6 +183,7 @@ export function createApp(options: AppOptions = {}) {
         {
           seriesCreate: write.series_create,
           seriesUpdate: write.series_update,
+          seriesDelete: write.series_delete,
         },
         secureCookies,
       ),

@@ -1,4 +1,6 @@
 import { useAuth } from "@shared/rp-auth/solid";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { CreateEventForm } from "../components/CreateEventForm";
@@ -15,8 +17,10 @@ import { ExploreNav } from "../explore/ExploreNav";
 import { FilterRail } from "../explore/FilterRail";
 import { api } from "../lib/api";
 import { showCreateForm, setShowCreateForm } from "../lib/createEventSignal";
+import { localMidnight } from "../lib/local-time";
 import { createRead } from "../lib/read";
 import type { EventItem } from "../lib/types";
+import { localToIso } from "../lib/utils";
 import { fetchVenuePins } from "../lib/venues";
 
 import "../explore/explore.css";
@@ -45,9 +49,7 @@ interface DiscoveryResponse {
 function chipToQuery(chip: string): DiscoveryQuery {
   if (chip === "all") return {};
   if (chip === "tonight") {
-    const now = new Date();
-    const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0);
-    return { to: endOfDay.toISOString() };
+    return { to: epochMillisecondsToIso(localMidnight(epochMilliseconds(), 1)) };
   }
   if (chip === "free") {
     return { priceMax: 0, currency: DEFAULT_CURRENCY };
@@ -57,8 +59,8 @@ function chipToQuery(chip: string): DiscoveryQuery {
 
 function mergeAdvanced(base: DiscoveryQuery, v: DiscoveryFilterValues): DiscoveryQuery {
   const merged: DiscoveryQuery = { ...base };
-  if (v.from) merged.from = new Date(v.from).toISOString();
-  if (v.to) merged.to = new Date(v.to).toISOString();
+  if (v.from) merged.from = localToIso(v.from);
+  if (v.to) merged.to = localToIso(v.to);
   if (v.priceMin != null) {
     merged.priceMin = v.priceMin;
     merged.currency ??= DEFAULT_CURRENCY;
@@ -273,7 +275,7 @@ export function ExplorePage() {
                     class="text-ui-lg m-0 font-normal"
                     style={{ "font-family": "var(--font-serif)", "letter-spacing": "-0.01em" }}
                   >
-                    More this week
+                    More events
                   </h2>
                   <span
                     class="text-muted-foreground text-xs"

@@ -13,10 +13,10 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
-import { epochSecondsToInstant } from "@cire/db/instant";
 import { formatDietaryCell, parsePresets } from "@cire/dietary";
 import { isValidGuestEmail, normaliseGuestEmail } from "@cire/guest-email";
 import { jsonEachIn } from "@shared/db-utils";
+import { epochSecondsToInstant } from "@shared/db-utils/instant";
 import { Temporal } from "@shared/temporal";
 import {
   and,

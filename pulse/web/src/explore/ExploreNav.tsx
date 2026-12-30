@@ -1,4 +1,5 @@
 import { useAuth } from "@shared/rp-auth/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Avatar, AvatarFallback, AvatarImage } from "@shared/ui/ui/avatar";
 import {
   DropdownMenu,
@@ -14,6 +15,7 @@ import { createMemo, For, Show } from "solid-js";
 
 import { Icon } from "../components/Icon";
 import { setShowCreateForm } from "../lib/createEventSignal";
+import { localClock, timeLabel } from "../lib/local-time";
 import { TABS } from "../lib/tabs";
 import { displayNameOf, initialOf, safeAvatarUrl } from "../lib/utils";
 import { NavPill } from "./NavPill";
@@ -32,17 +34,17 @@ export function ExploreNav(props: {
   const name = createMemo(() => displayNameOf(session() ?? null));
   const avatar = createMemo(() => safeAvatarUrl(session()?.avatarUrl));
 
-  const hour = new Date().getHours();
+  const hour = localClock(epochMilliseconds())!.hour;
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const timeOfDay =
     hour < 6
-      ? "late"
+      ? "late tonight"
       : hour < 12
-        ? "morning"
+        ? "this morning"
         : hour < 17
-          ? "afternoon"
+          ? "this afternoon"
           : hour < 21
-            ? "evening"
+            ? "this evening"
             : "tonight";
   const greetingName = () => name()?.split(" ")[0] ?? "";
 
@@ -178,11 +180,11 @@ export function ExploreNav(props: {
             <span class="inline-flex items-center gap-1.75">
               <span aria-hidden="true">·</span>
               <b class="text-foreground font-semibold">
-                {new Date().toLocaleDateString("en-US", {
-                  weekday: "long",
-                  month: "short",
-                  day: "numeric",
-                })}
+                {timeLabel(
+                  epochMilliseconds(),
+                  { weekday: "long", month: "short", day: "numeric" },
+                  "en-US",
+                )}
               </b>
             </span>
           </div>
@@ -200,7 +202,7 @@ export function ExploreNav(props: {
             <span class="italic" style={{ color: "var(--pulse-accent)" }}>
               pulsing
             </span>{" "}
-            <span>nearby this {timeOfDay}.</span>
+            <span>nearby {timeOfDay}.</span>
           </h1>
         </div>
 

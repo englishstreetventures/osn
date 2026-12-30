@@ -1,4 +1,5 @@
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { instant } from "@shared/db-utils/instant";
+import { index, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 /**
  * Browser sessions for the Pulse web app, minted by the OSN OIDC login flow.
@@ -40,9 +41,9 @@ export const pulseWebSessions = sqliteTable(
     handle: text("handle"),
     displayName: text("display_name"),
     avatarUrl: text("avatar_url"),
-    profileCheckedAt: integer("profile_checked_at", { mode: "timestamp" }),
-    expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    profileCheckedAt: instant("profile_checked_at"),
+    expiresAt: instant("expires_at").notNull(),
+    createdAt: instant("created_at").notNull(),
   },
   (t) => [
     index("pulse_web_sessions_profile_idx").on(t.osnProfileId),

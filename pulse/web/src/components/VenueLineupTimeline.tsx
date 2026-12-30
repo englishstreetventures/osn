@@ -1,6 +1,8 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { Card } from "@shared/ui/ui/card";
 import { For, Show } from "solid-js";
 
+import { timeLabel } from "../lib/local-time";
 import type { LineupSlot, LineupRole } from "../lib/venues";
 
 interface Props {
@@ -20,7 +22,7 @@ const ROLE_LABEL = {
 } satisfies Record<LineupRole, string>;
 
 function formatSlotTime(iso: string, timezone: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, {
+  return timeLabel(isoToEpochMilliseconds(iso), {
     timeZone: timezone,
     hour: "2-digit",
     minute: "2-digit",
@@ -43,7 +45,7 @@ export function VenueLineupTimeline(props: Props) {
     <Card class="overflow-hidden">
       <div class="border-border/50 border-b p-4">
         <p class="text-muted-foreground text-ui-xs tracking-ui-widest font-mono uppercase">
-          Tonight's Lineup
+          Lineup
         </p>
         <Show when={props.heading}>{(h) => <h2 class="mt-1 text-xl">{h()}</h2>}</Show>
       </div>

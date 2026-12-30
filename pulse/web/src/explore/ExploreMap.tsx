@@ -1,6 +1,9 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 
 import { Icon } from "../components/Icon";
+import { clockLabel, localClock } from "../lib/local-time";
 import type { EventItem } from "../lib/types";
 import type { MapBounds, VenuePin } from "../lib/venues";
 
@@ -41,14 +44,6 @@ const CATEGORY_GLYPH: CategoryTable = {
   sports: "\u25C7",
   late: "\u263E",
 };
-
-function fmtTime(d: Date) {
-  let h = d.getHours();
-  const m = d.getMinutes();
-  const ampm = h >= 12 ? "PM" : "AM";
-  h = h % 12 || 12;
-  return `${h}:${m.toString().padStart(2, "0")} ${ampm}`;
-}
 
 function useIsDark() {
   const read = () =>
@@ -222,7 +217,8 @@ function HeatmapCanvas(props: {
     for (const e of events) {
       if (e.latitude == null || e.longitude == null) continue;
       const [x, y] = proj(e.latitude, e.longitude, w, h);
-      const eventHour = new Date(e.startTime).getHours();
+      const eventHour = localClock(isoToEpochMilliseconds(e.startTime))?.hour;
+      if (eventHour === undefined) continue;
       const diff = Math.abs(eventHour - hour);
       const timeFactor = Math.max(0, 1 - diff / 5);
       const weight = 15 * (0.3 + 0.7 * timeFactor);
@@ -258,7 +254,7 @@ function TimeScrubber(props: {
 }) {
   const displayHour = () => {
     const h = props.hour % 24;
-    const ampm = h >= 12 ? "pm" : "am";
+    const ampm = h >= 12 ? "PM" : "AM";
     const disp = h % 12 || 12;
     return `${disp}:00 ${ampm}`;
   };
@@ -276,7 +272,7 @@ function TimeScrubber(props: {
   return (
     <div
       ref={props.ref}
-      class="rounded-xl border border-white/60 p-3"
+      class="border-border rounded-xl border p-3"
       style={{
         background: "color-mix(in oklab, var(--card) 92%, transparent)",
         "backdrop-filter": "blur(14px)",
@@ -284,26 +280,10 @@ function TimeScrubber(props: {
       }}
     >
       <div class="text-ui-xs mb-2.5 flex items-center justify-between">
-        <span
-          class="text-muted-foreground tracking-wider uppercase"
-          style={{ "font-family": "var(--font-mono)", "font-size": "11px" }}
-        >
-          HEAT AT
-        </span>
-        <span
-          style={{
-            "font-family": "var(--font-serif)",
-            "font-size": "19px",
-            "letter-spacing": "-0.01em",
-          }}
-        >
+        <span class="text-muted-foreground font-mono tracking-wider uppercase">HEAT AT</span>
+        <span class="text-ui-lg font-serif" style={{ "letter-spacing": "-0.01em" }}>
           {displayHour()}{" "}
-          <span
-            class="text-muted-foreground text-ui-sm italic"
-            style={{ "font-family": "var(--font-sans)" }}
-          >
-            · {label()}
-          </span>
+          <span class="text-muted-foreground text-ui-sm font-sans italic">· {label()}</span>
         </span>
       </div>
       <input
@@ -311,6 +291,8 @@ function TimeScrubber(props: {
         min="0"
         max="23"
         step="1"
+        aria-label="Heat map hour"
+        aria-valuetext={displayHour()}
         value={props.hour}
         onInput={(e) => props.onHourChange(parseInt(e.currentTarget.value))}
         class="explore-slider w-full"
@@ -318,10 +300,7 @@ function TimeScrubber(props: {
           background: `linear-gradient(90deg, var(--foreground) 0%, var(--foreground) ${pct()}%, var(--border) ${pct()}%, var(--border) 100%)`,
         }}
       />
-      <div
-        class="text-muted-foreground text-ui-xs mt-1.5 flex justify-between tracking-wider uppercase"
-        style={{ "font-family": "var(--font-mono)" }}
-      >
+      <div class="text-muted-foreground text-ui-xs mt-1.5 flex justify-between font-mono tracking-wider uppercase">
         <span>12AM</span>
         <span>6</span>
         <span>NOON</span>
@@ -335,7 +314,7 @@ function TimeScrubber(props: {
 function Legend() {
   return (
     <div
-      class="absolute bottom-4 left-4 z-3 min-w-45 rounded-xl border border-white/60 p-2.5"
+      class="border-border absolute bottom-4 left-4 z-3 min-w-45 rounded-xl border p-2.5"
       style={{
         background: "color-mix(in oklab, var(--card) 92%, transparent)",
         "backdrop-filter": "blur(14px)",
@@ -366,7 +345,7 @@ export function ExploreMap(props: {
 }) {
   let wrapRef: HTMLDivElement | undefined;
   const [size, setSize] = createSignal({ w: 700, h: 900 });
-  const [hour, setHour] = createSignal(new Date().getHours());
+  const [hour, setHour] = createSignal(localClock(epochMilliseconds())!.hour);
   const [zoom] = createSignal(1);
   const [hoveredPin, setHoveredPin] = createSignal<{
     event: EventItem;
@@ -587,7 +566,8 @@ export function ExploreMap(props: {
                   class="text-muted-foreground text-ui-xs mt-0.5"
                   style={{ "font-family": "var(--font-mono)" }}
                 >
-                  {pin().event.venue ?? ""} · {fmtTime(new Date(pin().event.startTime))}
+                  {pin().event.venue ?? ""} ·{" "}
+                  {clockLabel(isoToEpochMilliseconds(pin().event.startTime))}
                 </div>
               </div>
               <Show when={linkedVenue()}>

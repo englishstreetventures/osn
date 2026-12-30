@@ -14,6 +14,8 @@ import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { iso, moment, nowMs } from "../helpers/time";
+
 vi.mock("../../src/services/graphBridge", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/services/graphBridge")>()),
   getProfileDisplays: vi.fn(),
@@ -314,7 +316,7 @@ describe("GET /api/auth/oidc/callback", () => {
 
   it("revokes a pre-existing web session cookie once the new session is created", async () => {
     const { app, runtime, idToken } = harness();
-    const prior = await runtime.runPromise(webSessionService.create(identity, new Date()));
+    const prior = await runtime.runPromise(webSessionService.create(identity, moment()));
     const { state, nonce, cookie: txCookie } = await startLogin(app);
     idToken.value = await issuer.signIdToken({ nonce });
 
@@ -336,7 +338,7 @@ describe("GET /api/auth/oidc/callback", () => {
 
   it("leaves a pre-existing web session live when callback validation fails", async () => {
     const { app, runtime } = harness();
-    const prior = await runtime.runPromise(webSessionService.create(identity, new Date()));
+    const prior = await runtime.runPromise(webSessionService.create(identity, moment()));
     const { cookie: txCookie } = await startLogin(app);
 
     const res = await get(app, "/api/auth/oidc/callback?code=abc&state=wrong-state", {
@@ -355,7 +357,7 @@ describe("GET /api/auth/oidc/callback", () => {
 
   it("leaves a pre-existing web session live on ?error=access_denied or session.create failure", async () => {
     const { app, runtime, idToken } = harness();
-    const prior = await runtime.runPromise(webSessionService.create(identity, new Date()));
+    const prior = await runtime.runPromise(webSessionService.create(identity, moment()));
     const { state, nonce, cookie: txCookie } = await startLogin(app);
 
     const denied = await get(app, `/api/auth/oidc/callback?error=access_denied&state=${state}`, {
@@ -395,7 +397,7 @@ describe("GET /api/auth/oidc/callback", () => {
 
   it("completes sign-in even if revoking the pre-existing web session fails", async () => {
     const { app, runtime, idToken } = harness();
-    const prior = await runtime.runPromise(webSessionService.create(identity, new Date()));
+    const prior = await runtime.runPromise(webSessionService.create(identity, moment()));
     const { state, nonce, cookie: txCookie } = await startLogin(app);
     idToken.value = await issuer.signIdToken({ nonce });
     const spy = vi
@@ -425,7 +427,7 @@ describe("GET /api/auth/session", () => {
 
   it("returns the login-time snapshot for a live session", async () => {
     const { app, runtime } = harness();
-    const created = await runtime.runPromise(webSessionService.create(identity, new Date()));
+    const created = await runtime.runPromise(webSessionService.create(identity, moment()));
 
     const res = await get(app, "/api/auth/session", {
       cookie: `__Host-pulse_web_session=${created.token}`,
@@ -440,7 +442,9 @@ describe("GET /api/auth/session", () => {
       displayName: "Alice",
       avatarUrl: null,
     });
-    expect(new Date(String(body["expiresAt"])).getTime()).toBeGreaterThan(Date.now());
+    expect(body["expiresAt"]).toBe(
+      iso(Math.floor(created.expiresAt.epochMilliseconds / 1000) * 1000),
+    );
     expect(JSON.stringify(body)).not.toContain(created.token);
   });
 
@@ -456,12 +460,12 @@ describe("GET /api/auth/session", () => {
       ),
     );
     const { app, runtime } = harness();
-    const created = await runtime.runPromise(webSessionService.create(identity, new Date()));
+    const created = await runtime.runPromise(webSessionService.create(identity, moment()));
     await runtime.runPromise(
       Effect.gen(function* () {
         const { db } = yield* Db;
         yield* Effect.promise(() =>
-          db.update(pulseWebSessions).set({ profileCheckedAt: new Date(Date.now() - 6 * 60_000) }),
+          db.update(pulseWebSessions).set({ profileCheckedAt: moment(nowMs() - 6 * 60_000) }),
         );
       }),
     );
@@ -475,7 +479,7 @@ describe("GET /api/auth/session", () => {
 
   it("answers `signedIn: false` for an unknown or expired cookie", async () => {
     const { app, runtime } = harness();
-    const stale = await runtime.runPromise(webSessionService.create(identity, new Date(), -1));
+    const stale = await runtime.runPromise(webSessionService.create(identity, moment(), -1));
 
     expect(
       await (
@@ -487,7 +491,7 @@ describe("GET /api/auth/session", () => {
         await get(app, "/api/auth/session", { cookie: `__Host-pulse_web_session=${stale.token}` })
       ).json(),
     ).toEqual({ signedIn: false });
-    const live = await runtime.runPromise(webSessionService.create(identity, new Date()));
+    const live = await runtime.runPromise(webSessionService.create(identity, moment()));
     expect(
       await (
         await get(app, "/api/auth/session", { cookie: `pulse_web_session=${live.token}` })
@@ -506,7 +510,7 @@ describe("GET /api/auth/session", () => {
 describe("POST /api/auth/signout", () => {
   it("clears the cookie and drops the session row", async () => {
     const { app, runtime } = harness();
-    const created = await runtime.runPromise(webSessionService.create(identity, new Date()));
+    const created = await runtime.runPromise(webSessionService.create(identity, moment()));
     const cookie = `__Host-pulse_web_session=${created.token}`;
 
     const res = await post(app, "/api/auth/signout", { cookie });
@@ -532,7 +536,7 @@ describe("POST /api/auth/signout", () => {
 
   it("ignores a live legacy unprefixed cookie for revocation over HTTPS while clearing both headers with Secure", async () => {
     const { app, runtime } = harness();
-    const created = await runtime.runPromise(webSessionService.create(identity, new Date()));
+    const created = await runtime.runPromise(webSessionService.create(identity, moment()));
 
     const res = await post(app, "/api/auth/signout", {
       cookie: `pulse_web_session=${created.token}`,
@@ -571,10 +575,10 @@ describe("POST /api/auth/signout", () => {
 
   it("?all=1 signs the profile out of every browser", async () => {
     const { app, runtime } = harness();
-    const here = await runtime.runPromise(webSessionService.create(identity, new Date()));
-    const elsewhere = await runtime.runPromise(webSessionService.create(identity, new Date()));
+    const here = await runtime.runPromise(webSessionService.create(identity, moment()));
+    const elsewhere = await runtime.runPromise(webSessionService.create(identity, moment()));
     const other = await runtime.runPromise(
-      webSessionService.create({ ...identity, osnProfileId: "usr_bob" }, new Date()),
+      webSessionService.create({ ...identity, osnProfileId: "usr_bob" }, moment()),
     );
 
     const res = await post(app, "/api/auth/signout?all=1", {
@@ -598,8 +602,8 @@ describe("POST /api/auth/signout", () => {
 
   it("?all=1 with a cookie that signs nobody in ends no other session and leaves no mark", async () => {
     const { app, runtime } = harness();
-    const live = await runtime.runPromise(webSessionService.create(identity, new Date()));
-    const expired = await runtime.runPromise(webSessionService.create(identity, new Date(), -1));
+    const live = await runtime.runPromise(webSessionService.create(identity, moment()));
+    const expired = await runtime.runPromise(webSessionService.create(identity, moment(), -1));
 
     for (const token of [expired.token, "never-issued"]) {
       const res = await post(app, "/api/auth/signout?all=1", {

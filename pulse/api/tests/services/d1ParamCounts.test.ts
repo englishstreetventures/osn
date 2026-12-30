@@ -1,4 +1,4 @@
-import { events, eventSeries, type EventSeries } from "@pulse/db/schema";
+import { events } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
@@ -10,8 +10,9 @@ import { discoverEvents, type DiscoveryLookups } from "../../src/services/discov
 import { applyTransitions } from "../../src/services/events";
 import { getAttendanceVisibilityBatch } from "../../src/services/pulseUsers";
 import { inviteGuests } from "../../src/services/rsvps";
-import { materializeInstances, parseRRule } from "../../src/services/series";
+import { createSeries } from "../../src/services/series";
 import { type Captured, createCapturingTestLayer, seedEvent } from "../helpers/db";
+import { iso, nowMs } from "../helpers/time";
 
 function findStatement(captured: Captured[], ...needles: string[]): Captured {
   const matches = captured.filter((c) =>
@@ -24,51 +25,18 @@ function findStatement(captured: Captured[], ...needles: string[]): Captured {
   return matches[0]!;
 }
 
-describe("series.ts materializeInstances", () => {
+describe("series.ts createSeries", () => {
   it("inserts 200 instances (31 cols/row, 6200 params if bound per column) with 1 bound param", async () => {
     const { layer, captured } = createCapturingTestLayer();
-    const now = new Date();
-    const dtstart = new Date(now.getTime() + 7 * 86_400_000);
-    const series: EventSeries = {
-      id: "srs_test",
-      title: "Weekly Yoga",
-      description: null,
-      location: null,
-      venue: null,
-      latitude: null,
-      longitude: null,
-      category: null,
-      imageUrl: null,
-      durationMinutes: null,
-      visibility: "public",
-      guestListVisibility: "public",
-      joinPolicy: "open",
-      allowInterested: true,
-      commsChannels: '["email"]',
-      rrule: "FREQ=WEEKLY;COUNT=200",
-      chatId: null,
-      dtstart,
-      timezone: "UTC",
-      until: null,
-      materializedThrough: dtstart,
-      status: "active",
-      createdByProfileId: "usr_alice",
-      createdByName: "Alice",
-      createdByAvatar: null,
-      createdAt: now,
-      updatedAt: now,
-    };
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const { db } = yield* Db;
-        yield* Effect.promise(() => db.insert(eventSeries).values(series));
-      }).pipe(Effect.provide(layer)),
-    );
-
-    const parsed = await Effect.runPromise(parseRRule("FREQ=WEEKLY;COUNT=200", dtstart));
-
-    const instances = await Effect.runPromise(
-      materializeInstances(series, parsed, "create").pipe(Effect.provide(layer)),
+    const { instances } = await Effect.runPromise(
+      createSeries(
+        {
+          title: "Weekly Yoga",
+          rrule: "FREQ=WEEKLY;COUNT=200",
+          dtstart: iso(nowMs() + 7 * 86_400_000),
+        },
+        { createdByProfileId: "usr_alice", createdByName: "Alice", createdByAvatar: null },
+      ).pipe(Effect.provide(layer)),
     );
     expect(instances).toHaveLength(200);
 
@@ -88,7 +56,7 @@ describe("accountErasure.ts purgeAccount", () => {
         (i) =>
           seedEvent({
             title: `Event ${i}`,
-            startTime: new Date(Date.now() + 86_400_000).toISOString(),
+            startTime: iso(nowMs() + 86_400_000),
             createdByProfileId: HOST,
           }),
         { discard: true },
@@ -96,7 +64,9 @@ describe("accountErasure.ts purgeAccount", () => {
     );
 
     const result = await Effect.runPromise(
-      purgeAccount("acc_host", [HOST], { deleteEverything: true }).pipe(Effect.provide(layer)),
+      purgeAccount("acc_host", [HOST], {
+        answers: { "pulse:events:all": { choice: "delete" } },
+      }).pipe(Effect.provide(layer)),
     );
     expect(result).toMatchObject({ purged: 1, alreadyProcessed: false });
 
@@ -125,7 +95,7 @@ describe("accountErasure.ts purgeAccount", () => {
     await Effect.runPromise(
       seedEvent({
         title: "Hosted",
-        startTime: new Date(Date.now() + 86_400_000).toISOString(),
+        startTime: iso(nowMs() + 86_400_000),
         createdByProfileId: profileIds[0]!,
       }).pipe(Effect.provide(layer)),
     );
@@ -150,7 +120,7 @@ describe("accountExport.ts collectExport", () => {
     await Effect.runPromise(
       seedEvent({
         title: "Hosted by the last profile",
-        startTime: new Date(Date.now() + 86_400_000).toISOString(),
+        startTime: iso(nowMs() + 86_400_000),
         createdByProfileId: profileIds[149]!,
       }).pipe(Effect.provide(layer)),
     );
@@ -198,12 +168,12 @@ describe("pulseUsers.ts getAttendanceVisibilityBatch", () => {
 });
 
 describe("rsvps.ts inviteGuests", () => {
-  it("invites 150 guests (a per-column insert passes the cap at ~17 rows) with 1 bound param each on the SELECT and the INSERT", async () => {
+  it("invites 150 guests (a per-column insert passes the cap at ~17 rows) with 1 bound param for all of them", async () => {
     const { layer, captured } = createCapturingTestLayer();
     const event = await Effect.runPromise(
       seedEvent({
         title: "Big Party",
-        startTime: new Date(Date.now() + 86_400_000).toISOString(),
+        startTime: iso(nowMs() + 86_400_000),
         joinPolicy: "guest_list",
         createdByProfileId: "usr_organiser",
       }).pipe(Effect.provide(layer)),
@@ -215,11 +185,8 @@ describe("rsvps.ts inviteGuests", () => {
     );
     expect(result.invited).toBe(150);
 
-    const selectStmt = findStatement(captured, 'from "event_rsvps"', "json_each", "select");
-    expect(selectStmt.params).toHaveLength(2);
-
     const insertStmt = findStatement(captured, 'insert into "event_rsvps"', "json_each");
-    expect(insertStmt.params).toHaveLength(1);
+    expect(insertStmt.params).toHaveLength(3);
   });
 });
 
@@ -261,7 +228,7 @@ describe("events.ts applyTransitions", () => {
         (i) =>
           seedEvent({
             title: `Event ${i}`,
-            startTime: new Date(Date.now() - 60_000).toISOString(),
+            startTime: iso(nowMs() - 60_000),
             status: "upcoming",
           }),
         { concurrency: "unbounded" },
@@ -274,6 +241,6 @@ describe("events.ts applyTransitions", () => {
     expect(transitioned.every((e) => e.status === "ongoing")).toBe(true);
 
     const stmt = findStatement(captured, 'update "events"', "json_each");
-    expect(stmt.params).toHaveLength(3);
+    expect(stmt.params).toHaveLength(6);
   });
 });

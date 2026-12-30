@@ -10,8 +10,8 @@ import {
   ownerNoticeBudget,
   weddings,
 } from "@cire/db";
-import { toEpochSeconds } from "@cire/db/instant";
 import { jsonEachIn } from "@shared/db-utils";
+import { toEpochSeconds } from "@shared/db-utils/instant";
 import type { Temporal } from "@shared/temporal";
 import { and, eq, gte, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";

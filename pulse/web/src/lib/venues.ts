@@ -1,3 +1,5 @@
+import { epochMilliseconds } from "@shared/temporal/now";
+
 const BASE_URL = import.meta.env.VITE_API_URL ?? "http://localhost:3001";
 
 export interface VenueSummary {
@@ -190,7 +192,7 @@ function prevIsoDay(iso: string): string {
   return String(((Number(iso) - 2 + 7) % 7) + 1);
 }
 
-function venueLocalNow(now: Date, tz: string) {
+function venueLocalNow(now: number, tz: string) {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: tz,
     weekday: "short",
@@ -212,7 +214,7 @@ interface OpenStatus {
 export function computeOpenStatus(
   hours: VenueHours,
   timezone: string,
-  now: Date = new Date(),
+  now: number = epochMilliseconds(),
 ): OpenStatus {
   const { weekday, minutes } = venueLocalNow(now, timezone);
 

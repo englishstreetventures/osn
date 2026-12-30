@@ -1,8 +1,9 @@
 import { Database } from "bun:sqlite";
 
 import { expect, it } from "@effect/vitest";
-import { events as eventsTable, eventRsvps } from "@pulse/db/schema";
+import { eventComms, eventLineup, events as eventsTable, eventRsvps } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
+import { localTimeZone, Temporal } from "@shared/temporal";
 import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { Effect, Layer } from "effect";
@@ -22,18 +23,21 @@ import {
 import {
   createCapturingTestLayer,
   createTestLayer,
+  createTestLayerWithDb,
   seedCloseFriend,
   seedEvent,
   statementKinds,
 } from "../helpers/db";
+import { holdQueries } from "../helpers/held-query";
+import { iso, moment, nowMs } from "../helpers/time";
 
 const noSchemaLayer = () =>
   Layer.succeed(Db, { db: drizzle({ client: new Database(":memory:") }) });
 
 const FUTURE = "2030-06-01T10:00:00.000Z";
 const PAST = "2020-01-01T10:00:00.000Z";
-const STARTED = new Date(Date.now() - 60_000).toISOString();
-const ENDED = new Date(Date.now() - 30_000).toISOString();
+const STARTED = iso(nowMs() - 60_000);
+const ENDED = iso(nowMs() - 30_000);
 
 const ALICE = { createdByProfileId: "usr_alice", createdByName: "Alice", createdByAvatar: null };
 
@@ -49,7 +53,7 @@ const seedRsvp = (eventId: string, profileId: string) =>
         eventId,
         profileId,
         status: "going",
-        createdAt: new Date(),
+        createdAt: moment(),
       }),
     );
   });
@@ -166,7 +170,7 @@ it.effect("listEvents does not boost for anonymous viewers", () =>
 it.effect("listTodayEvents returns only today's events", () =>
   provide(
     Effect.gen(function* () {
-      yield* seedEvent({ title: "Today Event", startTime: new Date() });
+      yield* seedEvent({ title: "Today Event", startTime: moment() });
       yield* createEvent({ title: "Future Event", startTime: FUTURE }, ALICE);
       const events = yield* listTodayEvents(null);
       expect(events.length).toBe(1);
@@ -178,10 +182,10 @@ it.effect("listTodayEvents returns only today's events", () =>
 it.effect("listTodayEvents hides private events from anonymous callers", () =>
   provide(
     Effect.gen(function* () {
-      yield* seedEvent({ title: "Public today", startTime: new Date() });
+      yield* seedEvent({ title: "Public today", startTime: moment() });
       yield* seedEvent({
         title: "Alice's private today",
-        startTime: new Date(),
+        startTime: moment(),
         visibility: "private",
         createdByProfileId: "usr_alice",
       });
@@ -194,10 +198,10 @@ it.effect("listTodayEvents hides private events from anonymous callers", () =>
 it.effect("listTodayEvents hides private events from non-owner viewers", () =>
   provide(
     Effect.gen(function* () {
-      yield* seedEvent({ title: "Public today", startTime: new Date() });
+      yield* seedEvent({ title: "Public today", startTime: moment() });
       yield* seedEvent({
         title: "Alice's private today",
-        startTime: new Date(),
+        startTime: moment(),
         visibility: "private",
         createdByProfileId: "usr_alice",
       });
@@ -210,10 +214,10 @@ it.effect("listTodayEvents hides private events from non-owner viewers", () =>
 it.effect("listTodayEvents shows private events to their organiser", () =>
   provide(
     Effect.gen(function* () {
-      yield* seedEvent({ title: "Public today", startTime: new Date() });
+      yield* seedEvent({ title: "Public today", startTime: moment() });
       yield* seedEvent({
         title: "Alice's private today",
-        startTime: new Date(),
+        startTime: moment(),
         visibility: "private",
         createdByProfileId: "usr_alice",
       });
@@ -231,7 +235,7 @@ it.effect("listTodayEvents shows private events to an RSVP'd attendee", () =>
     Effect.gen(function* () {
       const priv = yield* seedEvent({
         title: "Alice's private today",
-        startTime: new Date(),
+        startTime: moment(),
         visibility: "private",
         createdByProfileId: "usr_alice",
       });
@@ -254,7 +258,7 @@ it.effect("createEvent fails with ValidationError for missing title", () =>
 it.effect("createEvent fails with ValidationError for startTime equal to now", () =>
   provide(
     Effect.gen(function* () {
-      const now = new Date().toISOString();
+      const now = iso();
       const error = yield* Effect.flip(createEvent({ title: "Test", startTime: now }, ALICE));
       expect(error._tag).toBe("ValidationError");
     }),
@@ -264,10 +268,10 @@ it.effect("createEvent fails with ValidationError for startTime equal to now", (
 it.effect("createEvent accepts endTime exactly at MAX_EVENT_DURATION_HOURS", () =>
   provide(
     Effect.gen(function* () {
-      const start = new Date("2030-06-01T10:00:00.000Z");
-      const end = new Date(start.getTime() + 48 * 60 * 60 * 1000);
+      const start = moment("2030-06-01T10:00:00.000Z");
+      const end = moment(start.epochMilliseconds + 48 * 60 * 60 * 1000);
       const event = yield* createEvent(
-        { title: "Weekend party", startTime: start.toISOString(), endTime: end.toISOString() },
+        { title: "Weekend party", startTime: iso(start), endTime: iso(end) },
         ALICE,
       );
       expect(event.endTime).toEqual(end);
@@ -280,13 +284,10 @@ it.effect(
   () =>
     provide(
       Effect.gen(function* () {
-        const start = new Date("2030-06-01T10:00:00.000Z");
-        const end = new Date(start.getTime() + 48 * 60 * 60 * 1000 + 60 * 1000);
+        const start = moment("2030-06-01T10:00:00.000Z");
+        const end = moment(start.epochMilliseconds + 48 * 60 * 60 * 1000 + 60 * 1000);
         const error = yield* Effect.flip(
-          createEvent(
-            { title: "Too long", startTime: start.toISOString(), endTime: end.toISOString() },
-            ALICE,
-          ),
+          createEvent({ title: "Too long", startTime: iso(start), endTime: iso(end) }, ALICE),
         );
         expect(error._tag).toBe("ValidationError");
       }),
@@ -297,13 +298,10 @@ it.effect("createEvent emits duration_exceeds_max validation-failure metric", ()
   provide(
     Effect.gen(function* () {
       const spy = vi.spyOn(metrics, "metricEventValidationFailure");
-      const start = new Date("2030-06-01T10:00:00.000Z");
-      const end = new Date(start.getTime() + 49 * 60 * 60 * 1000);
+      const start = moment("2030-06-01T10:00:00.000Z");
+      const end = moment(start.epochMilliseconds + 49 * 60 * 60 * 1000);
       yield* Effect.flip(
-        createEvent(
-          { title: "Too long", startTime: start.toISOString(), endTime: end.toISOString() },
-          ALICE,
-        ),
+        createEvent({ title: "Too long", startTime: iso(start), endTime: iso(end) }, ALICE),
       );
       expect(spy).toHaveBeenCalledWith("create", "duration_exceeds_max");
       spy.mockRestore();
@@ -314,13 +312,10 @@ it.effect("createEvent emits duration_exceeds_max validation-failure metric", ()
 it.effect("updateEvent emits duration_exceeds_max validation-failure metric", () =>
   provide(
     Effect.gen(function* () {
-      const start = new Date("2030-06-01T10:00:00.000Z");
-      const created = yield* createEvent(
-        { title: "Dinner", startTime: start.toISOString() },
-        ALICE,
-      );
+      const start = moment("2030-06-01T10:00:00.000Z");
+      const created = yield* createEvent({ title: "Dinner", startTime: iso(start) }, ALICE);
       const spy = vi.spyOn(metrics, "metricEventValidationFailure");
-      const tooFar = new Date(start.getTime() + 49 * 60 * 60 * 1000).toISOString();
+      const tooFar = iso(start.epochMilliseconds + 49 * 60 * 60 * 1000);
       yield* Effect.flip(updateEvent(created.id, { endTime: tooFar }, "usr_alice"));
       expect(spy).toHaveBeenCalledWith("update", "duration_exceeds_max");
       spy.mockRestore();
@@ -331,12 +326,9 @@ it.effect("updateEvent emits duration_exceeds_max validation-failure metric", ()
 it.effect("updateEvent rejects endTime-only patch that pushes duration over cap", () =>
   provide(
     Effect.gen(function* () {
-      const start = new Date("2030-06-01T10:00:00.000Z");
-      const created = yield* createEvent(
-        { title: "Dinner", startTime: start.toISOString() },
-        ALICE,
-      );
-      const tooFar = new Date(start.getTime() + 49 * 60 * 60 * 1000).toISOString();
+      const start = moment("2030-06-01T10:00:00.000Z");
+      const created = yield* createEvent({ title: "Dinner", startTime: iso(start) }, ALICE);
+      const tooFar = iso(start.epochMilliseconds + 49 * 60 * 60 * 1000);
       const error = yield* Effect.flip(updateEvent(created.id, { endTime: tooFar }, "usr_alice"));
       expect(error._tag).toBe("ValidationError");
     }),
@@ -346,13 +338,13 @@ it.effect("updateEvent rejects endTime-only patch that pushes duration over cap"
 it.effect("updateEvent rejects startTime-only patch that pushes duration over cap", () =>
   provide(
     Effect.gen(function* () {
-      const start = new Date("2030-06-01T10:00:00.000Z");
-      const end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
+      const start = moment("2030-06-01T10:00:00.000Z");
+      const end = moment(start.epochMilliseconds + 2 * 60 * 60 * 1000);
       const created = yield* createEvent(
-        { title: "Dinner", startTime: start.toISOString(), endTime: end.toISOString() },
+        { title: "Dinner", startTime: iso(start), endTime: iso(end) },
         ALICE,
       );
-      const muchEarlier = new Date(start.getTime() - 49 * 60 * 60 * 1000).toISOString();
+      const muchEarlier = iso(start.epochMilliseconds - 49 * 60 * 60 * 1000);
       const error = yield* Effect.flip(
         updateEvent(created.id, { startTime: muchEarlier }, "usr_alice"),
       );
@@ -366,14 +358,11 @@ it.effect(
   () =>
     provide(
       Effect.gen(function* () {
-        const start = new Date("2030-06-01T10:00:00.000Z");
-        const created = yield* createEvent(
-          { title: "Dinner", startTime: start.toISOString() },
-          ALICE,
-        );
-        const atCap = new Date(start.getTime() + 48 * 60 * 60 * 1000).toISOString();
+        const start = moment("2030-06-01T10:00:00.000Z");
+        const created = yield* createEvent({ title: "Dinner", startTime: iso(start) }, ALICE);
+        const atCap = iso(start.epochMilliseconds + 48 * 60 * 60 * 1000);
         const updated = yield* updateEvent(created.id, { endTime: atCap }, "usr_alice");
-        expect(updated.endTime?.toISOString()).toBe(atCap);
+        expect(iso(updated.endTime!)).toBe(atCap);
       }),
     ),
 );
@@ -381,8 +370,8 @@ it.effect(
 it.effect("getEvent finishes events whose explicit endTime has passed", () =>
   provide(
     Effect.gen(function* () {
-      const startedAgo = new Date(Date.now() - 5 * 60 * 60 * 1000);
-      const endedAgo = new Date(Date.now() - 1 * 60 * 60 * 1000);
+      const startedAgo = moment(nowMs() - 5 * 60 * 60 * 1000);
+      const endedAgo = moment(nowMs() - 1 * 60 * 60 * 1000);
       const seeded = yield* seedEvent({
         title: "Already over",
         startTime: startedAgo,
@@ -398,7 +387,7 @@ it.effect("getEvent finishes events whose explicit endTime has passed", () =>
 it.effect("getEvent marks no-endTime events maybe_finished between 8h and 12h past startTime", () =>
   provide(
     Effect.gen(function* () {
-      const ninehAgo = new Date(Date.now() - 9 * 60 * 60 * 1000);
+      const ninehAgo = moment(nowMs() - 9 * 60 * 60 * 1000);
       const seeded = yield* seedEvent({
         title: "Soft grace",
         startTime: ninehAgo,
@@ -413,7 +402,7 @@ it.effect("getEvent marks no-endTime events maybe_finished between 8h and 12h pa
 it.effect("maybe_finished is display-only — the DB row stays 'ongoing'", () =>
   provide(
     Effect.gen(function* () {
-      const ninehAgo = new Date(Date.now() - 9 * 60 * 60 * 1000);
+      const ninehAgo = moment(nowMs() - 9 * 60 * 60 * 1000);
       const seeded = yield* seedEvent({
         title: "Not persisted",
         startTime: ninehAgo,
@@ -436,7 +425,7 @@ it.effect("maybe_finished is display-only — the DB row stays 'ongoing'", () =>
 it.effect("getEvent auto-finishes no-endTime events after AUTO_CLOSE_NO_END_TIME_HOURS", () =>
   provide(
     Effect.gen(function* () {
-      const longAgo = new Date(Date.now() - 13 * 60 * 60 * 1000);
+      const longAgo = moment(nowMs() - 13 * 60 * 60 * 1000);
       const seeded = yield* seedEvent({
         title: "Stale ongoing",
         startTime: longAgo,
@@ -451,7 +440,7 @@ it.effect("getEvent auto-finishes no-endTime events after AUTO_CLOSE_NO_END_TIME
 it.effect("getEvent keeps no-endTime events ongoing before MAYBE_FINISHED_AFTER_HOURS", () =>
   provide(
     Effect.gen(function* () {
-      const recent = new Date(Date.now() - 2 * 60 * 60 * 1000);
+      const recent = moment(nowMs() - 2 * 60 * 60 * 1000);
       const seeded = yield* seedEvent({
         title: "Fresh ongoing",
         startTime: recent,
@@ -466,7 +455,7 @@ it.effect("getEvent keeps no-endTime events ongoing before MAYBE_FINISHED_AFTER_
 it.effect("organiser can manually mark a maybe_finished event as finished", () =>
   provide(
     Effect.gen(function* () {
-      const ninehAgo = new Date(Date.now() - 9 * 60 * 60 * 1000);
+      const ninehAgo = moment(nowMs() - 9 * 60 * 60 * 1000);
       const seeded = yield* seedEvent({
         title: "Organiser closes early",
         startTime: ninehAgo,
@@ -524,6 +513,112 @@ it.effect("deleteEvent fails with NotEventOwner when no requestingProfileId prov
   ),
 );
 
+const seedChildren = (eventId: string) =>
+  Effect.gen(function* () {
+    const { db } = yield* Db;
+    yield* seedRsvp(eventId, "usr_guest");
+    yield* Effect.promise(async () => {
+      await db.insert(eventComms).values({
+        id: `evcm_${eventId}`,
+        eventId,
+        channel: "email",
+        body: "Doors at eight",
+        sentByProfileId: "usr_alice",
+      });
+      await db.insert(eventLineup).values({
+        id: `lnp_${eventId}`,
+        eventId,
+        artistName: "DJ X",
+        slotStart: moment(FUTURE),
+        slotEnd: moment("2030-06-01T11:00:00.000Z"),
+      });
+    });
+  });
+
+const countRows = Effect.gen(function* () {
+  const { db } = yield* Db;
+  return yield* Effect.promise(async () => ({
+    events: (await db.select().from(eventsTable)).length,
+    rsvps: (await db.select().from(eventRsvps)).length,
+    comms: (await db.select().from(eventComms)).length,
+    lineup: (await db.select().from(eventLineup)).length,
+  }));
+});
+
+it.effect("deleteEvent takes the replies, messages and lineup with the event, and no other's", () =>
+  provide(
+    Effect.gen(function* () {
+      const gone = yield* seedEvent({ title: "Gone", startTime: FUTURE });
+      const kept = yield* seedEvent({ title: "Kept", startTime: FUTURE });
+      yield* seedChildren(gone.id);
+      yield* seedChildren(kept.id);
+      const spy = vi.spyOn(metrics, "metricEventDeleted");
+      yield* deleteEvent(gone.id, "usr_alice");
+      expect(spy.mock.calls).toEqual([["ok"]]);
+      spy.mockRestore();
+      expect(yield* countRows).toEqual({ events: 1, rsvps: 1, comms: 1, lineup: 1 });
+      expect((yield* getEvent(kept.id)).title).toBe("Kept");
+    }),
+  ),
+);
+
+for (const [name, state] of [
+  ["cancelled because its host left", { status: "cancelled", cancellationReason: "host_left" }],
+  ["scheduled for its hard delete", { status: "cancelled", hardDeleteAt: 4_000_000_000 }],
+] as const)
+  it.effect(`deleteEvent refuses an event ${name} and deletes nothing`, () =>
+    provide(
+      Effect.gen(function* () {
+        const event = yield* seedEvent({ title: "Owned by the leave", startTime: FUTURE });
+        yield* seedChildren(event.id);
+        yield* setRow(event.id, state);
+        const deleted = vi.spyOn(metrics, "metricEventDeleted");
+        const refused = vi.spyOn(metrics, "metricEventValidationFailure");
+        const error = yield* Effect.flip(deleteEvent(event.id, "usr_alice"));
+        expect(error._tag).toBe("ValidationError");
+        expect(deleted).not.toHaveBeenCalled();
+        expect(refused).toHaveBeenCalledWith("delete", "system_cancelled");
+        deleted.mockRestore();
+        refused.mockRestore();
+        expect(yield* countRows).toEqual({ events: 1, rsvps: 1, comms: 1, lineup: 1 });
+      }),
+    ),
+  );
+
+it.effect("deleteEvent deletes an event the organiser cancelled", () =>
+  provide(
+    Effect.gen(function* () {
+      const event = yield* createEvent({ title: "Off", startTime: FUTURE }, ALICE);
+      yield* updateEvent(event.id, { status: "cancelled" }, "usr_alice");
+      yield* deleteEvent(event.id, "usr_alice");
+      expect((yield* countRows).events).toBe(0);
+    }),
+  ),
+);
+
+for (const [name, sql, left] of [
+  ["the leave schedules", "UPDATE events SET status = 'cancelled', hard_delete_at = 4000000000", 1],
+  ["another delete takes", "DELETE FROM events", 0],
+] as const)
+  it.effect(`deleteEvent counts nothing for an event ${name} after its read`, () => {
+    let landed = false;
+    const { layer } = createCapturingTestLayer((statement, sqlite) => {
+      if (landed || !statement.startsWith("delete")) return;
+      landed = true;
+      sqlite.run(sql);
+    });
+    return Effect.gen(function* () {
+      const event = yield* seedEvent({ title: "Raced", startTime: FUTURE });
+      if (left === 1) yield* seedChildren(event.id);
+      const deleted = vi.spyOn(metrics, "metricEventDeleted");
+      const error = yield* Effect.flip(deleteEvent(event.id, "usr_alice"));
+      expect(error._tag).toBe(left === 1 ? "ValidationError" : "EventNotFound");
+      expect(deleted).not.toHaveBeenCalled();
+      deleted.mockRestore();
+      expect(yield* countRows).toEqual({ events: left, rsvps: left, comms: left, lineup: left });
+    }).pipe(Effect.provide(layer));
+  });
+
 it.effect("getEvent auto-transitions upcoming → ongoing when startTime passed", () =>
   provide(
     Effect.gen(function* () {
@@ -566,12 +661,36 @@ it.effect("listTodayEvents returns transitioned statuses", () =>
   provide(
     Effect.gen(function* () {
       vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-      vi.setSystemTime(new Date(2030, 5, 15, 12, 0, 0));
-      const started = new Date(Date.now() - 60_000).toISOString();
+      vi.setSystemTime(
+        Temporal.PlainDateTime.from("2030-06-15T12:00").toZonedDateTime(localTimeZone())
+          .epochMilliseconds,
+      );
+      const started = iso(nowMs() - 60_000);
       yield* seedEvent({ title: "Today Started", startTime: started });
       const results = yield* listTodayEvents(null);
       const found = results.find((e) => e.title === "Today Started");
       expect(found?.status).toBe("ongoing");
+    }).pipe(Effect.ensuring(Effect.sync(() => vi.useRealTimers()))),
+  ),
+);
+
+it.effect("listTodayEvents starts at one local midnight and stops at the next", () =>
+  provide(
+    Effect.gen(function* () {
+      const local = (text: string) =>
+        Temporal.PlainDateTime.from(text).toZonedDateTime(localTimeZone()).epochMilliseconds;
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+      vi.setSystemTime(local("2030-06-15T12:00"));
+      for (const text of [
+        "2030-06-14T23:59",
+        "2030-06-15T00:00",
+        "2030-06-15T23:59",
+        "2030-06-16T00:00",
+      ]) {
+        yield* seedEvent({ title: text, startTime: iso(local(text)) });
+      }
+      const results = yield* listTodayEvents(null);
+      expect(results.map((e) => e.title)).toEqual(["2030-06-15T00:00", "2030-06-15T23:59"]);
     }).pipe(Effect.ensuring(Effect.sync(() => vi.useRealTimers()))),
   ),
 );
@@ -588,7 +707,7 @@ it.effect("listEvents persists batched status transitions grouped by (from → t
         endTime: ENDED,
         status: "ongoing",
       });
-      const ninehAgo = new Date(Date.now() - 9 * 60 * 60 * 1000);
+      const ninehAgo = moment(nowMs() - 9 * 60 * 60 * 1000);
       const d = yield* seedEvent({ title: "D", startTime: ninehAgo, status: "ongoing" });
 
       const batchSpy = vi.spyOn(metrics, "metricEventStatusTransitionBatch");
@@ -660,10 +779,45 @@ it.effect("a transition write leaves a row whose status changed since the read",
   ),
 );
 
+it.effect("updateEvent refuses a time checked against another that moved in between", () => {
+  let moved: string | null = null;
+  const { layer } = createCapturingTestLayer((text, sqlite) => {
+    if (moved === null || !text.startsWith("update")) return;
+    const statement = moved;
+    moved = null;
+    sqlite.run(statement);
+  });
+  return Effect.gen(function* () {
+    const { db } = yield* Db;
+    const seconds = (text: string) => moment(text).epochMilliseconds / 1_000;
+    const cases = [
+      [{ endTime: "2030-06-01T11:00:00.000Z" }, "start_time", "2030-06-01T11:30:00.000Z"],
+      [{ startTime: "2030-06-01T11:00:00.000Z" }, "end_time", "2030-06-01T10:30:00.000Z"],
+    ] as const;
+    for (const [edit, column, to] of cases) {
+      const event = yield* seedEvent({
+        title: "Dinner",
+        startTime: FUTURE,
+        endTime: "2030-06-01T12:00:00.000Z",
+        createdByProfileId: "usr_alice",
+      });
+      moved = `UPDATE events SET ${column} = ${seconds(to)} WHERE id = '${event.id}'`;
+      const error = yield* Effect.flip(updateEvent(event.id, edit, "usr_alice"));
+      expect(error._tag).toBe("ValidationError");
+      const [row] = yield* Effect.promise(() =>
+        db.select().from(eventsTable).where(eq(eventsTable.id, event.id)),
+      );
+      expect(row!.endTime!.epochMilliseconds).toBeGreaterThan(row!.startTime.epochMilliseconds);
+      const again = yield* updateEvent(event.id, { title: "Supper" }, "usr_alice");
+      expect(again.title).toBe("Supper");
+    }
+  }).pipe(Effect.provide(layer));
+});
+
 it.effect("listTodayEvents caps the result set at 200 rows", () =>
   provide(
     Effect.gen(function* () {
-      const now = new Date();
+      const now = moment();
       yield* Effect.forEach(
         Array.from({ length: 205 }, (_, i) => i),
         (i) => seedEvent({ title: `Bulk ${i}`, startTime: now, status: "ongoing" }),
@@ -678,13 +832,16 @@ it.effect("listTodayEvents caps the result set at 200 rows", () =>
 it.effect("createEvent returns DB defaults in the same round-trip", () =>
   provide(
     Effect.gen(function* () {
+      const before = Math.floor(nowMs() / 1000) * 1000;
       const event = yield* createEvent({ title: "Defaults", startTime: FUTURE }, ALICE);
+      const after = nowMs();
       expect(event.visibility).toBe("public");
       expect(event.guestListVisibility).toBe("public");
       expect(event.joinPolicy).toBe("open");
       expect(event.allowInterested).toBe(true);
       expect(JSON.parse(event.commsChannels)).toEqual(["email"]);
-      expect(event.createdAt).toBeInstanceOf(Date);
+      expect(event.createdAt.epochMilliseconds).toBeGreaterThanOrEqual(before);
+      expect(event.createdAt.epochMilliseconds).toBeLessThanOrEqual(after);
     }),
   ),
 );
@@ -835,7 +992,7 @@ const readRow = (id: string) =>
     return row;
   });
 
-const nowSec = () => Math.floor(Date.now() / 1_000);
+const nowSec = () => Math.floor(nowMs() / 1_000);
 
 const setRow = (id: string, values: Partial<typeof eventsTable.$inferInsert>) =>
   Effect.gen(function* () {
@@ -855,7 +1012,7 @@ it.effect(
         const returned = yield* applyTransition(stale);
         expect(spy).not.toHaveBeenCalled();
         spy.mockRestore();
-        expect(returned.status).toBe(stale.status);
+        expect(returned.status).toBe("cancelled");
         expect((yield* readRow(seeded.id)).status).toBe("cancelled");
       }),
     ),
@@ -882,7 +1039,7 @@ it.effect(
         expect(batchSpy).toHaveBeenCalledTimes(1);
         expect(batchSpy).toHaveBeenCalledWith("upcoming", "ongoing", 1);
         batchSpy.mockRestore();
-        expect(returned.map((e) => e.status)).toEqual(["upcoming", "ongoing", "ongoing"]);
+        expect(returned.map((e) => e.status)).toEqual(["cancelled", "ongoing", "cancelled"]);
         expect((yield* readRow(raced.id)).status).toBe("cancelled");
         expect((yield* readRow(kept.id)).status).toBe("ongoing");
         expect((yield* readRow(ended.id)).status).toBe("cancelled");
@@ -902,11 +1059,82 @@ it.effect(
         const returned = yield* applyTransition(stale);
         expect(spy).not.toHaveBeenCalled();
         spy.mockRestore();
-        expect(returned.status).toBe(stale.status);
+        expect(returned.status).toBe("finished");
         expect((yield* readRow(seeded.id)).status).toBe("finished");
       }),
     ),
 );
+
+it.effect("applyTransition from the same copy twice counts one move and writes once", () =>
+  provide(
+    Effect.gen(function* () {
+      const seeded = yield* seedEvent({ title: "Twice", startTime: STARTED });
+      const stale = yield* readRow(seeded.id);
+      const one = vi.spyOn(metrics, "metricEventStatusTransition");
+      const many = vi.spyOn(metrics, "metricEventStatusTransitionBatch");
+      yield* applyTransition(stale);
+      const early = moment("2020-01-01T00:00:00.000Z");
+      yield* setRow(seeded.id, { updatedAt: early });
+
+      expect((yield* applyTransition(stale)).status).toBe("ongoing");
+      expect((yield* applyTransitions([stale]))[0]!.status).toBe("ongoing");
+      expect(one).toHaveBeenCalledTimes(1);
+      expect(many).not.toHaveBeenCalled();
+      one.mockRestore();
+      many.mockRestore();
+      expect(iso((yield* readRow(seeded.id)).updatedAt)).toBe(iso(early));
+    }),
+  ),
+);
+
+const hour = 3_600_000;
+const movedOnBeforeWrite = (set: string) => {
+  let landed = false;
+  return createCapturingTestLayer((statement, sqlite) => {
+    if (landed || !statement.startsWith('update "events"')) return;
+    landed = true;
+    sqlite.run(`UPDATE events SET ${set}`);
+  });
+};
+const inSeconds = (ms: number) => Math.floor((nowMs() + ms) / 1_000);
+
+for (const [name, status, set, expected] of [
+  ["an end moved on", "ongoing", `end_time = ${inSeconds(2 * hour)}`, "ongoing"],
+  [
+    "a start moved on",
+    "upcoming",
+    `start_time = ${inSeconds(2 * hour)}, end_time = ${inSeconds(4 * hour)}`,
+    "upcoming",
+  ],
+] as const)
+  it.effect(`a read answers and leaves ${name} just before its write`, () => {
+    const read = (via: "getEvent" | "listEvents") => {
+      const { layer } = movedOnBeforeWrite(set);
+      return Effect.gen(function* () {
+        const seeded = yield* seedEvent({
+          title: "Moved",
+          startTime: iso(nowMs() - hour),
+          endTime: ENDED,
+          status,
+        });
+        const spy = vi.spyOn(metrics, "metricEventStatusTransition");
+        const batch = vi.spyOn(metrics, "metricEventStatusTransitionBatch");
+        const answered =
+          via === "getEvent"
+            ? yield* getEvent(seeded.id)
+            : (yield* listEvents({ viewerId: "usr_alice" }))[0]!;
+        expect(spy).not.toHaveBeenCalled();
+        expect(batch).not.toHaveBeenCalled();
+        spy.mockRestore();
+        batch.mockRestore();
+        const stored = yield* readRow(seeded.id);
+        expect(stored.status).toBe(expected);
+        expect(answered.status).toBe(expected);
+        expect(iso(answered.endTime!)).toBe(iso(stored.endTime!));
+      }).pipe(Effect.provide(layer));
+    };
+    return Effect.andThen(read("getEvent"), read("listEvents"));
+  });
 
 it.effect("updateEvent to cancelled stamps cancelledAt and the organiser reason", () =>
   provide(
@@ -1038,6 +1266,23 @@ it.effect("updateEvent refuses an organiser cancel that erasure has scheduled fo
   ),
 );
 
+it.effect("createEvent refuses the display-only maybe_finished status and stores nothing", () =>
+  Effect.gen(function* () {
+    const spy = vi.spyOn(metrics, "metricEventValidationFailure");
+    const { layer, db } = createTestLayerWithDb();
+    const error = yield* Effect.flip(
+      createEvent(
+        { title: "X", startTime: "2030-06-01T10:00:00.000Z", status: "maybe_finished" },
+        ALICE,
+      ).pipe(Effect.provide(layer)),
+    );
+    expect(error._tag).toBe("ValidationError");
+    expect(spy).toHaveBeenCalledWith("create", "status_not_settable");
+    expect(yield* Effect.promise(async () => db.select().from(eventsTable))).toEqual([]);
+    spy.mockRestore();
+  }),
+);
+
 it.effect("updateEvent refuses the display-only maybe_finished status", () =>
   provide(
     Effect.gen(function* () {
@@ -1059,11 +1304,11 @@ it.effect(
   () =>
     provide(
       Effect.gen(function* () {
-        const ninehAgo = new Date(Date.now() - 9 * 60 * 60 * 1000);
+        const ninehAgo = moment(nowMs() - 9 * 60 * 60 * 1000);
         const seeded = yield* seedEvent({ title: "Open", startTime: ninehAgo, status: "ongoing" });
         const updated = yield* updateEvent(
           seeded.id,
-          { endTime: new Date(Date.now() - 60_000).toISOString() },
+          { endTime: iso(nowMs() - 60_000) },
           seeded.createdByProfileId,
         );
         expect(updated.status).toBe("finished");
@@ -1120,4 +1365,29 @@ it.effect("updateEvent refuses an event the leave scheduled after it was read", 
     expect(row.title).toBe("Mine");
     expect(row.cancellationReason).toBe("host_left");
   }).pipe(Effect.provide(layer));
+});
+
+it("listEvents asks for the viewer's close friends while the events are still being read", async () => {
+  const { db } = createTestLayerWithDb();
+  const h = holdQueries(db);
+  const layer = Layer.succeed(Db, { db: h.db });
+  const run = <A, E>(effect: Effect.Effect<A, E, Db>) =>
+    Effect.runPromise(effect.pipe(Effect.provide(layer)));
+  await run(seedEvent({ title: "First", startTime: FUTURE, createdByProfileId: "usr_zed" }));
+  await run(
+    seedEvent({
+      title: "Friend's",
+      startTime: "2030-07-01T10:00:00.000Z",
+      createdByProfileId: "usr_bob",
+    }),
+  );
+  await run(seedCloseFriend("usr_alice", "usr_bob"));
+
+  const page = h.hold(/^select .* from "events"/);
+  const friends = h.hold(/from "pulse_close_friends"/);
+  const listed = run(listEvents({ viewerId: "usr_alice" }));
+  await Promise.all([page.reached, friends.reached]);
+  page.release();
+  friends.release();
+  expect((await listed).map((e) => e.title)).toEqual(["Friend's", "First"]);
 });

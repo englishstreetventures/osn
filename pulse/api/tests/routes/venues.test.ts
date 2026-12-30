@@ -4,12 +4,13 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { createVenuesRoutes } from "../../src/routes/venues";
 import { createTestLayer } from "../helpers/db";
+import { moment, nowMs } from "../helpers/time";
 
 const get = (app: ReturnType<typeof createVenuesRoutes>, path: string) =>
   app.handle(new Request(`http://localhost${path}`, { method: "GET" }));
 
-const future = (offsetDays: number) => new Date(Date.now() + offsetDays * 86_400_000);
-const past = (offsetDays: number) => new Date(Date.now() - offsetDays * 86_400_000);
+const future = (offsetDays: number) => moment(nowMs() + offsetDays * 86_400_000);
+const past = (offsetDays: number) => moment(nowMs() - offsetDays * 86_400_000);
 
 describe("venue routes", () => {
   let app: ReturnType<typeof createVenuesRoutes>;
@@ -25,7 +26,7 @@ describe("venue routes", () => {
     await E.runPromise(
       E.gen(function* () {
         const { db } = yield* Db;
-        const now = new Date();
+        const now = moment();
         yield* E.promise(() =>
           db.insert(venues).values([
             {
@@ -76,7 +77,7 @@ describe("venue routes", () => {
     const { Db } = await import("@pulse/db/service");
     const program = E.gen(function* () {
       const { db } = yield* Db;
-      const now = new Date();
+      const now = moment();
       yield* E.promise(() =>
         db.insert(venues).values({
           id: "the-spot",
@@ -109,7 +110,7 @@ describe("venue routes", () => {
     await E.runPromise(
       E.gen(function* () {
         const { db } = yield* Db;
-        const now = new Date();
+        const now = moment();
         yield* E.promise(() =>
           db.insert(venues).values({
             id: "the-spot",
@@ -165,7 +166,7 @@ describe("venue routes", () => {
     await E.runPromise(
       E.gen(function* () {
         const { db } = yield* Db;
-        const now = new Date();
+        const now = moment();
         yield* E.promise(() =>
           db.insert(venues).values({
             id: "the-spot",
@@ -194,8 +195,8 @@ describe("venue routes", () => {
               eventId: "evt_lu",
               artistName: "Opener",
               role: "opener",
-              slotStart: new Date("2030-06-07T22:00:00.000Z"),
-              slotEnd: new Date("2030-06-07T23:30:00.000Z"),
+              slotStart: moment("2030-06-07T22:00:00.000Z"),
+              slotEnd: moment("2030-06-07T23:30:00.000Z"),
               orderIndex: 0,
               createdAt: now,
             },
@@ -204,8 +205,8 @@ describe("venue routes", () => {
               eventId: "evt_lu",
               artistName: "Headliner",
               role: "headliner",
-              slotStart: new Date("2030-06-07T23:30:00.000Z"),
-              slotEnd: new Date("2030-06-08T01:00:00.000Z"),
+              slotStart: moment("2030-06-07T23:30:00.000Z"),
+              slotEnd: moment("2030-06-08T01:00:00.000Z"),
               orderIndex: 1,
               createdAt: now,
             },
@@ -228,7 +229,7 @@ describe("venue routes", () => {
     await E.runPromise(
       E.gen(function* () {
         const { db } = yield* Db;
-        const now = new Date();
+        const now = moment();
         yield* E.promise(() =>
           db.insert(venues).values({
             id: "the-spot",
@@ -285,7 +286,7 @@ describe("venue routes", () => {
       await E.runPromise(
         E.gen(function* () {
           const { db } = yield* Db;
-          const now = new Date();
+          const now = moment();
           yield* E.promise(() =>
             db.insert(venues).values({
               id: "the-spot",
@@ -391,7 +392,7 @@ describe("venue routes", () => {
       await E.runPromise(
         E.gen(function* () {
           const { db } = yield* Db;
-          const now = new Date();
+          const now = moment();
           yield* E.promise(() =>
             db.insert(venues).values([
               {
@@ -450,8 +451,8 @@ describe("venue routes", () => {
               eventId: "evt_private",
               artistName: "Secret Guest",
               role: "headliner",
-              slotStart: new Date("2030-06-07T23:00:00.000Z"),
-              slotEnd: new Date("2030-06-08T01:00:00.000Z"),
+              slotStart: moment("2030-06-07T23:00:00.000Z"),
+              slotEnd: moment("2030-06-08T01:00:00.000Z"),
               orderIndex: 0,
               createdAt: now,
             }),
@@ -465,12 +466,14 @@ describe("venue routes", () => {
       await seedLineupFixtures();
       const res = await get(app, "/venues/org-one/the-spot/events/evt_private/lineup");
       expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ message: "Event not found" });
     });
 
     it("returns 404 when the event belongs to a different venue", async () => {
       await seedLineupFixtures();
       const res = await get(app, "/venues/org-one/the-spot/events/evt_elsewhere/lineup");
       expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ message: "Event not found" });
     });
 
     it("returns 200 + [] for a public event with no programmed slots", async () => {
@@ -485,6 +488,7 @@ describe("venue routes", () => {
       await seedLineupFixtures();
       const res = await get(app, "/venues/org-one/nope/events/evt_bare/lineup");
       expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ message: "Venue not found" });
     });
   });
 

@@ -1,10 +1,10 @@
 import { events, eventRsvps, type Event, type EventRsvp } from "@pulse/db/schema";
-import { Db } from "@pulse/db/service";
-import { insertManyViaJsonEach, jsonEachIn } from "@shared/db-utils";
-import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
-import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
+import { Db, type DbService } from "@pulse/db/service";
+import { commitBatchResults, insertManyViaJsonEach, rowsChanged } from "@shared/db-utils";
+import { and, count, desc, eq, exists, getTableColumns, isNull, ne, sql } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 
+import { currentTime } from "../lib/clock";
 import { MAX_EVENT_GUESTS } from "../lib/limits";
 import { ShareSourceSchema, type ShareSource } from "../lib/shareSource";
 import {
@@ -22,7 +22,7 @@ import {
   GraphBridgeError,
   type ProfileDisplay,
 } from "./graphBridge";
-import { ensurePulseProfile, getAttendanceVisibilityBatch } from "./pulseUsers";
+import { getAttendanceVisibilityBatch, insertPulseProfile } from "./pulseUsers";
 
 export class RsvpNotFound extends Data.TaggedError("RsvpNotFound")<{
   readonly eventId: string;
@@ -122,6 +122,33 @@ const loadEventWithRsvp = (
     return { event: row.event, existing: row.rsvp };
   });
 
+const notCancelled = (eventId: string) =>
+  and(eq(events.id, eventId), ne(events.status, "cancelled"));
+
+const insertReply = (db: DbService["db"], row: EventRsvp) =>
+  db
+    .insert(eventRsvps)
+    .select(
+      sql`select ${sql.join(
+        Object.entries(getTableColumns(eventRsvps)).map(
+          ([key, column]) => sql`${sql.param(row[key as keyof EventRsvp], column)}`,
+        ),
+        sql`, `,
+      )} from ${events} where ${notCancelled(row.eventId)}`,
+    )
+    .onConflictDoNothing({ target: [eventRsvps.eventId, eventRsvps.profileId] })
+    .returning();
+
+const refuseUnlessLive = (
+  eventId: string,
+): Effect.Effect<void, EventNotFound | ValidationError | DatabaseError, Db> =>
+  Effect.gen(function* () {
+    const event = yield* loadEvent(eventId);
+    if (event.status === "cancelled" || event.hardDeleteAt !== null) {
+      return yield* Effect.fail(new ValidationError({ cause: "This event is cancelled" }));
+    }
+  });
+
 const computeCanSeeAnyRsvps = (
   event: Event,
   viewerId: string | null,
@@ -153,19 +180,21 @@ const filterByAttendeePrivacy = (
   Effect.gen(function* () {
     const attendeeIds = Array.from(new Set(rows.map((r) => r.profileId)));
 
-    const needsConnections =
-      viewerId !== null &&
-      viewerId !== event.createdByProfileId &&
-      event.guestListVisibility !== "public";
+    const showsEveryGuest =
+      event.guestListVisibility === "public" ||
+      (viewerId !== null && viewerId === event.createdByProfileId);
 
-    const [closeFriendsOfViewer, viewerConnections] = yield* Effect.all(
+    const [closeFriendsOfViewer, viewerConnections, visibilityMap] = yield* Effect.all(
       [
         viewerId
           ? getCloseFriendsOfBatch(viewerId, attendeeIds)
           : Effect.succeed(new Set<string>()),
-        needsConnections && viewerId
+        viewerId && !showsEveryGuest
           ? getConnectionIds(viewerId)
           : Effect.succeed(new Set<string>()),
+        showsEveryGuest
+          ? Effect.succeed(new Map<string, "connections" | "no_one">())
+          : getAttendanceVisibilityBatch(attendeeIds),
       ] as const,
       { concurrency: "unbounded" },
     );
@@ -175,15 +204,7 @@ const filterByAttendeePrivacy = (
       isCloseFriend: closeFriendsOfViewer.has(row.profileId),
     });
 
-    if (viewerId && viewerId === event.createdByProfileId) {
-      return rows.map(stampCloseFriend);
-    }
-
-    if (event.guestListVisibility === "public") {
-      return rows.map(stampCloseFriend);
-    }
-
-    const visibilityMap = yield* getAttendanceVisibilityBatch(attendeeIds);
+    if (showsEveryGuest) return rows.map(stampCloseFriend);
 
     return rows
       .filter((row) => {
@@ -212,6 +233,9 @@ const filterByAttendeePrivacy = (
  *     refused the same way whatever state the event is in.
  *   - event.status === "cancelled" → rejected
  *   - event.allowInterested === false → rejects status === "maybe"
+ *
+ * The writes carry the cancelled check too, so an event cancelled after the
+ * read takes no reply and is refused as if it had been cancelled before.
  *
  * Also lazily ensures a pulse_users row exists for the caller.
  */
@@ -244,74 +268,82 @@ export const upsertRsvp = (
     }
 
     const { db } = yield* Db;
-    const now = new Date();
+    const now = currentTime();
 
     const isOrganiser = event.createdByProfileId === profileId;
     const incomingSource: ShareSource | undefined =
       validated.shareSource && !isOrganiser ? validated.shareSource : undefined;
 
     if (existing === null) {
-      yield* ensurePulseProfile(profileId);
-      const inserted = yield* Effect.tryPromise({
-        try: (): Promise<EventRsvp[]> =>
-          db
-            .insert(eventRsvps)
-            .values({
+      const results = yield* Effect.tryPromise({
+        try: () =>
+          commitBatchResults(db, [
+            insertPulseProfile(db, profileId, now),
+            insertReply(db, {
               id: genRsvpId(),
               eventId,
               profileId,
               status: validated.status,
+              invitedByProfileId: null,
               shareSourceFirst: incomingSource ?? null,
               shareSourceFirstSeenAt: incomingSource ? now : null,
               shareSourceLast: incomingSource ?? null,
               shareSourceLastSeenAt: incomingSource ? now : null,
               createdAt: now,
-            })
-            .onConflictDoNothing({ target: [eventRsvps.eventId, eventRsvps.profileId] })
-            .returning() as Promise<EventRsvp[]>,
+            }),
+          ]),
         catch: (cause) => new DatabaseError({ cause }),
       });
-      if (inserted[0]) {
+      const [inserted] = results[1] as EventRsvp[];
+      if (inserted) {
         metricRsvpUpserted(validated.status, true, "ok");
         if (incomingSource) {
           metricRsvpAttributionFirst(incomingSource);
           metricRsvpAttributionLast(incomingSource);
         }
-        return inserted[0];
+        return inserted;
       }
     }
 
-    const nowSec = Math.floor(now.getTime() / 1_000);
-    const updates: SQLiteUpdateSetSource<typeof eventRsvps> = { status: validated.status };
-    if (incomingSource !== undefined) {
-      updates.shareSourceFirst = sql`CASE WHEN ${eventRsvps.shareSourceFirst} IS NULL THEN ${incomingSource} ELSE ${eventRsvps.shareSourceFirst} END`;
-      updates.shareSourceFirstSeenAt = sql`CASE WHEN ${eventRsvps.shareSourceFirst} IS NULL THEN ${nowSec} ELSE ${eventRsvps.shareSourceFirstSeenAt} END`;
-      updates.shareSourceLast = incomingSource;
-      updates.shareSourceLastSeenAt = now;
-    }
-
-    const written = yield* Effect.tryPromise({
-      try: (): Promise<EventRsvp[]> =>
+    const reply = and(
+      eq(eventRsvps.eventId, eventId),
+      eq(eventRsvps.profileId, profileId),
+      exists(
         db
-          .update(eventRsvps)
-          .set(updates)
-          .where(and(eq(eventRsvps.eventId, eventId), eq(eventRsvps.profileId, profileId)))
-          .returning() as Promise<EventRsvp[]>,
+          .select({ one: sql`1` })
+          .from(events)
+          .where(notCancelled(eventId)),
+      ),
+    );
+    const lastSource = incomingSource
+      ? { shareSourceLast: incomingSource, shareSourceLastSeenAt: now }
+      : {};
+    const write = db
+      .update(eventRsvps)
+      .set({ status: validated.status, ...lastSource })
+      .where(reply)
+      .returning();
+    const firstSource = incomingSource
+      ? [
+          db
+            .update(eventRsvps)
+            .set({ shareSourceFirst: incomingSource, shareSourceFirstSeenAt: now })
+            .where(and(reply, isNull(eventRsvps.shareSourceFirst))),
+        ]
+      : [];
+    const results = yield* Effect.tryPromise({
+      try: () => commitBatchResults(db, [...firstSource, write]),
       catch: (cause) => new DatabaseError({ cause }),
     });
-    const row = written[0];
-    if (!row) return yield* Effect.fail(new EventNotFound({ id: eventId }));
+    const [row] = results.at(-1) as EventRsvp[];
+    if (!row) {
+      yield* refuseUnlessLive(eventId);
+      return yield* Effect.fail(new EventNotFound({ id: eventId }));
+    }
 
     metricRsvpUpserted(validated.status, false, "ok");
     if (incomingSource) {
-      const seenAt = row.shareSourceFirstSeenAt;
-      if (
-        row.shareSourceFirst === incomingSource &&
-        seenAt !== null &&
-        Math.floor(seenAt.getTime() / 1_000) === nowSec
-      ) {
-        metricRsvpAttributionFirst(incomingSource);
-      }
+      if (rowsChanged(results[0]) > 0) metricRsvpAttributionFirst(incomingSource);
       metricRsvpAttributionLast(incomingSource);
     }
     return row;
@@ -347,28 +379,8 @@ export const inviteGuests = (
 
     const { db } = yield* Db;
 
-    const existing = yield* Effect.tryPromise({
-      try: () =>
-        db
-          .select({ profileId: eventRsvps.profileId })
-          .from(eventRsvps)
-          .where(
-            and(
-              eq(eventRsvps.eventId, eventId),
-              inArray(eventRsvps.profileId, jsonEachIn(validated.profileIds)),
-            ),
-          ),
-      catch: (cause) => new DatabaseError({ cause }),
-    });
-    const existingIds = new Set(existing.map((r) => r.profileId));
-    const toInvite = validated.profileIds.filter((id) => !existingIds.has(id));
-    if (toInvite.length === 0) {
-      metricRsvpInviteBatch(0, "ok");
-      return { invited: 0 };
-    }
-
-    const now = new Date();
-    const rows = toInvite.map((uid) => ({
+    const now = currentTime();
+    const rows = validated.profileIds.map((uid) => ({
       id: genRsvpId(),
       eventId,
       profileId: uid,
@@ -376,12 +388,26 @@ export const inviteGuests = (
       invitedByProfileId: organiserId,
       createdAt: now,
     }));
-    yield* Effect.tryPromise({
-      try: () => Promise.resolve(db.run(insertManyViaJsonEach(eventRsvps, rows))),
+    const live = db
+      .select({ one: sql`1` })
+      .from(events)
+      .where(and(notCancelled(eventId), isNull(events.hardDeleteAt)));
+    const result = yield* Effect.tryPromise({
+      try: () =>
+        Promise.resolve<unknown>(
+          db.run(
+            insertManyViaJsonEach(eventRsvps, rows, {
+              where: exists(live),
+              onConflictDoNothing: [eventRsvps.eventId, eventRsvps.profileId],
+            }),
+          ),
+        ),
       catch: (cause) => new DatabaseError({ cause }),
     });
-    metricRsvpInviteBatch(rows.length, "ok");
-    return { invited: rows.length };
+    const invited = rowsChanged(result);
+    if (invited === 0) yield* refuseUnlessLive(eventId);
+    metricRsvpInviteBatch(invited, "ok");
+    return { invited };
   }).pipe(Effect.withSpan("rsvps.invite_guests"));
 
 /**

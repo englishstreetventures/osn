@@ -21,12 +21,12 @@ export const MAX_KEY_LIFE_MS = 2 ** 31 - 1;
  * A key's life from a setting in hours, read when the key is made: workerd
  * fills `process.env` only inside a handler. A setting that is not a positive
  * number means `defaultHours`; the result is clamped to
- * [MIN_KEY_LIFE_MS, MAX_KEY_LIFE_MS].
+ * [MIN_KEY_LIFE_MS, MAX_KEY_LIFE_MS], in whole milliseconds.
  */
 export function keyLifeMs(hoursSetting: string | undefined, defaultHours: number): number {
   const hours = Number.parseFloat(hoursSetting ?? "");
   const ms = (Number.isFinite(hours) && hours > 0 ? hours : defaultHours) * HOUR_MS;
-  return Math.min(Math.max(ms, MIN_KEY_LIFE_MS), MAX_KEY_LIFE_MS);
+  return Math.trunc(Math.min(Math.max(ms, MIN_KEY_LIFE_MS), MAX_KEY_LIFE_MS));
 }
 
 /**

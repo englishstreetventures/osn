@@ -5,7 +5,7 @@ import { Elysia, t } from "elysia";
 import { makeCallerResolver } from "../lib/caller";
 import { DEFAULT_VERIFICATION, type OsnTokenVerification } from "../lib/jwks";
 import { verifyStepUp } from "../lib/osn-bridge";
-import { metricPulseAccountDeletionRequested, metricPulseHostCancelled } from "../metrics";
+import { metricPulseAccountDeletionRequested } from "../metrics";
 import * as accountErasure from "../services/accountErasure";
 import { sendPendingEnrollmentNotice } from "../services/enrollmentNotices";
 
@@ -13,8 +13,9 @@ import { sendPendingEnrollmentNotice } from "../services/enrollmentNotices";
  * Flow B — leave Pulse routes.
  *
  *   DELETE /account             — soft-delete this profile's Pulse data,
- *                                 cancel hosted events for 14 days, schedule
- *                                 hard-delete at +7 days, and, when no other
+ *                                 cancel hosted events for 14 days and
+ *                                 their series, schedule the hard delete
+ *                                 at +7 days, and, when no other
  *                                 profile of the account uses Pulse, tell
  *                                 osn-api the account left Pulse.
  *   POST   /account/restore     — cancel a pending leave (un-cancels events
@@ -100,7 +101,6 @@ export const createAccountRoutes = (
           );
 
           metricPulseAccountDeletionRequested(result.newlyScheduled ? "ok" : "already_pending");
-          metricPulseHostCancelled("ok");
 
           if (result.asked) {
             void runtime.runPromise(sendPendingEnrollmentNotice(accountId)).catch(() => undefined);

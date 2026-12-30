@@ -12,6 +12,9 @@ import {
 
 import type { D1Database as DrizzleD1 } from "@cloudflare/workers-types";
 import {
+  eventComms,
+  eventLineup,
+  eventRsvps,
   events,
   eventSeries,
   pulseAccountOnboarding,
@@ -19,25 +22,34 @@ import {
   pulseDeletionJobs,
   pulseEnrollmentNotices,
   pulseProfileAccounts,
+  pulseUsers,
   pulseWebSessions,
 } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { createSchemaSql } from "@pulse/db/testing";
 import { createD1Db, insertManyViaJsonEach } from "@shared/db-utils";
+import type { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { Miniflare } from "miniflare";
 
+import * as metrics from "../../src/metrics";
 import {
   cancelErasure,
   getDeletionStatus,
   previewDeletion,
   purgeAccount,
   requestErasure,
+  runEventCancellationSweep,
   runHardDeleteSweep,
 } from "../../src/services/accountErasure";
+import { deleteEvent, listEvents } from "../../src/services/events";
+import { completeOnboarding } from "../../src/services/onboarding";
+import { inviteGuests, upsertRsvp } from "../../src/services/rsvps";
 import { cancelSeries, createSeries } from "../../src/services/series";
 import { webSessionService, type WebIdentity } from "../../src/services/webSession";
+import { holdQueries } from "../helpers/held-query";
+import { iso, moment, nowMs } from "../helpers/time";
 
 /* eslint-disable no-await-in-loop */
 
@@ -117,11 +129,11 @@ describe("pulse/api account erasure over real D1 (Miniflare)", () => {
   });
 
   it("cancelErasure clears the job via the async batch path", async () => {
-    const now = new Date();
+    const now = moment();
     const hosted = (id: string) => ({
       id,
       title: id,
-      startTime: new Date(now.getTime() + 86_400_000),
+      startTime: moment(now.epochMilliseconds + 86_400_000),
       status: "upcoming" as const,
       visibility: "public" as const,
       guestListVisibility: "public" as const,
@@ -172,7 +184,7 @@ describe("pulse/api account erasure over real D1 (Miniflare)", () => {
   });
 
   it("purges an account that hosted more than 100 events", async () => {
-    const now = new Date();
+    const now = moment();
     const hosted = Array.from({ length: 150 }, (_, i) => ({
       id: `evt_bulk_${i}`,
       title: `Event ${i}`,
@@ -204,7 +216,7 @@ describe("pulse/api account erasure over real D1 (Miniflare)", () => {
         {
           title: "Kept and gone",
           rrule: "FREQ=WEEKLY;COUNT=2",
-          dtstart: new Date(Date.now() + 2 * 86_400_000).toISOString(),
+          dtstart: iso(nowMs() + 2 * 86_400_000),
         },
         { createdByProfileId: "usr_keep", createdByName: "Keeper", createdByAvatar: null },
       ),
@@ -245,7 +257,7 @@ describe("pulse/api account erasure over real D1 (Miniflare)", () => {
         {
           title: "Grouped",
           rrule: "FREQ=WEEKLY;COUNT=3",
-          dtstart: new Date(Date.now() + 2 * 86_400_000).toISOString(),
+          dtstart: iso(nowMs() + 2 * 86_400_000),
         },
         { createdByProfileId: "usr_group", createdByName: "Grouper", createdByAvatar: null },
       ),
@@ -255,7 +267,7 @@ describe("pulse/api account erasure over real D1 (Miniflare)", () => {
       [`pulse:series:${series.id}`, 'You host 3 upcoming events of "Grouped".'],
     ]);
 
-    const now = new Date(Date.now() + 86_400_000);
+    const now = moment(nowMs() + 86_400_000);
     await rawDb.run(
       insertManyViaJsonEach(
         events,
@@ -299,7 +311,7 @@ describe("pulse/api series cancel over real D1 (Miniflare)", () => {
         {
           title: "Weekly on D1",
           rrule: "FREQ=WEEKLY;COUNT=3",
-          dtstart: new Date(Date.now() + 2 * 86_400_000).toISOString(),
+          dtstart: iso(nowMs() + 2 * 86_400_000),
         },
         { createdByProfileId: "usr_series", createdByName: "Series Host", createdByAvatar: null },
       ),
@@ -329,10 +341,10 @@ describe("pulse/api series cancel over real D1 (Miniflare)", () => {
 });
 
 describe("pulse/api web session revokes over real D1 (Miniflare)", () => {
-  const START = Date.UTC(2030, 0, 1);
-  const at = (seconds: number): Date => {
-    const now = new Date(START + seconds * 1_000);
-    setSystemTime(now);
+  const START = moment("2030-01-01T00:00:00Z").epochMilliseconds;
+  const at = (seconds: number): Temporal.Instant => {
+    const now = moment(START + seconds * 1_000);
+    setSystemTime(now.epochMilliseconds);
     return now;
   };
   const who = (osnProfileId: string): WebIdentity => ({
@@ -379,7 +391,232 @@ describe("pulse/api web session revokes over real D1 (Miniflare)", () => {
       .select()
       .from(pulseWebSessions)
       .where(eq(pulseWebSessions.id, `pwr_${PROFILES[0]!}`));
-    expect(mark!.createdAt).toEqual(new Date(START + 60_000));
-    expect(mark!.expiresAt).toEqual(new Date(START + 3_660_000));
+    expect(mark!.createdAt).toEqual(moment(START + 60_000));
+    expect(mark!.expiresAt).toEqual(moment(START + 3_660_000));
+  });
+});
+
+describe("pulse/api writes that share one batch over real D1 (Miniflare)", () => {
+  const HOST = { createdByProfileId: "usr_one", createdByName: "One", createdByAvatar: null };
+  const nextWeek = () => iso(nowMs() + 7 * 86_400_000);
+  const only = (id: string) => eq(events.id, id);
+  const add = async (id: string, values: Partial<typeof events.$inferInsert> = {}) => {
+    const at = moment();
+    await rawDb.insert(events).values({
+      id,
+      title: id,
+      startTime: moment(nextWeek()),
+      createdByProfileId: HOST.createdByProfileId,
+      createdAt: at,
+      updatedAt: at,
+      ...values,
+    });
+  };
+  const answer = (eventId: string, profileId: string) =>
+    run(upsertRsvp(eventId, profileId, { status: "going", shareSource: "instagram" }));
+  const batches = () => spyOn(rawDb as unknown as { batch: (...a: unknown[]) => unknown }, "batch");
+  const weekly = { title: "Weekly", rrule: "FREQ=WEEKLY;COUNT=3" };
+
+  beforeEach(async () => {
+    for (const table of [eventRsvps, eventComms, eventLineup, events, eventSeries]) {
+      await rawDb.delete(table);
+    }
+  });
+
+  it("deletes an answered event with everything that hangs off it", async () => {
+    await add("evt_full");
+    await answer("evt_full", "usr_guest");
+    const at = moment();
+    await rawDb.insert(eventComms).values({
+      id: "blast_full",
+      eventId: "evt_full",
+      channel: "email",
+      body: "hi",
+      sentByProfileId: "usr_one",
+      createdAt: at,
+    });
+    await rawDb.insert(eventLineup).values({
+      id: "lnp_full",
+      eventId: "evt_full",
+      artistName: "A",
+      slotStart: at,
+      slotEnd: at,
+      createdAt: at,
+    });
+    const batch = batches();
+    try {
+      await run(deleteEvent("evt_full", "usr_one"));
+      expect(batch).toHaveBeenCalledTimes(1);
+    } finally {
+      batch.mockRestore();
+    }
+    for (const table of [events, eventRsvps, eventComms, eventLineup]) {
+      expect(await rawDb.select().from(table).all()).toEqual([]);
+    }
+  });
+
+  it("refuses to delete an event the host's leave cancelled, and keeps its replies", async () => {
+    await add("evt_left");
+    await answer("evt_left", "usr_guest");
+    await run(requestErasure({ profileId: "usr_one", accountId: "acc_one" }));
+    const refusal = await run(Effect.flip(deleteEvent("evt_left", "usr_one")));
+    expect(refusal._tag).toBe("ValidationError");
+    expect(await rawDb.select().from(eventRsvps).all()).toHaveLength(1);
+  });
+
+  it("stores a first reply, its profile and its source, and refuses one to a cancelled event", async () => {
+    await add("evt_reply");
+    await rawDb.delete(pulseUsers);
+    const stored = await answer("evt_reply", "usr_guest");
+    expect(stored).toMatchObject({ status: "going", shareSourceFirst: "instagram" });
+    expect((await rawDb.select().from(pulseUsers).all()).map((u) => u.profileId)).toEqual([
+      "usr_guest",
+    ]);
+    const again = await run(
+      upsertRsvp("evt_reply", "usr_guest", { status: "maybe", shareSource: "tiktok" }),
+    );
+    expect(again).toMatchObject({
+      status: "maybe",
+      shareSourceFirst: "instagram",
+      shareSourceLast: "tiktok",
+    });
+
+    await rawDb.update(events).set({ status: "cancelled" }).where(only("evt_reply"));
+    const refusal = await run(
+      Effect.flip(upsertRsvp("evt_reply", "usr_late", { status: "going" })),
+    );
+    expect(refusal._tag).toBe("ValidationError");
+    expect((await rawDb.select().from(eventRsvps).all()).map((r) => r.profileId)).toEqual([
+      "usr_guest",
+    ]);
+  });
+
+  it("invites more guests than a statement holds parameters, once each", async () => {
+    await add("evt_many");
+    await answer("evt_many", "usr_g0");
+    const profileIds = Array.from({ length: 150 }, (_, i) => `usr_g${i}`);
+    const invite = () => run(inviteGuests("evt_many", "usr_one", { profileIds }));
+    expect(await invite()).toEqual({ invited: 149 });
+    expect(await invite()).toEqual({ invited: 0 });
+    expect(await rawDb.select().from(eventRsvps).all()).toHaveLength(150);
+  });
+
+  it("stores a series and its instances in one batch, and neither when the instances fail", async () => {
+    const batch = batches();
+    try {
+      const { series, instances } = await run(
+        createSeries({ ...weekly, dtstart: nextWeek(), durationMinutes: 90 }, HOST),
+      );
+      expect(batch).toHaveBeenCalledTimes(1);
+      const stored = await rawDb.select().from(events).where(eq(events.seriesId, series.id)).all();
+      expect(stored).toHaveLength(3);
+      expect(stored.map((e) => e.id).toSorted()).toEqual(instances.map((e) => e.id).toSorted());
+      for (const e of stored) {
+        expect(e.endTime!.epochMilliseconds - e.startTime.epochMilliseconds).toBe(90 * 60_000);
+      }
+    } finally {
+      batch.mockRestore();
+    }
+
+    await rawDb.delete(events);
+    await rawDb.delete(eventSeries);
+    await rawDb.run(
+      "CREATE TRIGGER refuse_instances BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    );
+    try {
+      const failure = await run(
+        Effect.flip(createSeries({ ...weekly, dtstart: nextWeek() }, HOST)),
+      );
+      expect(failure._tag).toBe("DatabaseError");
+      expect(await rawDb.select().from(eventSeries).all()).toEqual([]);
+    } finally {
+      await rawDb.run("DROP TRIGGER refuse_instances");
+    }
+  });
+
+  it("cancels a series with its host's leave, brings it back, and deletes it once it is empty", async () => {
+    const { series } = await run(createSeries({ ...weekly, dtstart: nextWeek() }, HOST));
+    const state = async () => ({
+      series: (await rawDb.select().from(eventSeries).all()).map((s) => s.status),
+      events: (await rawDb.select().from(events).all()).map((e) => e.status),
+    });
+    const leave = () =>
+      run(requestErasure({ profileId: "usr_one", accountId: "acc_one", reason: "user_request" }));
+
+    await leave();
+    expect(await state()).toEqual({
+      series: ["cancelled"],
+      events: ["cancelled", "cancelled", "cancelled"],
+    });
+    await run(cancelErasure("usr_one"));
+    expect(await state()).toEqual({
+      series: ["active"],
+      events: ["upcoming", "upcoming", "upcoming"],
+    });
+
+    await leave();
+    await add("evt_made_since", { seriesId: series.id });
+    const due = (await rawDb.select().from(events).where(eq(events.seriesId, series.id)).all())
+      .map((e) => e.hardDeleteAt ?? 0)
+      .reduce((a, b) => Math.max(a, b));
+    expect(await run(runEventCancellationSweep({ nowMs: due * 1_000 }))).toEqual({ purged: 3 });
+    expect((await rawDb.select().from(events).all()).map((e) => e.id)).toEqual(["evt_made_since"]);
+    expect(await rawDb.select().from(eventSeries).all()).toHaveLength(1);
+
+    await rawDb
+      .update(events)
+      .set({ status: "cancelled", hardDeleteAt: due })
+      .where(only("evt_made_since"));
+    expect(await run(runEventCancellationSweep({ nowMs: due * 1_000 }))).toEqual({ purged: 1 });
+    expect(await state()).toEqual({ series: [], events: [] });
+  });
+
+  it("stores a derived status once however many reads derive it", async () => {
+    await add("evt_started", { startTime: moment(nowMs() - 60_000) });
+    const counted = spyOn(metrics, "metricEventStatusTransitionBatch");
+    const h = holdQueries(rawDb);
+    const read = async () => {
+      const list = listEvents({}).pipe(Effect.provide(Layer.succeed(Db, { db: h.db })));
+      return (await Effect.runPromise(list)).map((e) => e.status);
+    };
+    try {
+      const write = h.hold(/^update "events"/);
+      const late = read();
+      await write.reached;
+      expect(await read()).toEqual(["ongoing"]);
+      write.release();
+      expect(await late).toEqual(["ongoing"]);
+      expect(counted.mock.calls).toEqual([["upcoming", "ongoing", 1]]);
+    } finally {
+      counted.mockRestore();
+    }
+    const [stored] = await rawDb.select().from(events).where(only("evt_started")).all();
+    expect(stored!.status).toBe("ongoing");
+  });
+
+  it("completes onboarding in one batch, and answers what the first completion stored", async () => {
+    await rawDb
+      .insert(pulseProfileAccounts)
+      .values({ profileId: "usr_onboards", accountId: "acc_onboards" });
+    const away = spyOn(globalThis, "fetch").mockRejectedValue(new Error("no network"));
+    const batch = batches();
+    const complete = (interests: string[]) =>
+      run(
+        completeOnboarding("usr_onboards", {
+          interests,
+          notificationsOptIn: false,
+          eventRemindersOptIn: false,
+          notificationsPerm: "prompt",
+          locationPerm: "prompt",
+        }),
+      );
+    try {
+      expect((await complete(["music"])).interests).toEqual(["music"]);
+      expect(batch).toHaveBeenCalledTimes(1);
+      expect((await complete(["food"])).interests).toEqual(["music"]);
+    } finally {
+      batch.mockRestore();
+      away.mockRestore();
+    }
   });
 });

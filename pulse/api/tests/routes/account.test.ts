@@ -6,6 +6,7 @@ import { Effect, ManagedRuntime } from "effect";
 import { describe, it, expect, beforeAll, vi } from "vitest";
 
 import { createTestLayer } from "../helpers/db";
+import { moment } from "../helpers/time";
 
 vi.mock("../../src/lib/osn-bridge", () => ({
   verifyStepUp: vi.fn(() => Effect.succeed({ ok: true, accountId: "acc_test" } as const)),
@@ -91,7 +92,7 @@ describe("account routes — auth gates", () => {
 
 describe("account routes — cookie credential", () => {
   const mintCookie = async (runtime: ManagedRuntime.ManagedRuntime<Db, never>) => {
-    const created = await runtime.runPromise(webSessionService.create(identity, new Date()));
+    const created = await runtime.runPromise(webSessionService.create(identity, moment()));
     return `pulse_web_session=${created.token}`;
   };
 

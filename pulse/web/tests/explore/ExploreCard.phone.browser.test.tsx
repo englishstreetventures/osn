@@ -1,3 +1,4 @@
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -51,11 +52,13 @@ const DESKTOP = { width: 1440, height: 900 } as const;
 const PHONE_MEDIA = 112;
 const DESKTOP_MEDIA = 180;
 const EPSILON = 0.5;
-const NOW = new Date(2026, 10, 14, 12, 0);
+const NOW = isoToEpochMilliseconds("2026-11-14T12:00");
 
 function events(): EventItem[] {
   const at = (days: number, hours: number, minutes: number) =>
-    new Date(2026, 10, 14 + days, hours, minutes).toISOString();
+    epochMillisecondsToIso(
+      isoToEpochMilliseconds(`2026-11-${14 + days}T00:00`) + (hours * 60 + minutes) * 60_000,
+    );
   return [
     makeEvent({
       id: "evt_live",

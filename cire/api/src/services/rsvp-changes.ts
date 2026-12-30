@@ -8,9 +8,9 @@ import {
   type RsvpChangeKind,
   type RsvpHostChangeKind,
 } from "@cire/db";
-import { epochSecondsToInstant } from "@cire/db/instant";
 import { serialisePresets, type DietaryPreset } from "@cire/dietary";
 import { rowsChanged } from "@shared/db-utils";
+import { epochSecondsToInstant } from "@shared/db-utils/instant";
 import { Temporal } from "@shared/temporal";
 import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import {

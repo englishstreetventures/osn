@@ -5,6 +5,7 @@ import { Effect, Layer, ManagedRuntime } from "effect";
 import { Elysia, t } from "elysia";
 
 import { makeCallerResolver } from "../lib/caller";
+import { toIso } from "../lib/clock";
 import { creatorFor } from "../lib/creator";
 import { DEFAULT_VERIFICATION, type OsnTokenVerification } from "../lib/jwks";
 import { checkWriteRateLimit, createDefaultWriteRateLimiter } from "../lib/rate-limit";
@@ -32,11 +33,11 @@ const errorResponse = t.Object({ error: t.String() });
 
 const serializeSeries = (s: EventSeries) => ({
   ...s,
-  dtstart: s.dtstart.toISOString(),
-  until: s.until ? s.until.toISOString() : null,
-  materializedThrough: s.materializedThrough.toISOString(),
-  createdAt: s.createdAt.toISOString(),
-  updatedAt: s.updatedAt.toISOString(),
+  dtstart: toIso(s.dtstart),
+  until: s.until ? toIso(s.until) : null,
+  materializedThrough: toIso(s.materializedThrough),
+  createdAt: toIso(s.createdAt),
+  updatedAt: toIso(s.updatedAt),
 });
 
 const seriesResponseSchema = t.Object({
@@ -87,6 +88,7 @@ export const createSeriesRoutes = (
   writeRateLimiters: {
     seriesCreate?: RateLimiterBackend;
     seriesUpdate?: RateLimiterBackend;
+    seriesDelete?: RateLimiterBackend;
   } = {},
   secureCookies: boolean = false,
 ) => {
@@ -101,6 +103,8 @@ export const createSeriesRoutes = (
     writeRateLimiters.seriesCreate ?? createDefaultWriteRateLimiter("series_create");
   const seriesUpdateLimiter =
     writeRateLimiters.seriesUpdate ?? createDefaultWriteRateLimiter("series_update");
+  const seriesDeleteLimiter =
+    writeRateLimiters.seriesDelete ?? createDefaultWriteRateLimiter("series_delete");
   return new Elysia({ prefix: "/series" })
     .model({ Event: eventResponseSchema, Series: seriesResponseSchema })
     .post(
@@ -323,6 +327,7 @@ export const createSeriesRoutes = (
           401: messageResponse,
           403: messageResponse,
           404: messageResponse,
+          429: errorResponse,
         },
         detail: { operationId: "cancelSeries", security: [{ bearerAuth: [] }] },
       },
@@ -331,6 +336,10 @@ export const createSeriesRoutes = (
         if (!claims) {
           set.status = 401;
           return { message: "Unauthorized" } as const;
+        }
+        if (!(await checkWriteRateLimit(seriesDeleteLimiter, "series_delete", claims.profileId))) {
+          set.status = 429;
+          return { error: "Too many requests" } as const;
         }
         const result = await runtime.runPromise(
           cancelSeries(params.id, claims.profileId).pipe(

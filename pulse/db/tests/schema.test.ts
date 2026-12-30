@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { getTableConfig } from "drizzle-orm/sqlite-core";
@@ -17,7 +18,7 @@ function createTestDb() {
 describe("events schema", () => {
   it("inserts and retrieves a row", async () => {
     const db = createTestDb();
-    const now = new Date("2030-06-01T10:00:00.000Z");
+    const now = Temporal.Instant.from("2030-06-01T10:00:00.000Z");
     await db.insert(schema.events).values({
       id: "evt_test",
       title: "Schema Test",
@@ -35,13 +36,12 @@ describe("events schema", () => {
     expect(row.title).toBe("Schema Test");
     expect(row.status).toBe("upcoming");
     expect(row.description).toBeNull();
-    expect(row.startTime).toBeInstanceOf(Date);
-    expect(row.startTime.toISOString()).toBe("2030-06-01T10:00:00.000Z");
+    expect(row.startTime).toEqual(now);
   });
 
   it("visibility/guestListVisibility/joinPolicy/allowInterested/commsChannels default correctly", async () => {
     const db = createTestDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db.insert(schema.events).values({
       id: "evt_cfg_defaults",
       title: "Defaults",
@@ -72,7 +72,7 @@ describe("events schema", () => {
 
 describe("event_rsvps schema", () => {
   async function seedEvent(db: ReturnType<typeof createTestDb>) {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db.insert(schema.events).values({
       id: "evt_rsvp_test",
       title: "RSVP Test Event",
@@ -90,7 +90,7 @@ describe("event_rsvps schema", () => {
       id: "rsvp_default",
       eventId: "evt_rsvp_test",
       profileId: "usr_bob",
-      createdAt: new Date(),
+      createdAt: Temporal.Now.instant(),
     });
 
     const [row] = await db
@@ -111,7 +111,7 @@ describe("event_rsvps schema", () => {
   it("enforces unique (event_id, profile_id) constraint", async () => {
     const db = createTestDb();
     await seedEvent(db);
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db.insert(schema.eventRsvps).values({
       id: "rsvp_dup1",
       eventId: "evt_rsvp_test",
@@ -132,7 +132,7 @@ describe("event_rsvps schema", () => {
 
   it("allows same user on different events", async () => {
     const db = createTestDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db.insert(schema.events).values([
       {
         id: "evt_a",
@@ -163,7 +163,7 @@ describe("event_rsvps schema", () => {
 describe("pulse_users schema", () => {
   it("inserts and retrieves a row with default attendance visibility", async () => {
     const db = createTestDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db.insert(schema.pulseUsers).values({
       profileId: "usr_alice",
       createdAt: now,
@@ -181,7 +181,7 @@ describe("pulse_users schema", () => {
 describe("pulse_close_friends schema", () => {
   it("inserts and retrieves a row", async () => {
     const db = createTestDb();
-    const now = new Date();
+    const now = Temporal.Instant.from("2030-06-01T10:00:00Z");
     await db.insert(schema.pulseCloseFriends).values({
       id: "pcf_1",
       profileId: "usr_alice",
@@ -194,12 +194,12 @@ describe("pulse_close_friends schema", () => {
       .where(eq(schema.pulseCloseFriends.id, "pcf_1"));
     expect(row!.profileId).toBe("usr_alice");
     expect(row!.friendId).toBe("usr_bob");
-    expect(row!.createdAt).toBeInstanceOf(Date);
+    expect(row!.createdAt).toEqual(now);
   });
 
   it("enforces unique (profile_id, friend_id) pair", async () => {
     const db = createTestDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db.insert(schema.pulseCloseFriends).values({
       id: "pcf_dup1",
       profileId: "usr_alice",
@@ -220,7 +220,7 @@ describe("pulse_close_friends schema", () => {
 
   it("allows the same friend across two different profiles (one-way edges)", async () => {
     const db = createTestDb();
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db.insert(schema.pulseCloseFriends).values([
       { id: "pcf_a", profileId: "usr_alice", friendId: "usr_carol", createdAt: now },
       { id: "pcf_b", profileId: "usr_bob", friendId: "usr_carol", createdAt: now },
@@ -236,7 +236,7 @@ describe("pulse_close_friends schema", () => {
 describe("venues schema", () => {
   it("inserts and retrieves a venue with defaults", async () => {
     const db = createTestDb();
-    const now = new Date("2030-06-01T10:00:00.000Z");
+    const now = Temporal.Instant.from("2030-06-01T10:00:00.000Z");
     await db.insert(schema.venues).values({
       id: "the-pickle-factory",
       orgHandle: "tpf-collective",
@@ -275,7 +275,7 @@ describe("events.venueId", () => {
 
 describe("event_lineup schema", () => {
   async function seedClubNight(db: ReturnType<typeof createTestDb>) {
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db.insert(schema.venues).values({
       id: "v-club",
       orgHandle: "o1",
@@ -287,7 +287,7 @@ describe("event_lineup schema", () => {
     await db.insert(schema.events).values({
       id: "evt_night",
       title: "Friday Night",
-      startTime: new Date("2030-06-07T21:00:00.000Z"),
+      startTime: Temporal.Instant.from("2030-06-07T21:00:00.000Z"),
       venueId: "v-club",
       createdByProfileId: "usr_alice",
       createdAt: now,
@@ -298,15 +298,15 @@ describe("event_lineup schema", () => {
   it("inserts and retrieves a lineup slot with defaults", async () => {
     const db = createTestDb();
     await seedClubNight(db);
-    const start = new Date("2030-06-07T22:00:00.000Z");
-    const end = new Date("2030-06-07T23:30:00.000Z");
+    const start = Temporal.Instant.from("2030-06-07T22:00:00.000Z");
+    const end = Temporal.Instant.from("2030-06-07T23:30:00.000Z");
     await db.insert(schema.eventLineup).values({
       id: "lnp_1",
       eventId: "evt_night",
       artistName: "Headliner X",
       slotStart: start,
       slotEnd: end,
-      createdAt: new Date(),
+      createdAt: Temporal.Now.instant(),
     });
     const [row] = await db
       .select()
@@ -316,8 +316,7 @@ describe("event_lineup schema", () => {
     expect(row!.artistName).toBe("Headliner X");
     expect(row!.role).toBe("support");
     expect(row!.orderIndex).toBe(0);
-    expect(row!.slotStart).toBeInstanceOf(Date);
-    expect(row!.slotStart.getTime()).toBe(start.getTime());
+    expect(row!.slotStart).toEqual(start);
   });
 
   it("declares the event_id+slot_start lookup index", () => {

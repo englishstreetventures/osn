@@ -16,7 +16,7 @@ related:
   - "[[event-access]]"
   - "[[devloop-urls]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Pulse
@@ -62,14 +62,14 @@ Full event lifecycle management:
 
 - Create events with title, description, start/end time, location, visibility
 - Update events (organiser only)
-- Delete events (organiser only)
+- Delete events (organiser only), answered or not
 - List events with filtering (default filters out past events)
 
 ### Lifecycle Transitions
 
 Events move through statuses: `upcoming` → `ongoing` → `finished`. Events can also be `cancelled`.
 
-`cancelled` and `finished` are terminal for automatic transitions: `applyTransition` writes a derived status only `WHERE status NOT IN ('cancelled', 'finished')`, so a read that loaded the row before a cancel cannot overwrite it.
+`cancelled` and `finished` are terminal for automatic transitions: `applyTransition` writes a derived status only onto a row that still has the status the read loaded and times that still support the new one, so a read that loaded the row before a cancel, an early close or a new start time cannot overwrite it.
 
 A cancelled event records who cancelled it in `cancellationReason`, with `cancelledAt` beside it:
 
@@ -78,15 +78,23 @@ A cancelled event records who cancelled it in `cancellationReason`, with `cancel
 | `organiser` | `PATCH /events/:id { status: "cancelled" }`, `createEvent` with that status, or `cancelSeries` for every future instance | Yes, unless the event has a `hardDeleteAt` |
 | `host_left` | `requestErasure` when the host leaves Pulse; `cancelErasure` restores it | No |
 
-`PATCH /events/:id` refuses (422, `metricEventValidationFailure("update", "system_cancelled")`) any change to an event that is `host_left` or has a `hardDeleteAt`, and refuses `status: "maybe_finished"` (`status_not_settable`). Setting any other status clears `cancelledAt` and `cancellationReason`.
+`PATCH /events/:id` refuses (422, `metricEventValidationFailure("update", "system_cancelled")`) any change to an event that is `host_left` or has a `hardDeleteAt`. Create and update both refuse `status: "maybe_finished"` (`status_not_settable`), and an end that is not after its start in the whole seconds the columns store (`end_not_after_start`); an update checks the pair only when it changes a time. An update that names one of the two times writes only while the other is still the one it was checked against, and answers 422 (`changed_meanwhile`) otherwise. Setting any other status clears `cancelledAt` and `cancellationReason`.
+
+`DELETE /events/:id` removes the event with its replies, messages and lineup in one batch. It refuses (422, operation `delete`) an event that is `host_left` or has a `hardDeleteAt`: those stay for their guests until the leave's sweep takes them.
+
+`createSeries` works out every instance first, then stores the series and its instances as one batch on D1; on `bun:sqlite`, where a batch is separate statements, it deletes the series again when the instances fail. A rule that reaches no date stores the series alone. A start so late that an instance could pass the year 9999 is refused (422).
 
 `updateSeries` refuses a cancelled series (422), including one cancelled after the request read it: the template write matches only an open series, and its result is what the request returns. The instance write skips every instance that is cancelled, `host_left` or has a `hardDeleteAt`, as well as those the organiser edited on their own. A `this_and_following` edit takes its cutoff from the `from` instance only when that instance belongs to the series; any other `from` is refused (422) before anything is written.
 
-`cancelSeries` cancels the instances before it closes the series, so an edit that races the cancel skips them. Each statement matches only rows still in their from-state, so a repeat writes nothing.
+`cancelSeries` cancels the future instances, then closes the series, in one batch on D1. Each statement decides from the rows as it runs, not from the series the request read: while the series is open it takes every future instance, and on a cancelled one only those a leave cancelled, so a leave or a restore that lands in between never parts the series from its instances. A repeat writes nothing.
 
-When the host leaves, one UPDATE cancels their events that are neither finished nor cancelled (`host_left`) and gives them, and every one the host had already cancelled, the same 14-day `hardDeleteAt`. `cancelErasure` clears `hardDeleteAt` from every hosted event that has one, whatever its status, since that is the column the sweeper deletes by. A series cancel takes over a future `host_left` instance (reason becomes `organiser`, `cancelledAt` and `hardDeleteAt` kept), so cancelling the erasure leaves it cancelled.
+When the host leaves, one UPDATE cancels their events that are neither finished nor cancelled (`host_left`) and gives them, and every one the host had already cancelled, the same 14-day `hardDeleteAt`. The same batch cancels each active series it cancelled an event of. The hard delete seven days on cancels the events made while the leave was pending, whose 14 days run from then, and every series still active. `cancelErasure` clears `hardDeleteAt` from every hosted event that has one, whatever its status, since that is the column the sweeper deletes by. A series cancel takes over a future `host_left` instance (reason becomes `organiser`, `cancelledAt` and `hardDeleteAt` kept), so cancelling the erasure leaves it cancelled.
 
-Transitions are derived when an event is read and written back by `applyTransition` (one event) or `applyTransitions` (a list page, one `UPDATE` per from → to pair). Each write applies only while the row is neither `cancelled` nor `finished`, so a cancel or early close committed between the read and the write is left as it is.
+`cancelErasure` opens a series again only when it brings back an event of it that the leave cancelled in the second of the series' own last write (`closedByLeave`). A series the host cancelled stays cancelled: a cancel that takes over a leave's series writes a time past the leave's second, and a leave writes one past its own second on a series the host cancelled within it. A series with no event to bring back, whose nights had all finished or been called off one by one, stays open through the leave, so a restore finds it as it was. Nothing else may write `event_series.updated_at` on a cancelled series, since a restore knows it by that time. A series row goes with its last event: `runEventCancellationSweep` deletes each series of the events it deleted that no event points to, and the hard delete deletes the profile's series that have no event. A series with a finished event stays, as that event does.
+
+`pulse.events.host_cancelled` and `pulse.events.host_cancelled.hard_delete` count events, not requests or passes.
+
+Transitions are derived when an event is read and written back by `applyTransition` (one event) or `applyTransitions` (a list page, one `UPDATE` for each pair of stored and derived status). A row a write did not match was changed since the read, so the answer is that row read again, and only the request whose write matched counts the transition. When that row has turned private, the answer is the copy the list read, since the list's visibility check passed the copy. The event keeps its place in the list.
 
 Discovery does not write transitions back. A discovery page may show an `ongoing` label a little late, which costs less than one `UPDATE` per row on every page. Direct-fetch routes write them.
 
@@ -107,9 +115,9 @@ Users can RSVP to events with one of four statuses:
 - **not_going** -- declined
 - **invited** -- added by organiser, not yet responded
 
-RSVPs close when the event is `cancelled`: `upsertRsvp` refuses a new reply or a change (422), and the event page shows no RSVP buttons. Replies given before the cancel are kept, so an event the organiser un-cancels still has its guest list. On a guest-list event the invite check runs first, so a caller with no invite gets `403 Invitation required` whatever the event's state. An invite is an RSVP row too: `POST /events/:id/invite` is refused (422) on a cancelled event or one with a `hardDeleteAt`.
+RSVPs close when the event is `cancelled`: `upsertRsvp` refuses a new reply or a change (422), and the event page shows no RSVP buttons. Replies given before the cancel are kept, so an event the organiser un-cancels still has its guest list. On a guest-list event the invite check runs first, so a caller with no invite gets `403 Invitation required` whatever the event's state. An invite is an RSVP row too: `POST /events/:id/invite` is refused (422) on a cancelled event or one with a `hardDeleteAt`. Each write checks the event again as it runs, so one cancelled since the read takes no reply and no invite. The invite's answer counts the rows it wrote: a repeated id, or a guest who already has a row, is skipped.
 
-Two concurrent replies for the same person are safe: a first RSVP that loses the race to insert becomes an update of the winner's row, and first-touch attribution (`shareSourceFirst`) is decided against the row at write time.
+Two concurrent replies for the same person are safe: a first RSVP that loses the race to insert becomes an update of the winner's row, and first-touch attribution (`shareSourceFirst`) is decided against the row at write time. A first reply stores the person's `pulse_users` row, with the default settings, in the same batch when they have none.
 
 The social graph filters RSVP visibility. The system serves counts, latest RSVPs, and attendee lists with close-friend indicators.
 

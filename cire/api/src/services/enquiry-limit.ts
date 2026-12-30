@@ -1,5 +1,5 @@
 import { vendorEnquiries, vendorEnquirySends, weddingHosts } from "@cire/db";
-import { toEpochSeconds } from "@cire/db/instant";
+import { toEpochSeconds } from "@shared/db-utils/instant";
 import type { Temporal } from "@shared/temporal";
 import {
   and,

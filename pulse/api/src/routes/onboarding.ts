@@ -4,6 +4,7 @@ import { Effect, Layer, ManagedRuntime } from "effect";
 import { Elysia, t } from "elysia";
 
 import { makeCallerResolver } from "../lib/caller";
+import { toIso } from "../lib/clock";
 import { DEFAULT_VERIFICATION, type OsnTokenVerification } from "../lib/jwks";
 import {
   completeOnboarding,
@@ -62,7 +63,7 @@ export interface OnboardingStatusWire {
 }
 
 const toWire = (status: OnboardingStatus): OnboardingStatusWire => ({
-  completedAt: status.completedAt ? status.completedAt.toISOString() : null,
+  completedAt: status.completedAt ? toIso(status.completedAt) : null,
   interests: [...status.interests],
   notificationsOptIn: status.notificationsOptIn,
   eventRemindersOptIn: status.eventRemindersOptIn,

@@ -135,9 +135,19 @@ export function EventDetailPage() {
                   </Show>
                 </div>
                 <h1 class="text-foreground mb-1 text-2xl font-bold">{e().title}</h1>
-                <p class="text-muted-foreground mb-3 text-sm">
-                  {formatTime(e().startTime)}
-                  <Show when={e().endTime}>{(end) => <> – {formatTime(end())}</>}</Show>
+                <p class="text-muted-foreground mb-3 font-mono text-xs">
+                  <span class="whitespace-nowrap">
+                    {formatTime(e().startTime)}
+                    <Show when={e().endTime}>{"\u00A0"}–</Show>
+                  </span>
+                  <Show when={e().endTime}>
+                    {(end) => (
+                      <>
+                        {" "}
+                        <span class="whitespace-nowrap">{formatTime(end())}</span>
+                      </>
+                    )}
+                  </Show>
                 </p>
                 <Show when={e().createdByName}>
                   {(name) => <p class="text-muted-foreground mb-3 text-xs">Hosted by {name()}</p>}

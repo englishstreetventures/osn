@@ -5,7 +5,7 @@ import {
   vendorEnquiries,
   vendors,
 } from "@cire/db";
-import { epochSecondsToInstant } from "@cire/db/instant";
+import { epochSecondsToInstant } from "@shared/db-utils/instant";
 import { likeContains } from "@shared/db-utils/search";
 import { Temporal } from "@shared/temporal";
 import {

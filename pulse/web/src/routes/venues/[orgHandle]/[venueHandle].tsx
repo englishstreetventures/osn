@@ -1,3 +1,5 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { buttonVariants } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { useParams } from "@solidjs/router";
 import { createMemo, For, latest, Show } from "solid-js";
@@ -5,6 +7,7 @@ import { createMemo, For, latest, Show } from "solid-js";
 import { Icon } from "../../../components/Icon";
 import { VenueEventCarousel } from "../../../components/VenueEventCarousel";
 import { VenueLineupTimeline } from "../../../components/VenueLineupTimeline";
+import { timeLabel } from "../../../lib/local-time";
 import { createRead } from "../../../lib/read";
 import {
   computeOpenStatus,
@@ -37,18 +40,19 @@ function pickFeaturedEvent(events: VenueEvent[]): VenueEvent | null {
   if (ongoing) return ongoing;
   const upcoming = events
     .filter((e) => e.status === "upcoming")
-    .toSorted((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
+    .toSorted((a, b) => isoToEpochMilliseconds(a.startTime) - isoToEpochMilliseconds(b.startTime));
   if (upcoming.length > 0) return upcoming[0]!;
   return (
     events
       .filter((e) => e.status === "finished")
-      .toSorted((a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime())[0] ??
-    events[0]!
+      .toSorted(
+        (a, b) => isoToEpochMilliseconds(b.startTime) - isoToEpochMilliseconds(a.startTime),
+      )[0] ?? events[0]!
   );
 }
 
 function formatNightDate(iso: string, timezone: string): string {
-  return new Date(iso).toLocaleDateString(undefined, {
+  return timeLabel(isoToEpochMilliseconds(iso), {
     timeZone: timezone,
     weekday: "long",
     day: "numeric",
@@ -100,7 +104,9 @@ export function VenueDetailPage() {
     if (!all) return [];
     return all
       .filter((e) => e.status === "upcoming" || e.status === "ongoing")
-      .toSorted((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
+      .toSorted(
+        (a, b) => isoToEpochMilliseconds(a.startTime) - isoToEpochMilliseconds(b.startTime),
+      );
   });
 
   const lineupSource = createMemo(() => {
@@ -172,7 +178,7 @@ export function VenueDetailPage() {
                             href={url()}
                             target="_blank"
                             rel="noopener noreferrer"
-                            class="border-border bg-background hover:bg-muted inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs font-medium"
+                            class={buttonVariants({ variant: "outline", size: "sm" })}
                           >
                             Open in Maps →
                           </a>
@@ -219,7 +225,7 @@ export function VenueDetailPage() {
                           rel="noopener noreferrer"
                           aria-label="Website"
                           title="Website"
-                          class="border-border text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-9 items-center justify-center rounded-md border"
+                          class={buttonVariants({ variant: "outline", size: "icon" })}
                         >
                           <Icon name="globe" size={16} />
                         </a>
@@ -233,7 +239,7 @@ export function VenueDetailPage() {
                           rel="noopener noreferrer"
                           aria-label={`Instagram @${handle()}`}
                           title={`@${handle()}`}
-                          class="border-border text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-9 items-center justify-center rounded-md border"
+                          class={buttonVariants({ variant: "outline", size: "icon" })}
                         >
                           <Icon name="instagram" size={16} />
                         </a>
@@ -247,7 +253,7 @@ export function VenueDetailPage() {
             <Show when={featuredEvent()}>
               {(e) => (
                 <section class="flex flex-col gap-2">
-                  <p class="text-muted-foreground text-xs">
+                  <p class="text-muted-foreground font-mono text-xs">
                     {e().status === "ongoing" ? "Tonight" : "Next night"} ·{" "}
                     {formatNightDate(e().startTime, v.timezone)}
                   </p>

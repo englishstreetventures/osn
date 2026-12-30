@@ -1,6 +1,7 @@
 import { it, expect } from "@effect/vitest";
 import { pulseWebSessions } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
+import type { Temporal } from "@shared/temporal";
 import { Effect, Fiber } from "effect";
 import { afterEach, beforeEach, describe, vi } from "vitest";
 
@@ -8,6 +9,7 @@ import * as metrics from "../../src/metrics";
 import { webSessionService, type WebIdentity } from "../../src/services/webSession";
 import { createCapturingTestLayer, createTestLayer, createTestLayerWithDb } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
+import { moment } from "../helpers/time";
 
 const identity: WebIdentity = {
   osnProfileId: "usr_alice",
@@ -19,10 +21,10 @@ const identity: WebIdentity = {
 };
 
 describe("revokeAllForProfiles", () => {
-  const START = Date.UTC(2030, 0, 1);
-  const at = (seconds: number): Date => {
-    const now = new Date(START + seconds * 1_000);
-    vi.setSystemTime(now);
+  const START = moment("2030-01-01T00:00:00Z").epochMilliseconds;
+  const at = (seconds: number): Temporal.Instant => {
+    const now = moment(START + seconds * 1_000);
+    vi.setSystemTime(now.epochMilliseconds);
     return now;
   };
   const bob: WebIdentity = { ...identity, osnProfileId: "usr_bob" };
@@ -63,8 +65,8 @@ describe("revokeAllForProfiles", () => {
       const marks = Effect.map(rows, (all) =>
         all.map((r) => [
           r.id,
-          (r.createdAt.getTime() - START) / 1_000,
-          (r.expiresAt.getTime() - START) / 1_000,
+          (r.createdAt.epochMilliseconds - START) / 1_000,
+          (r.expiresAt.epochMilliseconds - START) / 1_000,
         ]),
       );
       at(10);

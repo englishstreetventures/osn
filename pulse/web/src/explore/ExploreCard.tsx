@@ -1,7 +1,10 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { Avatar, AvatarFallback, AvatarImage } from "@shared/ui/ui/avatar";
-import { Show } from "solid-js";
+import { createMemo, Show } from "solid-js";
 
 import { Icon } from "../components/Icon";
+import { formatDayLabel, formatStampDate } from "../lib/calendar";
+import { clockLabel } from "../lib/local-time";
 import type { EventItem } from "../lib/types";
 
 interface CategoryTable {
@@ -37,32 +40,6 @@ function initials(name: string): string {
     .slice(0, 2);
 }
 
-function fmtDate(d: Date) {
-  return {
-    mo: d.toLocaleString("en-US", { month: "short" }).toUpperCase(),
-    day: d.getDate(),
-    dow: d.toLocaleString("en-US", { weekday: "short" }).toUpperCase(),
-  };
-}
-
-function fmtTime(d: Date) {
-  let h = d.getHours();
-  const m = d.getMinutes();
-  const ampm = h >= 12 ? "PM" : "AM";
-  h = h % 12 || 12;
-  return `${h}:${m.toString().padStart(2, "0")} ${ampm}`;
-}
-
-function fmtDay(d: Date) {
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const diff = Math.round((d.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-  if (diff === 0) return "Today";
-  if (diff === 1) return "Tomorrow";
-  if (diff > 0 && diff < 7) return d.toLocaleString("en-US", { weekday: "long" });
-  return d.toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric" });
-}
-
 export function ExploreCard(props: {
   event: EventItem;
   series?: { id: string; title: string } | null;
@@ -72,10 +49,10 @@ export function ExploreCard(props: {
   onMouseLeave?: () => void;
 }) {
   const e = () => props.event;
-  const date = () => new Date(e().startTime);
-  const dateParts = () => fmtDate(date());
-  const time = () => fmtTime(date());
-  const dayLabel = () => fmtDay(date());
+  const start = () => isoToEpochMilliseconds(e().startTime);
+  const stamp = createMemo(() => formatStampDate(start()));
+  const time = () => clockLabel(start());
+  const dayLabel = () => formatDayLabel(start());
   const ph = () => CATEGORY_PH[e().category ?? ""] ?? "ph-4";
   const glyph = () => CATEGORY_GLYPH[e().category ?? ""] ?? "\u25C9";
 
@@ -145,18 +122,20 @@ export function ExploreCard(props: {
             />
           </Show>
 
-          <div class="date-stamp bg-card absolute top-3 left-3 w-11.5 rounded-lg border border-white/50 py-1 text-center shadow-sm">
-            <div
-              class="text-ui-xs font-semibold tracking-widest uppercase"
-              style={{ color: "var(--pulse-accent-strong)" }}
-            >
-              {dateParts().mo}
+          <Show when={dayLabel()}>
+            <div class="date-stamp bg-card border-border absolute top-3 left-3 w-11.5 rounded-lg border py-1 text-center shadow-sm">
+              <div
+                class="text-ui-xs font-semibold tracking-widest uppercase"
+                style={{ color: "var(--pulse-accent-strong)" }}
+              >
+                {stamp().month}
+              </div>
+              <div class="mt-0.5 text-lg leading-none font-semibold">{stamp().day}</div>
+              <div class="text-muted-foreground text-ui-xs mt-0.5 tracking-wider uppercase">
+                {stamp().weekday}
+              </div>
             </div>
-            <div class="mt-0.5 text-lg leading-none font-semibold">{dateParts().day}</div>
-            <div class="text-muted-foreground text-ui-xs mt-0.5 tracking-wider uppercase">
-              {dateParts().dow}
-            </div>
-          </div>
+          </Show>
 
           <Show when={e().status === "ongoing"}>
             <div
@@ -177,18 +156,20 @@ export function ExploreCard(props: {
         </div>
 
         <div class="relative flex min-w-0 flex-col gap-1.5 px-4 py-3.5 wrap-anywhere">
-          <div
-            class="text-ui-xs flex items-start gap-1.5 tracking-wider uppercase"
-            style={{ "font-family": "var(--font-mono)", color: "var(--pulse-accent-strong)" }}
-          >
-            <span class="flex h-lh shrink-0 items-center">
-              <Icon name="clock" size={11} />
-            </span>
-            <span class="min-w-0">
-              {dayLabel()}
-              {"\u00A0"}· <span class="whitespace-nowrap">{time()}</span>
-            </span>
-          </div>
+          <Show when={dayLabel()}>
+            <div
+              class="text-ui-xs flex items-start gap-1.5 tracking-wider uppercase"
+              style={{ "font-family": "var(--font-mono)", color: "var(--pulse-accent-strong)" }}
+            >
+              <span class="flex h-lh shrink-0 items-center">
+                <Icon name="clock" size={11} />
+              </span>
+              <span class="min-w-0">
+                {dayLabel()}
+                {"\u00A0"}· <span class="whitespace-nowrap">{time()}</span>
+              </span>
+            </div>
+          </Show>
 
           <h3 class="text-ui-md m-0 line-clamp-2 leading-tight font-semibold tracking-tight">
             {e().title}

@@ -1,8 +1,11 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { Badge } from "@shared/ui/ui/badge";
+import { Button } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { createSignal, For, onSettled, Show } from "solid-js";
 
 import { formatPrice } from "../lib/formatPrice";
+import { timeLabel } from "../lib/local-time";
 import type { VenueEvent } from "../lib/venues";
 
 interface Props {
@@ -11,7 +14,7 @@ interface Props {
 }
 
 function formatCardDate(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
+  return timeLabel(isoToEpochMilliseconds(iso), {
     weekday: "short",
     day: "numeric",
     month: "short",
@@ -131,13 +134,14 @@ function Chevron(props: { direction: "left" | "right" }) {
 
 function PageButton(props: { direction: "left" | "right"; onPage: () => void }) {
   return (
-    <button
+    <Button
       type="button"
+      variant="outline"
+      size="icon"
       aria-label={`Scroll programme ${props.direction}`}
       onClick={() => props.onPage()}
-      class="border-border/60 hover:bg-accent inline-flex h-8 w-8 items-center justify-center rounded-full border"
     >
       <Chevron direction={props.direction} />
-    </button>
+    </Button>
   );
 }

@@ -9,7 +9,7 @@ import {
   vendors,
   weddings,
 } from "@cire/db";
-import { toEpochSeconds } from "@cire/db/instant";
+import { toEpochSeconds } from "@shared/db-utils/instant";
 import { Temporal } from "@shared/temporal";
 import {
   and,

@@ -1,3 +1,6 @@
+import { epochMilliseconds } from "@shared/temporal/now";
+
+import { localClock, timeLabel } from "../../lib/local-time";
 import { StepShell } from "./StepShell";
 
 interface Step6FinishProps {
@@ -8,12 +11,8 @@ interface Step6FinishProps {
   onBack: () => void;
 }
 
-const WEEKDAY_LABEL = (d: Date) =>
-  d.toLocaleDateString(undefined, { weekday: "short" }).toUpperCase();
-const MONTH_LABEL = (d: Date) => d.toLocaleDateString(undefined, { month: "long" });
-
 function FinishDateStamp() {
-  const today = new Date();
+  const today = epochMilliseconds();
   return (
     <svg viewBox="0 0 320 280" fill="none" aria-hidden="true">
       <defs>
@@ -63,7 +62,7 @@ function FinishDateStamp() {
         fill="currentColor"
         opacity="0.7"
       >
-        {WEEKDAY_LABEL(today)}
+        {timeLabel(today, { weekday: "short" }).toUpperCase()}
       </text>
       <text
         x="140"
@@ -74,7 +73,7 @@ function FinishDateStamp() {
         text-anchor="middle"
         fill="var(--pulse-accent-strong)"
       >
-        {today.getDate()}
+        {localClock(today)?.dayOfMonth}
       </text>
       <text
         x="140"
@@ -85,7 +84,7 @@ function FinishDateStamp() {
         fill="currentColor"
         opacity="0.85"
       >
-        {MONTH_LABEL(today)}
+        {timeLabel(today, { month: "long" })}
       </text>
     </svg>
   );

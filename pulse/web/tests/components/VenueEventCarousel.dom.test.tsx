@@ -1,9 +1,11 @@
 import { cleanup } from "@tools/solid-testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { VenueEventCarousel } from "../../src/components/VenueEventCarousel";
 import type { VenueEvent } from "../../src/lib/venues";
 import { renderRouted } from "../helpers/router";
+
+vi.hoisted(() => vi.stubEnv("TZ", "America/Los_Angeles"));
 
 const evt = (overrides: Partial<VenueEvent>): VenueEvent => ({
   id: "evt_1",
@@ -39,6 +41,15 @@ describe("VenueEventCarousel", () => {
       a.getAttribute("href")?.startsWith("/events/"),
     );
     expect(links.map((a) => a.getAttribute("href"))).toEqual(["/events/evt_a", "/events/evt_b"]);
+  });
+
+  it("dates a card on the reader's clock", () => {
+    const { getByText } = renderRouted(() => (
+      <VenueEventCarousel events={[evt({ startTime: "2030-06-08T02:15:00.000Z" })]} />
+    ));
+    const date = getByText(/7:15/).textContent;
+    expect(date).toMatch(/Fri/);
+    expect(date).toMatch(/\b7\b.*7:15/);
   });
 
   it("hides the prev/next chevrons when the carousel does not need scrolling", () => {

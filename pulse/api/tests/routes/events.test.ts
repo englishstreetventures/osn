@@ -1,6 +1,11 @@
+import { events } from "@pulse/db/schema";
+import { Db } from "@pulse/db/service";
 import { makeAccessTokenSigner, type AccessTokenSigner } from "@shared/crypto/testing";
+import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { describe, it, expect, beforeEach, beforeAll, vi } from "vitest";
+
+import { iso, moment, nowMs } from "../helpers/time";
 
 vi.mock("../../src/services/graphBridge", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/services/graphBridge")>()),
@@ -272,6 +277,48 @@ describe("events routes", () => {
     expect(res.status).toBe(204);
   });
 
+  it("DELETE /events/:id returns 204 for an event a guest answered and the host messaged", async () => {
+    const event = await Effect.runPromise(
+      seedEvent({ title: "Answered", startTime: FUTURE, createdByProfileId: "usr_alice" }).pipe(
+        Effect.provide(layer),
+      ),
+    );
+    const bob = await makeToken("usr_bob");
+    const reply = await post(app, `/events/${event.id}/rsvps`, { status: "going" }, bob);
+    expect(reply.status).toBe(200);
+    const blast = { channels: ["email"], body: "Doors at eight" };
+    const sent = await post(app, `/events/${event.id}/comms/blasts`, blast, aliceToken);
+    expect(sent.status).toBe(201);
+
+    expect((await del(app, `/events/${event.id}`, aliceToken)).status).toBe(204);
+    expect((await del(app, `/events/${event.id}`, aliceToken)).status).toBe(404);
+  });
+
+  it("DELETE /events/:id returns 422 for an event the leave flow owns", async () => {
+    const event = await Effect.runPromise(
+      seedEvent({ title: "Left", startTime: FUTURE, createdByProfileId: "usr_alice" }).pipe(
+        Effect.tap((seeded) =>
+          Effect.gen(function* () {
+            const { db } = yield* Db;
+            yield* Effect.promise(async () =>
+              db
+                .update(events)
+                .set({ status: "cancelled", cancellationReason: "host_left", hardDeleteAt: 4e9 })
+                .where(eq(events.id, seeded.id)),
+            );
+          }),
+        ),
+        Effect.provide(layer),
+      ),
+    );
+    const res = await del(app, `/events/${event.id}`, aliceToken);
+    expect(res.status).toBe(422);
+    expect(await res.json()).toEqual({
+      error: "event was cancelled by the system and cannot be changed",
+    });
+    expect((await app.handle(new Request(`http://localhost/events/${event.id}`))).status).toBe(200);
+  });
+
   it("DELETE /events/:id returns 404 for nonexistent event", async () => {
     const res = await del(app, "/events/nonexistent", aliceToken);
     expect(res.status).toBe(404);
@@ -292,7 +339,7 @@ describe("events routes", () => {
   });
 
   it("GET /events?status=upcoming filters results", async () => {
-    const STARTED = new Date(Date.now() - 60_000);
+    const STARTED = moment(nowMs() - 60_000);
     await post(app, "/events", { title: "Upcoming Event", startTime: FUTURE }, aliceToken);
     await Effect.runPromise(
       seedEvent({ title: "Ongoing Event", startTime: STARTED, status: "ongoing" }).pipe(
@@ -313,12 +360,12 @@ describe("events routes", () => {
   });
 
   it("POST /events returns 422 when duration exceeds the max", async () => {
-    const start = new Date("2030-06-01T10:00:00.000Z");
-    const end = new Date(start.getTime() + 49 * 60 * 60 * 1000);
+    const start = moment("2030-06-01T10:00:00.000Z");
+    const end = moment(start.epochMilliseconds + 49 * 60 * 60 * 1000);
     const res = await post(
       app,
       "/events",
-      { title: "Too long", startTime: start.toISOString(), endTime: end.toISOString() },
+      { title: "Too long", startTime: iso(start), endTime: iso(end) },
       aliceToken,
     );
     expect(res.status).toBe(422);
@@ -430,7 +477,7 @@ describe("events routes", () => {
             displayName,
             avatarUrl: null,
           },
-          new Date(),
+          moment(),
         )
         .pipe(Effect.provide(layer)),
     );

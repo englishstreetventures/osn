@@ -1,5 +1,5 @@
 import { weddingFaqs, weddingInviteCustomisations } from "@cire/db";
-import { toEpochSeconds } from "@cire/db/instant";
+import { toEpochSeconds } from "@shared/db-utils/instant";
 import { Temporal } from "@shared/temporal";
 import { and, asc, eq, ne, notExists, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";

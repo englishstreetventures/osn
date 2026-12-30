@@ -9,7 +9,7 @@ import {
   registryRetiredAccounts,
   registrySettings,
 } from "@cire/db";
-import { toEpochSeconds } from "@cire/db/instant";
+import { toEpochSeconds } from "@shared/db-utils/instant";
 import { Temporal } from "@shared/temporal";
 import { eq, sql as sqlFragment } from "drizzle-orm";
 import { Cause, Effect, Exit, Option } from "effect";

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { webSessionService } from "../src/services/webSession";
 import { createTestLayer } from "./helpers/db";
+import { moment } from "./helpers/time";
 
 const ORIGIN = "https://pulse.example";
 
@@ -21,7 +22,7 @@ describe("Pulse createApp({ secureCookies: true }) strict __Host- wiring", () =>
           displayName: "Wiring User",
           avatarUrl: null,
         },
-        new Date(),
+        moment(),
       ),
     );
 

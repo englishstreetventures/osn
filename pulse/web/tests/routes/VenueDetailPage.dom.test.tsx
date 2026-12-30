@@ -1,8 +1,12 @@
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, waitFor } from "@tools/solid-testing";
 import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderRouted } from "../helpers/router";
+
+vi.hoisted(() => vi.stubEnv("TZ", "America/Los_Angeles"));
 
 const route = vi.hoisted(() => ({ setVenueHandle: (_handle: string) => {} }));
 
@@ -65,8 +69,8 @@ const EVENT_UPCOMING = {
   id: "evt_friday",
   title: "Friday Residency",
   description: "Vinyl only",
-  startTime: new Date(Date.now() + 2 * 86_400_000).toISOString(),
-  endTime: new Date(Date.now() + 2 * 86_400_000 + 7 * 3600_000).toISOString(),
+  startTime: epochMillisecondsToIso(epochMilliseconds() + 2 * 86_400_000),
+  endTime: epochMillisecondsToIso(epochMilliseconds() + 2 * 86_400_000 + 7 * 3600_000),
   status: "upcoming" as const,
   imageUrl: "https://example.com/friday.jpg",
   category: "nightlife",
@@ -124,6 +128,21 @@ describe("VenueDetailPage", () => {
     expect(await findByText("Headliner")).toBeTruthy();
   });
 
+  it("dates the night on the venue's calendar and claims no other day", async () => {
+    fetchVenue.mockResolvedValue(VENUE);
+    fetchVenueEvents.mockResolvedValue([
+      { ...EVENT_UPCOMING, startTime: "2030-06-07T23:30:00.000Z" },
+    ]);
+    fetchEventLineup.mockResolvedValue(SLOTS);
+
+    const { findByText, queryByText } = render(() => <VenueDetailPage />);
+    const line = await findByText(/^Next night/);
+    expect(line.textContent).toMatch(/Saturday/);
+    expect(line.textContent).toMatch(/\b8\b/);
+    expect(await findByText("Lineup")).toBeTruthy();
+    expect(queryByText(/tonight/i)).toBeNull();
+  });
+
   it("falls back to 'Lineup to be announced.' when the event has no slots", async () => {
     fetchVenue.mockResolvedValue(VENUE);
     fetchVenueEvents.mockResolvedValue([EVENT_UPCOMING]);
@@ -155,7 +174,7 @@ describe("VenueDetailPage", () => {
       id: "evt_past",
       title: "Last Friday",
       status: "finished" as const,
-      startTime: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+      startTime: epochMillisecondsToIso(epochMilliseconds() - 2 * 86_400_000),
     };
     fetchVenue.mockResolvedValue(VENUE);
     fetchVenueEvents.mockImplementation((_org, _venue, scope) =>

@@ -129,6 +129,15 @@ Built on oklch for perceptual uniformity. Extends the base shadcn token system w
 
 Light and dark modes use **warm-tinted greys** (hue 60–80) instead of pure neutral. This gives the app warmth without explicit color.
 
+### The browser's own parts
+
+`app.css` sets `color-scheme: light` on `:root` and `dark` on `.dark`, so what
+the browser draws follows the ramp: a date field's calendar mark and picked
+part, a number field's arrows, a select's list, an autofilled field, a
+scrollbar and the browser's own focus outline.
+`pulse/web/tests/styles/native-controls.browser.test.tsx` holds the calendar
+mark at 3:1 or more on its field in both themes.
+
 ### Choice controls
 
 Radios, boxes and switches are `@shared/ui`'s, drawn on its one rule
@@ -231,6 +240,17 @@ Horizontal card: a media column beside the body, 180px wide from 768px up and
 
 **Media area**: Category-derived gradient placeholder (or image), date stamp (month/day/weekday), status tag (live/filling fast).
 
+**The stamp's edge is `border-border`**, over any image, in both themes. The
+map's slider panel and legend take the same edge. None has a colour of its own.
+
+**The day reads as on the calendar page** (`formatDayLabel`): "Today" until the
+reader's midnight, then "Tomorrow", then the weekday up to six days out, then
+`Sat, Jun 1`. An event whose time cannot be read shows neither a stamp nor a
+time line.
+
+**Section titles claim no day.** The feed holds events weeks out, so what
+follows "On your radar" is "More events".
+
 **Body area**: Time meta-line (mono), title (600 weight), venue + neighborhood, host row with avatar, dashed footer with category and status.
 
 **Below 768px a card keeps its media beside the body**, in the 112px column.
@@ -284,7 +304,14 @@ widths in light and dark.
 - SVG-based stylized map (not real tiles) — neighborhoods, water features, park
 - Canvas heatmap overlay — radial gradients from event coordinates, intensity weighted by time proximity
 - Category-colored pins with glyph icons
-- Time scrubber: range slider (0–23h) with serif hour display
+- Time scrubber: range slider (0–23h) with the hour in serif at `text-ui-lg`,
+  written as every other time is ("7:00 PM"). It starts at the reader's hour, is
+  named "Heat map hour", and reads out that same time rather than a number
+- The slider shows keyboard focus on its thumb: a 2px `--ui-focus` ring outside
+  the thumb's card-coloured rim. A ring round the 4px track cuts through the
+  thumb at 2px out, and crowds the hour labels when it clears it.
+  `pulse/web/tests/explore/ExploreMap.browser.test.tsx` holds the ring in both
+  themes
 - Hover popups on pins
 - Legend card showing heat scale
 
@@ -296,9 +323,9 @@ widths in light and dark.
 | `FilterRail`          | `explore/FilterRail.tsx`             | `active`, `onSelect`                                                                      |
 | `ExploreCard`         | `explore/ExploreCard.tsx`            | `event: EventItem`, `featured?`, `hovered?`, mouse handlers                               |
 | `ExploreMap`          | `explore/ExploreMap.tsx`             | `events: EventItem[]`, `hoveredId?`, `onHoverEvent?`                                      |
-| `ExplorePage`         | `explore/ExplorePage.tsx`            | (route component)                                                                         |
+| `ExplorePage`         | `routes/index.tsx`                   | (route component)                                                                         |
 | `Icon`                | `components/Icon.tsx`                | `name`, `size?` (promoted from `explore/`; includes `globe`, `instagram`)                 |
-| `VenueDetailPage`     | `pages/VenueDetailPage.tsx`          | (route component — `/venues/:orgHandle/:venueHandle`)                                     |
+| `VenueDetailPage`     | `routes/venues/[orgHandle]/[venueHandle].tsx` | (route component — `/venues/:orgHandle/:venueHandle`)                                     |
 | `VenueLineupTimeline` | `components/VenueLineupTimeline.tsx` | `slots`, `timezone`, `heading?` — vertical mono-time timeline, headliner weight by `role` |
 | `VenueEventCarousel`  | `components/VenueEventCarousel.tsx`  | `events`, `heading?` — CSS scroll-snap carousel with chevron paging                       |
 | `DiscoveryFilters`    | `explore/DiscoveryFilters.tsx`       | `open`, `onOpenChange`, `value`, `onApply`, `signedIn` — "More filters", a `Modal`        |
@@ -327,6 +354,36 @@ widths in light and dark.
    Copy link's glyph) in a `bg-card` box with a 60% `border` edge and the
    `rounded-md` corner, `hover:bg-accent`, the browser's own focus outline,
    and no press
+9. **A time is set in Geist Mono**: the event page's start and end, a series
+   night, the venue page's "Next night" line and an announcement's age, as on a
+   card. The event page's line breaks only after the dash, never inside a time. A name beside the time stays in
+   Geist. The series night's line wraps to two lines and never splits the time
+10. **A series' nights are `@shared/ui`'s `Tabs`**, a list named "Nights" with
+   Upcoming and Past, each with its own panel. Past is read when it is opened
+11. **Venue controls are `Button`'s outline variant**: the carousel's chevrons at
+   `size="icon"`, and through `buttonVariants` the website and Instagram links at
+   `icon` and "Open in Maps" at `sm`
+12. **A lineup is headed "Lineup"**, with no day: the night it lists can be weeks
+   away, and the line above it gives the date
+
+## Create form
+
+- Each control sits in `@shared/ui`'s `Field` with the `plain` label. Price
+  carries an `InfoPopover` beside its label, which `Field` cannot hold, so it is
+  wired by hand to match: 6px between label, control and note, and the error at
+  `text-ui-sm` in `--destructive`. The currency is `Select`.
+- Every group of choices is named by its question, the duration presets and the
+  announcement channels included.
+- **A message about a typed value waits** until the reader leaves the field or
+  sends the form, and goes as soon as they type again. The channels' message
+  shows at once, since a tick is a finished answer. The price's message takes
+  the place of its preview.
+- Going from a time field to a button leaves the message for the submit. It adds
+  a line above the buttons, which would move them from under the pointer
+  between press and release. The form notes the press itself, since Safari gives
+  a pressed button no focus.
+- Sending the form with a wrong value moves focus to the first wrong field: the
+  end time, the price, or the first announcement channel when none is ticked.
 
 ## Onboarding illustrations
 
@@ -339,7 +396,7 @@ The first-run flow (`/welcome`) introduces six themed SVGs in `pulse/web/src/ass
 | Interest constellation | `interests-glyphs.svg`          | Instrument Serif glyphs; selectable chips render their own per-category glyph from `CategoryGlyph.tsx` (also `currentColor`).     |
 | Location pin           | `location-pin.svg`              | Pin animates with `.location-pin-drop` (drop + bounce) and `.location-pin-ring` (radiate).                                        |
 | Notifications ember    | `notifications-ember.svg`       | Coral envelope with two staggered radiating rings.                                                                                |
-| Finish date stamp      | inline JSX in `Step6Finish.tsx` | Same date-stamp vocabulary as the Event Card; today's date is driven by `Date.toLocaleDateString` so the image is always current. |
+| Finish date stamp      | inline JSX in `Step6Finish.tsx` | Same date-stamp vocabulary as the Event Card; it carries today's date on the reader's clock, so the image is always current.     |
 
 Authoring rules:
 
@@ -460,8 +517,8 @@ These rules govern `pulse/web`. The landing site's motion is in
   crosses its top.
 
 Where the app does not follow this yet: these controls fade their focus mark
-with the colour: `FilterChip.tsx`, `CalendarEventCard.tsx` and
-`routes/series/[id].tsx` (bare `transition`). The share sheet's destinations
+with the colour: `FilterChip.tsx` and `CalendarEventCard.tsx` (bare
+`transition`). The share sheet's destinations
 fade `color`, `background-color` and `border-color` on `--ui-dur-fast` and
 `--ui-ease-out`, and `pulse/web/tests/styles/share-sheet-copy-link.browser.test.tsx`
 holds them to it.

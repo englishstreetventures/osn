@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach, beforeAll } from "vitest";
 
 import { createEventsRoutes } from "../../src/routes/events";
 import { createTestLayer, seedEvent } from "../helpers/db";
+import { iso, moment, nowMs } from "../helpers/time";
 import { TEST_VERIFICATION } from "../helpers/verification";
 
 const allowAllLimiter: RateLimiterBackend = { check: () => true };
@@ -18,7 +19,7 @@ const withIp = (init: RequestInit = {}): RequestInit => ({
   headers: { "x-forwarded-for": "203.0.113.7", ...(init.headers as Record<string, string>) },
 });
 
-const FUTURE = (ms: number) => new Date(Date.now() + ms).toISOString();
+const FUTURE = (ms: number) => iso(nowMs() + ms);
 
 let signer: AccessTokenSigner;
 let testPublicKey: CryptoKey;
@@ -39,7 +40,7 @@ const seedRsvp = (eventId: string, profileId: string) =>
         eventId,
         profileId,
         status: "going",
-        createdAt: new Date(),
+        createdAt: moment(),
       }),
     );
   });

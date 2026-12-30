@@ -5,9 +5,8 @@ import { Effect, Layer, ManagedRuntime } from "effect";
 import { Elysia, t } from "elysia";
 
 import { validateBbox } from "../lib/bbox";
+import { toIso } from "../lib/clock";
 import type { OsnTokenVerification } from "../lib/jwks";
-import { metricEventAccessDenied } from "../metrics";
-import { loadVisibleEvent } from "../services/eventAccess";
 import { getVenue, listAllVenues, listEventLineup, listVenueEvents } from "../services/venues";
 
 const VENUES_RATE_LIMIT_MAX = 60;
@@ -24,8 +23,8 @@ const toPublicVenueEvent = (e: Event) => ({
   id: e.id,
   title: e.title,
   description: e.description,
-  startTime: e.startTime.toISOString(),
-  endTime: e.endTime ? e.endTime.toISOString() : null,
+  startTime: toIso(e.startTime),
+  endTime: e.endTime ? toIso(e.endTime) : null,
   status: e.status,
   imageUrl: e.imageUrl,
   category: e.category,
@@ -58,8 +57,8 @@ const publicVenueEventSchema = t.Object({
 
 const serializeVenue = (v: Venue) => ({
   ...v,
-  createdAt: v.createdAt.toISOString(),
-  updatedAt: v.updatedAt.toISOString(),
+  createdAt: toIso(v.createdAt),
+  updatedAt: toIso(v.updatedAt),
 });
 
 const venueSchema = t.Object({
@@ -86,9 +85,9 @@ const venueSchema = t.Object({
 
 const serializeLineupSlot = (s: EventLineupSlot) => ({
   ...s,
-  slotStart: s.slotStart.toISOString(),
-  slotEnd: s.slotEnd.toISOString(),
-  createdAt: s.createdAt.toISOString(),
+  slotStart: toIso(s.slotStart),
+  slotEnd: toIso(s.slotEnd),
+  createdAt: toIso(s.createdAt),
 });
 
 const lineupSlotSchema = t.Object({
@@ -257,22 +256,18 @@ export const createVenuesRoutes = (
         detail: { operationId: "getVenueEventLineup" },
       },
       async ({ params, set }) => {
-        const venue = await runtime.runPromise(
-          getVenue(params.orgHandle, params.venueHandle).pipe(
-            Effect.catchTag("VenueNotFound", () => Effect.succeed(null)),
+        const slots = await runtime.runPromise(
+          listEventLineup(params.orgHandle, params.venueHandle, params.eventId).pipe(
+            Effect.catchTags({
+              VenueNotFound: () => Effect.succeed("Venue not found" as const),
+              EventNotFound: () => Effect.succeed("Event not found" as const),
+            }),
           ),
         );
-        if (venue === null) {
+        if (typeof slots === "string") {
           set.status = 404;
-          return { message: "Venue not found" } as const;
+          return { message: slots };
         }
-        const event = await runtime.runPromise(loadVisibleEvent(params.eventId, null));
-        if (event === null || event.venueId !== venue.id) {
-          metricEventAccessDenied("lineup", event === null ? "private_anonymous" : "other");
-          set.status = 404;
-          return { message: "Event not found" } as const;
-        }
-        const slots = await runtime.runPromise(listEventLineup(params.eventId));
         return { slots: slots.map(serializeLineupSlot) };
       },
     );

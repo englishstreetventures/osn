@@ -1,11 +1,35 @@
 import { events, eventSeries } from "@pulse/db/schema";
-import type { Event, EventSeries, NewEvent, NewEventSeries } from "@pulse/db/schema";
-import { Db } from "@pulse/db/service";
+import type { Event, EventSeries, NewEventSeries } from "@pulse/db/schema";
+import { Db, type DbService } from "@pulse/db/service";
 import { insertManyViaJsonEach } from "@shared/db-utils";
-import { and, eq, gt, gte, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { toEpochSeconds } from "@shared/db-utils/instant";
+import type { Temporal } from "@shared/temporal";
+import {
+  and,
+  eq,
+  exists,
+  gt,
+  gte,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { Data, Effect, Schema } from "effect";
 
 import { canBatch } from "../lib/batch";
+import {
+  LAST_MOMENT,
+  MomentFromString,
+  after,
+  currentTime,
+  parseMoment,
+  wholeSecond,
+} from "../lib/clock";
 import {
   metricSeriesCancelled,
   metricSeriesCreated,
@@ -19,6 +43,9 @@ import { applyTransitions, DatabaseError, NotEventOwner, ValidationError } from 
 export const MAX_SERIES_INSTANCES = 260;
 
 const MAX_EXPANSION_STEPS = MAX_SERIES_INSTANCES;
+
+const CREATE_HORIZON_MS = 365 * 24 * 3_600_000 * 5;
+const MAX_DURATION_MINUTES = 60 * 24 * 14;
 
 class SeriesNotFound extends Data.TaggedError("SeriesNotFound")<{
   readonly id: string;
@@ -44,7 +71,7 @@ interface ParsedRRule {
   interval: number;
   byDay: number[] | null;
   count: number | null;
-  until: Date | null;
+  until: Temporal.Instant | null;
 }
 
 /**
@@ -61,7 +88,7 @@ interface ParsedRRule {
  */
 export const parseRRule = (
   input: string,
-  dtstart?: Date,
+  dtstart?: Temporal.Instant,
 ): Effect.Effect<ParsedRRule, SeriesRRuleInvalid> =>
   Effect.gen(function* () {
     const parts = input
@@ -137,7 +164,7 @@ export const parseRRule = (
         }
         days.push(idx);
       }
-      byDay = days.toSorted((a, b) => a - b);
+      byDay = [...new Set(days)].toSorted((a, b) => a - b);
     }
 
     const count = kv.COUNT != null ? Number(kv.COUNT) : null;
@@ -160,10 +187,10 @@ export const parseRRule = (
       );
     }
 
-    let until: Date | null = null;
+    let until: Temporal.Instant | null = null;
     if (kv.UNTIL != null) {
-      const parsed = new Date(kv.UNTIL);
-      if (isNaN(parsed.getTime())) {
+      const parsed = parseMoment(kv.UNTIL);
+      if (parsed === null) {
         metricSeriesRruleRejected("parse_error");
         return yield* Effect.fail(
           new SeriesRRuleInvalid({
@@ -172,7 +199,7 @@ export const parseRRule = (
           }),
         );
       }
-      if (dtstart != null && parsed.getTime() < dtstart.getTime()) {
+      if (dtstart != null && parsed.epochMilliseconds < dtstart.epochMilliseconds) {
         metricSeriesRruleRejected("parse_error");
         return yield* Effect.fail(
           new SeriesRRuleInvalid({
@@ -198,61 +225,53 @@ export const parseRRule = (
   });
 
 /**
- * Expands an RRULE into concrete start timestamps, walking forward from
- * `dtstart` until `count` is hit or the date passes `until`/`maxThrough`.
+ * Expands an RRULE into concrete start times, walking forward from `dtstart`
+ * until `count` is hit or the time passes `until`/`maxThrough`.
  *
- * Timezone handling: for the reduced grammar, we expand in UTC — the
- * caller stores `dtstart` in UTC and the frontend renders in the
- * organiser-chosen `timezone`. Full DST-aware expansion is deferred
- * until full iCal RRULE lands (noted in the plan's open questions).
+ * A MONTHLY rule keeps the day of `dtstart`: a month that lacks that day has no
+ * instance and uses up none of `count`, as RFC 5545 has it.
+ *
+ * The rule expands in UTC, whole seconds. The caller stores `dtstart` in UTC
+ * and the frontend renders in the organiser-chosen `timezone`.
  */
-export const expandRRule = (rule: ParsedRRule, dtstart: Date, maxThrough: Date): Date[] => {
-  const hardCap = MAX_SERIES_INSTANCES;
-  const upper = rule.until
-    ? new Date(Math.min(rule.until.getTime(), maxThrough.getTime()))
-    : maxThrough;
-  const targetCount = rule.count ?? hardCap;
+export const expandRRule = (
+  rule: ParsedRRule,
+  dtstart: Temporal.Instant,
+  maxThrough: Temporal.Instant,
+): Temporal.Instant[] => {
+  const upper = Math.min(rule.until?.epochMilliseconds ?? Infinity, maxThrough.epochMilliseconds);
+  const targetCount = rule.count ?? MAX_SERIES_INSTANCES;
+  const first = dtstart.toZonedDateTimeISO("UTC");
+  const out: Temporal.Instant[] = [];
 
-  const out: Date[] = [];
-
-  if (upper.getTime() < dtstart.getTime()) return out;
+  if (upper < dtstart.epochMilliseconds) return out;
 
   if (rule.freq === "WEEKLY") {
-    const daysOfWeek = rule.byDay ?? [dtstart.getUTCDay()];
-    const weekStart = new Date(dtstart);
-    weekStart.setUTCDate(weekStart.getUTCDate() - weekStart.getUTCDay());
-    weekStart.setUTCHours(0, 0, 0, 0);
+    const startDay = first.dayOfWeek % 7;
+    const daysOfWeek = rule.byDay ?? [startDay];
+    const sunday = first.subtract({ days: startDay }).round({
+      smallestUnit: "second",
+      roundingMode: "floor",
+    });
 
-    let weekIdx = 0;
-    while (out.length < targetCount) {
+    for (let step = 0; step <= MAX_EXPANSION_STEPS; step++) {
       for (const dow of daysOfWeek) {
-        const candidate = new Date(weekStart);
-        candidate.setUTCDate(candidate.getUTCDate() + weekIdx * 7 * rule.interval + dow);
-        candidate.setUTCHours(
-          dtstart.getUTCHours(),
-          dtstart.getUTCMinutes(),
-          dtstart.getUTCSeconds(),
-          0,
-        );
-        if (candidate.getTime() < dtstart.getTime()) continue;
-        if (candidate.getTime() > upper.getTime()) return out;
+        const candidate = sunday.add({ days: step * 7 * rule.interval + dow }).toInstant();
+        if (candidate.epochMilliseconds < dtstart.epochMilliseconds) continue;
+        if (candidate.epochMilliseconds > upper) return out;
         out.push(candidate);
         if (out.length >= targetCount) return out;
       }
-      weekIdx++;
-      if (weekIdx > MAX_EXPANSION_STEPS) return out;
     }
     return out;
   }
 
-  let monthIdx = 0;
-  while (out.length < targetCount) {
-    const candidate = new Date(dtstart);
-    candidate.setUTCMonth(candidate.getUTCMonth() + monthIdx * rule.interval);
-    if (candidate.getTime() > upper.getTime()) return out;
-    out.push(candidate);
-    monthIdx++;
-    if (monthIdx > MAX_EXPANSION_STEPS) return out;
+  for (let step = 0; step <= MAX_EXPANSION_STEPS; step++) {
+    const month = first.add({ months: step * rule.interval });
+    if (month.epochMilliseconds > upper) return out;
+    if (month.day !== first.day) continue;
+    out.push(month.toInstant());
+    if (out.length >= targetCount) return out;
   }
   return out;
 };
@@ -270,7 +289,6 @@ const CommsChannelsSchema = Schema.Array(CommsChannelSchema).check(
   ),
 );
 
-const DateFromISOString = Schema.DateFromString;
 const ValidUrl = Schema.String.check(Schema.makeFilter((s) => URL.parse(s) !== null));
 
 const TitleString = Schema.NonEmptyString.check(Schema.isMaxLength(200));
@@ -293,7 +311,10 @@ const CreateSeriesSchema = Schema.Struct({
   category: Schema.optional(CategoryString),
   imageUrl: Schema.optional(ValidUrl),
   durationMinutes: Schema.optional(
-    Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 60 * 24 * 14 })),
+    Schema.Number.check(
+      Schema.isInt(),
+      Schema.isBetween({ minimum: 1, maximum: MAX_DURATION_MINUTES }),
+    ),
   ),
   visibility: Schema.optional(VisibilityEnum),
   guestListVisibility: Schema.optional(GuestListVisibilityEnum),
@@ -301,7 +322,7 @@ const CreateSeriesSchema = Schema.Struct({
   allowInterested: Schema.optional(Schema.Boolean),
   commsChannels: Schema.optional(CommsChannelsSchema),
   rrule: RRuleString,
-  dtstart: DateFromISOString,
+  dtstart: MomentFromString,
   timezone: Schema.optional(TimezoneString),
 });
 
@@ -319,7 +340,10 @@ const UpdateSeriesSchema = Schema.Struct({
   category: Schema.optional(CategoryString),
   imageUrl: Schema.optional(ValidUrl),
   durationMinutes: Schema.optional(
-    Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 60 * 24 * 14 })),
+    Schema.Number.check(
+      Schema.isInt(),
+      Schema.isBetween({ minimum: 1, maximum: MAX_DURATION_MINUTES }),
+    ),
   ),
   visibility: Schema.optional(VisibilityEnum),
   guestListVisibility: Schema.optional(GuestListVisibilityEnum),
@@ -340,87 +364,75 @@ const makeSeriesId = (): string => "srs_" + crypto.randomUUID().replace(/-/g, ""
 
 const makeInstanceId = (): string => "evt_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
 
-/**
- * Materializes N concrete instance rows from a series template.
- * Returns the inserted rows. Metered via `pulse.series.instances_materialized`.
- */
-export const materializeInstances = (
+const instancesOf = (
   series: EventSeries,
-  parsed: ParsedRRule,
-  trigger: "create" | "extend_window",
-): Effect.Effect<Event[], DatabaseError, Db> =>
-  Effect.gen(function* () {
-    const { db } = yield* Db;
-    const horizon =
-      trigger === "create"
-        ? new Date(series.dtstart.getTime() + 365 * 24 * 3_600_000 * 5)
-        : new Date(Date.now() + 90 * 24 * 3_600_000);
-    const starts = expandRRule(parsed, series.dtstart, horizon);
+  starts: readonly Temporal.Instant[],
+  now: Temporal.Instant,
+): Event[] =>
+  starts.map((start) => ({
+    id: makeInstanceId(),
+    title: series.title,
+    description: series.description,
+    location: series.location,
+    venue: series.venue,
+    venueId: null,
+    latitude: series.latitude,
+    longitude: series.longitude,
+    category: series.category,
+    startTime: start,
+    endTime: series.durationMinutes ? after(start, series.durationMinutes * 60_000) : null,
+    status: "upcoming",
+    imageUrl: series.imageUrl,
+    priceAmount: null,
+    priceCurrency: null,
+    visibility: series.visibility,
+    guestListVisibility: series.guestListVisibility,
+    joinPolicy: series.joinPolicy,
+    allowInterested: series.allowInterested,
+    commsChannels: series.commsChannels,
+    chatId: null,
+    seriesId: series.id,
+    instanceOverride: false,
+    createdByProfileId: series.createdByProfileId,
+    createdByName: series.createdByName,
+    createdByAvatar: series.createdByAvatar,
+    cancelledAt: null,
+    hardDeleteAt: null,
+    cancellationReason: null,
+    createdAt: now,
+    updatedAt: now,
+  }));
 
-    if (starts.length === 0) {
-      metricSeriesInstancesMaterialized(0, trigger, "ok");
-      return [];
-    }
+const writeSeries = async (
+  db: DbService["db"],
+  series: EventSeries,
+  instances: readonly Event[],
+): Promise<void> => {
+  const template = db.insert(eventSeries).values(series);
+  if (instances.length === 0) {
+    await template;
+    return;
+  }
+  const rows = insertManyViaJsonEach(events, instances);
+  if (canBatch(db)) {
+    await db.batch([template, db.run(rows) as BatchItem<"sqlite">]);
+    return;
+  }
+  await template;
+  try {
+    await db.run(rows);
+  } catch (cause) {
+    await db.delete(eventSeries).where(eq(eventSeries.id, series.id));
+    throw cause;
+  }
+};
 
-    const now = new Date();
-    const rows: NewEvent[] = starts.map((start) => ({
-      id: makeInstanceId(),
-      title: series.title,
-      description: series.description,
-      location: series.location,
-      venue: series.venue,
-      venueId: null,
-      latitude: series.latitude,
-      longitude: series.longitude,
-      category: series.category,
-      startTime: start,
-      endTime: series.durationMinutes
-        ? new Date(start.getTime() + series.durationMinutes * 60_000)
-        : null,
-      status: "upcoming",
-      imageUrl: series.imageUrl,
-      priceAmount: null,
-      priceCurrency: null,
-      visibility: series.visibility,
-      guestListVisibility: series.guestListVisibility,
-      joinPolicy: series.joinPolicy,
-      allowInterested: series.allowInterested,
-      commsChannels: series.commsChannels,
-      chatId: null,
-      seriesId: series.id,
-      instanceOverride: false,
-      createdByProfileId: series.createdByProfileId,
-      createdByName: series.createdByName,
-      createdByAvatar: series.createdByAvatar,
-      cancelledAt: null,
-      hardDeleteAt: null,
-      cancellationReason: null,
-      createdAt: now,
-      updatedAt: now,
-    }));
-
-    yield* Effect.tryPromise({
-      try: () => Promise.resolve(db.run(insertManyViaJsonEach(events, rows))),
-      catch: (cause) => {
-        metricSeriesInstancesMaterialized(rows.length, trigger, "error");
-        return new DatabaseError({ cause });
-      },
-    }).pipe(Effect.tapError((e) => Effect.logError("series.materialize failed", e)));
-
-    const last = starts[starts.length - 1]!;
-    yield* Effect.tryPromise({
-      try: () =>
-        db
-          .update(eventSeries)
-          .set({ materializedThrough: last, updatedAt: now })
-          .where(eq(eventSeries.id, series.id)),
-      catch: (cause) => new DatabaseError({ cause }),
-    });
-
-    metricSeriesInstancesMaterialized(rows.length, trigger, "ok");
-    return rows as Event[];
-  }).pipe(Effect.withSpan("pulse.series.materialize", { attributes: { trigger } }));
-
+/**
+ * Creates a series and every instance its rule reaches within five years, as
+ * one write: a series is stored with all of its instances or not at all.
+ *
+ * The answer holds the times as the whole seconds the rows store.
+ */
 export const createSeries = (
   data: unknown,
   creator: CreatorInfo,
@@ -436,46 +448,60 @@ export const createSeries = (
       Effect.mapError((cause) => new ValidationError({ cause })),
     );
 
-    if (validated.dtstart.getTime() <= Date.now()) {
+    if (validated.dtstart.epochMilliseconds <= currentTime().epochMilliseconds) {
       return yield* Effect.fail(new ValidationError({ cause: "dtstart must be in the future" }));
+    }
+    const latestEndMs =
+      validated.dtstart.epochMilliseconds + CREATE_HORIZON_MS + MAX_DURATION_MINUTES * 60_000;
+    if (latestEndMs > LAST_MOMENT.epochMilliseconds) {
+      return yield* Effect.fail(new ValidationError({ cause: "dtstart is too far in the future" }));
     }
 
     const parsed = yield* parseRRule(validated.rrule, validated.dtstart);
 
-    const id = makeSeriesId();
-    const now = new Date();
-    const { commsChannels, ...rest } = validated;
-    const row: NewEventSeries = {
-      ...rest,
-      id,
-      createdAt: now,
-      updatedAt: now,
-      status: "active",
-      materializedThrough: validated.dtstart,
+    const dtstart = wholeSecond(validated.dtstart);
+    const starts = expandRRule(parsed, dtstart, after(dtstart, CREATE_HORIZON_MS));
+    const now = wholeSecond(currentTime());
+    const series: EventSeries = {
+      id: makeSeriesId(),
+      title: validated.title,
+      description: validated.description ?? null,
+      location: validated.location ?? null,
+      venue: validated.venue ?? null,
+      latitude: validated.latitude ?? null,
+      longitude: validated.longitude ?? null,
+      category: validated.category ?? null,
+      imageUrl: validated.imageUrl ?? null,
+      durationMinutes: validated.durationMinutes ?? null,
+      visibility: validated.visibility ?? "public",
+      guestListVisibility: validated.guestListVisibility ?? "public",
+      joinPolicy: validated.joinPolicy ?? "open",
+      allowInterested: validated.allowInterested ?? true,
+      commsChannels: JSON.stringify(validated.commsChannels ?? ["email"]),
+      rrule: validated.rrule,
+      dtstart,
+      until: parsed.until === null ? null : wholeSecond(parsed.until),
+      materializedThrough: starts.at(-1) ?? dtstart,
       timezone: validated.timezone ?? "UTC",
+      status: "active",
+      chatId: null,
       createdByProfileId: creator.createdByProfileId,
       createdByName: creator.createdByName,
       createdByAvatar: creator.createdByAvatar,
-      until: parsed.until,
+      createdAt: now,
+      updatedAt: now,
     };
-    if (commsChannels) row.commsChannels = JSON.stringify(commsChannels);
+    const instances = instancesOf(series, starts, now);
 
     yield* Effect.tryPromise({
-      try: () => db.insert(eventSeries).values(row),
-      catch: (cause) => new DatabaseError({ cause }),
-    }).pipe(Effect.tapError((e) => Effect.logError("series.create insert failed", e)));
+      try: () => writeSeries(db, series, instances),
+      catch: (cause) => {
+        metricSeriesInstancesMaterialized(instances.length, "create", "error");
+        return new DatabaseError({ cause });
+      },
+    }).pipe(Effect.tapError((e) => Effect.logError("series.create failed", e)));
 
-    const inserted = yield* Effect.tryPromise({
-      try: (): Promise<EventSeries[]> =>
-        db.select().from(eventSeries).where(eq(eventSeries.id, id)).limit(1) as Promise<
-          EventSeries[]
-        >,
-      catch: (cause) => new DatabaseError({ cause }),
-    });
-    const series = inserted[0]!;
-
-    const instances = yield* materializeInstances(series, parsed, "create");
-
+    metricSeriesInstancesMaterialized(instances.length, "create", "ok");
     metricSeriesCreated(series.category, parsed.until !== null);
     return { series, instances };
   }).pipe(Effect.withSpan("pulse.series.create"));
@@ -505,9 +531,7 @@ export const listInstances = (
   Effect.gen(function* () {
     const { db } = yield* Db;
 
-    yield* getSeries(seriesId);
-
-    const now = new Date();
+    const now = currentTime();
     const scope = opts.scope ?? "upcoming";
     const limit = opts.limit ? Math.min(Math.max(1, opts.limit), 500) : 100;
 
@@ -536,8 +560,11 @@ export const listInstances = (
       catch: (cause) => new DatabaseError({ cause }),
     }).pipe(Effect.tapError((e) => Effect.logError("series.list_instances failed", e)));
 
-    const transitioned = yield* applyTransitions(rows);
-    return transitioned;
+    if (rows.length === 0) {
+      yield* getSeries(seriesId);
+      return [];
+    }
+    return yield* applyTransitions(rows);
   }).pipe(Effect.withSpan("pulse.series.list_instances"));
 
 export const updateSeries = (
@@ -567,7 +594,7 @@ export const updateSeries = (
     );
 
     const scope = (validated.scope ?? "all_future") as "this_and_following" | "all_future";
-    const now = new Date();
+    const now = currentTime();
     const { commsChannels, scope: _scope, from, ...templateRest } = validated;
     const templateUpdate: Partial<NewEventSeries> = {
       ...templateRest,
@@ -654,6 +681,41 @@ export const updateSeries = (
     return { series: fresh, updated: updatedRows.length };
   }).pipe(Effect.withSpan("pulse.series.update"));
 
+/**
+ * True of a series the host's leave cancelled and nothing has changed since:
+ * an event the leave cancelled carries the second of the series' own last
+ * write. The leave writes both in one second, and {@link cancelSeries} moves
+ * the series on, so a series the host cancelled is never one of these.
+ */
+export const closedByLeave = (db: DbService["db"]): SQL | undefined =>
+  and(
+    eq(eventSeries.status, "cancelled"),
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(events)
+        .where(
+          and(
+            eq(events.seriesId, eventSeries.id),
+            eq(events.cancellationReason, "host_left"),
+            isNotNull(events.hardDeleteAt),
+            sql`${events.cancelledAt} = ${eventSeries.updatedAt}`,
+          ),
+        ),
+    ),
+  );
+
+/**
+ * Cancels a series and its future instances for the organiser.
+ *
+ * On a series already cancelled it takes over only the future instances a
+ * pending leave cancelled, and moves the series' own time past the second of
+ * that leave, so a restore brings neither back.
+ *
+ * Each statement decides from the series as it is when it runs, and the
+ * instances go before the series closes: a leave or a restore that lands after
+ * this request's read changes what is left to cancel, never whether it is.
+ */
 export const cancelSeries = (
   id: string,
   requestingProfileId: string | null,
@@ -667,13 +729,14 @@ export const cancelSeries = (
       return yield* Effect.fail(new NotEventOwner({ id }));
     }
 
-    if (existing.status === "cancelled") {
-      metricSeriesCancelled("ok");
-      return { cancelled: 0 };
-    }
-
-    const now = new Date();
-    const nowSec = Math.floor(now.getTime() / 1_000);
+    const now = currentTime();
+    const nowSec = toEpochSeconds(now);
+    const seriesIsOpen = exists(
+      db
+        .select({ one: sql`1` })
+        .from(eventSeries)
+        .where(and(eq(eventSeries.id, id), ne(eventSeries.status, "cancelled"))),
+    );
     const instances = db
       .update(events)
       .set({
@@ -686,14 +749,22 @@ export const cancelSeries = (
         and(
           eq(events.seriesId, id),
           gt(events.startTime, now),
-          or(ne(events.status, "cancelled"), eq(events.cancellationReason, "host_left")),
+          or(
+            eq(events.cancellationReason, "host_left"),
+            and(ne(events.status, "cancelled"), seriesIsOpen),
+          ),
         ),
       )
       .returning({ id: events.id });
     const close = db
       .update(eventSeries)
-      .set({ status: "cancelled", updatedAt: now })
-      .where(and(eq(eventSeries.id, id), ne(eventSeries.status, "cancelled")));
+      .set({
+        status: "cancelled",
+        updatedAt: sql`CASE WHEN ${eventSeries.status} = 'cancelled' THEN max(${nowSec}, ${eventSeries.updatedAt} + 1) ELSE ${nowSec} END`,
+      })
+      .where(
+        and(eq(eventSeries.id, id), or(ne(eventSeries.status, "cancelled"), closedByLeave(db))),
+      );
     const cancelled = yield* Effect.tryPromise({
       try: async () => {
         if (canBatch(db)) {

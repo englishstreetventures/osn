@@ -13,6 +13,7 @@ import { TestClock } from "effect/testing";
 import { beforeEach, vi } from "vitest";
 
 import { createCapturingTestLayer, createTestLayer } from "../helpers/db";
+import { moment, nowMs } from "../helpers/time";
 
 vi.mock("../../src/lib/osn-bridge", () => ({
   notifyAppJoined: vi.fn(),
@@ -455,8 +456,8 @@ describe("runLeaveSweeps", () => {
     token: `hash-${id}`,
     osnProfileId: "usr_alice",
     osnSub: "sub",
-    expiresAt: new Date(expiresAt * 1_000),
-    createdAt: new Date((T0 - WEEK) * 1_000),
+    expiresAt: moment(expiresAt * 1_000),
+    createdAt: moment((T0 - WEEK) * 1_000),
   });
 
   it.effect("deletes web sessions and revoke marks past their expiry, and keeps the rest", () =>
@@ -487,7 +488,7 @@ describe("runLeaveSweeps", () => {
     () =>
       Effect.gen(function* () {
         const { db } = yield* Db;
-        const nowSeconds = Math.floor(Date.now() / 1_000);
+        const nowSeconds = Math.floor(nowMs() / 1_000);
         yield* Effect.promise(() =>
           db
             .insert(pulseWebSessions)

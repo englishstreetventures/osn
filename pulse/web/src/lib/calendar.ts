@@ -1,4 +1,8 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
+
 import { authFetch, PULSE_API_URL } from "./auth";
+import { clockLabel, localClock, localDaysBetween, localMidnight, timeLabel } from "./local-time";
 
 const BASE_URL = PULSE_API_URL;
 
@@ -37,53 +41,37 @@ export async function fetchMyCalendar(limit = 50): Promise<CalendarEntry[]> {
 interface DayGroup {
   /** Local YYYY-MM-DD key, stable for keying the <For>. */
   key: string;
-  /** Start-of-day Date for the group. */
-  date: Date;
+  /** Local midnight of the day, in epoch milliseconds. */
+  midnight: number;
   /** Human label: "Today", "Tomorrow", a weekday, or a full date. */
   label: string;
   entries: CalendarEntry[];
 }
 
-const startOfLocalDay = (d: Date): Date => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-
-const dayKey = (d: Date): string => {
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${m}-${day}`;
-};
-
-const dayDiff = (a: Date, b: Date): number =>
-  Math.round((startOfLocalDay(a).getTime() - startOfLocalDay(b).getTime()) / 86_400_000);
-
-export function formatDayLabel(date: Date, now: Date = new Date()): string {
-  const diff = dayDiff(date, now);
+/** An event's day in words, by the reader's calendar: "Today" until midnight. */
+export function formatDayLabel(ms: number, now: number = epochMilliseconds()): string {
+  const diff = localDaysBetween(ms, now);
   if (diff === 0) return "Today";
   if (diff === 1) return "Tomorrow";
-  if (diff > 1 && diff < 7) return date.toLocaleDateString("en-US", { weekday: "long" });
-  return date.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  if (diff > 1 && diff < 7) return timeLabel(ms, { weekday: "long" }, "en-US");
+  return timeLabel(ms, { weekday: "short", month: "short", day: "numeric" }, "en-US");
 }
 
-/** Rail marker parts: month abbreviation, day-of-month, weekday abbreviation. */
-export function formatRailDate(date: Date) {
+/** The three lines of a date stamp: month, day of the month and weekday. */
+export function formatStampDate(ms: number) {
   return {
-    month: date.toLocaleDateString("en-US", { month: "short" }).toUpperCase(),
-    day: date.getDate(),
-    weekday: date.toLocaleDateString("en-US", { weekday: "short" }).toUpperCase(),
+    month: timeLabel(ms, { month: "short" }, "en-US").toUpperCase(),
+    day: localClock(ms)?.dayOfMonth,
+    weekday: timeLabel(ms, { weekday: "short" }, "en-US").toUpperCase(),
   };
 }
 
-const formatClock = (d: Date): string => {
-  let h = d.getHours();
-  const m = d.getMinutes();
-  const ampm = h >= 12 ? "PM" : "AM";
-  h = h % 12 || 12;
-  return m === 0 ? `${h} ${ampm}` : `${h}:${String(m).padStart(2, "0")} ${ampm}`;
-};
+const formatClock = (iso: string): string =>
+  clockLabel(isoToEpochMilliseconds(iso)).replace(":00 ", " ");
 
 export function formatTimeRange(startISO: string, endISO: string | null): string {
-  const start = formatClock(new Date(startISO));
-  if (!endISO) return start;
-  return `${start} – ${formatClock(new Date(endISO))}`;
+  const start = formatClock(startISO);
+  return endISO ? `${start} – ${formatClock(endISO)}` : start;
 }
 
 /**
@@ -91,16 +79,19 @@ export function formatTimeRange(startISO: string, endISO: string | null): string
  * be sorted ascending by start time (the API returns it that way); the
  * grouping preserves that order both across and within buckets.
  */
-export function groupEntriesByDay(entries: CalendarEntry[], now: Date = new Date()): DayGroup[] {
+export function groupEntriesByDay(
+  entries: CalendarEntry[],
+  now: number = epochMilliseconds(),
+): DayGroup[] {
   const groups: DayGroup[] = [];
   const index = new Map<string, DayGroup>();
   for (const entry of entries) {
-    const start = new Date(entry.event.startTime);
-    const key = dayKey(start);
+    const start = isoToEpochMilliseconds(entry.event.startTime);
+    const key = localClock(start)?.day ?? "";
     let group = index.get(key);
     if (!group) {
-      const date = startOfLocalDay(start);
-      group = { key, date, label: formatDayLabel(date, now), entries: [] };
+      const midnight = localMidnight(start);
+      group = { key, midnight, label: formatDayLabel(midnight, now), entries: [] };
       index.set(key, group);
       groups.push(group);
     }

@@ -14,6 +14,7 @@ import type {
 } from "@shared/observability/metrics";
 import { Effect } from "effect";
 
+import { currentTime } from "./lib/clock";
 import type { ShareSource } from "./lib/shareSource";
 
 /** Canonical metric name consts — grep-able, refactor-safe. */
@@ -85,11 +86,13 @@ export const PULSE_METRICS = {
 export type PulseWriteEndpoint =
   | "event_create"
   | "event_update"
+  | "event_delete"
   | "rsvp_upsert"
   | "event_invite"
   | "comms_blast"
   | "series_create"
   | "series_update"
+  | "series_delete"
   | "close_friend_mutate";
 
 type WriteRateLimitedAttrs = {
@@ -142,19 +145,22 @@ type EventsStatusTransitionAttrs = {
 };
 
 /**
- * `system_cancelled`: the organiser tried to change an event the erasure flow
+ * `system_cancelled`: the organiser tried to change or delete an event the erasure flow
  * owns (cancelled because the host left, or scheduled for hard delete).
  * `status_not_settable`: a status that is only ever derived on read.
+ * `changed_meanwhile`: the row changed between the check and the write.
  */
 type EventsValidationFailureReason =
   | "schema"
   | "past_start_time"
+  | "end_not_after_start"
+  | "changed_meanwhile"
   | "duration_exceeds_max"
   | "system_cancelled"
   | "status_not_settable";
 
 type EventsValidationFailureAttrs = {
-  operation: "create" | "update";
+  operation: "create" | "update" | "delete";
   reason: EventsValidationFailureReason;
 };
 
@@ -216,7 +222,7 @@ type SettingsUpdatedAttrs = {
 type SeriesUpdateScope = "this_only" | "this_and_following" | "all_future";
 
 /** Trigger that caused a materialization batch to run. */
-type SeriesMaterializeTrigger = "create" | "extend_window";
+type SeriesMaterializeTrigger = "create";
 
 /** Bucketed reason an RRULE was rejected. All unknown reasons collapse to `"parse_error"`. */
 type SeriesRruleRejectReason =
@@ -486,7 +492,7 @@ export const metricEventStatusTransitionBatch = (
 ): void => eventStatusTransitions.add(count, { from, to });
 
 export const metricEventValidationFailure = (
-  operation: "create" | "update",
+  operation: "create" | "update" | "delete",
   reason: EventsValidationFailureReason,
 ): void => eventValidationFailures.inc({ operation, reason });
 
@@ -860,11 +866,11 @@ export const metricPulseAccountDeletionCompleted = (
   source: DeletionCompletedSource,
 ): void => accountDeletionCompleted.inc({ result, source });
 
-export const metricPulseHostCancelled = (result: Result): void =>
-  hostCancelledEvents.inc({ result });
+export const metricPulseHostCancelled = (result: Result, count: number): void =>
+  hostCancelledEvents.add(count, { result });
 
-export const metricPulseHostCancelledHardDelete = (result: Result): void =>
-  hostCancelledHardDeleted.inc({ result });
+export const metricPulseHostCancelledHardDelete = (result: Result, count: number): void =>
+  hostCancelledHardDeleted.add(count, { result });
 
 type EnrollmentNoticeAttrs = {
   state: "joined" | "left";
@@ -999,10 +1005,14 @@ const measureSecondsHelper =
   (onDuration: (seconds: number, outcome: "ok" | "error") => void) =>
   <A, E, Ctx>(effect: Effect.Effect<A, E, Ctx>): Effect.Effect<A, E, Ctx> =>
     Effect.suspend(() => {
-      const start = Date.now();
+      const start = currentTime().epochMilliseconds;
       return effect.pipe(
-        Effect.tap(() => Effect.sync(() => onDuration((Date.now() - start) / 1_000, "ok"))),
-        Effect.tapError(() => Effect.sync(() => onDuration((Date.now() - start) / 1_000, "error"))),
+        Effect.tap(() =>
+          Effect.sync(() => onDuration((currentTime().epochMilliseconds - start) / 1_000, "ok")),
+        ),
+        Effect.tapError(() =>
+          Effect.sync(() => onDuration((currentTime().epochMilliseconds - start) / 1_000, "error")),
+        ),
       );
     });
 

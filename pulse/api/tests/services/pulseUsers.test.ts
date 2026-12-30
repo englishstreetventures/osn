@@ -3,13 +3,18 @@ import { Effect } from "effect";
 
 import {
   DEFAULT_ATTENDANCE_VISIBILITY,
-  ensurePulseProfile,
   getAttendanceVisibility,
   getAttendanceVisibilityBatch,
   getPulseProfile,
   updateSettings,
 } from "../../src/services/pulseUsers";
-import { createTestLayer } from "../helpers/db";
+import { upsertRsvp } from "../../src/services/rsvps";
+import {
+  createCapturingTestLayer,
+  createTestLayer,
+  seedEvent,
+  statementKinds,
+} from "../helpers/db";
 
 const provide = <A, E>(effect: Effect.Effect<A, E, never>) => effect;
 
@@ -27,15 +32,33 @@ it.effect("getAttendanceVisibility falls back to the default when no row exists"
   }).pipe(Effect.provide(createTestLayer())),
 );
 
-it.effect("ensurePulseProfile is idempotent", () =>
+it.effect("a reply makes the profile's row, and leaves the settings of one that exists", () =>
   Effect.gen(function* () {
-    yield* ensurePulseProfile("usr_alice");
-    yield* ensurePulseProfile("usr_alice");
-    const row = yield* getPulseProfile("usr_alice");
-    expect(row).not.toBeNull();
-    expect(row!.profileId).toBe("usr_alice");
-    expect(row!.attendanceVisibility).toBe("connections");
+    yield* updateSettings("usr_alice", { attendanceVisibility: "no_one" });
+    const event = yield* seedEvent({ title: "Party", startTime: "2030-06-01T10:00:00.000Z" });
+    yield* upsertRsvp(event.id, "usr_alice", { status: "going" });
+    yield* upsertRsvp(event.id, "usr_bob", { status: "going" });
+    expect((yield* getPulseProfile("usr_alice"))?.attendanceVisibility).toBe("no_one");
+    expect((yield* getPulseProfile("usr_bob"))?.attendanceVisibility).toBe("connections");
   }).pipe(Effect.provide(createTestLayer())),
+);
+
+it.effect(
+  "updateSettings makes or changes the row in one statement, and keeps when it began",
+  () => {
+    const { layer, captured } = createCapturingTestLayer((_, sqlite) => {
+      if (captured.length === 2) sqlite.run("UPDATE pulse_users SET created_at = 1000");
+    });
+    return Effect.gen(function* () {
+      const made = yield* updateSettings("usr_alice", {});
+      expect(made).toMatchObject({ profileId: "usr_alice", attendanceVisibility: "connections" });
+      const changed = yield* updateSettings("usr_alice", { attendanceVisibility: "no_one" });
+      expect(statementKinds(captured)).toEqual(["insert", "insert"]);
+      expect(changed.attendanceVisibility).toBe("no_one");
+      expect(changed.createdAt.epochMilliseconds).toBe(1_000_000);
+      expect(changed.updatedAt.epochMilliseconds).toBeGreaterThan(1_000_000);
+    }).pipe(Effect.provide(layer));
+  },
 );
 
 it.effect("updateSettings changes an existing row", () =>

@@ -2,6 +2,7 @@ import type { Event } from "@pulse/db/schema";
 import { describe, it, expect } from "vitest";
 
 import { buildIcs } from "../../src/services/calendar";
+import { moment } from "../helpers/time";
 
 function makeEvent(overrides: Partial<Event> = {}): Event {
   return {
@@ -14,7 +15,7 @@ function makeEvent(overrides: Partial<Event> = {}): Event {
     latitude: null,
     longitude: null,
     category: null,
-    startTime: new Date("2030-06-01T10:00:00.000Z"),
+    startTime: moment("2030-06-01T10:00:00.000Z"),
     endTime: null,
     status: "upcoming",
     imageUrl: null,
@@ -34,8 +35,8 @@ function makeEvent(overrides: Partial<Event> = {}): Event {
     cancelledAt: null,
     hardDeleteAt: null,
     cancellationReason: null,
-    createdAt: new Date(),
-    updatedAt: new Date(),
+    createdAt: moment(),
+    updatedAt: moment(),
     ...overrides,
   };
 }
@@ -63,14 +64,14 @@ describe("buildIcs", () => {
   });
 
   it("formats DTSTART as UTC timestamp", () => {
-    const ics = buildIcs(makeEvent({ startTime: new Date("2030-06-01T10:30:45.000Z") }));
+    const ics = buildIcs(makeEvent({ startTime: moment("2030-06-01T10:30:45.000Z") }));
     expect(ics).toContain("DTSTART:20300601T103045Z");
   });
 
   it("omits DTEND when the event has no end time", () => {
     const ics = buildIcs(
       makeEvent({
-        startTime: new Date("2030-06-01T10:00:00.000Z"),
+        startTime: moment("2030-06-01T10:00:00.000Z"),
         endTime: null,
       }),
     );
@@ -80,8 +81,8 @@ describe("buildIcs", () => {
   it("uses explicit endTime when provided", () => {
     const ics = buildIcs(
       makeEvent({
-        startTime: new Date("2030-06-01T10:00:00.000Z"),
-        endTime: new Date("2030-06-01T15:00:00.000Z"),
+        startTime: moment("2030-06-01T10:00:00.000Z"),
+        endTime: moment("2030-06-01T15:00:00.000Z"),
       }),
     );
     expect(ics).toContain("DTEND:20300601T150000Z");

@@ -1,4 +1,6 @@
-import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core";
+import { instant } from "@shared/db-utils/instant";
+import { Temporal } from "@shared/temporal";
+import { sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 /**
  * Pulse-specific user configuration, keyed by the OSN profile id.
@@ -18,12 +20,12 @@ export const pulseUsers = sqliteTable("pulse_users", {
   })
     .notNull()
     .default("connections"),
-  createdAt: integer("created_at", { mode: "timestamp" })
+  createdAt: instant("created_at")
     .notNull()
-    .$defaultFn(() => new Date()),
-  updatedAt: integer("updated_at", { mode: "timestamp" })
+    .$defaultFn(() => Temporal.Now.instant()),
+  updatedAt: instant("updated_at")
     .notNull()
-    .$defaultFn(() => new Date()),
+    .$defaultFn(() => Temporal.Now.instant()),
 });
 
 export type PulseProfile = typeof pulseUsers.$inferSelect;

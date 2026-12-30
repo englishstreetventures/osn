@@ -4,6 +4,7 @@ import { ORIGINS } from "../../src/config";
 import { expect, type Flow } from "./fixtures";
 
 const SEARCH_NAME = "Search events, people, venues";
+const NEXT_MIDNIGHT = "2026-10-02T00:00:00.000Z";
 const DISCOVER = `${ORIGINS.pulseApi}/events/discover`;
 
 function sortedQuery(response: Response): string {
@@ -72,6 +73,15 @@ export async function exploreFeed(
   });
   recordDiscover('"Music"', music, "category=music");
 
+  const tonight = await flow.step('explore feed: press "Tonight"', async () => {
+    const response = await discover(() => chip("Tonight").click());
+    await expect(chip("Tonight")).toHaveAttribute("aria-pressed", "true");
+    await expect(empty).toBeVisible();
+    await expect(card).toHaveCount(0);
+    return response;
+  });
+  recordDiscover('"Tonight"', tonight, `to=${NEXT_MIDNIGHT}`);
+
   const all = await flow.step('explore feed: press "For you"', async () => {
     const response = await discover(() => chip("For you").click());
     await expect(chip("For you")).toHaveAttribute("aria-pressed", "true");
@@ -81,23 +91,31 @@ export async function exploreFeed(
   recordDiscover('"For you"', all, "");
 
   const filters = page.getByRole("dialog", { name: "More filters" });
-  const applied = await flow.step("explore feed: More filters, price max 30, Apply", async () => {
-    await page.getByRole("button", { name: "More filters" }).click();
-    await expect(filters).toBeVisible();
-    await expect
-      .poll(() => filters.evaluate((el) => el.contains(document.activeElement)))
-      .toBe(true);
-    const priceMax = filters.getByLabel("Price max");
-    await priceMax.fill("30");
-    await expect(priceMax).toHaveValue("30");
-    const response = await discover(() =>
-      filters.getByRole("button", { name: "Apply", exact: true }).click(),
-    );
-    await expect(filters).toHaveCount(0);
-    await expect(card).toBeVisible();
-    return response;
-  });
-  recordDiscover("More filters, Apply", applied, "currency=USD&priceMax=30");
+  const applied = await flow.step(
+    "explore feed: More filters, from a date, price max 30, Apply",
+    async () => {
+      await page.getByRole("button", { name: "More filters" }).click();
+      await expect(filters).toBeVisible();
+      await expect
+        .poll(() => filters.evaluate((el) => el.contains(document.activeElement)))
+        .toBe(true);
+      await filters.getByLabel("From").fill("2026-11-20T09:15");
+      const priceMax = filters.getByLabel("Price max");
+      await priceMax.fill("30");
+      await expect(priceMax).toHaveValue("30");
+      const response = await discover(() =>
+        filters.getByRole("button", { name: "Apply", exact: true }).click(),
+      );
+      await expect(filters).toHaveCount(0);
+      await expect(card).toBeVisible();
+      return response;
+    },
+  );
+  recordDiscover(
+    "More filters, Apply",
+    applied,
+    "currency=USD&from=2026-11-20T09:15:00.000Z&priceMax=30",
+  );
 
   const cleared = await flow.step("explore feed: More filters, Clear", async () => {
     await page.getByRole("button", { name: "More filters" }).click();

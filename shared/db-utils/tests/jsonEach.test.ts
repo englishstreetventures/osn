@@ -1,10 +1,11 @@
 import { Database } from "bun:sqlite";
 
-import { inArray } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { blob, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { describe, expect, it } from "vitest";
 
+import { rowsChanged } from "../src";
 import { insertManyViaJsonEach, jsonEachIn } from "../src/jsonEach";
 
 const widgets = sqliteTable("widgets", {
@@ -123,6 +124,67 @@ describe("insertManyViaJsonEach", () => {
       // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       { id: "b", label: "Row 2", ownerId: null, createdAt: new Date(now.getTime() + 1_000) },
     ]);
+  });
+
+  it("writes every row or none on `where`, and counts what it wrote", () => {
+    const db = makeDb();
+    const rows = ["a", "b"].map((id) => ({ id, label: id, ownerId: null, createdAt: now }));
+    const labels = () =>
+      db
+        .select()
+        .from(widgets)
+        .all()
+        .map((row) => row.id);
+
+    const refused = db.run(insertManyViaJsonEach(widgets, rows, { where: sql`${"x"} = ${"y"}` }));
+    expect(rowsChanged(refused)).toBe(0);
+    expect(labels()).toEqual([]);
+
+    const written = db.run(insertManyViaJsonEach(widgets, rows, { where: sql`${"x"} = ${"x"}` }));
+    expect(rowsChanged(written)).toBe(2);
+    expect(labels()).toEqual(["a", "b"]);
+  });
+
+  it("skips a row another holds the named columns of, and counts only the rest", () => {
+    const db = makeDb();
+    const row = (id: string, label: string) => ({ id, label, ownerId: null, createdAt: now });
+    db.run(insertManyViaJsonEach(widgets, [row("a", "first")]));
+
+    const written = db.run(
+      insertManyViaJsonEach(widgets, [row("a", "second"), row("b", "one"), row("b", "two")], {
+        onConflictDoNothing: [widgets.id],
+      }),
+    );
+    expect(rowsChanged(written)).toBe(1);
+    expect(
+      db
+        .select()
+        .from(widgets)
+        .orderBy(widgets.id)
+        .all()
+        .map((r) => [r.id, r.label]),
+    ).toEqual([
+      ["a", "first"],
+      ["b", "one"],
+    ]);
+  });
+
+  it("still throws on a conflict over a column `onConflictDoNothing` does not name", () => {
+    const db = makeDb();
+    db.run(sql.raw("CREATE UNIQUE INDEX widgets_label_idx ON widgets (label)"));
+    const row = (id: string) => ({ id, label: "A", ownerId: null, createdAt: now });
+    db.run(insertManyViaJsonEach(widgets, [row("a")]));
+    const again = (id: string) =>
+      db.run(insertManyViaJsonEach(widgets, [row(id)], { onConflictDoNothing: [widgets.id] }));
+    expect(rowsChanged(again("a"))).toBe(0);
+    expect(() => again("b")).toThrow(/Failed query|UNIQUE/);
+  });
+
+  it("throws on an empty `onConflictDoNothing`, which names no index", () => {
+    const row = { id: "a", label: "A", ownerId: null, createdAt: now };
+    expect(() => insertManyViaJsonEach(widgets, [row], { onConflictDoNothing: [] })).toThrow(
+      /insertManyViaJsonEach: onConflictDoNothing/,
+    );
   });
 
   it("throws on an empty row set rather than emitting a no-op insert", () => {

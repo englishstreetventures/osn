@@ -1,5 +1,9 @@
-export function formatTime(iso: string | Date): string {
-  return new Date(iso).toLocaleString(undefined, {
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
+
+import { localClock, timeLabel } from "./local-time";
+
+export function formatTime(iso: string): string {
+  return timeLabel(isoToEpochMilliseconds(iso), {
     weekday: "short",
     month: "short",
     day: "numeric",
@@ -12,9 +16,15 @@ function pad(n: number) {
   return String(n).padStart(2, "0");
 }
 
-export function toDatetimeLocal(date: Date): string {
-  const rounded = new Date(Math.ceil(date.getTime() / 60000) * 60000);
-  return `${rounded.getFullYear()}-${pad(rounded.getMonth() + 1)}-${pad(rounded.getDate())}T${pad(rounded.getHours())}:${pad(rounded.getMinutes())}`;
+/** The value of a `datetime-local` field for an epoch time, rounded up to the minute; empty for `NaN`. */
+export function toDatetimeLocal(ms: number): string {
+  const at = localClock(Math.ceil(ms / 60_000) * 60_000);
+  return at ? `${at.day}T${pad(at.hour)}:${pad(at.minute)}` : "";
+}
+
+/** The UTC time a `datetime-local` value names on the reader's clock. Throws for text that is no time. */
+export function localToIso(local: string): string {
+  return epochMillisecondsToIso(isoToEpochMilliseconds(local));
 }
 
 export interface PhotonFeature {
@@ -42,15 +52,10 @@ export function isEndBeforeOrAtStart(start: string, end: string): boolean {
 /**
  * Given a start datetime-local string and a duration in hours, returns
  * the corresponding end datetime-local string. Returns an empty string
- * if `start` cannot be parsed, so the caller can leave `endTime` empty
- * rather than emitting "Invalid Date".
+ * if `start` cannot be parsed, so the caller can leave `endTime` empty.
  */
 export function deriveEndFromDuration(start: string, hours: number): string {
-  if (!start) return "";
-  const startDate = new Date(start);
-  if (isNaN(startDate.getTime())) return "";
-  const end = new Date(startDate.getTime() + hours * 60 * 60 * 1000);
-  return toDatetimeLocal(end);
+  return toDatetimeLocal(isoToEpochMilliseconds(start) + hours * 3_600_000);
 }
 
 /** The identity fields any signed-in surface needs to label a person. */

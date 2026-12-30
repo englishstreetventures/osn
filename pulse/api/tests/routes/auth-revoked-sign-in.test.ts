@@ -11,6 +11,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { createAuthRoutes } from "../../src/routes/auth";
 import { webSessionService } from "../../src/services/webSession";
 import { createTestLayer } from "../helpers/db";
+import { nowMs } from "../helpers/time";
 
 const RETURN_ORIGIN = "https://pulse.test.invalid";
 const RETURN_TO = `${RETURN_ORIGIN}/home`;
@@ -75,7 +76,7 @@ describe("GET /api/auth/oidc/callback while the profile's sessions are revoked",
     ["in the second the callback began", 0, 0],
     ["in a later second", 1, 3],
   ])("signs nobody in when that is %s, and signs the next one in", async (_, revoked, made) => {
-    const start = Math.ceil(Date.now() / 1_000);
+    const start = Math.ceil(nowMs() / 1_000);
     const at = (seconds: number) => vi.setSystemTime((start + seconds) * 1_000);
     const { get, signIn, runtime } = setup();
     const ended: number[] = [];

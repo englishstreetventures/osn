@@ -39,6 +39,7 @@
     "@shared/openapi-tools": "workspace:*",
     "@shared/osn-auth-client": "workspace:*",
     "@shared/rate-limit": "workspace:*",
+    "@shared/temporal": "workspace:*",
     "@zap/db": "workspace:*",
     "drizzle-orm": "1.0.0-rc.6",
     "effect": "4.1.7",

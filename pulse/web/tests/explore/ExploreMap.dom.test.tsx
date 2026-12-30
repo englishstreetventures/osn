@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { fireEvent, render, cleanup } from "@tools/solid-testing";
 import { flush } from "solid-js";
 import { describe, it, expect, afterEach, vi } from "vitest";
@@ -6,6 +7,8 @@ import { ExploreMap } from "../../src/explore/ExploreMap";
 import type { VenuePin } from "../../src/lib/venues";
 import { makeEvent } from "../helpers/events";
 import { renderRouted } from "../helpers/router";
+
+vi.hoisted(() => vi.stubEnv("TZ", "America/Los_Angeles"));
 
 const venueRow = (overrides: Partial<VenuePin>): VenuePin => ({
   id: "ven_x",
@@ -171,6 +174,57 @@ describe("ExploreMap", () => {
     const link = (await findByText(/See venue/i)) as HTMLElement;
     const anchor = link.tagName === "A" ? link : link.closest("a");
     expect(anchor?.getAttribute("href")).toBe("/venues/tpf/factory");
+  });
+
+  it("gives an event's time on the reader's clock", async () => {
+    const { getByRole, findByText } = render(() => <ExploreMap events={eventsWithGeo} />);
+    fireEvent.focus(getByRole("button", { name: "Jazz Night" }));
+    expect(await findByText(/^The Vessel · 12:30 PM$/)).toBeTruthy();
+  });
+
+  it("names the heat slider and starts it at the reader's hour", () => {
+    vi.useFakeTimers({
+      toFake: ["Date", "Temporal"],
+      now: isoToEpochMilliseconds("2026-11-15T03:40:00Z"),
+    });
+    try {
+      const { getByRole } = render(() => <ExploreMap events={[]} />);
+      const slider = getByRole("slider", { name: "Heat map hour" }) as HTMLInputElement;
+      expect(slider.value).toBe("19");
+      expect(slider.getAttribute("aria-valuetext")).toBe("7:00 PM");
+      fireEvent.input(slider, { target: { value: "0" } });
+      expect(slider.getAttribute("aria-valuetext")).toBe("12:00 AM");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("paints an event's heat widest at the reader's hour it starts", () => {
+    const radii: number[] = [];
+    const context = {
+      scale() {},
+      clearRect() {},
+      beginPath() {},
+      fill() {},
+      createRadialGradient: () => ({ addColorStop() {} }),
+      arc: (_x: number, _y: number, radius: number) => radii.push(radius),
+    };
+    const getContext = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue(context as unknown as null);
+    try {
+      const { getByRole } = render(() => <ExploreMap events={[eventsWithGeo[0]!]} />);
+      const slider = getByRole("slider");
+      const widest = [...Array(24).keys()].map((hour) => {
+        fireEvent.input(slider, { target: { value: String((hour + 1) % 24) } });
+        fireEvent.input(slider, { target: { value: String(hour) } });
+        flush();
+        return radii.at(-1)!;
+      });
+      expect(widest.indexOf(Math.max(...widest))).toBe(12);
+    } finally {
+      getContext.mockRestore();
+    }
   });
 
   it("dismisses the popover on Escape", async () => {

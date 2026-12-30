@@ -11,7 +11,7 @@ set -euo pipefail
 
 dir="${1:?usage: guard-no-temporal-polyfill.sh <directory>}"
 if [ ! -d "$dir" ]; then
-  echo "guard-no-temporal-polyfill: no $dir; run astro build first" >&2
+  echo "guard-no-temporal-polyfill: no $dir; run the build first" >&2
   exit 1
 fi
 if found=$(grep -rl --include='*.js' ZonedDateTime "$dir"); then

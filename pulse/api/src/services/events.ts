@@ -1,11 +1,28 @@
-import { events, eventRsvps } from "@pulse/db/schema";
+import { events, eventComms, eventLineup, eventRsvps } from "@pulse/db/schema";
 import type { Event } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
-import { jsonEachIn } from "@shared/db-utils";
-import { and, asc, eq, gte, inArray, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
+import { commitBatchResults, jsonEachIn } from "@shared/db-utils";
+import { toEpochSeconds } from "@shared/db-utils/instant";
+import type { Temporal } from "@shared/temporal";
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { Data, Effect, Schema } from "effect";
 
+import { MomentFromString, after, currentTime, startOfToday, wholeSecond } from "../lib/clock";
 import {
   MAX_PRICE_MAJOR,
   SUPPORTED_CURRENCIES,
@@ -74,8 +91,6 @@ const CommsChannelsSchema = Schema.Array(CommsChannelSchema).check(
   ),
 );
 
-const DateFromISOString = Schema.DateFromString;
-
 const ValidUrl = Schema.String.check(Schema.makeFilter((s) => URL.parse(s) !== null));
 
 const LatitudeSchema = Schema.Number.check(Schema.isBetween({ minimum: -90, maximum: 90 }));
@@ -115,8 +130,8 @@ const InsertEventSchema = Schema.Struct({
   latitude: Schema.optional(LatitudeSchema),
   longitude: Schema.optional(LongitudeSchema),
   category: Schema.optional(CategoryString),
-  startTime: DateFromISOString,
-  endTime: Schema.optional(DateFromISOString),
+  startTime: MomentFromString,
+  endTime: Schema.optional(MomentFromString),
   status: Schema.optional(StatusEnum),
   imageUrl: Schema.optional(ValidUrl),
   visibility: Schema.optional(VisibilityEnum),
@@ -142,8 +157,8 @@ const UpdateEventSchema = Schema.Struct({
   latitude: Schema.optional(LatitudeSchema),
   longitude: Schema.optional(LongitudeSchema),
   category: Schema.optional(CategoryString),
-  startTime: Schema.optional(DateFromISOString),
-  endTime: Schema.optional(DateFromISOString),
+  startTime: Schema.optional(MomentFromString),
+  endTime: Schema.optional(MomentFromString),
   status: Schema.optional(StatusEnum),
   imageUrl: Schema.optional(ValidUrl),
   visibility: Schema.optional(VisibilityEnum),
@@ -182,29 +197,80 @@ interface ListEventsParams {
   maxLng?: number;
 }
 
-const deriveStatus = (event: Event, now: Date): Event["status"] => {
+const deriveStatus = (event: Event, now: Temporal.Instant): Event["status"] => {
   if (event.status === "cancelled" || event.status === "finished") return event.status;
-  const started = event.startTime <= now;
+  const started = event.startTime.epochMilliseconds <= now.epochMilliseconds;
   if (!started) return "upcoming";
 
   if (event.endTime !== null) {
-    return event.endTime <= now ? "finished" : "ongoing";
+    return event.endTime.epochMilliseconds <= now.epochMilliseconds ? "finished" : "ongoing";
   }
 
-  const elapsedMs = now.getTime() - event.startTime.getTime();
+  const elapsedMs = now.epochMilliseconds - event.startTime.epochMilliseconds;
   if (elapsedMs >= AUTO_CLOSE_NO_END_TIME_MS) return "finished";
   if (elapsedMs >= MAYBE_FINISHED_AFTER_MS) return "maybe_finished";
   return "ongoing";
 };
 
-const notTerminal = sql`${events.status} NOT IN ('cancelled', 'finished')`;
+type WrittenStatus = "upcoming" | "ongoing" | "finished";
 
+const statusHolds = (to: WrittenStatus, now: Temporal.Instant): SQL | undefined => {
+  if (to === "upcoming") return gt(events.startTime, now);
+  const started = lte(events.startTime, now);
+  if (to === "ongoing") return and(started, or(isNull(events.endTime), gt(events.endTime, now)));
+  return and(
+    started,
+    or(
+      lte(events.endTime, now),
+      and(isNull(events.endTime), lte(events.startTime, after(now, -AUTO_CLOSE_NO_END_TIME_MS))),
+    ),
+  );
+};
+
+const storedEvents = (
+  copies: readonly Event[],
+  now: Temporal.Instant,
+): Effect.Effect<Map<string, Event>, DatabaseError, Db> =>
+  Effect.gen(function* () {
+    if (copies.length === 0) return new Map();
+    const { db } = yield* Db;
+    const rows = yield* Effect.tryPromise({
+      try: (): Promise<Event[]> =>
+        db
+          .select()
+          .from(events)
+          .where(inArray(events.id, jsonEachIn(copies.map((copy) => copy.id)))) as Promise<Event[]>,
+      catch: (cause) => new DatabaseError({ cause }),
+    });
+    const readPublic = new Set(
+      copies.flatMap((copy) => (copy.visibility === "public" ? copy.id : [])),
+    );
+    const shown = rows.filter((row) => row.visibility === "public" || !readPublic.has(row.id));
+    return new Map(
+      shown.map((row) => [
+        row.id,
+        deriveStatus(row, now) === "maybe_finished"
+          ? { ...row, status: "maybe_finished" as const }
+          : row,
+      ]),
+    );
+  });
+
+/**
+ * Derives the event's status from its times and stores it when it moved.
+ *
+ * The write matches only a row that still has the status the copy was read with
+ * and times that still put it in the new one. When it matches nothing, another
+ * request changed the event since the read: the answer is the row as stored,
+ * or the copy itself when the event has turned private since it was read, since
+ * the caller's visibility check passed the copy and not the row.
+ */
 export const applyTransition = (event: Event): Effect.Effect<Event, DatabaseError, Db> => {
-  const now = new Date();
+  const now = currentTime();
   const derived = deriveStatus(event, now);
   if (derived === event.status) return Effect.succeed(event);
 
-  if (derived === "maybe_finished") {
+  if (derived === "maybe_finished" || derived === "cancelled") {
     return Effect.succeed({ ...event, status: derived });
   }
 
@@ -216,11 +282,13 @@ export const applyTransition = (event: Event): Effect.Effect<Event, DatabaseErro
         db
           .update(events)
           .set({ status: derived, updatedAt: now })
-          .where(and(eq(events.id, event.id), notTerminal))
+          .where(
+            and(eq(events.id, event.id), eq(events.status, previous), statusHolds(derived, now)),
+          )
           .returning({ id: events.id }),
       catch: (cause) => new DatabaseError({ cause }),
     });
-    if (written.length === 0) return event;
+    if (written.length === 0) return (yield* storedEvents([event], now)).get(event.id) ?? event;
     metricEventStatusTransition(previous, derived);
     return { ...event, status: derived, updatedAt: now };
   }).pipe(
@@ -236,8 +304,10 @@ export const applyTransition = (event: Event): Effect.Effect<Event, DatabaseErro
  * transitioning event, so a page of N stale rows costs N writes.
  * This helper derives every row's status with a single `now`, groups
  * the rows that need persisting by their (fromStatus → toStatus) pair,
- * and issues ONE `UPDATE events SET status = ? WHERE id IN (…) AND status NOT IN ('cancelled', 'finished')` per
- * group — at most a handful of writes per page regardless of N.
+ * and issues ONE `UPDATE events SET status = ? WHERE id IN (…)` per group,
+ * under the same conditions on the stored status and times — at most a
+ * handful of writes per page regardless of N, and one read for every row that
+ * no write matched, answered by the same rule.
  *
  * Semantics are identical to mapping `applyTransition` over the rows:
  *   - terminal / unchanged rows are returned as-is,
@@ -252,28 +322,30 @@ export const applyTransition = (event: Event): Effect.Effect<Event, DatabaseErro
 export const applyTransitions = (
   rows: readonly Event[],
 ): Effect.Effect<Event[], DatabaseError, Db> => {
-  const now = new Date();
+  const now = currentTime();
   const derivedRows = rows.map((event) => ({ event, derived: deriveStatus(event, now) }));
 
-  const groups = new Map<string, { from: Event["status"]; to: Event["status"]; ids: string[] }>();
+  const groups = new Map<string, { from: Event["status"]; to: WrittenStatus; ids: string[] }>();
   for (const { event, derived } of derivedRows) {
-    if (derived === event.status || derived === "maybe_finished") continue;
+    if (derived === event.status || derived === "maybe_finished" || derived === "cancelled") {
+      continue;
+    }
     const key = `${event.status}→${derived}`;
     const group = groups.get(key) ?? { from: event.status, to: derived, ids: [] };
     group.ids.push(event.id);
     groups.set(key, group);
   }
 
-  const project = (written: ReadonlySet<string>): Event[] =>
+  const project = (written: ReadonlySet<string>, stored: ReadonlyMap<string, Event>): Event[] =>
     // oxlint-disable-next-line no-map-spread
     derivedRows.map(({ event, derived }) => {
       if (derived === event.status) return event;
       if (derived === "maybe_finished") return { ...event, status: derived };
-      if (!written.has(event.id)) return event;
+      if (!written.has(event.id)) return stored.get(event.id) ?? event;
       return { ...event, status: derived, updatedAt: now };
     });
 
-  if (groups.size === 0) return Effect.sync(() => project(new Set()));
+  if (groups.size === 0) return Effect.sync(() => project(new Set(), new Map()));
 
   return Effect.gen(function* () {
     const { db } = yield* Db;
@@ -286,7 +358,13 @@ export const applyTransitions = (
             db
               .update(events)
               .set({ status: to, updatedAt: now })
-              .where(and(inArray(events.id, jsonEachIn(ids)), notTerminal))
+              .where(
+                and(
+                  inArray(events.id, jsonEachIn(ids)),
+                  eq(events.status, from),
+                  statusHolds(to, now),
+                ),
+              )
               .returning({ id: events.id }),
           catch: (cause) => new DatabaseError({ cause }),
         }).pipe(
@@ -302,7 +380,9 @@ export const applyTransitions = (
         ),
       { concurrency: "unbounded" },
     );
-    return project(written);
+    const sent = new Set([...groups.values()].flatMap((g) => g.ids));
+    const missed = rows.filter((row) => sent.has(row.id) && !written.has(row.id));
+    return project(written, yield* storedEvents(missed, now));
   });
 };
 
@@ -335,7 +415,7 @@ export const listEvents = (
 
     filters.push(buildVisibilityFilter(params.viewerId ?? null));
 
-    const results = yield* Effect.tryPromise({
+    const page = Effect.tryPromise({
       try: (): Promise<Event[]> =>
         db
           .select()
@@ -350,7 +430,7 @@ export const listEvents = (
 
     const [transitioned, closeFriendIds] = yield* Effect.all(
       [
-        applyTransitions(results),
+        Effect.flatMap(page, applyTransitions),
         params.viewerId
           ? getCloseFriendIdsForViewer(params.viewerId)
           : Effect.succeed(new Set<string>()),
@@ -391,9 +471,8 @@ export const listTodayEvents = (
 ): Effect.Effect<Event[], DatabaseError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    const now = new Date();
-    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const endOfDay = new Date(startOfDay.getTime() + 24 * 60 * 60 * 1000);
+    const startOfDay = startOfToday();
+    const endOfDay = after(startOfDay, 24 * 60 * 60 * 1000);
 
     const results = yield* Effect.tryPromise({
       try: (): Promise<Event[]> =>
@@ -403,7 +482,7 @@ export const listTodayEvents = (
           .where(
             and(
               gte(events.startTime, startOfDay),
-              lte(events.startTime, endOfDay),
+              lt(events.startTime, endOfDay),
               buildVisibilityFilter(viewerId),
             ),
           )
@@ -460,8 +539,7 @@ export const listMyCalendarEvents = (
       options.limit != null && Number.isFinite(options.limit)
         ? Math.min(Math.max(1, options.limit), 100)
         : 50;
-    const now = new Date();
-    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const startOfDay = startOfToday();
 
     const [hostedRows, attendingRows] = yield* Effect.all(
       [
@@ -511,8 +589,8 @@ export const listMyCalendarEvents = (
 
     const merged = [...byId.values()]
       .toSorted((a, b) => {
-        const ta = a.event.startTime.getTime();
-        const tb = b.event.startTime.getTime();
+        const ta = a.event.startTime.epochMilliseconds;
+        const tb = b.event.startTime.epochMilliseconds;
         if (ta !== tb) return ta - tb;
         return a.event.id < b.event.id ? -1 : 1;
       })
@@ -565,17 +643,28 @@ export const createEvent = (
     );
 
     const id = "evt_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-    const now = new Date();
+    const now = currentTime();
 
-    if (validated.startTime.getTime() <= now.getTime()) {
+    if (validated.status === "maybe_finished") {
+      metricEventValidationFailure("create", "status_not_settable");
+      return yield* Effect.fail(
+        new ValidationError({ cause: "status maybe_finished cannot be set" }),
+      );
+    }
+
+    if (validated.startTime.epochMilliseconds <= now.epochMilliseconds) {
       metricEventValidationFailure("create", "past_start_time");
       return yield* Effect.fail(new ValidationError({ cause: "startTime must be in the future" }));
     }
 
-    if (
-      validated.endTime &&
-      validated.endTime.getTime() - validated.startTime.getTime() > MAX_EVENT_DURATION_MS
-    ) {
+    const start = wholeSecond(validated.startTime);
+    const end = validated.endTime ? wholeSecond(validated.endTime) : null;
+    if (end && end.epochMilliseconds <= start.epochMilliseconds) {
+      metricEventValidationFailure("create", "end_not_after_start");
+      return yield* Effect.fail(new ValidationError({ cause: "endTime must be after startTime" }));
+    }
+
+    if (end && end.epochMilliseconds - start.epochMilliseconds > MAX_EVENT_DURATION_MS) {
       metricEventValidationFailure("create", "duration_exceeds_max");
       return yield* Effect.fail(
         new ValidationError({
@@ -600,7 +689,7 @@ export const createEvent = (
       ...priceFields,
     };
     if (rest.status === "cancelled") {
-      row.cancelledAt = Math.floor(now.getTime() / 1_000);
+      row.cancelledAt = toEpochSeconds(now);
       row.cancellationReason = "organiser";
     }
     if (commsChannels) row.commsChannels = JSON.stringify(commsChannels);
@@ -618,12 +707,41 @@ export const createEvent = (
     return result;
   }).pipe(withEventCreateDuration, Effect.withSpan("events.create"));
 
-const refuseSystemCancelled = Effect.suspend(() => {
-  metricEventValidationFailure("update", "system_cancelled");
-  return Effect.fail(
-    new ValidationError({ cause: "event was cancelled by the system and cannot be changed" }),
-  );
-});
+const refuseSystemCancelled = (operation: "update" | "delete") =>
+  Effect.suspend(() => {
+    metricEventValidationFailure(operation, "system_cancelled");
+    return Effect.fail(
+      new ValidationError({ cause: "event was cancelled by the system and cannot be changed" }),
+    );
+  });
+
+const isLeaveOwned = (event: Event): boolean =>
+  event.hardDeleteAt !== null ||
+  (event.cancellationReason !== null && event.cancellationReason !== "organiser");
+
+const notLeaveOwned = and(
+  isNull(events.hardDeleteAt),
+  or(isNull(events.cancellationReason), eq(events.cancellationReason, "organiser")),
+);
+
+const refuseUnmatchedWrite = (
+  id: string,
+  operation: "update" | "delete",
+): Effect.Effect<never, EventNotFound | ValidationError | DatabaseError, Db> =>
+  Effect.gen(function* () {
+    const { db } = yield* Db;
+    const still = yield* Effect.tryPromise({
+      try: (): Promise<Event[]> =>
+        db.select().from(events).where(eq(events.id, id)).limit(1) as Promise<Event[]>,
+      catch: (cause) => new DatabaseError({ cause }),
+    });
+    if (still.length === 0) return yield* Effect.fail(new EventNotFound({ id }));
+    if (isLeaveOwned(still[0]!)) return yield* refuseSystemCancelled(operation);
+    metricEventValidationFailure(operation, "changed_meanwhile");
+    return yield* Effect.fail(
+      new ValidationError({ cause: "the event changed while this was being saved; try again" }),
+    );
+  });
 
 export const updateEvent = (
   id: string,
@@ -638,12 +756,7 @@ export const updateEvent = (
       metricEventUpdated("forbidden");
       return yield* Effect.fail(new NotEventOwner({ id }));
     }
-    if (
-      existing.hardDeleteAt !== null ||
-      (existing.cancellationReason !== null && existing.cancellationReason !== "organiser")
-    ) {
-      return yield* refuseSystemCancelled;
-    }
+    if (isLeaveOwned(existing)) return yield* refuseSystemCancelled("update");
 
     const validated = yield* Schema.decodeUnknownEffect(UpdateEventSchema)(data).pipe(
       Effect.tapError(() => Effect.sync(() => metricEventValidationFailure("update", "schema"))),
@@ -656,9 +769,22 @@ export const updateEvent = (
       );
     }
 
-    const effectiveStart = validated.startTime ?? existing.startTime;
-    const effectiveEnd = validated.endTime ?? existing.endTime;
-    if (effectiveEnd && effectiveEnd.getTime() - effectiveStart.getTime() > MAX_EVENT_DURATION_MS) {
+    const effectiveStart = wholeSecond(validated.startTime ?? existing.startTime);
+    const givenEnd = validated.endTime ?? existing.endTime;
+    const effectiveEnd = givenEnd ? wholeSecond(givenEnd) : null;
+    const timesChange = validated.startTime !== undefined || validated.endTime !== undefined;
+    if (
+      timesChange &&
+      effectiveEnd &&
+      effectiveEnd.epochMilliseconds <= effectiveStart.epochMilliseconds
+    ) {
+      metricEventValidationFailure("update", "end_not_after_start");
+      return yield* Effect.fail(new ValidationError({ cause: "endTime must be after startTime" }));
+    }
+    if (
+      effectiveEnd &&
+      effectiveEnd.epochMilliseconds - effectiveStart.epochMilliseconds > MAX_EVENT_DURATION_MS
+    ) {
       metricEventValidationFailure("update", "duration_exceeds_max");
       return yield* Effect.fail(
         new ValidationError({
@@ -667,7 +793,7 @@ export const updateEvent = (
       );
     }
 
-    const now = new Date();
+    const now = currentTime();
     const { commsChannels, priceAmount, priceCurrency, ...rest } = validated;
     const priceFields =
       priceAmount != null && priceCurrency != null
@@ -684,45 +810,46 @@ export const updateEvent = (
     };
     if (commsChannels) update.commsChannels = JSON.stringify(commsChannels);
     if (validated.status === "cancelled") {
-      update.cancelledAt = sql`COALESCE(${events.cancelledAt}, ${Math.floor(now.getTime() / 1_000)})`;
+      update.cancelledAt = sql`COALESCE(${events.cancelledAt}, ${toEpochSeconds(now)})`;
       update.cancellationReason = "organiser";
     } else if (validated.status !== undefined) {
       update.cancelledAt = null;
       update.cancellationReason = null;
     }
+    const otherTimeUnchanged =
+      validated.startTime && !validated.endTime
+        ? existing.endTime
+          ? eq(events.endTime, existing.endTime)
+          : isNull(events.endTime)
+        : validated.endTime && !validated.startTime
+          ? eq(events.startTime, existing.startTime)
+          : undefined;
     const written = yield* Effect.tryPromise({
       try: (): Promise<Event[]> =>
         db
           .update(events)
           .set(update)
-          .where(
-            and(
-              eq(events.id, id),
-              isNull(events.hardDeleteAt),
-              or(isNull(events.cancellationReason), eq(events.cancellationReason, "organiser")),
-            ),
-          )
+          .where(and(eq(events.id, id), notLeaveOwned, otherTimeUnchanged))
           .returning() as Promise<Event[]>,
       catch: (cause) => new DatabaseError({ cause }),
     });
-    if (written.length === 0) {
-      const still = yield* Effect.tryPromise({
-        try: () => db.select({ id: events.id }).from(events).where(eq(events.id, id)).limit(1),
-        catch: (cause) => new DatabaseError({ cause }),
-      });
-      if (still.length === 0) return yield* Effect.fail(new EventNotFound({ id }));
-      return yield* refuseSystemCancelled;
-    }
+    if (written.length === 0) return yield* refuseUnmatchedWrite(id, "update");
 
     const result = yield* applyTransition(written[0]!);
     metricEventUpdated("ok");
     return result;
   }).pipe(Effect.withSpan("events.update"));
 
+/**
+ * Deletes an event its organiser owns, with its replies, messages and lineup.
+ *
+ * An event the leave flow cancelled or scheduled for hard delete is refused:
+ * it stays for its guests until that flow takes it.
+ */
 export const deleteEvent = (
   id: string,
   requestingProfileId: string | null = null,
-): Effect.Effect<void, EventNotFound | NotEventOwner | DatabaseError, Db> =>
+): Effect.Effect<void, EventNotFound | NotEventOwner | ValidationError | DatabaseError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
 
@@ -731,10 +858,22 @@ export const deleteEvent = (
       metricEventDeleted("forbidden");
       return yield* Effect.fail(new NotEventOwner({ id }));
     }
+    if (isLeaveOwned(existing)) return yield* refuseSystemCancelled("delete");
 
-    yield* Effect.tryPromise({
-      try: () => db.delete(events).where(eq(events.id, id)),
+    const deletable = and(eq(events.id, id), notLeaveOwned);
+    const deletableIds = db.select({ id: events.id }).from(events).where(deletable);
+    const results = yield* Effect.tryPromise({
+      try: () =>
+        commitBatchResults(db, [
+          db.delete(eventRsvps).where(inArray(eventRsvps.eventId, deletableIds)),
+          db.delete(eventComms).where(inArray(eventComms.eventId, deletableIds)),
+          db.delete(eventLineup).where(inArray(eventLineup.eventId, deletableIds)),
+          db.delete(events).where(deletable).returning({ id: events.id }),
+        ]),
       catch: (cause) => new DatabaseError({ cause }),
     });
+    if ((results.at(-1) as { id: string }[]).length === 0) {
+      return yield* refuseUnmatchedWrite(id, "delete");
+    }
     metricEventDeleted("ok");
   }).pipe(Effect.withSpan("events.delete"));
