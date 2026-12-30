@@ -1,5 +1,12 @@
 # @shared/rp-auth
 
+## 0.3.7
+
+### Patch Changes
+
+- Updated dependencies [278f799]
+  - @shared/temporal@0.4.0
+
 ## 0.3.6
 
 ### Patch Changes

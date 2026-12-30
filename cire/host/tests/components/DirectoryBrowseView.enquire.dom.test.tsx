@@ -1,3 +1,5 @@
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -132,7 +134,7 @@ describe("Browse on a plan without the vendor list", () => {
     ["the wedding has sent its 20 for the day", { error: "enquiry_limit", limit: 20 }, 429],
     ["the wedding wrote to this vendor within the day", { error: "enquired_recently" }, 409],
   ])("still offers Enquire after a refused send, when %s", async (_label, body, status) => {
-    const nextAt = new Date(Date.now() + 3 * 3_600_000).toISOString();
+    const nextAt = epochMillisecondsToIso(epochMilliseconds() + 3 * 3_600_000);
     sent = () => json({ ...body, nextAt }, status);
     show();
     const acme = await openListing();

@@ -2,6 +2,7 @@ import Button from "@cire/ui/button";
 import { cardBoxClass, cardClass } from "@cire/ui/card";
 import Reveal from "@cire/ui/reveal";
 import { useAuth } from "@shared/rp-auth/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice } from "@shared/ui/ui/notice";
@@ -319,7 +320,7 @@ export default function BudgetView(props: BudgetViewProps) {
   };
 
   const setPaid = async (payment: PaymentRow, paid: boolean) => {
-    const paidAt = paid ? Date.now() : null;
+    const paidAt = paid ? epochMilliseconds() : null;
     patchSnap((s) => ({
       ...s,
       payments: s.payments.map((p) => (p.id === payment.id ? { ...p, paidAt } : p)),

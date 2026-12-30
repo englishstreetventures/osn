@@ -75,7 +75,7 @@ export const SURFACES: readonly Surface[] = [
   {
     key: "cire_invites",
     paths:
-      /^(cire\/invites\/|cire\/build-tools\/|cire\/dietary\/|cire\/envelope\/|cire\/guest-email\/|cire\/invite-frames\/|cire\/theme\/|cire\/ui\/)/,
+      /^(cire\/invites\/|cire\/build-tools\/|cire\/dietary\/|cire\/envelope\/|cire\/guest-email\/|cire\/invite-frames\/|cire\/places\/|cire\/theme\/|cire\/ui\/)/,
     stack: "cire",
     production: { id: "record-cire-invites", name: "Record cire/invites — production" },
     dev: { id: "deploy-cire-invites-dev", name: "Deploy cire/invites — dev" },

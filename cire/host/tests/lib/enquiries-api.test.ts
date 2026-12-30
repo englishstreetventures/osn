@@ -1,3 +1,4 @@
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -10,6 +11,7 @@ import {
   postEnquiryToBudget,
   replyEnquiry,
 } from "../../src/lib/enquiries-api";
+import { two } from "../test-support/two";
 
 const jsonRes = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
 
@@ -162,7 +164,7 @@ describe("openEnquiry", () => {
 });
 
 describe("replyEnquiry", () => {
-  it("POSTs the message under its key and returns body.message", async () => {
+  it("POSTs the message under its key and returns what it answers", async () => {
     const message = {
       id: "msg_2",
       side: "couple",
@@ -173,11 +175,19 @@ describe("replyEnquiry", () => {
     };
     const authFetch = vi.fn().mockResolvedValue(jsonRes({ message }, 201));
     const result = await replyEnquiry(authFetch, "wed_1", "enq_1", "hello", "key_1");
-    expect(result).toEqual(message);
+    expect(result).toEqual({ message, enquiry: null });
     const [url, init] = authFetch.mock.calls[0]!;
     expect(String(url)).toMatch(/\/weddings\/wed_1\/enquiries\/enq_1\/messages$/);
     expect(init!.method).toBe("POST");
     expect(JSON.parse(init!.body as string)).toEqual({ message: "hello", key: "key_1" });
+  });
+
+  it("returns the enquiry's row where the answer carries it", async () => {
+    const answer = { message: { id: "msg_2" }, enquiry: { id: "enq_1", lastMessageAt: 2 } };
+    const authFetch = vi.fn().mockResolvedValue(jsonRes(answer, 201));
+    await expect(replyEnquiry(authFetch, "wed_1", "enq_1", "hello", "key_1")).resolves.toEqual(
+      answer,
+    );
   });
 
   it("maps 409 awaiting_vendor to a typed error", async () => {
@@ -241,11 +251,13 @@ describe("a send refused until later", () => {
   };
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date(2026, 11, 25, 9, 0, 0));
+    vi.setSystemTime(isoToEpochMilliseconds("2026-12-25T09:00:00"));
   });
   afterEach(() => vi.useRealTimers());
   const at = (day: number, hour: number, minute: number) =>
-    new Date(2026, 11, day, hour, minute).toISOString();
+    epochMillisecondsToIso(
+      isoToEpochMilliseconds(`2026-12-${two(day)}T${two(hour)}:${two(minute)}:00`),
+    );
 
   it.each([
     [

@@ -2,7 +2,6 @@ import { afterAll, beforeAll, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, events, weddings } from "@cire/db";
 import { Temporal } from "@shared/temporal";
-import { Miniflare } from "miniflare";
 
 import { createSessionRoutedClient } from "../../src/db/d1-session";
 import { createD1Db } from "../../src/db/index";
@@ -11,6 +10,7 @@ import { DDL } from "../../src/db/setup";
 import { startOrder } from "../../src/lib/event-order";
 import { ddlStatements } from "../test-helpers/ddl-statements";
 import { EXPECTED_ORDER, SHUFFLED_STARTS } from "../test-helpers/event-starts";
+import { Miniflare } from "../test-helpers/miniflare";
 
 const MF_TIMEOUT_MS = 30_000;
 

@@ -1,5 +1,12 @@
 # @osn/client
 
+## 5.7.2
+
+### Patch Changes
+
+- Updated dependencies [278f799]
+  - @shared/temporal@0.4.0
+
 ## 5.7.1
 
 ### Patch Changes

@@ -4,6 +4,7 @@ import Eyebrow from "@cire/ui/eyebrow";
 import LateIn from "@cire/ui/late-in";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { useAuth } from "@shared/rp-auth/solid";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { Meter } from "@shared/ui/ui/meter";
 import { Notice } from "@shared/ui/ui/notice";
 import { Stat } from "@shared/ui/ui/stat";
@@ -24,6 +25,7 @@ import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api"
 import { budgetAccessor, ensureBudget, spentSoFar, upcomingPayments } from "../lib/budget-store";
 import type { Module } from "../lib/dashboard-route";
 import { createDayClock } from "../lib/day-clock";
+import { countedDay } from "../lib/days";
 import { countdownWords } from "../lib/event-day";
 import { ensureEvents, type EventRow, eventsAccessor, hasCachedEvents } from "../lib/events-store";
 import {
@@ -84,12 +86,16 @@ const AGENDA_MODULE = {
   task: "checklist",
 } as const satisfies Record<AgendaItem["kind"], Module>;
 
+const agendaDate = new Intl.DateTimeFormat("en-AU", {
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+});
+
 function fmtAgendaDate(dateKey: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
-  if (!m) return dateKey;
-  return new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short" }).format(
-    new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])),
-  );
+  const day = countedDay(dateKey);
+  if (day === null) return dateKey;
+  return agendaDate.format(day);
 }
 
 const sampleAgendaItem = (
@@ -116,7 +122,7 @@ const SAMPLE_AGENDA: readonly AgendaItem[] = [
   sampleAgendaItem("task", "2027-02-19", "Choose the menu"),
 ];
 
-const SAMPLE_NOW = new Date(2027, 0, 8).getTime();
+const SAMPLE_NOW = isoToEpochMilliseconds("2027-01-08T00:00:00");
 
 const SAMPLE_COUNTDOWN = {
   kind: "event",

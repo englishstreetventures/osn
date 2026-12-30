@@ -1,4 +1,5 @@
-function frames(n: number): Promise<void> {
+/** Wait for `n` animation frames. */
+export function frames(n = 2): Promise<void> {
   return new Promise((resolve) => {
     const step = (left: number) =>
       requestAnimationFrame(() => (left <= 1 ? resolve() : step(left - 1)));

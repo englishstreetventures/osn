@@ -83,6 +83,7 @@ packages:
   - "@tools/local-ai"
   - "@tools/local-billing"
   - "@tools/local-stripe"
+  - "@tools/merge-desk"
   - "@tools/metrics"
   - "@tools/oxlint-house"
   - "@tools/pr-metrics"
@@ -146,7 +147,7 @@ cire/
   envelope/            # @cire/envelope — the envelope opening: its catalog (`.`, no DOM, read by cire-api; every envelope premium), the head boot script (`./boot`) and the Three.js scene and wax seal (`./scene`)
   dietary/             # @cire/dietary — the dietary-requirement vocabulary (`.`) and what a couple can send with a vendor enquiry (`./enquiry-details`), shared by cire-api, cire's sites and @cire/ui; no dependencies
   guest-email/         # @cire/guest-email — the one rule for a guest's email address and its consent wordings, shared by cire-api, the portal and the invite; no dependencies
-  places/              # @cire/places — the countries a couple can be based in, by name, code and other names, and the currencies a wedding can use, each country with its own, how many decimals each currency has (ISO 4217's, never the engine's), and a vendor package's price in words (`priceWords`); `/cities`, the list of towns and its search, which only the portal reads; `/country-name`, a country's name alone, for the portal's first load; read by cire-api and both portals; no dependencies
+  places/              # @cire/places — the countries a couple can be based in, by name, code and other names, and the currencies a wedding can use, each country with its own, and a vendor package's price in words (`priceWords`); `/cities`, the list of towns and its search, which only the portal reads; `/country-name`, a country's name alone, for the portal's first load; `/amount`, a currency's decimals (ISO 4217's, never the engine's) and rounding, and `/gift-amount`, what a money gift can be and Stripe's figure for it; read by cire-api, both portals and the guest site; no dependencies
   build-tools/         # @cire/build-tools — build code for the Astro apps: the integration that points each build's `_headers` CSP at its own cire-api, and the Chrome origin-trial tokens the apps serve
   landing/             # @cire/landing — Astro + Solid marketing site for the apex (port 4323; prod cireweddings.com)
   billing/             # @cire/billing — Cire's billing Worker: the vendor plans, the catalogue and the entry that deploys @shared/billing-worker
@@ -185,6 +186,7 @@ tools/                 # local-only developer tooling, never shipped
   local-ai/            # @tools/local-ai — the Musubi AI Worker run in workerd against a stand-in for Anthropic (`bun run dev:osn` or `dev:cire`, or alone: `bun run --cwd tools/local-ai start`), and its tests
   local-billing/       # @tools/local-billing — Cire's billing Worker run locally in workerd (`bun run dev:cire`, or alone: `bun run --cwd tools/local-billing start`)
   local-stripe/        # @tools/local-stripe — an in-process Stripe that answers the billing Worker's calls
+  merge-desk/          # @tools/merge-desk — the merge desk: cleans up after a merge, answers red CI and keeps the line of pull requests ([[agent-tooling#The merge desk]])
   metrics/             # @tools/metrics — session-metrics dashboard over .claude/metrics
   pr-metrics/          # @tools/pr-metrics — the session-performance cards themselves
   oxlint/house/        # @tools/oxlint-house — this repo's own lint rules (oxlint/anti-slop beside it is a vendored upstream copy)

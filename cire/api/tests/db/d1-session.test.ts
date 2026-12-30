@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 
 import { sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { Miniflare } from "miniflare";
 
 import {
   createSessionRoutedClient,
@@ -16,6 +15,7 @@ import type { Db } from "../../src/db/index";
 import { runCire } from "../../src/observability";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
+import { Miniflare } from "../test-helpers/miniflare";
 
 function recordingClient(name: string, log: string[]): D1QueryClient {
   return {

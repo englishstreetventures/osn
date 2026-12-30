@@ -1,4 +1,5 @@
 import { contrastRatio, WCAG_UI_MIN } from "@cire/theme";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { resetToasts } from "@shared/toast";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +8,7 @@ import { commands, page, userEvent } from "vitest/browser";
 import "../../src/styles/global.css";
 
 import ChecklistView from "../../src/components/ChecklistView";
+import { countedDay, dayText, localDay } from "../../src/lib/days";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetHostsCache } from "../../src/lib/hosts-store";
 import { __resetSettingsCache } from "../../src/lib/settings-store";
@@ -29,14 +31,16 @@ vi.mock("@shared/rp-auth/solid", () => ({
   }),
 }));
 
-const TODAY = new Date();
+const TODAY = localDay(epochMilliseconds());
+const DAY_NOW = Number(TODAY.slice(8));
 const inMonths = (months: number, day: number) => {
-  const at = new Date(Date.UTC(TODAY.getFullYear(), TODAY.getMonth() + months, day));
-  return { due: at.toISOString().slice(0, 10), key: at.toISOString().slice(0, 7) };
+  const month = String(Number(TODAY.slice(5, 7)) + months).padStart(2, "0");
+  const due = dayText(countedDay(`${TODAY.slice(0, 4)}-${month}-${String(day).padStart(2, "0")}`)!);
+  return { due, key: due.slice(0, 7) };
 };
 const nameOf = (months: number) =>
-  new Intl.DateTimeFormat("en-AU", { month: "long" }).format(
-    new Date(TODAY.getFullYear(), TODAY.getMonth() + months, 1),
+  new Intl.DateTimeFormat("en-AU", { month: "long", timeZone: "UTC" }).format(
+    countedDay(inMonths(months, 1).due)!,
   );
 
 const HEIGHT = 700;
@@ -63,7 +67,7 @@ beforeEach(async () => {
   __resetSettingsCache();
   server = createChecklistServer([
     ...Array.from({ length: 12 }, (_, i) =>
-      taskRow({ id: `now-${i}`, title: `Now ${i + 1}`, dueAt: inMonths(0, TODAY.getDate()).due }),
+      taskRow({ id: `now-${i}`, title: `Now ${i + 1}`, dueAt: inMonths(0, DAY_NOW).due }),
     ),
     ...many(OPEN, "Open", {}),
     ...many(DONE_FIRST, "Early", { status: "done", completedAt: 5 }),
@@ -194,7 +198,7 @@ describe("a month that opens nothing", () => {
       if (name === "Add task") {
         const form = screen.getByRole("form", { name: "Add a task" });
         await userEvent.fill(within(form).getByLabelText("Task"), "Ring the caterer");
-        pickDay(dateButton("Due", form), inMonths(0, TODAY.getDate()).due);
+        pickDay(dateButton("Due", form), inMonths(0, DAY_NOW).due);
         await press(within(form).getByRole("button", { name: "Add task" }));
         await screen.findByRole("button", { name: "Ring the caterer" });
         await press(side().getByRole("button", { name: "Close" }));

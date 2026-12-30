@@ -21,7 +21,13 @@ import {
   hasLeftWedding,
   setFreshDirectoryPage,
 } from "../../src/lib/directory-store";
-import { __resetEnquiriesCache, type EnquiryListItem } from "../../src/lib/enquiries-store";
+import {
+  __resetEnquiriesCache,
+  type EnquiryListItem,
+  peekCachedEnquiries,
+  removeCachedEnquiry,
+  upsertCachedEnquiry,
+} from "../../src/lib/enquiries-store";
 import {
   __resetVendorsCache,
   hasCachedVendors,
@@ -474,6 +480,38 @@ describe("the move of an email enquiry to a conversation", () => {
     await waitFor(() => expect(toasts()).toHaveLength(1));
     await settle();
     expect(document.querySelector("[data-enquiry-thread]")!.textContent).toContain("Quiet Quartet");
+  });
+
+  it("puts no row back when a move lands for an enquiry the inbox has let go", async () => {
+    let answer: (res: Response) => void = () => {};
+    move = () => new Promise((resolve) => (answer = resolve));
+    rows = [QUARTET, BY_EMAIL];
+    show();
+    await openThread();
+    fireEvent.click(await moveButton());
+    fireEvent.click(await screen.findByRole("button", { name: "Back" }));
+    removeCachedEnquiry("wed_1", BY_EMAIL.id);
+    answer(json({ enquiry: MOVED, outcome: "moved" }, 201));
+    await settle();
+    expect(peekCachedEnquiries("wed_1")!.map(({ id }) => id)).toEqual(["enq_2"]);
+    expect(toasts()).toEqual([]);
+  });
+
+  it("keeps what the inbox has learned of the enquiry since the move was sent", async () => {
+    let answer: (res: Response) => void = () => {};
+    move = () => new Promise((resolve) => (answer = resolve));
+    show();
+    await openThread();
+    fireEvent.click(await moveButton());
+    upsertCachedEnquiry("wed_1", {
+      ...MOVED,
+      status: "quoted",
+      quotedMinor: 480_000,
+      updatedAt: 12,
+    });
+    answer(json({ enquiry: MOVED, outcome: "moved" }, 201));
+    await waitFor(() => expect(toasts()).toHaveLength(1));
+    expect(peekCachedEnquiries("wed_1")).toMatchObject([{ status: "quoted", updatedAt: 12 }]);
   });
 
   it("closes a thread whose enquiry a co-host has deleted when a reply finds it gone", async () => {

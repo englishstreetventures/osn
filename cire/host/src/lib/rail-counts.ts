@@ -1,5 +1,6 @@
 import type { BudgetSnapshot } from "./budget-store";
 import type { Module } from "./dashboard-route";
+import { addDays, localDay } from "./days";
 import { isModuleLocked, vendorListOpen } from "./module-nav";
 import { toLocalDateKey } from "./overview-agenda";
 import { type RsvpEvent, rsvpTotals } from "./rsvps-store";
@@ -55,10 +56,7 @@ export function checklistCount(
   now: number,
 ): RailCount | null {
   if (!tasks) return null;
-  const today = new Date(now);
-  const horizon = toLocalDateKey(
-    new Date(today.getFullYear(), today.getMonth(), today.getDate() + DUE_SOON_DAYS).getTime(),
-  )!;
+  const horizon = addDays(localDay(now), DUE_SOON_DAYS);
   let due = 0;
   for (const task of tasks) {
     if (task.status !== "open" || task.dueAt == null) continue;

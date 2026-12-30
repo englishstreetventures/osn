@@ -1,10 +1,13 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
+
 import { canonicalTimeZone } from "./timezones";
 
 function zonePart(
   locale: string,
   zone: string,
   timeZoneName: "shortGeneric" | "shortOffset",
-  at: Date,
+  at: number,
 ): string | null {
   const canonical = canonicalTimeZone(zone);
   if (canonical === null) return null;
@@ -24,7 +27,7 @@ function zonePart(
  * this browser cannot resolve is its own name.
  */
 export function zoneWords(zone: string): string {
-  const now = new Date();
+  const now = epochMilliseconds();
   const names = ["en-GB", "en-AU"].map((locale) => zonePart(locale, zone, "shortGeneric", now));
   const name = names.find((one) => one?.endsWith(" Time")) ?? names[0] ?? zone;
   return name.replace(/ Time$/, " time");
@@ -47,7 +50,7 @@ export function isSameZone(one: string, other: string): boolean {
  *  "GMT" alone. The offset is the one on the day `on` (`YYYY-MM-DD`), or
  *  today's for null. */
 export function zoneWordsOn(zone: string, on: string | null): string {
-  const at = on ? new Date(`${on}T12:00:00Z`) : new Date();
+  const at = on ? isoToEpochMilliseconds(`${on}T12:00:00Z`) : epochMilliseconds();
   const offset = zonePart("en-GB", zone, "shortOffset", at);
   const words = zoneWords(zone);
   return offset === null || words === "GMT" ? words : `${words} (${offset})`;

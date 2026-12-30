@@ -99,6 +99,7 @@ And in `tools/lab/src/stories/cire-ui/`:
 
 | Sidebar title | File | Covers |
 | --- | --- | --- |
+| `cire/Brand` | `brand.story.tsx` | Cire's brand in one place. `Marks`: the monogram and the lettering, together and apart, on the landing and guest sites' green and on both portal ramps. `TabIcon`: the shipped `favicon.svg` at 16, 32, 48 and 180px. `Colours`: each site's ground, surface, gold and ink, captioned with the painted hex, and the mark's contrast. The landing and guest sites' values are in `cire-brand.ts`, which `tests/cire-brand.node.test.ts` holds to both stylesheets. The lab draws Musubi's typefaces, so the page sets nothing in Cire's |
 | `cire/ui/Button` | `button.story.tsx` | Every variant at every size; `disabled`, `aria-disabled` and the chosen `choice`; each shape claim measured from the painted button (the 28px icon circle, the 14px field corner, `round`'s pill at swatch size, a caller's corner winning); `round` at its three sizes and disabled at each, captioned with its painted box and fill; the answer pair unchosen, chosen and chosen while locked (`aria-disabled`), where pointing at an unchosen answer shows the halfway hover; the press, one story per state, on the desk or touch step, each button captioned with its computed `scale` as you press it: `Press — at rest` (every variant, live: hold the mouse, Space or Enter), `Press — held` (every variant and a chosen `choice` and `glass` beside itself held at 0.97), `Press — disabled`, `Press — aria-disabled` and `Press — busy` (none scales), `Press — reduced motion` (none scales; says which preference the browser reports); live playground |
 | `cire/ui/Card` | `card.story.tsx` | The plain, accent, eyebrow and interactive cards; each padding step, each fill and each tone, captioned with the padding, fill or border colour the browser painted |
 | `cire/ui/Disclosure` | `disclosure.story.tsx` | Each tone closed beside open, a card disclosure holding rows, and a closed `nested` disclosure inside an open one, each captioned with the turn the browser painted on its marker |
@@ -323,8 +324,8 @@ its path; `shared/test-config/no-jest-dom.ts` is that entry — the same marker
 every other Solid package uses, see [[testing-patterns]]. The lab's projects
 follow the Solid default ([[testing-patterns#Test environments]]): `unit`
 runs `registry.test.ts` under happy-dom, `unit-dom` runs
-`stories.dom.test.tsx`, and `unit-node` runs `cire-mapping.node.test.ts`,
-which reads files, under Node.
+`stories.dom.test.tsx`, and `unit-node` runs `cire-mapping.node.test.ts` and
+`cire-brand.node.test.ts`, which read files, under Node.
 
 ## HTML in canvas
 

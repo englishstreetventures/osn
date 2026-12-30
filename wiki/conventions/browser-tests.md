@@ -10,6 +10,7 @@ packages:
   - "@cire/host"
   - "@cire/vendor"
   - "@cire/ui"
+  - "@cire/waves"
   - "@musubi/social"
   - "@pulse/web"
   - "@shared/ui"
@@ -19,7 +20,7 @@ last-reviewed: 2026-12-30
 # Browser Tests
 
 A second Vitest project — in `@cire/invites`, `@cire/host`, `@cire/vendor`,
-`@cire/ui`, `@shared/ui`, `@musubi/social` and `@pulse/web` — that runs a handful of tests
+`@cire/ui`, `@cire/waves`, `@shared/ui`, `@musubi/social` and `@pulse/web` — that runs a handful of tests
 in a **real Chromium** instead of jsdom/happy-dom. Files are named
 `*.browser.test.ts(x)`.
 
@@ -649,10 +650,26 @@ holds on a Mac can fail there:
   and takes one picture, then reads each part from it, as `around` in
   [`mark-shape.ts`](../../cire/ui/tests/test-support/mark-shape.ts) does. A
   picture for each state runs out of time on a busy machine.
+- **A wait by the clock may hold no frame at all.** UI SDK puts a popover
+  that takes its width from `--anchor-width` down once at its own width, and
+  moves it to its place on the next frame, before anything is painted. A busy page can go 80 ms without drawing one, so a test
+  that then reads where the panel is reads the first place, which can be past
+  the window's edge. Wait for frames before reading a place: `frames` in
+  [`reveal.ts`](../../cire/host/tests/test-support/reveal.ts), as `still` in
+  [`NotesField.browser.test.tsx`](../../cire/host/tests/components/NotesField.browser.test.tsx)
+  does.
+- **Jump down a long list, do not page down it.** Paging draws every row on
+  the way, and the time grows with the load beside it. `bringHousehold` and
+  `bringCard` in [`guests-stack.ts`](../../cire/host/tests/test-support/guests-stack.ts)
+  work out where a numbered row is and scroll there, on a list that is whole
+  and in order. `revealWhere` pages from the top: for a searched list, or a row
+  that only its content tells apart.
 
 *Measured 2026-12-26 — CI run 51914035068, `Browser tests (cire-host)`: eight tests in `ModuleSidebar.card` and `ModuleSidebar.keyboard` ran 1.2 to 5.2 s longer than on `main`, each beside a failing save-bar case of `GuestsStack.cards` (200 households, 1280 to 3440px wide); at 3440px the picture hit its 4,979 ms limit. The same cases took 3.7 s failing and 0.15 s passing on a Mac. In 15 runs of `main` no test in those two files ran long*
 
 *Measured 2026-12-30 — `StatusMark.browser.test.tsx` on a 10-core Mac: with 12 pictures it ran out of its 15 seconds in one run at a load near 250; with one picture of the same 36 circles it passed in each of 4 runs at loads from about 100 to 260*
+
+*Measured 2026-12-30 — "keeps the open menu's household drawn" in `GuestsStack.households.browser.test.tsx`, which goes to three households, on a 10-core Mac: 9.2 s paging, 1.2 s jumping. Paging took 9.3 to 16.8 s in `Browser tests (cire-host-1)` (CI runs 52644508312, 52644723889, 52659212075 and 52659423178)*
 
 To slow a Mac's Chromium to the runner's pace, a throwaway browser command can
 send `Emulation.setCPUThrottlingRate` through
@@ -852,12 +869,12 @@ gitignored.
 ## CI
 
 The `browser` job in `.github/workflows/ci.yml`, beside the unit tests rather
-than after them, runs the tier in four legs, each on its own runner:
+than after them, runs the tier in six legs, each on its own runner:
 
 | Leg | Packages |
 |---|---|
 | `cire-invites` | `@cire/invites` |
-| `cire-host-1`, `cire-host-2` | `@cire/host`, half of its test files each |
+| `cire-host-1` to `cire-host-4` | `@cire/host`, a quarter of its test files each |
 | `rest` | `@musubi/social`, `@pulse/web`, `@shared/ui`, `@cire/vendor`, `@cire/ui`, `@cire/waves` |
 
 Within a leg the packages still run one at a time (`--concurrency=1`): each
@@ -867,18 +884,22 @@ pull request: `scripts/tests/deploy-workflows.test.ts` fails while any package
 with the script is missing from the legs, and each leg checks before it runs
 that turbo found as many packages as it names.
 
-A leg that holds part of a package has a `shard`, such as `1/2`, which its step
+A leg that holds part of a package has a `shard`, such as `1/4`, which its step
 passes to Vitest as `--shard`. Vitest sorts the test files by a hash of their
 paths, whichever project each is in, and cuts the list into parts of equal
-count, so every file runs in one leg and a new file can land in either. Count
-says nothing of time: when one leg grows much longer than the other, look first
-for a file that waits on real time. `deploy-workflows.test.ts` also checks that
+count, so every file runs in one leg and a new file can land in any of them.
+Count says nothing of time: when one leg grows much longer than the others, look
+first for a file that waits on real time. When none does and a leg's passing run
+on `main` nears five minutes, split the package over more legs: a slow runner
+takes about a fifth longer, and a leg cut at the limit below fails with every
+test passing. `deploy-workflows.test.ts` also checks that
 the legs hold every shard once.
 
-`cire-host-1` should take about 240 s on CI and `cire-host-2` about 210 s; the
-whole suite in one leg would take about 440 s, past the limit below.
+On CI `cire-host-3` should take about 220 s, `cire-host-1` and `cire-host-2`
+about 185 s each, and `cire-host-4` about 150 s; the whole suite in one leg
+would take about 650 s, past the limit below.
 
-*Worked out 2026-12-24 — each file's time in CI run 51576464176, summed over the shard (673 s and 589 s) and divided by the 2.9 pages that ran at once there, plus 10 s to start. The files that run did not finish, and those changed since, are their times on macOS on Apple silicon (`bunx --bun vitest run --project browser --project browser-touch --project browser-webmcp --maxWorkers=3 --shard=1/2`, then `2/2`) times 1.2, the ratio of the 87 unchanged files timed in both*
+*Worked out 2026-12-30 — each file's time in CI jobs 162923134562 (`1/2`) and 162915217931 (`2/2`), summed over the shard `vitest list --filesOnly --shard` puts it in (441, 424, 525 and 352 s) and divided by 2.5, the pages that ran at once in the slower of the two, plus 10 s to start; the whole suite is the two runs' durations added, 345 s and 306 s*
 
 Each leg runs the tier once. When that run fails,
 [`test-with-retry.sh`](../../scripts/test-with-retry.sh) runs the leg's turbo
@@ -1069,7 +1090,7 @@ and WebKit too would triple the download for nothing.
 On a push to `main` the first leg saves both caches, the browser and its
 system packages, each straight after its install: no E2E job runs on that
 push, and `main`'s copy is the one every pull request and queue group
-restores. Only the first leg saves, so four legs do not race for one key, and
+restores. Only the first leg saves, so six legs do not race for one key, and
 each save has a 5-minute limit and may fail without failing the leg, since it
 only writes a cache.
 
@@ -1174,7 +1195,7 @@ Locally, `bun run test:browser` still runs every package, one after another.
 | `@cire/host`     | `tests/components/GuestsLook.browser.test.tsx`          | A picture tool, not a test: it asserts nothing and runs only with `VITE_GUESTS_LOOK=1`. Draws each Guests tab scrolled at 1280 and 390 in both themes, and crops of the view bar, a long-name row, a plus-one row, the status column and a long household, into its gitignored `__screenshots__/`, for a person judging a design pass, before and after. The household list draws only the households near the screen, so the long household's crop scrolls to it first (`tests/test-support/reveal.ts`) |
 | `@cire/host`     | `tests/components/GuestTable.compact.browser.test.tsx`  | The household list's narrow "⋯" menu, one for the whole list: a co-host's offers the plus-one choices and Copy message, and no Deactivate or Reactivate, on an active household or a deactivated one; a viewer's offers Copy message alone and writes nothing; an owner's offers Deactivate, which opens a dialog on Cancel and writes nothing until confirmed, then marks both households deactivated, and Reactivate, which writes the reactivation; "Everyone may bring a +1" sends one household write, and a +1 choice that would change nothing is `data-disabled` and writes nothing when chosen. Enter and Space open it on its first item, ArrowUp on its last, Escape gives focus back to the "⋯" that opened it, `aria-expanded` following; it opens below the pressed household's "⋯", closes when a search hides that household, and no household bar holds a menu or tooltip of its own; Copy message leads with the copy glyph (`expectCopyGlyph`, measured once the panel's pop settles) and no other row draws one, shot in both themes into `__screenshots__/`. In this tier because it measures where the panel opens and shoots it |
 | `@cire/host`     | `tests/components/ActionTip.browser.test.tsx`           | The page's one tooltip (`TipLayer`), one case per way it can fail: a mouse hover opens it only after its delay, not at all if the pointer leaves first, and still when the pointer moves within the control meanwhile; a second hover within the skip window at once; it stays open while the pointer crosses the gap to the panel and rests on it, closing when the pointer leaves both; a touch never, and a tap's late focus never; keyboard focus at once, a focus a pointer press gave not, and a tip the keyboard opened stays while the pointer passes over its control and off; Escape (left unconsumed for later listeners), activation, a press and leaving or blur close it, and a press before the delay cancels it; a control removed while its tip is open, by focus or by hover, leaves no panel; the panel is one, in `<body>`, `role="tooltip"` and `aria-hidden`, names no element missing from the page, takes no focus, and sits above its control, painted over a sticky `z-30` bar; `tipDisabled` shows none and a control that carries `data-tip` itself keeps its own `aria-describedby`; a `TipNote` shows its text on hover; Tab reaches it as a button named by its own words and its panel shows at once, and Chrome's accessibility tree, read over CDP, carries the text once, as its description; Escape on a `TipNote` tip the keyboard opened is taken (`defaultPrevented`), one the pointer opened outside a layer is not, and inside a modal `<dialog>` both close the tip alone and leave the dialog open; a focused `TipNote` draws 2px solid `--focus` at −2px on its child, its button none, the ring read on all four sides by pixels inside an `overflow-hidden` line in light and dark, none after a mouse press, and on the button itself when the child is bare text; an open after the pointer's delay runs `menu-pop-in` from the panel's bottom edge (`tip-pop` on `data-delayed`), or its top edge when the tip flips below a control with no room above, a keyboard open and the next tip in a run run nothing, and under reduced motion no frame is partway; a panel closed with a transition running inside it leaves in one frame (with the `[data-ending-style]` rule taken off `tip-pop`, it is still mounted a frame after Escape); a script moving the focus from one tipped control to the next shows the next tip, one panel; and one Escape closes both the tip and a UI SDK popover opened before the layer mounted (with the layer's Escape listener off the capture phase, UI SDK takes the key for the tip and the popover stays open). Verified against the bug, by hand mutants of `ActionTip.tsx`: the `TipNote` Escape checks fail with the key let through for a note's keyboard tip, for one inside a layer, or for every note; the Tab and description checks with the button out of the tab order, without `aria-describedby`, or with the description as `sr-only` text; the ring checks with the ring outside the child, off the child, with the button's own outline kept, or with the bare-text rule removed |
-| `@cire/host`     | `tests/components/unsaved-bar.browser.test.tsx`         | The events and guests editors' unsaved-changes bar (`bar-rise`, `cire/host/DESIGN.md` §4), read in `requestAnimationFrame` from the first frame painted with it: drawn below its place by more than half and at most all of its height, rising over several frames and never sinking, at rest flush with the window's foot with no `translate` left; gone on the frame Discard runs; under emulated reduced motion on no frame partway, its transition under a millisecond with its delay, and at rest by the first frame after the engine ends it. Frames are read until the bar has no running transition (`getAnimations()`) and six more, never for a span of wall time. Each editor is the real component on mocked loads, its first edit a synchronous click (Add event, Add household), at `--motion-scale: 3`. At 390x844 with the page long and dirty, a control Tab reaches while it sits inside the window but behind the bar scrolls clear of the bar, by a `scroll-margin-bottom` of the bar's measured height plus 8px (`--save-bar-h`, `src/lib/save-bar.ts`); screenshots to `e2e-artifacts/cire-host/unsaved-bar/` |
+| `@cire/host`     | `tests/components/unsaved-bar.browser.test.tsx`         | The guests editor's unsaved-changes bar (`bar-rise`, `cire/host/DESIGN.md` §4), read in `requestAnimationFrame` from the first frame painted with it: drawn below its place by more than half and at most all of its height, rising over several frames and never sinking, at rest flush with the window's foot with no `translate` left; gone on the frame Discard runs; under emulated reduced motion on no frame partway, its transition under a millisecond with its delay, and at rest by the first frame after the engine ends it. Frames are read until the bar has no running transition (`getAnimations()`) and six more, never for a span of wall time (`tests/test-support/bar-frames.ts`, which `ImportPanel.withjoy.browser.test.tsx` shares; that file also holds this bar and the WithJoy preview's at the sidebar's edge). The editor is the real component on mocked loads, its first edit a synchronous click (Add household), at `--motion-scale: 3`. At 390x844 with the page long and dirty, a control Tab reaches while it sits inside the window but behind the bar scrolls clear of the bar, by a `scroll-margin-bottom` of the bar's measured height plus 8px (`--save-bar-h`, `src/lib/save-bar.ts`); screenshots to `e2e-artifacts/cire-host/unsaved-bar/` |
 | `@shared/ui`     | `tests/data.browser.test.tsx`                           | `Table` scrolls sideways itself, is focusable and named, separates its borders; `Th` scopes and aligns by prop; `Td numeric` lines figures up. Pinned cells (`pin`): in a box scrolled both ways the head row holds at the top and the first column at the start, each painted over what passes beneath, opaque on the ground, with a full hairline at the column's end edge, while a plain cell stays transparent and in flow. Verified against the bug: the three pinned-cell cases fail with `pin` absent. Page mode (`scroll="page"`): the box clips, and scrolled 1,500px the head row holds at the call site's 40px offset, not at 0, while the table's top is far above the window; it has no tab stop, no region and no label, the table carrying the name it was given |
 | `@cire/host`     | `tests/components/RsvpView.badges.browser.test.tsx`     | Each RSVP-table badge's explanation (New, Host-entered, Host-updated, Household-entered, linked musubi), as hidden text, paints nothing, its box at most 1×1. Chrome's own accessibility tree, read over CDP ([[#Chrome's accessibility tree]]), carries it once, as its badge's description, in the case it was written, and never as text, both with every panel closed and with each one open. Hovering each badge at 1280px, light and dark, shows its explanation in a panel that is in view, at full opacity, on top at its centre and clear of the badge, on an opaque ground whose ink clears 4.5:1, and each badge is a tab stop; each hover writes a screenshot under `__screenshots__/`. From the keyboard, Tab reaches every badge in the order of the rows, each showing its explanation at once with no animation; and a focused badge, light and dark, is ringed on all four sides inside the meta line that clips it, read from the line's own pixels. Verified against the bug: the description checks fail without `Tooltip`'s `aria-describedby`; the ring checks fail with the ring drawn outside the badge or on the button around it. The reply key's panel, closed with a transition running inside it, leaves in one frame, and fails without `menu-pop`'s `[data-ending-style]` rule; in a 260px-wide table, beside the window's left edge, it keeps lining up with the key's end (`data-align` and its `transform-origin`), slid inside the window; and it sits in the page right after the key, inside the view, which fails with its `container={null}` taken off; it sits here because `RsvpView.events.browser.test.tsx` turns every transition off. `RsvpView.badges.touch.browser.test.tsx`, in the touch project, holds that a real tap on a badge, and a finger resting on it for a second, opens no panel; it fails with the press close removed |
 | `@cire/host`     | `tests/components/ChecklistView.assign.browser.test.tsx` | Who holds a checklist task, painted. At 390 and 1280px in both ramps, as an editor and as a viewer: every row's stack, its count and its box stay inside the row beside a 70-character title, the faces overlap and each paints over the one before it (`elementFromPoint` just inside the second face and the count finds that layer on top), the reader comes first, three faces then "+2", the count a disc with its figures centred and whole, as is the "+12" of a task held by fifteen. An open task nobody holds shows one empty dotted circle and a done one nothing, a face with no photo is the empty avatar, its background opaque under the `linear-gradient` disc, and a photo loads. Leaves `rows-*` screenshots in the gitignored `__screenshots__/` beside the file |

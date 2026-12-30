@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "bun:test";
+import { afterEach, describe, it, expect, beforeEach } from "bun:test";
 
 import { formatMinor, minorToDecimal, resetMoneyCache } from "../../src/lib/money";
 
@@ -66,5 +66,30 @@ describe("formatMinor", () => {
     expect(formatMinor(1000, "JPY")).toBe(first);
     formatMinor(12_500, "XX");
     expect(formatMinor(12_500, "XX")).toBe("125.00 XX");
+  });
+});
+
+describe("with an Intl that gives every currency no decimals", () => {
+  const Real = Intl.NumberFormat;
+  beforeEach(() => {
+    Intl.NumberFormat = class extends Real {
+      constructor(_locale?: Intl.LocalesArgument, options?: Intl.NumberFormatOptions) {
+        super("en-AU", { minimumFractionDigits: 0, maximumFractionDigits: 0, ...options });
+      }
+    } as typeof Intl.NumberFormat;
+  });
+  afterEach(() => {
+    Intl.NumberFormat = Real;
+  });
+
+  it.each([
+    ["HUF", 500_000, "5000.00", "HUF 5,000.00"],
+    ["IDR", 1_250_050, "12500.50", "IDR 12,500.50"],
+    ["COP", 5_000_000, "50000.00", "COP 50,000.00"],
+    ["KWD", 1250, "1.250", "KWD 1.250"],
+    ["JPY", 5000, "5000", "JPY 5,000"],
+  ])("%s keeps its own", (currency, minor, decimal, printed) => {
+    expect(minorToDecimal(minor, currency)).toBe(decimal);
+    expect(formatMinor(minor, currency).replaceAll("\u00a0", " ")).toBe(printed);
   });
 });

@@ -357,7 +357,7 @@ the editor finds it for test files (see [[testing-patterns#Rules]]).
 | `@cire/api` | The Worker: Workers types and `node` types (the `node:` modules `nodejs_compat` serves), never Bun's; `lib` ES2023 plus `ES2024.Collection` and `ESNext.TypedArrays`. Leaves out `src/local.ts`, `src/db/setup.ts` and `src/db/local-d1.ts`, which only run under Bun. `declaration` off ([[#Declaration output is off]]) | Swaps `node` for `bun-types`; includes the tests, `src/local.ts`, `src/db/setup.ts` and `src/aot-globals.d.ts`; inherits `declaration` off |
 | `@cire/invites` | `lib` ES2022 + DOM, set in the file rather than inherited, which the browser floor in the root `.browserslistrc` implements (see [[frontend-patterns#Supported browsers]]) | `lib` ES2023, for `toSorted` and `toReversed` in tests; also includes `scripts/`, whose scripts (such as `scripts/favicon.ts` and `scripts/link-preview.ts`, `bun run link-preview`) are run by hand under Bun, never in the Worker |
 | `@cire/dietary`, `@cire/theme` | `lib` ES2022 and no ambient types, the guest site's floor (see [[#The guest site's packages]]) | `lib` ES2023 and `bun-types`, for `bun:test`, `node:fs` and `toSorted` in tests |
-| `@cire/places` | `lib` ES2022 and no ambient types, the floor in the root `.browserslistrc`; the guest site does not import it | `lib` ES2023 and `bun-types`, for `bun:test` and `toSorted` in tests; `scripts/tsconfig.json` gives `make-cities.ts`, run by hand under Bun, the same |
+| `@cire/places` | `lib` ES2022 and no ambient types, the floor in the root `.browserslistrc` and the guest site's, which ships `/amount` and `/gift-amount` (see [[#The guest site's packages]]) | `lib` ES2023 and `bun-types`, for `bun:test` and `toSorted` in tests; `scripts/tsconfig.json` gives `make-cities.ts`, run by hand under Bun, the same |
 
 No config adds `ESNext`, `ESNext.Date`, `ESNext.Intl` or `ESNext.Temporal` to `lib`: `Temporal` and its types come from `@shared/temporal`, and with no global type a `Temporal` used without the import fails type-check ([[dates-and-times#Types]]).
 
@@ -387,7 +387,7 @@ than the floor whatever `lib` says.
 
 | Packages | Shipped-source `tsconfig.json` |
 |---|---|
-| `@cire/dietary`, `@cire/invite-designs`, `@cire/theme`, `@shared/color`, `@shared/design-tokens`, `@shared/legal` | Extends `base.json`; `lib` ES2022, `types: []` |
+| `@cire/dietary`, `@cire/invite-designs`, `@cire/places`, `@cire/theme`, `@shared/color`, `@shared/design-tokens`, `@shared/legal` | Extends `base.json`; `lib` ES2022, `types: []` |
 | `@cire/ui`, `@shared/ui`, `@shared/rp-auth`, `@shared/toast` | Extends `solid.json`; `lib` ES2022 + DOM, restated |
 | `@cire/envelope` | Extends `base.json`; `lib` ES2022 + DOM, `types: []`. Its catalog entry (`.`) uses no DOM name, which cire-api's own `typecheck` holds, since cire-api has no DOM |
 
@@ -396,7 +396,7 @@ source into their own programs and check it under their own `lib` too.
 
 Where a package's tests reach `@types/node` (through Vitest's browser provider,
 or a `node:` import), they move to `tests/tsconfig.json`, so the shipped-source
-program stays at the floor: `@cire/dietary`, `@cire/theme`, `@shared/color`,
+program stays at the floor: `@cire/dietary`, `@cire/places`, `@cire/theme`, `@shared/color`,
 `@shared/design-tokens` and `@shared/ui` do this.
 
 `cire/invites/tests/browser-floor.node.test.ts` lists the files of the site's
@@ -715,10 +715,7 @@ parser resolves them as dot segments, so where a wedding id is read from a URL �
 the dashboard hash (`dashboard-route.ts`) and the upgrade return query
 (`upgrade-return.ts`) — `isDotSegment` refuses it. `parseRoute` drops the RSVP page's event id, also
 read from the hash, the same way, though that id only ever selects among the
-events the API returned and never reaches a request path. A tab name from an old
-`#/weddings/<id>/<tab>` link picks a module only when it is one of the legacy
-alias table's own keys (`Object.hasOwn`); any other name, one every object
-inherits included, opens the wedding's default module. A query after the path
+events the API returned and never reaches a request path. A query after the path
 (`#/remove-data?code=…`, where Musubi sends a person back after they confirm
 removing their Cire data) is read before the path is split, by the
 `remove-data` view alone: a code that is not base64url is dropped, and

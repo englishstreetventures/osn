@@ -2268,22 +2268,43 @@
   }
 }
 
-/* What an editor's save bar holds, standing over the rows it saves. The bar is
- * as wide as the window; `saveBarHeight` measures the rows and writes how far
- * in they start and end. */
+/* What a bar fixed to the window's foot holds, standing over the rows it is
+ * about: the guests editor's list, or a WithJoy file's report. The bar runs from
+ * the sidebar to the window's edge; `saveBarHeight` measures the rows and writes
+ * how far in they start and end. */
 @utility save-bar-column {
   padding-inline: var(--save-bar-start, 1.25rem) var(--save-bar-end, 1.25rem);
 }
 
+/* A line whose words change keeps the room of its longest ones, so what follows
+ * holds its place. `data-longest` carries them, drawn unseen in the cell the
+ * line's one child stands in. Hidden generated text is in no copy, search or
+ * accessible name. */
+@utility holds-longest {
+  display: grid;
+
+  & > *,
+  &::after {
+    grid-area: 1 / 1;
+  }
+
+  &::after {
+    content: attr(data-longest);
+    visibility: hidden;
+  }
+}
+
 /* ── The unsaved-changes bar rising: bar-rise ───────────────────────────────
- * The guests editor's bar, fixed to the window's foot, rises from
- * that edge by its own height when the first edit of a run mounts it, on
- * `--dur-slow` (the owner's rung, DESIGN.md §4). `@starting-style` gives the
- * arrival its from-state; an engine older than Chrome 117, Safari 17.5 or
- * Firefox 129 drops it and the bar is at rest at once. It leaves at once: it
- * holds Save and Discard, and a bar sliding away would keep them focusable in
- * a box that is going. The `translate` is on the fixed bar itself, never an
- * ancestor, so the bar keeps the viewport as its containing block.
+ * The guests editor's bar and the bar of a WithJoy file's preview, fixed to
+ * the window's foot, rise from that edge by their own height when they mount —
+ * at the first edit or pick of a run, or with a preview that opens on a
+ * question — on `--dur-slow` (the owner's rung,
+ * DESIGN.md §4). `@starting-style` gives the arrival its from-state; an engine
+ * older than Chrome 117, Safari 17.5 or Firefox 129 drops it and the bar is at
+ * rest at once. A bar leaves at once: it holds buttons, and one sliding away
+ * would keep them focusable in a box that is going. The `translate` is on the
+ * fixed bar itself, never an ancestor, so the bar keeps the viewport as its
+ * containing block.
  */
 @utility bar-rise {
   transition: translate var(--dur-slow) var(--ease-out);

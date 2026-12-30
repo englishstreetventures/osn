@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -145,6 +146,63 @@ describe("DatePicker", () => {
     expect(tabbable()).toEqual(["Thursday 28 January 2027"]);
   });
 
+  it.each([
+    ["2027-03-31", "30 April 2027"],
+    ["2027-12-31", "31 January 2028"],
+    ["2028-01-31", "29 February 2028"],
+  ])("pages from %s to %s, the last day the month has", async (value, next) => {
+    render(() => <DatePicker label="Wedding date" value={value} onChange={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Wedding date/ }));
+    fireEvent.keyDown(await screen.findByRole("grid"), { key: "PageDown" });
+    const cell = await screen.findByRole("gridcell", { name: new RegExp(`\\b${next}$`) });
+    await waitFor(() => expect(document.activeElement).toBe(cell));
+  });
+
+  it.each([
+    ["Home", "Sunday 14 March 2027"],
+    ["End", "Saturday 20 March 2027"],
+  ])("goes to the end of the week with %s", async (key, name) => {
+    render(() => <DatePicker label="Wedding date" value="2027-03-17" onChange={() => {}} />);
+    fireEvent.click(screen.getByText(/17 March 2027/));
+    fireEvent.keyDown(await screen.findByRole("grid"), { key });
+    await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe(name));
+  });
+
+  it("marks today, and draws the days of the months beside it muted", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+    vi.setSystemTime(isoToEpochMilliseconds("2027-03-09T08:00:00"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    render(() => <DatePicker label="Wedding date" value="2027-03-20" onChange={() => {}} />);
+    fireEvent.click(screen.getByText(/20 March 2027/));
+    const grid = await screen.findByRole("grid");
+    const marked = [...grid.querySelectorAll('[aria-current="date"]')];
+    expect(marked.map((cell) => cell.getAttribute("aria-label"))).toEqual(["Tuesday 9 March 2027"]);
+    const look = (name: string) => screen.getByRole("gridcell", { name }).className;
+    expect(look("Sunday 28 February 2027")).toBe(look("Thursday 1 April 2027"));
+    expect(look("Sunday 28 February 2027")).not.toBe(look("Monday 1 March 2027"));
+    expect(screen.getAllByRole("gridcell")[0]!.getAttribute("aria-label")).toBe(
+      "Sunday 28 February 2027",
+    );
+  });
+
+  it("marks the day it is when the calendar opens, on a page left open past midnight", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+    vi.setSystemTime(isoToEpochMilliseconds("2027-03-09T23:00:00"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    render(() => <DatePicker label="Wedding date" value="2027-03-20" onChange={() => {}} />);
+    vi.setSystemTime(isoToEpochMilliseconds("2027-03-10T01:00:00"));
+    fireEvent.click(screen.getByText(/20 March 2027/));
+    const grid = await screen.findByRole("grid");
+    const marked = [...grid.querySelectorAll('[aria-current="date"]')];
+    expect(marked.map((cell) => cell.getAttribute("aria-label"))).toEqual([
+      "Wednesday 10 March 2027",
+    ]);
+  });
+
   it("moves the grid's day to the next month with the header button, and leaves focus on it", async () => {
     render(() => <DatePicker label="Wedding date" value="2027-03-20" onChange={() => {}} />);
     fireEvent.click(screen.getByText(/20 March 2027/));
@@ -176,7 +234,7 @@ describe("DatePicker", () => {
 
   it("emits today's date when 'Today' is clicked", async () => {
     vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-    vi.setSystemTime(new Date(2027, 2, 9, 12));
+    vi.setSystemTime(isoToEpochMilliseconds("2027-03-09T08:00:00"));
     onTestFinished(() => {
       vi.useRealTimers();
     });

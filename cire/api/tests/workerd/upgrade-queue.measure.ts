@@ -1,10 +1,10 @@
 import { join } from "node:path";
 
 import type { D1Database } from "@cloudflare/workers-types";
-import { Miniflare } from "miniflare";
 
 import { DDL } from "../../src/db/setup";
 import { ddlStatements } from "../test-helpers/ddl-statements";
+import { Miniflare } from "../test-helpers/miniflare";
 import { BUNDLE_DIR, cireApiBundle } from "./cire-api-bundle";
 import { cpuProfiler, median, ms } from "./cpu-profile";
 

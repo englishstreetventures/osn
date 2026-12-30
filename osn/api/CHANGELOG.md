@@ -1,5 +1,19 @@
 # @osn/osn
 
+## 3.71.3
+
+### Patch Changes
+
+- Updated dependencies [278f799]
+  - @shared/temporal@0.4.0
+  - @shared/coordination@0.1.14
+  - @shared/crypto@0.20.10
+  - @shared/db-utils@0.16.5
+  - @shared/email@0.28.5
+  - @shared/observability@0.30.9
+  - @shared/rate-limit@0.4.8
+  - @osn/db@0.37.2
+
 ## 3.71.2
 
 ### Patch Changes

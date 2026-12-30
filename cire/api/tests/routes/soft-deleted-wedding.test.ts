@@ -368,7 +368,7 @@ const REQUESTS: Record<string, Row> = {
     request: (f) =>
       send(f, "POST", `/api/invite/${SLUG}/registry/contribute`, {
         cookie: true,
-        body: { amountMinor: 5_000 },
+        body: { amount: "50", currency: "AUD" },
       }),
     live: pastTheGate(401),
     deleted: UNAUTHORIZED,

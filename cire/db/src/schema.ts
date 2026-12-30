@@ -989,6 +989,7 @@ export const registryContributions = sqliteTable(
     stripePaymentIntentId: text("stripe_payment_intent_id"),
     stripeAccountId: text("stripe_account_id"),
     stripeAccountType: text("stripe_account_type", { enum: ["express", "standard"] }),
+    wonDisputeCreatedAt: instant("won_dispute_created_at"),
     message: text("message"),
     displayName: text("display_name"),
     thankedAt: instant("thanked_at"),

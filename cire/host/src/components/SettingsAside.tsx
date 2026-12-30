@@ -1,6 +1,7 @@
 import { proseLinkClass } from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import { useAuth } from "@shared/rp-auth/solid";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import {
   createEffect,
   createMemo,
@@ -72,7 +73,7 @@ function WhatGuestsSee(props: { name: string; slug: string; replyBy: string; cur
       </div>
       <p class="font-body text-text text-ui-base">
         {props.replyBy
-          ? `RSVP by ${lastDay.format(new Date(`${props.replyBy}T00:00:00Z`))}`
+          ? `RSVP by ${lastDay.format(isoToEpochMilliseconds(`${props.replyBy}T00:00:00Z`))}`
           : "Replies stay open until the day"}
       </p>
       <p class={hintClass}>

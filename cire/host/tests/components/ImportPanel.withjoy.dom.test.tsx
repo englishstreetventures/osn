@@ -185,12 +185,15 @@ describe("ImportPanel, a WithJoy file's preview", () => {
   it("offers Update preview after a pick, says the counts are old, and holds Apply", async () => {
     await previewed(report({ regrouped: [BEN] }));
     expect(button("Apply import").disabled).toBe(false);
+    const said = screen.getByRole("status");
+    expect(said.textContent).toBe("");
 
     await pick(mainEvent(), "Ceremony");
     expect(document.activeElement).toBe(mainEvent());
-    expect(screen.getByText(/The counts below are from before your changes\./)).toBeTruthy();
+    expect(screen.getByRole("status")).toBe(said);
+    expect(said.textContent).toBe("The counts are from before your changes.");
     expect(button("Apply import").disabled).toBe(true);
-    expect(describedBy(button("Apply import"))).toBe("Update the preview above first.");
+    expect(describedBy(button("Apply import"))).toBe("Update the preview first.");
 
     const move = answer(group(/^Ben Lee is with/), "Move to Carla Silva");
     await pick(move);
@@ -251,7 +254,7 @@ describe("ImportPanel, a WithJoy file's preview", () => {
     await waitFor(() => noButton("Update preview"));
     expect(document.activeElement).toBe(mainEvent());
     expect(button("Apply import").disabled).toBe(false);
-    expect(screen.queryByText(/The counts below are from before/)).toBeNull();
+    expect(screen.queryByText(/The counts are from before/)).toBeNull();
   });
 
   it("holds Apply while a question of who a guest is has no answer, and says so", async () => {
@@ -380,7 +383,7 @@ describe("ImportPanel, what an import of a WithJoy file leaves to know", () => {
 
     await pick(mainEvent(), "Ceremony");
     expect(describedBy(mainEvent())).toBe(PICK);
-    expect(describedBy(button("Apply import"))).toBe("Update the preview above first.");
+    expect(describedBy(button("Apply import"))).toBe("Update the preview first.");
   });
 
   it.each([

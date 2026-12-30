@@ -114,7 +114,11 @@
 # window under 20rem in the shared pages and sheets. It adds no dependency. Shared: the branch measured 239550 B, less
 # 300 B a frame, plus 500 B. 220 B is that branch's own: its base, main at dad60aa1b, measured 239330 B on this
 # machine. Each frame is 42 to 48 B under the reading above: a heading's size, weight and slant are one class.
-cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, gala 13926, classic 13744
+# cire/invites is then raised for a gift's amount in any currency (englishstreetventures/osn#3259, 2026-12-30): the
+# table of what each currency offers and takes, the reading of the typed amount and the line under the field. That is
+# 1240 B: main at 28a27b8f8f, built the same way, measures 240030 shared. It adds no dependency. Shared is the measured
+# total less the 300 B a frame, plus 500 B.
+cire/invites   worker  240870 15900   # measured shared 241270, atelier 14423, gala 13943, classic 13755
 # cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
 # chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch
@@ -409,6 +413,16 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # UI SDK's Select, which draws the people picker with its search field, then the picker itself, the months that open
 # in the Checklist and the row that opens a gap. It adds no dependency; the Select is new to the portal's first load.
 # main at cca98cab3b, built the same way, measures 839096. The threshold is the measured total with that main merged in.
+# cire/host is then lowered by 127 B (englishstreetventures/osn#2893, 2026-12-30): its calendar days are counted in one
+# place, src/lib/days.ts, and time is read through @shared/temporal/now and /iso. No Temporal polyfill ships, which
+# scripts/guard-no-temporal-polyfill.sh now checks at the end of its build. The threshold is the measured total.
+# cire/host is then raised by 1933 B for the designer's final monogram and lettering
+# (englishstreetventures/osn#3277, 2026-12-30): finer outlines than the traced ones, in the same two SVGs. No
+# dependency added. The threshold is the measured total.
+# cire/host is then raised by 508 B for the bar of a WithJoy file's preview, which rises from the window's foot and moves
+# nothing on the page, and for both fixed bars starting at the sidebar's edge (englishstreetventures/osn#3227,
+# 2026-12-30). It adds no dependency. The increase is against the threshold above; main was not built again, so any
+# change main made since that was measured is in it. The threshold is the measured total.
 # cire/host is then raised by 68 B for the row of a dragged list (englishstreetventures/osn#3209, 2026-12-30): its look
 # is one class in @cire/ui, which names a fallback for each token, where three lists wrote it out. It adds no
 # dependency. The increase is against the threshold above; main was not built again. The threshold is the measured total
@@ -427,7 +441,7 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # cire/host is then raised by 5 B for a drag that does not count the place a row starts in
 # (englishstreetventures/osn#3209, 2026-12-30), in @shared/sortable. The increase is against the threshold above; its
 # base was not built again. The threshold is the measured total.
-cire/host      static  852572   # measured 852572
+cire/host      static  854886   # measured 854886
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -505,6 +519,11 @@ cire/host      static  852572   # measured 852572
 # cire/vendor is then raised by 97 B for the snug step of @cire/ui's Card (englishstreetventures/osn#3125, 2026-12-29),
 # which its stylesheet scans and no page of its draws. The threshold is the measured total with main at 5d77b915c merged
 # in.
+# cire/vendor is then raised by 1915 B for the designer's final monogram and lettering
+# (englishstreetventures/osn#3277, 2026-12-30): finer outlines than the traced ones, in the same two SVGs. No
+# dependency added. The threshold is the measured total.
+# cire/vendor is then raised by 112 B (englishstreetventures/osn#3259, 2026-12-30): a currency's decimals come from the
+# list in @cire/places/amount, not from the browser. It adds no dependency. The threshold is the measured total.
 # cire/vendor is then raised by 14809 B for a listing's photos, packages and "Delete listing"
 # (englishstreetventures/osn#3209, 2026-12-30): the three parts and their classes, @shared/sortable for the drag, and
 # @cire/places for a currency from the browser's region and the decimals each currency has. The owner has turned down
@@ -517,7 +536,7 @@ cire/host      static  852572   # measured 852572
 # cire/vendor is then raised by 124 B for a photo or a package put back where it was
 # (englishstreetventures/osn#3209, 2026-12-30): @shared/sortable's closestSlot, which knows a row's own place. Its base,
 # at 06ffa019ce, measured the line above on this machine. The threshold is the measured total.
-cire/vendor    static  239094   # measured 239094
+cire/vendor    static  241121   # measured 241121
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.

@@ -1,4 +1,5 @@
 import type { AuthFetch } from "@shared/rp-auth";
+import { epochMilliseconds } from "@shared/temporal/now";
 
 const WEDDING_ROUTE = /\/api\/organiser\/weddings\/[^/?#]+\//;
 
@@ -39,7 +40,7 @@ export function watchForbidden(
   onRefused: (sentAt: number) => void,
 ): AuthFetch {
   return async (input, init) => {
-    const sentAt = Date.now();
+    const sentAt = epochMilliseconds();
     const res = await authFetch(input, init);
     if (await refusesWedding(input, res)) onRefused(sentAt);
     return res;

@@ -19,7 +19,6 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { Effect } from "effect";
 import { Compiled, Elysia } from "elysia";
-import { Miniflare } from "miniflare";
 
 import { probeRequests, type ProbeRequest } from "../scripts/d1-latency-probe";
 import { D1_SESSION_CONSTRAINT } from "../src/db/d1-session";
@@ -47,6 +46,7 @@ import { ddlStatements } from "./test-helpers/ddl-statements";
 import { fullWeddingKeys, fullWeddingStatements } from "./test-helpers/full-wedding";
 import { r2Uploaded } from "./test-helpers/library-dates";
 import { counterValue } from "./test-helpers/metrics-harness";
+import { Miniflare } from "./test-helpers/miniflare";
 import { seedOrganiserSession } from "./test-helpers/organiser-session";
 import { KID_SECRET, osnArc as osnArcStandIn } from "./test-helpers/osn-arc";
 import { ownerSeat } from "./test-helpers/wedding";
@@ -496,7 +496,7 @@ describe("money gifts need both Stripe values on the Worker", () => {
           origin: BASE_ENV.WEB_ORIGIN,
           "cf-connecting-ip": "203.0.113.64",
         },
-        body: JSON.stringify({ amountMinor: 5000 }),
+        body: JSON.stringify({ amount: "50", currency: "AUD" }),
       }) as unknown as Parameters<NonNullable<typeof handler.fetch>>[0];
     const statuses: number[] = [];
     const logs = await captureLogs(async () => {

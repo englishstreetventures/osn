@@ -1,5 +1,27 @@
 # @tools/lab
 
+## 0.5.0
+
+### Minor Changes
+
+- cbeec11: Every Cire site draws the designer's final monogram and lettering in place of the ones traced from the brand sheet: the host and vendor top bars, the landing nav, every browser tab icon and the invite site's touch icons.
+
+  The component lab has a `cire/Brand` page with the marks, the tab icon and each site's colours.
+
+### Patch Changes
+
+- Updated dependencies [cbeec11]
+  - @cire/ui@0.20.0
+
+## 0.4.66
+
+### Patch Changes
+
+- @cire/ui@0.19.1
+  - @osn/auth-ui@7.8.30
+  - @osn/client@5.7.2
+  - @shared/ui@0.31.7
+
 ## 0.4.65
 
 ### Patch Changes

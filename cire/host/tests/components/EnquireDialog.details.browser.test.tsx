@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -156,7 +157,7 @@ describe("the details in the enquiry dialog", () => {
                   mine: true,
                   senderName: null,
                   body: "Are you free in March?",
-                  createdAt: Date.UTC(2026, 9, 14, 9),
+                  createdAt: isoToEpochMilliseconds("2026-10-14T09:00:00Z"),
                 },
               ]}
               ended={null}
