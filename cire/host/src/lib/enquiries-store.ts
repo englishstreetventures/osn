@@ -194,7 +194,7 @@ export function upsertCachedEnquiry(weddingId: string, next: EnquiryListItem): v
   const held = cur?.find((e) => e.id === next.id);
   if (held && held.updatedAt > next.updatedAt) return;
   const sameSecond = held?.updatedAt === next.updatedAt;
-  const heldIsLater = sameSecond && held.status === "closed" && next.status !== "closed";
+  const heldIsLater = sameSecond && held?.status === "closed" && next.status !== "closed";
   if (cur != null && !heldIsLater) {
     const without = cur.filter((e) => e !== held);
     setCachedEnquiries(weddingId, [next, ...without].toSorted(byNewestFirst));
