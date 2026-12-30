@@ -73,7 +73,7 @@ const TABLE: List<Entry> = list(
   })),
 );
 
-/** The model's `priceDecimals`. */
+/** The model's `decimalsOf`. */
 export const modelDecimals = (currency: Currency): number =>
   model["package:decimals_of"](TABLE, CODES.indexOf(currency));
 

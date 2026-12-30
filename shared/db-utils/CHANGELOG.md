@@ -1,5 +1,12 @@
 # @utils/db
 
+## 0.16.5
+
+### Patch Changes
+
+- Updated dependencies [278f799]
+  - @shared/temporal@0.4.0
+
 ## 0.16.4
 
 ### Patch Changes

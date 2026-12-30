@@ -1,5 +1,6 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { buttonClass } from "@cire/ui/button";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { resetToasts } from "@shared/toast";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -40,6 +41,7 @@ import {
   photosOf,
   plainPage,
   UNREAD,
+  withCover,
 } from "../test-support/vendor-listings";
 import { openVendor } from "../test-support/vendor-page";
 
@@ -83,14 +85,16 @@ beforeEach(() => {
     if (path.endsWith("/availability")) return json({ availability: calendar() });
     if (path === "/enquiries") return json({ enquiries: inbox, nextCursor: null });
     if (path.endsWith("/messages")) {
-      const sentAt = Date.now() - 3 * 86_400_000;
+      const sentAt = epochMilliseconds() - 3 * 86_400_000;
       const said = [
         { side: "couple", mine: true, senderName: null, body: "Is the barn free on 14 February?" },
         { side: "vendor", mine: false, senderName: "Priya Raman", body: "It is. Come and see it?" },
       ];
       const held = inbox[0]?.zapChatId ? said : said.slice(0, 1);
       return json({
-        messages: held.map((one, at) => ({ ...one, id: `m_${at}`, createdAt: sentAt + at })),
+        messages: held.map((one, at) =>
+          Object.assign(one, { id: `m_${at}`, createdAt: sentAt + at }),
+        ),
         ended,
       });
     }
@@ -160,7 +164,7 @@ const landed = (dialog: ReturnType<typeof within>) => dialog.findByText(CONTACT.
 const GRIDS = {
   "grid-mixed": mixedPage,
   "grid-covers": () =>
-    mixedPage().map((row, at) => ({ ...row, cover: at === 4 ? UNREAD : photosOf(1, at)[0] })),
+    mixedPage().map((row, at) => withCover(row, at === 4 ? UNREAD : photosOf(1, at)[0]!)),
   "grid-none": plainPage,
 };
 
@@ -196,7 +200,7 @@ describe.each(WIDTHS)("the directory's photos at %ipx", (width) => {
 
   it("puts every card in the same place whether its photo has come or not", async () => {
     const places = async () => (await cards()).map((card) => [box(card).top, box(card).height]);
-    rows = mixedPage().map((row) => ({ ...row, cover: row.cover && UNREAD }));
+    rows = mixedPage().map((row) => withCover(row, row.cover ? UNREAD : null));
     await show(width);
     const without = await places();
     cleanup();
@@ -262,18 +266,10 @@ it("gives a plate and a photo that did not load an edge in a contrast theme", as
 
 it("keeps the first page as it stood when a later page brings the first photo", async () => {
   const later = photosOf(1)[0];
-  const first = Array.from({ length: 24 }, (_, at) => ({
-    ...BARN,
-    id: `dv_${at}`,
-    name: `Vendor ${at}`,
-    cover: null,
-  }));
-  const second = [24, 25].map((at) => ({
-    ...BARN,
-    id: `dv_${at}`,
-    name: `Vendor ${at}`,
-    cover: at === 24 ? null : later,
-  }));
+  const numbered = (at: number, cover: object | null) =>
+    withCover({ ...BARN, id: `dv_${at}`, name: `Vendor ${at}` }, cover);
+  const first = Array.from({ length: 24 }, (_, at) => numbered(at, null));
+  const second = [numbered(24, null), numbered(25, later!)];
   rows = first;
   const answer = authFetch.getMockImplementation()!;
   authFetch.mockImplementation(async (url: string, init?: RequestInit) => {
@@ -534,7 +530,7 @@ const closedRow = (closedAfter: ClosedAfter, vendorName = "Rosewood Barn") =>
     vendorName,
     category: "venue",
     quotedMinor: null,
-    lastMessageAt: Date.now() - 3 * 86_400_000,
+    lastMessageAt: epochMilliseconds() - 3 * 86_400_000,
     ...CLOSED[closedAfter],
     status: "closed",
     closedAfter,

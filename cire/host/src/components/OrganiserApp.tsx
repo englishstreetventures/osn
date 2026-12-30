@@ -6,6 +6,8 @@ import type { SignalEvent } from "@shared/realtime/client";
 import { useTopic } from "@shared/realtime/solid";
 import type { RpSession } from "@shared/rp-auth";
 import { AuthContext, AuthProvider, useAuth } from "@shared/rp-auth/solid";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { toast, Toaster } from "@shared/toast";
 import { Notice } from "@shared/ui/ui/notice";
 import {
@@ -287,7 +289,7 @@ function Dashboard(props: {
   let listVersion = 0;
   let recheck: { startedAt: number; done: Promise<void> } | null = null;
   let recheckSeq = 0;
-  let lastRecheckedAt = Date.now();
+  let lastRecheckedAt = epochMilliseconds();
   let appliedSeq = 0;
   let shownAt = Number.NEGATIVE_INFINITY;
   let shownSeq = 0;
@@ -302,7 +304,7 @@ function Dashboard(props: {
     if (untrack(weddings) === null) return Promise.resolve();
     if (
       recheck &&
-      Date.now() - recheck.startedAt < RECHECK_ABANDONED_AFTER_MS &&
+      epochMilliseconds() - recheck.startedAt < RECHECK_ABANDONED_AFTER_MS &&
       !(changedAt !== undefined && changedAt > recheck.startedAt)
     ) {
       return recheck.done;
@@ -325,7 +327,7 @@ function Dashboard(props: {
       }
       if (seq !== recheckSeq) return;
       recheck = null;
-      lastRecheckedAt = Date.now();
+      lastRecheckedAt = epochMilliseconds();
       if (answer === null) return;
       if (version === listVersion) {
         appliedSeq = seq;
@@ -338,7 +340,7 @@ function Dashboard(props: {
         await recheckWeddings(undefined, false);
       }
     })();
-    recheck = { startedAt: Date.now(), done };
+    recheck = { startedAt: epochMilliseconds(), done };
     return done;
   }
 
@@ -359,7 +361,7 @@ function Dashboard(props: {
   }
 
   function recheckIfDue(): void {
-    if (Date.now() - lastRecheckedAt >= RECHECK_AFTER_MS) void recheckWeddings();
+    if (epochMilliseconds() - lastRecheckedAt >= RECHECK_AFTER_MS) void recheckWeddings();
   }
 
   function reopenedForReturn(): boolean {
@@ -369,7 +371,7 @@ function Dashboard(props: {
   async function recheckAfterReturn(): Promise<void> {
     await readsSince(shownSeq);
     if (appliedSeq > shownSeq) return;
-    await recheckWeddings(Date.now());
+    await recheckWeddings(epochMilliseconds());
   }
 
   async function readsSince(seq: number): Promise<void> {
@@ -377,7 +379,7 @@ function Dashboard(props: {
     if (inFlight === null || recheckSeq <= seq) return;
     const newest = recheckSeq;
     const abandoned = new Promise<void>((resolve) =>
-      setTimeout(resolve, inFlight.startedAt + RECHECK_ABANDONED_AFTER_MS - Date.now()),
+      setTimeout(resolve, inFlight.startedAt + RECHECK_ABANDONED_AFTER_MS - epochMilliseconds()),
     );
     await Promise.race([inFlight.done, abandoned]);
     await readsSince(newest);
@@ -395,7 +397,7 @@ function Dashboard(props: {
   });
 
   onSettled(() => {
-    return onEventTimesChanged(() => void recheckWeddings(Date.now()));
+    return onEventTimesChanged(() => void recheckWeddings(epochMilliseconds()));
   });
 
   const watchedAuth = {
@@ -603,7 +605,7 @@ function Dashboard(props: {
   const [tasksChanged, setTasksChanged] = createSignal(0);
   const seatsChanged = (
     wedding: WeddingSummary | null,
-    reread: () => Promise<void> = () => recheckWeddings(Date.now()),
+    reread: () => Promise<void> = () => recheckWeddings(epochMilliseconds()),
   ) => {
     void reread();
     if (wedding && surfacesFor(wedding.role).canOpenDashboard) invalidateHosts(wedding.id);
@@ -626,7 +628,7 @@ function Dashboard(props: {
       case "dropped":
         return void recheckWeddings(undefined);
       case "stopped":
-        return void recheckWeddings(Date.now());
+        return void recheckWeddings(epochMilliseconds());
     }
   };
   const signalled = (kind: SignalKind, wedding: WeddingSummary | null) => {
@@ -676,7 +678,7 @@ function Dashboard(props: {
           id: gone.id,
           slug: gone.slug,
           displayName: gone.displayName,
-          deletedAt: new Date().toISOString(),
+          deletedAt: epochMillisecondsToIso(epochMilliseconds()),
           restoreUntil,
         },
       ]);
@@ -813,7 +815,7 @@ function Dashboard(props: {
     failed: () => loadError() !== null,
     raiseTier,
     sayOutcome: sayPurchaseOutcome,
-    recheck: () => void recheckWeddings(Date.now()),
+    recheck: () => void recheckWeddings(epochMilliseconds()),
     onShown: () => setPaletteOpen(false),
   });
 

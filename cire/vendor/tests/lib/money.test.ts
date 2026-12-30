@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { belowSmallestUnitError, formatMinor, formatPrice, parseMinor } from "../../src/lib/money";
 
@@ -68,5 +68,40 @@ describe("formatPrice", () => {
     expect(formatPrice(4950, "AUD")).toBe("A$49.50");
     expect(formatPrice(5000, "JPY")).toBe("¥5,000");
     expect(formatPrice(1500, "KWD")).toMatch(/^KWD\s1\.500$/);
+  });
+});
+
+describe("in a browser that gives every currency no decimals", () => {
+  const Real = Intl.NumberFormat;
+  beforeEach(() => {
+    vi.resetModules();
+    Intl.NumberFormat = class extends Real {
+      constructor(_locale?: Intl.LocalesArgument, options?: Intl.NumberFormatOptions) {
+        super("en-AU", { minimumFractionDigits: 0, maximumFractionDigits: 0, ...options });
+      }
+    } as typeof Intl.NumberFormat;
+  });
+  afterEach(() => {
+    Intl.NumberFormat = Real;
+    vi.resetModules();
+  });
+
+  it.each([
+    ["HUF", "5000", 500_000, "HUF 5,000.00", "HUF 0.01"],
+    ["IDR", "12500.5", 1_250_050, "IDR 12,500.50", "IDR 0.01"],
+    ["COP", "50000", 5_000_000, "COP 50,000.00", "COP 0.01"],
+    ["KWD", "1.25", 1250, "KWD 1.250", "KWD 0.001"],
+    ["JPY", "5000", 5000, "JPY 5,000", "JPY 1"],
+  ])("%s keeps its own", async (currency, typed, minor, printed, smallest) => {
+    const fresh = await import("../../src/lib/money");
+    const plain = (text: string | null) => text?.replaceAll("\u00a0", " ");
+    expect(fresh.parseMinor(typed, currency)).toBe(minor);
+    expect(plain(fresh.formatMinor(minor, currency))).toBe(printed);
+    expect(plain(fresh.belowSmallestUnitError("0.0001", currency))).toBe(
+      `Amounts between 0 and ${smallest} are not allowed.`,
+    );
+    expect(plain(fresh.formatPrice(minor + 10, currency))).toBe(
+      plain(fresh.formatMinor(minor + 10, currency)),
+    );
   });
 });

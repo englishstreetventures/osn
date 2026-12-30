@@ -52,6 +52,7 @@ export default function DeleteListing(props: { onDelete: () => Promise<string | 
         </Button>
       }
     >
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the card hears Escape from the buttons inside it */}
       <section
         ref={card}
         class={`${cardClass({ tone: "danger", fill: "none" })} scroll-mt-20 scroll-mb-6`}

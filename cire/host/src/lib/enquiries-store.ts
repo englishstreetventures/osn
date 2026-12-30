@@ -1,4 +1,5 @@
 import type { EnquiryDetails } from "@cire/dietary/enquiry-details";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { type Accessor, type Setter } from "solid-js";
 
 import { isEnquiryDeleted } from "./deleted-enquiries";
@@ -166,18 +167,51 @@ const generationOf = (weddingId: string) => generation.get(weddingId) ?? 0;
 
 const stale = new Set<string>();
 
+interface PageOneRead {
+  at: number;
+  newest: number;
+}
+const lastRead = new Map<string, PageOneRead>();
+
+function landPageOne(weddingId: string, page: EnquiryPage): void {
+  lastRead.set(weddingId, {
+    at: epochMilliseconds(),
+    newest: page.enquiries[0]?.lastMessageAt ?? 0,
+  });
+  stale.delete(weddingId);
+}
+
 /**
  * Fold one row the server just returned into the rows loaded, if any are. A
- * read of page one that is out may have gone before the write, so it is
- * dropped, and whoever waits for it reads again.
+ * held row that the server wrote later stays. Times are whole seconds, so of
+ * two rows with one `updatedAt` either may be the later: `next` is taken, and
+ * the inbox is stale. A read of page one that is out may have gone before the
+ * write, so it is dropped, and whoever waits for it reads again.
  */
 export function upsertCachedEnquiry(weddingId: string, next: EnquiryListItem): void {
   const cur = peekCachedEnquiries(weddingId);
+  const held = cur?.find((e) => e.id === next.id);
+  if (held && held.updatedAt > next.updatedAt) return;
   if (cur != null) {
-    const without = cur.filter((e) => e.id !== next.id);
+    const without = cur.filter((e) => e !== held);
     setCachedEnquiries(weddingId, [next, ...without].toSorted(byNewestFirst));
   }
-  if (inflight.has(weddingId)) invalidateEnquiries(weddingId);
+  if (inflight.has(weddingId) || held?.updatedAt === next.updatedAt) invalidateEnquiries(weddingId);
+}
+
+/**
+ * Take out a row the server says the wedding does not have. A read that is out
+ * may still hold it, so it is dropped, and whoever waits for it reads again.
+ */
+export function removeCachedEnquiry(weddingId: string, enquiryId: string): void {
+  const cur = peekCachedEnquiries(weddingId);
+  if (cur?.some((e) => e.id === enquiryId)) {
+    setCachedEnquiries(
+      weddingId,
+      cur.filter((e) => e.id !== enquiryId),
+    );
+  }
+  if (inflight.has(weddingId) || moreInflight.has(weddingId)) invalidateEnquiries(weddingId);
 }
 
 /**
@@ -226,7 +260,7 @@ export function ensureEnquiriesLoaded(
           if (generationOf(weddingId) !== startedAt) return false;
           setCachedEnquiries(weddingId, page.enquiries);
           entryFor(weddingId).setNextCursor(page.nextCursor);
-          stale.delete(weddingId);
+          landPageOne(weddingId, page);
           return true;
         },
         (err: unknown) => {
@@ -248,6 +282,100 @@ function blank(weddingId: string): void {
   entry.setEnquiries(null);
   entry.setNextCursor(null);
   stale.delete(weddingId);
+  lastRead.delete(weddingId);
+}
+
+function mergePageOne(weddingId: string, page: EnquiryPage, keptId: string | null): void {
+  const entry = entryFor(weddingId);
+  const current = entry.enquiries() ?? [];
+  const currentById = new Map(current.map((e) => [e.id, e]));
+  const arrived = new Set(page.enquiries.map((e) => e.id));
+  const last = page.enquiries.at(-1);
+  const isOnLaterPage = (e: EnquiryListItem) =>
+    page.nextCursor !== null && last !== undefined && byNewestFirst(last, e) < 0;
+  const rows = [
+    ...page.enquiries.map((next) => {
+      const held = currentById.get(next.id);
+      return held && JSON.stringify(held) === JSON.stringify(next) ? held : next;
+    }),
+    ...current.filter((e) => !arrived.has(e.id) && (e.id === keptId || isOnLaterPage(e))),
+  ].toSorted(byNewestFirst);
+  const same = rows.length === current.length && rows.every((e, i) => e === current[i]);
+  if (!same || entry.enquiries() === null) setCachedEnquiries(weddingId, rows);
+
+  const newest = lastRead.get(weddingId)?.newest;
+  const meetsLastRead = last !== undefined && newest !== undefined && last.lastMessageAt < newest;
+  if (page.nextCursor === null || !meetsLastRead) entry.setNextCursor(page.nextCursor);
+}
+
+/** What came of {@link refreshEnquiries}: a read that landed, none needed yet, or one that was dropped. */
+export type InboxRefresh = "read" | "fresh" | "dropped";
+
+interface InboxRefreshOptions {
+  /** A last read younger than this answers for a new one. */
+  olderThanMs: number;
+  /** The failed read must blank the rows; any other keeps them. */
+  clearsOnError: (err: unknown) => boolean;
+  /** The one row to keep though page one does not hold it, asked as the read lands. */
+  keep?: () => string | null;
+}
+
+/**
+ * Page one read again over the rows already loaded, unless the last read of it
+ * is younger than `olderThanMs`. A read already out is joined, and with no rows
+ * yet it is {@link ensureEnquiriesLoaded}.
+ *
+ * The rows of later pages stay, and so does the cursor after them. A row that
+ * page one would hold and does not goes, unless it is the one `keep` names.
+ * When page one does not reach back to the newest row of the last read, rows
+ * between the two may be missing, so the next page is the one after page one.
+ * An unchanged row keeps its object, and an unchanged list keeps its array.
+ *
+ * A failed read keeps the rows and rethrows, unless `clearsOnError` says the
+ * failure must blank them. After `"dropped"` a view that waits for the rows
+ * asks again, unless the wedding is closed.
+ */
+export async function refreshEnquiries(
+  weddingId: string,
+  fetcher: () => Promise<EnquiryPage>,
+  { olderThanMs, clearsOnError, keep }: InboxRefreshOptions,
+): Promise<InboxRefresh> {
+  if (isWeddingClosed(weddingId)) return "dropped";
+  const age = epochMilliseconds() - (lastRead.get(weddingId)?.at ?? 0);
+  const pending = inflight.get(weddingId);
+  if (!pending && hasCachedEnquiries(weddingId) && age < olderThanMs) return "fresh";
+  const landed = await (pending ??
+    (peekCachedEnquiries(weddingId) === null
+      ? ensureEnquiriesLoaded(weddingId, fetcher)
+      : readPageOneAgain(weddingId, fetcher, clearsOnError, keep)));
+  return landed ? "read" : "dropped";
+}
+
+function readPageOneAgain(
+  weddingId: string,
+  fetcher: () => Promise<EnquiryPage>,
+  clearsOnError: InboxRefreshOptions["clearsOnError"],
+  keep: InboxRefreshOptions["keep"],
+): Promise<boolean> {
+  const startedAt = generationOf(weddingId);
+  const load = fetcher()
+    .then(
+      (page) => {
+        if (generationOf(weddingId) !== startedAt || isWeddingClosed(weddingId)) return false;
+        mergePageOne(weddingId, page, keep?.() ?? null);
+        landPageOne(weddingId, page);
+        return true;
+      },
+      (err: unknown) => {
+        if (generationOf(weddingId) === startedAt && clearsOnError(err)) blank(weddingId);
+        throw err;
+      },
+    )
+    .finally(() => {
+      if (inflight.get(weddingId) === load) inflight.delete(weddingId);
+    });
+  inflight.set(weddingId, load);
+  return load;
 }
 
 /**
@@ -259,17 +387,21 @@ function blank(weddingId: string): void {
  *
  * The page is merged into the rows as they are when it ARRIVES, so a row
  * written meanwhile (a reply, a new enquiry) survives; where the page and the
- * cache hold the same enquiry, the page's copy wins, and the result is put in
- * {@link byNewestFirst} order.
+ * cache hold the same enquiry, the page's copy wins unless the cached one has a
+ * later message, and the result is put in {@link byNewestFirst} order. The
+ * cursor moves on only if {@link refreshEnquiries} has not set another.
  *
  * Fetching the next page is a server check like the refetch in
  * {@link ensureEnquiriesLoaded}, so a refusal blanks the rows the same way and
- * rethrows: an organiser who has lost access stops seeing the inbox. Both
- * outcomes are dropped when an invalidation or a drop lands first.
+ * rethrows: an organiser who has lost access stops seeing the inbox. A failure
+ * that `clearsOnError` answers `false` for keeps the rows and the cursor, and
+ * rethrows too. Both outcomes are dropped when an invalidation or a drop lands
+ * first.
  */
 export function loadMoreEnquiries(
   weddingId: string,
   fetcher: (cursor: string) => Promise<EnquiryPage>,
+  clearsOnError: (err: unknown) => boolean = () => true,
 ): Promise<boolean> {
   if (isWeddingClosed(weddingId)) return Promise.resolve(false);
   if (stale.has(weddingId)) return Promise.resolve(false);
@@ -285,18 +417,20 @@ export function loadMoreEnquiries(
           if (generationOf(weddingId) !== startedAt) return false;
           const current = peekCachedEnquiries(weddingId);
           if (current === null) return false;
-          const arrived = new Set(page.enquiries.map((e) => e.id));
+          const arrived = new Map(page.enquiries.map((e) => [e.id, e]));
+          const kept = current.filter(
+            (e) => e.lastMessageAt > (arrived.get(e.id)?.lastMessageAt ?? Number.NEGATIVE_INFINITY),
+          );
+          const keptIds = new Set(kept.map((e) => e.id));
           setCachedEnquiries(
             weddingId,
-            [...current.filter((e) => !arrived.has(e.id)), ...page.enquiries].toSorted(
-              byNewestFirst,
-            ),
+            [...kept, ...page.enquiries.filter((e) => !keptIds.has(e.id))].toSorted(byNewestFirst),
           );
-          entryFor(weddingId).setNextCursor(page.nextCursor);
+          if (entry.nextCursor() === cursor) entry.setNextCursor(page.nextCursor);
           return true;
         },
         (err: unknown) => {
-          if (generationOf(weddingId) === startedAt) blank(weddingId);
+          if (generationOf(weddingId) === startedAt && clearsOnError(err)) blank(weddingId);
           throw err;
         },
       )
@@ -323,6 +457,7 @@ export function dropEnquiries(weddingId: string): void {
   inflight.delete(weddingId);
   moreInflight.delete(weddingId);
   stale.delete(weddingId);
+  lastRead.delete(weddingId);
   generation.set(weddingId, generationOf(weddingId) + 1);
 }
 
@@ -333,4 +468,5 @@ export function __resetEnquiriesCache(): void {
   moreInflight.clear();
   generation.clear();
   stale.clear();
+  lastRead.clear();
 }

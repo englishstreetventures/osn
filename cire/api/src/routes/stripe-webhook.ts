@@ -1,3 +1,4 @@
+import { epochSecondsToInstant } from "@cire/db/instant";
 import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 import { Elysia } from "elysia";
@@ -61,17 +62,26 @@ interface CheckoutSessionObject {
 
 interface ChargeObject {
   payment_intent?: unknown;
+  currency?: unknown;
   refunded?: unknown;
   amount_refunded?: unknown;
 }
 
 interface DisputeObject {
+  created?: unknown;
   payment_intent?: unknown;
   status?: unknown;
 }
 
 function disputeVerdict(status: unknown): "won" | "lost" | null {
-  return status === "won" ? "won" : status === "lost" ? "lost" : null;
+  if (status === "won" || status === "warning_closed") return "won";
+  return status === "lost" ? "lost" : null;
+}
+
+function disputeOpenedAt(created: unknown, now: number): Temporal.Instant | null {
+  return typeof created === "number" && Number.isInteger(created) && created > 0 && created <= now
+    ? epochSecondsToInstant(created)
+    : null;
 }
 
 function metaString(value: unknown): string | null {
@@ -155,7 +165,7 @@ export const createStripeWebhookRoutes = (db: Db, deps: StripeWebhookDeps) =>
             stripeAccountId,
             paymentIntentId: metaString(session?.payment_intent),
             paid: type === CHECKOUT_ASYNC_SUCCEEDED || session?.payment_status === "paid",
-            paidAmountMinor:
+            stripeAmountPaid:
               typeof session?.amount_total === "number" ? session.amount_total : null,
             paidCurrency: metaString(session?.currency),
           });
@@ -194,8 +204,9 @@ export const createStripeWebhookRoutes = (db: Db, deps: StripeWebhookDeps) =>
           const outcome = yield* registryService.refundContribution({
             paymentIntentId,
             stripeAccountId,
-            refundedAmountMinor:
+            stripeAmountRefunded:
               typeof charge?.amount_refunded === "number" ? charge.amount_refunded : null,
+            chargeCurrency: metaString(charge?.currency),
             fullyRefunded: charge?.refunded === true,
           });
           if (outcome === "unknown") yield* reportUnmatched("refund", stripeAccountId);
@@ -227,6 +238,7 @@ export const createStripeWebhookRoutes = (db: Db, deps: StripeWebhookDeps) =>
             paymentIntentId,
             stripeAccountId,
             resolution,
+            disputeCreatedAt: disputeOpenedAt(dispute?.created, now),
           });
           if (outcome === "unknown") yield* reportUnmatched("dispute", stripeAccountId);
           return { received: true, outcome };

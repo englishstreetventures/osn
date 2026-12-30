@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { AuthExpiredError } from "@shared/rp-auth";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -24,7 +25,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-  vi.setSystemTime(Date.parse("2026-12-08T09:00:00Z"));
+  vi.setSystemTime(isoToEpochMilliseconds("2026-12-08T09:00:00Z"));
   vi.mocked(redirectToLogin).mockClear();
   rows = listings();
   answer = () => json({ availability: calendar() });
@@ -94,7 +95,7 @@ describe("a vendor's calendar in its opened listing", () => {
 
   it("opens on a coming event's month, not a passed one's", async () => {
     const passed = { eventId: "ev_haldi", eventName: "Haldi", day: "2026-12-07" };
-    vi.setSystemTime(Date.parse("2027-01-08T09:00:00Z"));
+    vi.setSystemTime(isoToEpochMilliseconds("2027-01-08T09:00:00Z"));
     answer = () => json({ availability: calendar(DAYS, [passed, ...EVENTS]) });
     const dialog = await openListing();
     expect(await dialog.findByRole("grid", { name: "February 2027" })).toBeVisible();

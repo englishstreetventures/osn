@@ -232,7 +232,12 @@ async function settle(app: App, db: Db, sessionId: string) {
 }
 
 async function startGift(app: App, publicId: string, itemId: string, amountMinor: number) {
-  const res = await contribute(app, await guestCookie(app, publicId), { amountMinor, itemId });
+  const amount = (amountMinor / 100).toFixed(2);
+  const res = await contribute(app, await guestCookie(app, publicId), {
+    amount,
+    currency: "AUD",
+    itemId,
+  });
   expect(res.status).toBe(200);
   const { url } = (await res.json()) as { url: string };
   return url.slice(url.lastIndexOf("/") + 1);
@@ -284,8 +289,8 @@ describe("the target is soft", () => {
     ]);
 
     const [first, second] = await Promise.all([
-      contribute(app, a, { amountMinor: 8_000, itemId: gift.id }),
-      contribute(app, b, { amountMinor: 7_000, itemId: gift.id }),
+      contribute(app, a, { amount: "80", currency: "AUD", itemId: gift.id }),
+      contribute(app, b, { amount: "70", currency: "AUD", itemId: gift.id }),
     ]);
     expect([first.status, second.status]).toEqual([200, 200]);
     expect(stripe.sessions).toHaveLength(2);
@@ -501,7 +506,11 @@ describe("the host preview household", () => {
     );
     const preview = await guestCookie(app, publicId);
 
-    const given = await contribute(app, preview, { amountMinor: 5_000, itemId: gift.id });
+    const given = await contribute(app, preview, {
+      amount: "50",
+      currency: "AUD",
+      itemId: gift.id,
+    });
     const claimed = await appRequest(app, `${guestBase}/items/${gift.id}/claim`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: preview },
@@ -572,7 +581,7 @@ describe("what a guest sees of a group gift", () => {
     const cookie = await guestCookie(app, HOUSEHOLDS[0]!);
 
     const list = (await (await guestRead(app, cookie)).json()) as PublicRegistryDto;
-    const given = await contribute(app, cookie, { amountMinor: 5_000, itemId: gift.id });
+    const given = await contribute(app, cookie, { amount: "50", currency: "AUD", itemId: gift.id });
 
     expect(list.funds).toEqual([]);
     expect(list.items.some((i) => i.id === gift.id)).toBe(false);

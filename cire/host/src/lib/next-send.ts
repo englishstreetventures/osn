@@ -1,5 +1,7 @@
+import { epochMillisecondsToLocalIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
+
+import { addDays, localDay } from "./days";
 import { formatDay } from "./event-display";
-import { toLocalDateKey } from "./overview-agenda";
 import { twelveHour } from "./run-sheet-display";
 
 const MINUTE = 60_000;
@@ -11,14 +13,13 @@ const MINUTE = 60_000;
  * an instant that cannot be read, or that the reader's clock has passed.
  */
 export function nextSendWords(instant: string, now: number): string | null {
-  const exact = Date.parse(instant);
+  const exact = isoToEpochMilliseconds(instant);
   if (Number.isNaN(exact) || exact < now) return null;
-  const at = new Date(Math.ceil(exact / MINUTE) * MINUTE);
-  const time = twelveHour(`${at.getHours()}:${at.getMinutes()}`);
-  const day = toLocalDateKey(at.getTime());
-  const today = new Date(now);
-  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
-  if (day === toLocalDateKey(now)) return `today at ${time}`;
-  if (day === toLocalDateKey(tomorrow.getTime())) return `tomorrow at ${time}`;
-  return `on ${formatDay(day!)} at ${time}`;
+  const at = Math.ceil(exact / MINUTE) * MINUTE;
+  const time = twelveHour(epochMillisecondsToLocalIso(at).slice(11, 16));
+  const day = localDay(at);
+  const today = localDay(now);
+  if (day === today) return `today at ${time}`;
+  if (day === addDays(today, 1)) return `tomorrow at ${time}`;
+  return `on ${formatDay(day)} at ${time}`;
 }

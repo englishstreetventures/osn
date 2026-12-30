@@ -879,9 +879,20 @@ report under the DSA's Art. 16 ([[dsa]]). It is met by taking the photo off. No
 account is needed to ask, and no proof of identity is asked for: the person says
 which photo, and who in it they are or act for.
 
-1. **Find the photo.** Open the vendor's listing in the host portal's Browse, find
-   the photo the person describes, and copy its picture's address. The photo's id
-   is the `dvp_…` before the `?`. When more than one photo could be meant, ask them.
+1. **Find the photo.** Browse in the host portal shows a live listing to anyone with
+   a seat on a wedding: open the vendor's there, find the photo the person describes,
+   and copy its picture's address. The photo's id is the `dvp_…` before the `?`.
+   With no seat, or for a listing that is not live, find the listing's id as step 1 of
+   [[#Deleting a vendor's listing by email]] does, by the address on it or, with
+   `WHERE name = '…'`, by its name. Then read its photos:
+
+   ```bash
+    bunx wrangler d1 execute cire-db --remote --env production --config cire/api/wrangler.toml --command "SELECT id, alt_text, image_key FROM directory_vendor_photos WHERE directory_vendor_id = 'dv_…' ORDER BY position, id"
+    bunx wrangler r2 object get cire-assets/<image_key> --remote --file <id>.webp
+   ```
+
+   Delete the files once the photo is found. When more than one photo could be meant,
+   ask the person.
 2. **Delete its row, then its two objects**, which the first command names:
 
    ```bash
@@ -893,9 +904,10 @@ which photo, and who in it they are or act for.
    The photo stops opening at once; a browser that has shown it can keep its own
    copy for up to an hour. After a restore of `cire-db` the row can come back, with
    no picture ([[backup-dr#Failure modes and mitigations]]).
-3. **Tell the vendor**, at the listing's address: which photo went, that a person
-   shown in it asked, and that they can write back if they disagree. Do not say
-   who asked.
+3. **Tell the vendor**, at the listing's email address: which photo went, that a
+   person shown in it asked, and that they can write back if they disagree. Do not
+   say who asked. When the listing has no email, use another contact it shows, and
+   when it shows none, note in the log that the vendor could not be told.
 4. **Answer the person**: the photo is off, and a vendor's own site or social
    pages are the vendor's to change.
 5. **Log it** as step 8 of [[#Step-by-step for a written request]] says, naming

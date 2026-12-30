@@ -310,10 +310,9 @@ export default function ListingPackages(props: { drafts: PackageDrafts }) {
         style={maybeTransformStyle(sortable.transform())}
         class={`${reorderRowClass({ lifted: sortable.isActiveDraggable(), dragging: dnd.dragging() })} p-3`}
       >
-        <div
-          role="group"
+        <fieldset
           aria-label={`Package ${index() + 1} of ${count()}`}
-          class="flex flex-col gap-4"
+          class="flex min-w-0 flex-col gap-4"
         >
           <div class="flex items-center gap-2">
             <ReorderControls sortable={sortable} item={item} />
@@ -401,7 +400,7 @@ export default function ListingPackages(props: { drafts: PackageDrafts }) {
               )}
             </Field>
           </div>
-        </div>
+        </fieldset>
       </li>
     );
   };

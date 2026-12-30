@@ -130,12 +130,10 @@ export default function ListingPhotosEditor(props: { photos: ListingPhotos; busi
     movedName: (id, from) =>
       shortName(store.photos()[placeOf(id) - 1]?.altText ?? "", `Photo ${from + 1}`),
     noun: "photo",
-    onMove: (from, to) => {
-      void store.move(from, to).then((saved) => {
-        if (saved) return;
-        buzz("reject");
-        reorder.clearAnnouncement();
-      });
+    onMove: async (from, to) => {
+      if (await store.move(from, to)) return;
+      buzz("reject");
+      reorder.clearAnnouncement();
     },
     onPhase: (phase) => haptic(phase),
   });
@@ -199,7 +197,7 @@ export default function ListingPhotosEditor(props: { photos: ListingPhotos; busi
         aria-busy={store.removing() === id ? "true" : undefined}
         class={`${reorderRowClass({ lifted: sortable.isActiveDraggable(), dragging: dnd.dragging() })} p-3`}
       >
-        <div role="group" aria-label={`Photo ${index() + 1} of ${count()}`}>
+        <fieldset class="min-w-0" aria-label={`Photo ${index() + 1} of ${count()}`}>
           <RowBody
             controls={<ReorderControls sortable={sortable} item={item} />}
             picture={
@@ -241,7 +239,7 @@ export default function ListingPhotosEditor(props: { photos: ListingPhotos; busi
               </Field>
             }
           />
-        </div>
+        </fieldset>
       </li>
     );
   };

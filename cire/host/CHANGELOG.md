@@ -1,5 +1,57 @@
 # @cire/host
 
+## 0.105.2
+
+### Patch Changes
+
+- cc8c5d7: The couple's enquiry inbox shows a vendor's reply or quote when they come back to the tab, with the pages they loaded, the open conversation, their draft and the focus kept, and a screen reader says that the message has arrived. An enquiry open at the time stays open while the wedding has it. After a reply the enquiry takes its date and place from the server: the answer to a couple's reply carries the enquiry beside the message, and a later quote already in the inbox stays. A reply to an enquiry deleted while it was on its way answers 404 `enquiry_not_found`. Load more reads the inbox again first when its rows are out of date, and a server error on it keeps the inbox, the open conversation and the draft. Opening an enquiry redraws only the rows that change.
+
+## 0.105.1
+
+### Patch Changes
+
+- 9badc4c: A money gift charges the amount the guest typed, in every currency. A currency's decimals come from one table in `@cire/places/amount`, not from the browser, which gave the forint, the rupiah and others none in some versions and charged a hundredth of the gift. The guest site sends the text as typed and the API reads it with the same function, sends Stripe the figure Stripe expects for the króna, the Ugandan shilling and the ariary, and records a refund in the gift's own units, never as more than the gift. The amounts on offer, the least and the most suit the size of the currency. Budgets and quotes read the same table, and a budget total goes up to 9,000,000,000,000 minor units.
+- Updated dependencies [9badc4c]
+  - @cire/places@0.3.0
+
+## 0.105.0
+
+### Minor Changes
+
+- cbeec11: Every Cire site draws the designer's final monogram and lettering in place of the ones traced from the brand sheet: the host and vendor top bars, the landing nav, every browser tab icon and the invite site's touch icons.
+
+  The component lab has a `cire/Brand` page with the marks, the tab icon and each site's colours.
+
+### Patch Changes
+
+- Updated dependencies [cbeec11]
+  - @cire/ui@0.20.0
+
+## 0.104.3
+
+### Patch Changes
+
+- 3a9d4f1: Old `#/weddings/<id>` and `#/weddings/<id>/<tab>` dashboard links now open the wedding list.
+
+## 0.104.2
+
+### Patch Changes
+
+- 3f3e3eb: Steady two browser tests: the household list's helper jumps to a household instead of paging to it, and the notes field's test waits for a frame before it reads where the list of people stands.
+
+## 0.104.1
+
+### Patch Changes
+
+- 278f799: The host portal reads time through `@shared/temporal/now` and `@shared/temporal/iso` instead of `Date`, counts calendar days in one place (`src/lib/days.ts`), and ships no Temporal polyfill. An enquiry whose last message has no time and a past change with no upload time show no date, and an invite whose opened time is missing is not called opened. `@shared/temporal/iso` gains `epochMillisecondsToLocalIso`, the reader's own clock as ISO text with no offset. In the date picker, the days of the months beside the one shown and the prompt of an empty field are drawn in the full muted ink, which reads at 4.5:1 or more.
+- Updated dependencies [278f799]
+  - @shared/temporal@0.4.0
+  - @cire/ui@0.19.1
+  - @shared/db-utils@0.16.5
+  - @shared/realtime@0.3.15
+  - @shared/rp-auth@0.3.7
+  - @shared/ui@0.31.7
+
 ## 0.104.0
 
 ### Minor Changes

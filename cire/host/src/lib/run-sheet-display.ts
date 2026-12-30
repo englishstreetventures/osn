@@ -1,3 +1,7 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
+
+import { dayText, localDay } from "./days";
 import { isDateOnly, splitIso } from "./event-datetime";
 
 /** A moment as the run sheet shows it, on one zone's clock. */
@@ -47,10 +51,11 @@ export function twelveHour(hhmm: string): string {
 let weekdays: Intl.DateTimeFormat | undefined;
 
 function shortDay(date: string): string {
-  const at = new Date(`${date}T12:00:00Z`);
-  if (Number.isNaN(at.getTime())) return date;
+  const at = isoToEpochMilliseconds(`${date}T00:00:00Z`);
+  if (Number.isNaN(at)) return date;
+  const [, month, day] = dayText(at).split("-").map(Number) as [number, number, number];
   weekdays ??= new Intl.DateTimeFormat("en-AU", { weekday: "short", timeZone: "UTC" });
-  return `${weekdays.format(at)} ${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]}`;
+  return `${weekdays.format(at)} ${day} ${MONTHS[month - 1]}`;
 }
 
 /** Can this runtime read `zone`'s clock? A stored zone may be a word it does
@@ -65,7 +70,7 @@ export const isReadableZone = (zone: string): boolean => formatterFor(zone) !== 
  */
 export function zonedTime(iso: string, zone: string | null): ZonedTime | null {
   if (isDateOnly(iso)) return null;
-  const at = Date.parse(iso);
+  const at = isoToEpochMilliseconds(iso);
   if (Number.isNaN(at)) return null;
   const formatter = zone ? formatterFor(zone) : null;
   if (formatter === null) {
@@ -85,17 +90,20 @@ export function zonedTime(iso: string, zone: string | null): ZonedTime | null {
   };
 }
 
+const HEADING = { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" } as const;
+let thisYear: Intl.DateTimeFormat | undefined;
+let anotherYear: Intl.DateTimeFormat | undefined;
+
 /** "Saturday 20 June", with the year when it is not this one. */
-export function dayHeading(date: string, now = new Date()): string {
-  const at = new Date(`${date}T12:00:00Z`);
-  if (Number.isNaN(at.getTime())) return date;
-  return new Intl.DateTimeFormat("en-AU", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: at.getUTCFullYear() === now.getFullYear() ? undefined : "numeric",
-    timeZone: "UTC",
-  }).format(at);
+export function dayHeading(date: string, now = epochMilliseconds()): string {
+  const at = isoToEpochMilliseconds(`${date}T00:00:00Z`);
+  if (Number.isNaN(at)) return date;
+  if (dayText(at).slice(0, 4) === localDay(now).slice(0, 4)) {
+    thisYear ??= new Intl.DateTimeFormat("en-AU", HEADING);
+    return thisYear.format(at);
+  }
+  anotherYear ??= new Intl.DateTimeFormat("en-AU", { ...HEADING, year: "numeric" });
+  return anotherYear.format(at);
 }
 
 function spanOf(minutes: number): string {

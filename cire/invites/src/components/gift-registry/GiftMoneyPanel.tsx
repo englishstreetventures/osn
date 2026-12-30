@@ -1,16 +1,16 @@
+import { decimalsOf } from "@cire/places/amount";
+import { MAX_GIFT_TEXT_CHARS, giftAmounts, readGift } from "@cire/places/gift-amount";
 import Button, { buttonClass } from "@cire/ui/button";
 import Eyebrow from "@cire/ui/eyebrow";
 import Reveal from "@cire/ui/reveal";
 import { toast, type ToastOptions } from "@shared/toast";
 import { Input } from "@shared/ui/ui/input";
 import { Textarea } from "@shared/ui/ui/textarea";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 
 import {
   contributeGift,
   formatGiftPrice,
-  GIFT_AMOUNT_PRESETS_MINOR,
-  parseGiftAmountMinor,
   type GiftContributionResult,
 } from "../../lib/gift-registry";
 import type { GiftRegistryFund } from "../../lib/gift-registry-read";
@@ -34,10 +34,11 @@ import { variantSrc } from "../invite-images";
  * writes here go to the couple's gift log. They are never on this page, in any
  * state, for any visitor — the same rule the item cards keep.
  *
- * THE AMOUNT IS TYPED IN MAJOR UNITS because that is what people type ("50",
- * not "5000"), and converted once, in `parseGiftAmountMinor`, using the same
- * exponent the prices are formatted with. JPY has no minor unit and KWD has
- * three; a fixed ×100 here would be wrong by 100× on a payment screen.
+ * THE AMOUNT GOES TO THE API AS TYPED, in whole units ("50", not "5000"), with
+ * the currency this page showed. The API works out what it comes to, with
+ * `readGift`; this page reads it with the same function, to say under the field
+ * what will be given and to hold the button until the API would take it. A set
+ * amount is sent the same way, so there is one road to a figure.
  *
  * THE COUPLE'S CASH FUNDS are a choice of where the money goes, above the
  * amount: "wherever they choose" first and chosen, then each fund by its name,
@@ -69,7 +70,8 @@ interface GiftMoneyPanelProps {
   fundImageBase?: (fund: GiftRegistryFund) => string | null;
   /**
    * Read the gift list again. The toast for a fund that has closed offers it as
-   * Refresh; without it, the toast says so and offers nothing to press.
+   * Refresh; without it, the toast says so and offers nothing to press. Called
+   * at once when the couple's list turns out to be in another currency.
    */
   refreshList?: () => void;
   /**
@@ -97,6 +99,8 @@ export function giftMoneyMessage(
       return chose.groupGift === true
         ? "This group gift is no longer available."
         : "This fund is no longer available.";
+    case "currency-changed":
+      return "The couple’s list is in another currency now. Check the amount and try again.";
     case "signed-out":
       return "Your invite session has ended. Enter your invite code again on the invitation.";
     case "rate-limited":
@@ -130,8 +134,10 @@ function ChoiceMark(props: { chosen: boolean }) {
 
 const FUND_CLOSED_TOAST = "gift-fund-closed";
 
+const FIRST_OFFER = 0;
+
 export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
-  const [preset, setPreset] = createSignal<number | null>(GIFT_AMOUNT_PRESETS_MINOR[0]);
+  const [preset, setPreset] = createSignal<number | null>(FIRST_OFFER);
   const [fundId, setFundId] = createSignal<string | null>(null);
   const funds = createMemo(() => props.funds ?? []);
   createEffect(
@@ -143,19 +149,44 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
       if (gone) setFundId(null);
     },
   );
+  const amountHelpId = createUniqueId();
   const [customText, setCustomText] = createSignal("");
+  const [customLeft, setCustomLeft] = createSignal(false);
   const [displayName, setDisplayName] = createSignal("");
   const [message, setMessage] = createSignal("");
   const [status, setStatus] = createSignal("");
   const [busy, setBusy] = createSignal(false);
 
-  const amountMinor = createMemo(() => {
+  const amounts = createMemo(() => giftAmounts(props.currency));
+  const inWholeUnits = (minor: number) => String(minor / 10 ** decimalsOf(props.currency));
+  const amountText = createMemo(() => {
     const chosen = preset();
-    if (chosen !== null) return chosen;
-    return parseGiftAmountMinor(customText(), props.currency);
+    return chosen === null ? customText() : inWholeUnits(amounts().offered[chosen] ?? 0);
   });
+  const gift = createMemo(() => readGift(amountText(), props.currency));
+  const typedWrong = (text: string) => {
+    const read = readGift(text, props.currency);
+    return !read.ok && read.refused !== "missing";
+  };
+  const showRefused = () => customLeft() && typedWrong(customText());
 
   const priceLabel = (minor: number) => formatGiftPrice(minor, props.currency) ?? String(minor);
+
+  const amountHelp = () => {
+    const read = gift();
+    const { offered, least, most } = amounts();
+    if (read.ok) return `You’ll give ${priceLabel(read.minor)}.`;
+    switch (read.refused) {
+      case "missing":
+        return `From ${priceLabel(least)} to ${priceLabel(most)}.`;
+      case "not_plain":
+        return `Write it in digits, with no commas, like ${inWholeUnits(offered[FIRST_OFFER])}.`;
+      case "too_low":
+        return `The least you can give is ${priceLabel(least)}.`;
+      case "too_high":
+        return `The most you can give is ${priceLabel(most)}.`;
+    }
+  };
 
   function showFundClosed(groupGift: boolean) {
     const options: ToastOptions = {
@@ -170,8 +201,7 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    const amount = amountMinor();
-    if (amount === null || busy() || props.preview) return;
+    if (!gift().ok || busy() || props.preview) return;
     setBusy(true);
     setStatus("");
     toast.dismiss(FUND_CLOSED_TOAST);
@@ -179,7 +209,8 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
     const trimmedMessage = message().trim();
     const chosen = fundId();
     const result = await contributeGift(props.apiUrl, props.slug, {
-      amountMinor: amount,
+      amount: amountText(),
+      currency: props.currency,
       itemId: chosen,
       displayName: trimmedName === "" ? null : trimmedName,
       message: trimmedMessage === "" ? null : trimmedMessage,
@@ -195,6 +226,7 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
       return;
     }
     setStatus(giftMoneyMessage(result));
+    if (result.kind === "currency-changed") props.refreshList?.();
   }
 
   return (
@@ -296,14 +328,14 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
         <fieldset class="mb-5 border-0 p-0">
           <legend class="sr-only">How much to give</legend>
           <div class="flex flex-wrap justify-center gap-2">
-            <For each={GIFT_AMOUNT_PRESETS_MINOR}>
-              {(minor) => (
+            <For each={amounts().offered}>
+              {(minor, place) => (
                 <label
                   class={[
-                    "font-body text-ui-sm rounded-ui-control focus-within:outline-ui-focus transition-ui-colors cursor-pointer border px-4 py-2 duration-(--dur-fast) ease-(--ease-out) focus-within:outline-2 focus-within:outline-offset-2",
+                    "font-body text-ui-sm rounded-ui-control focus-within:outline-ui-focus transition-ui-colors max-w-full cursor-pointer border py-2 wrap-anywhere duration-(--dur-fast) ease-(--ease-out) focus-within:outline-2 focus-within:outline-offset-2",
                     {
-                      "border-gold text-gold-ink": preset() === minor,
-                      "border-border text-text-muted": preset() !== minor,
+                      "border-gold text-gold-ink px-4": preset() === place(),
+                      "border-border text-text-muted px-6.25": preset() !== place(),
                     },
                   ]}
                 >
@@ -311,11 +343,15 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
                     type="radio"
                     name="gift-amount"
                     class="sr-only"
-                    checked={preset() === minor}
-                    onChange={() => setPreset(minor)}
+                    checked={preset() === place()}
+                    onChange={() => setPreset(place())}
                   />
-                  <Show when={preset() === minor}>
-                    <span data-gift-choice-mark aria-hidden="true" class="mr-1.5">
+                  <Show when={preset() === place()}>
+                    <span
+                      data-gift-choice-mark
+                      aria-hidden="true"
+                      class="mr-1.5 inline-block w-3 text-center"
+                    >
                       ✓
                     </span>
                   </Show>
@@ -325,10 +361,10 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
             </For>
             <label
               class={[
-                "font-body text-ui-sm rounded-ui-control focus-within:outline-ui-focus transition-ui-colors cursor-pointer border px-4 py-2 duration-(--dur-fast) ease-(--ease-out) focus-within:outline-2 focus-within:outline-offset-2",
+                "font-body text-ui-sm rounded-ui-control focus-within:outline-ui-focus transition-ui-colors max-w-full cursor-pointer border py-2 wrap-anywhere duration-(--dur-fast) ease-(--ease-out) focus-within:outline-2 focus-within:outline-offset-2",
                 {
-                  "border-gold text-gold-ink": preset() === null,
-                  "border-border text-text-muted": preset() !== null,
+                  "border-gold text-gold-ink px-4": preset() === null,
+                  "border-border text-text-muted px-6.25": preset() !== null,
                 },
               ]}
             >
@@ -340,7 +376,11 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
                 onChange={() => setPreset(null)}
               />
               <Show when={preset() === null}>
-                <span data-gift-choice-mark aria-hidden="true" class="mr-1.5">
+                <span
+                  data-gift-choice-mark
+                  aria-hidden="true"
+                  class="mr-1.5 inline-block w-3 text-center"
+                >
                   ✓
                 </span>
               </Show>
@@ -350,20 +390,41 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
         </fieldset>
 
         <Reveal pace="slow" when={preset() === null}>
-          <label class="font-body text-text-muted text-ui-sm mb-5 block">
-            <span class="mb-1 block">Amount ({props.currency})</span>
-            <Input
-              fill="ink"
-              size="touch"
-              face="amount"
-              class="mx-auto w-40"
-              data-gift-money-amount
-              type="text"
-              inputmode="decimal"
-              value={customText()}
-              onInput={(event) => setCustomText(event.currentTarget.value)}
-            />
-          </label>
+          <div class="mb-5">
+            <label class="font-body text-text-muted text-ui-sm block">
+              <span class="mb-1 block">Amount ({props.currency})</span>
+              <Input
+                fill="ink"
+                size="touch"
+                face="amount"
+                class="mx-auto w-40 max-w-full"
+                data-gift-money-amount
+                aria-describedby={amountHelpId}
+                aria-invalid={showRefused() ? "true" : undefined}
+                type="text"
+                inputmode="decimal"
+                maxlength={MAX_GIFT_TEXT_CHARS}
+                value={customText()}
+                onInput={(event) => {
+                  const text = event.currentTarget.value;
+                  setCustomText(text);
+                  if (!typedWrong(text)) setCustomLeft(false);
+                }}
+                onBlur={() => setCustomLeft(typedWrong(customText()))}
+              />
+            </label>
+            <p
+              id={amountHelpId}
+              data-gift-money-amount-help
+              aria-live="polite"
+              class={[
+                "font-body text-ui-sm leading-ui-normal mt-2 min-h-10.5 sm:min-h-0",
+                { "text-error": showRefused(), "text-text-muted": !showRefused() },
+              ]}
+            >
+              {amountHelp()}
+            </p>
+          </div>
         </Reveal>
 
         <div class="mx-auto mb-5 flex max-w-104 flex-col gap-3 text-left">
@@ -395,7 +456,7 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
           type="submit"
           variant="cta"
           size="lg"
-          disabled={amountMinor() === null || busy() || props.preview === true}
+          disabled={!gift().ok || busy() || props.preview === true}
         >
           {busy() ? "Taking you to pay…" : "Continue to payment"}
         </Button>

@@ -2,9 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { Miniflare } from "miniflare";
-
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
+import { Miniflare } from "../test-helpers/miniflare";
 
 const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations");
 const MF_TIMEOUT_MS = 60_000;

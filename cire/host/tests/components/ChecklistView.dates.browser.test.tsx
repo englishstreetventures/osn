@@ -1,4 +1,5 @@
 import { contrastRatio } from "@cire/theme";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { resetToasts, Toaster } from "@shared/toast";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
@@ -8,6 +9,7 @@ import { commands, page, userEvent } from "vitest/browser";
 import "../../src/styles/global.css";
 
 import ChecklistView from "../../src/components/ChecklistView";
+import { addDays, localDay } from "../../src/lib/days";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetHostsCache } from "../../src/lib/hosts-store";
 import { __resetSettingsCache } from "../../src/lib/settings-store";
@@ -40,12 +42,7 @@ const PEOPLE = [
   seat("Unbrokenpersonnamethatrunsonandonwithoutasinglespaceinit", { hostId: "whost_long" }),
 ];
 
-const day = (from: number) => {
-  const at = new Date();
-  at.setDate(at.getDate() + from);
-  const two = (n: number) => String(n).padStart(2, "0");
-  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
-};
+const day = (from: number) => addDays(localDay(epochMilliseconds()), from);
 
 beforeEach(() => {
   __resetTasksCache();

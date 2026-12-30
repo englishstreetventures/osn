@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { resetToasts, Toaster } from "@shared/toast";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +7,7 @@ import { commands, page, userEvent } from "vitest/browser";
 import "../../src/styles/global.css";
 
 import ChecklistView from "../../src/components/ChecklistView";
+import { addDays, localDay } from "../../src/lib/days";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetHostsCache } from "../../src/lib/hosts-store";
 import { __resetSettingsCache } from "../../src/lib/settings-store";
@@ -23,11 +25,8 @@ vi.mock("@shared/rp-auth/solid", () => ({
   }),
 }));
 
-const TODAY = new Date();
-const inDays = (days: number) =>
-  new Date(Date.UTC(TODAY.getFullYear(), TODAY.getMonth(), TODAY.getDate() + days))
-    .toISOString()
-    .slice(0, 10);
+const TODAY = localDay(epochMilliseconds());
+const inDays = (days: number) => addDays(TODAY, days);
 
 const SAM = seat("Sam");
 const LONG =

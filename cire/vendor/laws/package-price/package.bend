@@ -1,6 +1,6 @@
 # The packages of a vendor's listing as the listing's form holds and saves
 # them: `createPackageDrafts` in cire/vendor/src/components/ListingPackages.tsx,
-# with `priceDecimals` (cire/places/src/package-price.ts). How an amount is
+# with `decimalsOf` (cire/places/src/amount.ts). How an amount is
 # read, shown and printed is tools/bend/amount.bend, which follows
 # `readAmount` and `amountText` (cire/vendor/src/lib/package-amount.ts) and the
 # digits of `priceWords`.
@@ -28,7 +28,7 @@ type Entry is Data:
 type Draft is Data:
   Draft{kind: Maybe<&2, PriceKind>, amount: +List<A.Ch>}
 
-# `priceDecimals`: the table's, or two for a code it does not have.
+# `decimalsOf`: the table's, or two for a code it does not have.
 def decimals_of(table: +List<Entry>, +currency: Nat) -> Nat:
   match table:
     case Nil{}:

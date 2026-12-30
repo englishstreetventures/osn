@@ -368,7 +368,7 @@ const REQUESTS: Record<string, Row> = {
     request: (f) =>
       send(f, "POST", `/api/invite/${SLUG}/registry/contribute`, {
         cookie: true,
-        body: { amountMinor: 5_000 },
+        body: { amount: "50", currency: "AUD" },
       }),
     live: pastTheGate(401),
     deleted: UNAUTHORIZED,
@@ -439,6 +439,8 @@ const NOT_WEDDING_SCOPED: Record<string, string> = {
     "osn-api's ARC call: lists the seats an account's profiles hold, by profile, never by a wedding id it is given",
   "POST /internal/erase-cire-data":
     "an operator's erasure of an account's seats and attribution across weddings, deleted ones included, by profile, never by a wedding id it is given",
+  "POST /internal/delete-vendor-listing":
+    "an operator's delete of a vendor's listing, by the listing's id; closes its enquiries on every wedding, deleted ones included, by design, never a wedding id it is given",
   "POST /internal/deletion-records/replay":
     "an operator's replay of the deletion records after a restore: reaches the weddings the records list, deleted ones included, by design, never a wedding id the body gives",
   "POST /internal/ai/probe":

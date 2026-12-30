@@ -4,6 +4,7 @@ import Skeleton from "@cire/ui/skeleton";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { tokeniseQuery, tokensPrefixName } from "@shared/db-utils/search";
 import { useAuth } from "@shared/rp-auth/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import {
   DropdownMenu,
@@ -34,6 +35,7 @@ import {
 } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { countedDay, localDay } from "../lib/days";
 import {
   ensureEventsLoaded,
   type EventRow as CachedEventRow,
@@ -195,15 +197,17 @@ interface PendingRemoval {
   changed: boolean;
 }
 
-function formatOpenedDate(epochMs: number): string {
-  return new Intl.DateTimeFormat("en-AU", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(epochMs));
-}
+const openedDate = new Intl.DateTimeFormat("en-AU", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
 
-const isOpened = (family: FamilyGroup) => family.firstOpenedAt !== null;
+const formatOpenedDate = (epochMs: number): string =>
+  openedDate.format(countedDay(localDay(epochMs))!);
+
+const isOpened = (family: FamilyGroup) => Number.isFinite(family.firstOpenedAt);
 
 const SEARCH_DEBOUNCE_MS = 200;
 
@@ -509,7 +513,7 @@ export default function GuestTable(props: GuestTableProps) {
       }
       const rows = peekCachedGuests(props.weddingId);
       if (rows) {
-        const deactivatedAt = deactivate ? Date.now() : null;
+        const deactivatedAt = deactivate ? epochMilliseconds() : null;
         setCachedGuests(
           props.weddingId,
           rows.map((row) =>

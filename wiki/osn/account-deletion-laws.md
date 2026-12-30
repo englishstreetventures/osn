@@ -8,6 +8,7 @@ related:
   - "[[cire-auth]]"
   - "[[dsar]]"
   - "[[cire-gift-payout-laws]]"
+  - "[[cire-gift-amount-laws]]"
   - "[[billing-worker]]"
 last-reviewed: 2026-12-30
 ---
@@ -50,7 +51,7 @@ Each topic folder is a Bend project root of its own:
 | | `proof_weddings.bend`, `PROOF.bend` | The proofs |
 | | `model.bend`, `model.mjs`, `model.d.mts` | `weddings.bend` compiled for cire-api's agreement test (with the `choices.bend` defs it uses, exported under their path), committed, and their types |
 | `tools/bend/` | `bend.env`, `install-bend.sh`, `lean.env`, `install-lean.sh`, `bend.sh`, `kit.bend` | The pinned Bend release and its installer; the pinned Lean that builds the BendTT kernel, the kernel's hash, and Lean's installer for CI; the script every run goes through; and the proof kit every set imports |
-| | `amount.bend`, `amount_spec.bend`, `amount_proof.bend` | A model of an amount of money, as typed text and as a whole number, with its lemmas, for a set about money to import. No deletion set uses it; [[cire-package-price-laws]] does |
+| | `amount.bend`, `amount_spec.bend`, `amount_proof.bend` | A model of an amount of money, as typed text and as a whole number, with its lemmas, for a set about money to import. No deletion set uses it; [[cire-gift-amount-laws]] and [[cire-package-price-laws]] do |
 
 **A new law set** goes in `<workspace>/laws/<topic>/` beside the code it is about, with its own `LAWS.bend`, and a `PROOF.bend` that imports it; add `model.bend` (and commit the `model.mjs` it builds) when agreement tests need the model. A law that spans services lives with the service that runs the flow and imports the other's model by relative path (`import ../../../../cire/api/laws/…`). `bend.sh` finds a set by that path once it is in the index (`git add` it), so nothing lists the sets by hand, and the deploy map, the changeset rule and the `Bend proofs` CI job all read the same two-level path, `<top>/<package>/laws/<topic>/`. CI rechecks every set it finds with the BendTT kernel, so a new set must pass `--verdict` too: every def in it within what Bend can hand the kernel. Name its folders with letters, digits, `.`, `_` and `-` only; `bend.sh` refuses any other name. Nothing a build reads may name a set: oxlint refuses an import of one from any `src/`, and `scripts/tests/law-set-references.test.ts` refuses one anywhere else a product build reads, `.astro` files, globs and config outside `src/` included. A set ships in nothing.
 

@@ -72,7 +72,7 @@ Each is this plan's, unless it names the owner. The owner settled 8 and 9 (a del
 
 | File | What changes |
 |---|---|
-| `cire/db/src/schema.ts`, one migration, `cire/api/src/db/setup.ts` | the two tables, and `vendor_photo_transforms` |
+| `cire/db/src/schema.ts`, two migrations, `cire/api/src/db/setup.ts` | three tables, `vendor_photo_transforms` among them, and the triggers that hold a listing's state and an enquiry's status |
 | `cire/api/src/services/invite-assets.ts` | the `photo` label; `storeAsset` takes an owner id |
 | `cire/api/src/services/link-thumbnail.ts` | `isInputRejection` moves beside `transformAsset`, for both |
 | `cire/api/src/services/invite-image-transform.ts` | `transformAsset` can be asked for a still picture |
@@ -94,6 +94,7 @@ Each is this plan's, unless it names the owner. The owner settled 8 and 9 (a del
 | `tools/e2e/tests/flows/cire-vendor-listing.flow.ts` (new) | the feature's proof |
 | `wiki/cire/cire-vendors.md`, `wiki/cire/cire.md`, `wiki/shared/free-tier-limits.md`, `wiki/compliance/data-map.md`, `retention.md`, `dsar.md`, `scope-matrix.md`, `access-control.md`, `backup-dr.md`, `subprocessors.md`, `wiki/shared/dev-environment.md` (the limiter ids), `wiki/cire/cire-registry.md` (the shared allowance), `cire/vendor/DESIGN.md`, `cire/host/DESIGN.md`, `wiki/shared/drag-and-drop.md` | made stale by this work |
 | `cire/landing/src/pages/privacy/vendors.astro` | what a listing holds, and that the portal deletes it |
+| `cire/api/src/routes/internal-operator-erasure.ts` and `lib/listing-delete.ts`, `cire/vendor/laws/package-price/`, `cire/ui/src/photo-box.tsx` and `instant-badge.tsx`, `cire/vendor/src/lib/first-save.ts` | added after Task 8: the operator's delete of a listing, the laws of a package's price, the parts both portals draw, and a first save whose answer is lost |
 | `.changeset/*.md` | `@cire/db`, `@cire/api`, `@cire/vendor`, `@cire/host`, `@cire/landing`, `@cire/infra`, `@cire/ui`, `@shared/db-utils`, and any other workspace the branch touches, each by the exact `name` in its `package.json` |
 
 ## Not covered by the spec
@@ -521,4 +522,4 @@ It writes `results.json` and one picture a step where the screen changed, as eve
 
 ## Deploy
 
-One migration, three new tables, nothing to back-fill. One new rate limiter binding, declared by the cire stack on both tiers. No secret, no owner step before the release. The API answers old portals as before; a portal deployed first shows no photos until the API follows. The replay must run on an API that knows the new kind, as `backup-dr.md` already says of every kind.
+Two migrations: three new tables, and triggers that hold a listing's state and an enquiry's status. Nothing to back-fill. One new rate limiter binding, declared by the cire stack on both tiers. No secret, no owner step before the release. The API answers old portals as before; a portal deployed first shows no photos until the API follows. The replay must run on an API that knows the new kind, as `backup-dr.md` already says of every kind.

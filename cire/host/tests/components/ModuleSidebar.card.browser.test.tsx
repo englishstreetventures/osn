@@ -1,4 +1,6 @@
 import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { createSignal, flush } from "solid-js";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,6 +28,7 @@ import ModuleShell from "../../src/components/ModuleShell";
 import { PAGE_MAIN } from "../../src/components/shell-layout";
 import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { defaultSub, type Module } from "../../src/lib/dashboard-route";
+import { addDays, localDay } from "../../src/lib/days";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
 import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
@@ -50,10 +53,8 @@ const UNBROKEN_NAME = "Eheschließungszeremoniegartengesellschaftsnachmittagsvor
 const ARABIC_NAME = "حفل الزفاف والعشاء في البيت القديم على ضفة النهر مع العائلة والأصدقاء!";
 const ARABIC_FIRST_WORD = "حفل";
 
-const dayOf = (days: number) => {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 15);
-};
+const dayOf = (days: number) =>
+  isoToEpochMilliseconds(`${addDays(localDay(epochMilliseconds()), days)}T15:00:00`);
 
 const inFull = (days: number) =>
   new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "long", year: "numeric" }).format(
@@ -61,7 +62,7 @@ const inFull = (days: number) =>
   );
 
 const todayIn = (parts: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat("en-AU", parts).format(new Date());
+  new Intl.DateTimeFormat("en-AU", parts).format(epochMilliseconds());
 const TODAY = () => todayIn({ weekday: "long", day: "numeric", month: "long" });
 
 const json = (body: unknown) =>
@@ -118,8 +119,8 @@ function answer({
           name,
           slug: "ceremony",
           sortOrder: 0,
-          startAt: start.toISOString(),
-          endAt: new Date(start.getTime() + 3_600_000).toISOString(),
+          startAt: epochMillisecondsToIso(start),
+          endAt: epochMillisecondsToIso(start + 3_600_000),
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           address: null,
           description: "",

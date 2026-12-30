@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 
 import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
-import { Miniflare } from "miniflare";
 
 import {
   LAP_WARNING_MS,
@@ -24,6 +23,7 @@ import {
 import { captureLogs } from "../test-helpers/capture-logs";
 import { r2Uploaded } from "../test-helpers/library-dates";
 import { counterValue, histogramPoint } from "../test-helpers/metrics-harness";
+import { Miniflare } from "../test-helpers/miniflare";
 
 const NOW = Temporal.Instant.from("2026-06-20T04:00:00.000Z");
 const OLD = Temporal.Instant.fromEpochMilliseconds(

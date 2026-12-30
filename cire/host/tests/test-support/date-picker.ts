@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { fireEvent, screen, within } from "@tools/solid-testing";
 
 const LONG = new Intl.DateTimeFormat("en-AU", {
@@ -7,11 +8,14 @@ const LONG = new Intl.DateTimeFormat("en-AU", {
   year: "numeric",
   timeZone: "UTC",
 });
-const MONTH = new Intl.DateTimeFormat("en-AU", { month: "long" });
-const MONTH_NAMES = Array.from({ length: 12 }, (_, i) => MONTH.format(new Date(2000, i, 1)));
+const MONTH = new Intl.DateTimeFormat("en-AU", { month: "long", timeZone: "UTC" });
+const MONTH_NAMES = Array.from({ length: 12 }, (_, i) =>
+  MONTH.format(isoToEpochMilliseconds(`2000-${String(i + 1).padStart(2, "0")}-01T00:00:00Z`)),
+);
 
 /** A day (`YYYY-MM-DD`) as the date picker says it: "Friday 20 June 2098". */
-export const dayName = (iso: string): string => LONG.format(new Date(`${iso}T00:00:00Z`));
+export const dayName = (iso: string): string =>
+  LONG.format(isoToEpochMilliseconds(`${iso}T00:00:00Z`));
 
 /** A date picker's button, found by its label. */
 export const dateButton = (label: string, scope: HTMLElement = document.body): HTMLElement =>

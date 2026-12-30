@@ -84,3 +84,6 @@ wrangler.jsonc       @chav-aniket
 # script that refuses any other build. A change here decides what code CI
 # runs, so it is reviewed like `scripts/`.
 /tools/bend/**        @chav-aniket
+# The merge desk: a job on the owner's Mac runs an installed copy of it outside
+# the sandbox, so it is reviewed like `scripts/`.
+/tools/merge-desk/**  @chav-aniket

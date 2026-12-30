@@ -107,7 +107,9 @@ function save(body: Partial<StoredListing> & { listingId?: string | null }) {
   api.listing = {
     ...(now ?? stored({ id: `dv_made_${++made}` })),
     ...fields,
-    packages: (packages ?? now?.packages ?? []).map((sent) => ({ ...sent, id: `dvk_${++made}` })),
+    packages: (packages ?? now?.packages ?? []).map((sent) =>
+      Object.assign({}, sent, { id: `dvk_${++made}` }),
+    ),
   };
   return json({ listing: shown(api.listing) });
 }

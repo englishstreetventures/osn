@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { resetToasts, Toaster } from "@shared/toast";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { Show } from "solid-js";
@@ -10,6 +11,7 @@ import BudgetView from "../../src/components/BudgetView";
 import ChecklistView from "../../src/components/ChecklistView";
 import TopBar from "../../src/components/TopBar";
 import { __resetBudgetCache } from "../../src/lib/budget-store";
+import { addDays, localDay } from "../../src/lib/days";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetHostsCache } from "../../src/lib/hosts-store";
 import { __resetSettingsCache } from "../../src/lib/settings-store";
@@ -30,10 +32,7 @@ vi.mock("@shared/rp-auth/solid", () => ({
 }));
 
 const SHOTS = "../../../../e2e-artifacts/cire-host";
-const inDays = (days: number) =>
-  new Date(Date.now() + days * 86_400_000 - new Date().getTimezoneOffset() * 60_000)
-    .toISOString()
-    .slice(0, 10);
+const inDays = (days: number) => addDays(localDay(epochMilliseconds()), days);
 const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
 
 beforeEach(() => {

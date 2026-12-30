@@ -1,4 +1,5 @@
 import type { PackagePrice } from "@cire/places";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { untrack } from "solid-js";
 
 import { createSharedSignal } from "./shared-signal";
@@ -273,7 +274,7 @@ const openedListings = new Map<string, HeldListing>();
 
 const heldListing = (weddingId: string, listingId: string): HeldListing | null => {
   const held = openedListings.get(placeOf(weddingId, listingId));
-  return held && Date.now() - held.askedAt < CACHE_MAX_AGE_MS ? held : null;
+  return held && epochMilliseconds() - held.askedAt < CACHE_MAX_AGE_MS ? held : null;
 };
 
 /** An opened listing's details, when they have been read and are still fresh. */
@@ -303,7 +304,7 @@ export function readOpenedListing(
       throw error;
     },
   );
-  const asked: HeldListing = { askedAt: Date.now(), read, listing: null };
+  const asked: HeldListing = { askedAt: epochMilliseconds(), read, listing: null };
   if (!isWeddingClosed(weddingId)) openedListings.set(place, asked);
   return read;
 }

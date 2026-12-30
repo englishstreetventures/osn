@@ -337,7 +337,7 @@ after that says nothing until the next save.
 - An amount is digits and one dot. Its decimals are counted as they are typed
   and never rounded, so "4.500" in euros is refused: it is as likely to mean
   four thousand five hundred.
-- A currency's decimals come from `currencyDecimals` in `@cire/places`, ISO
+- A currency's decimals come from `decimalsOf` in `@cire/places/amount`, ISO
   4217's, and never from `Intl`, whose engines disagree. `priceWords`, in the
   same package, writes the price for this portal and the couple's.
 - A saved package in another currency than the rest opens with its amount empty,

@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
-import { CURRENCY_CODES, currencyDecimals, priceWords } from "../src/index";
-import { ISO_4217_NOT_ON_TWO } from "./iso-4217-minor-units";
+import { priceWords } from "../src/index";
 
 const Real = Intl.NumberFormat;
 
@@ -22,25 +21,6 @@ afterEach(() => {
 });
 
 const plain = (words: string) => words.replaceAll("\u00a0", " ");
-
-describe("a currency's decimals", () => {
-  it("are ISO 4217's, for every currency on the list", () => {
-    const wrong = CURRENCY_CODES.filter(
-      (code) => currencyDecimals(code) !== (ISO_4217_NOT_ON_TWO[code] ?? 2),
-    );
-    expect(CURRENCY_CODES.length).toBeGreaterThan(150);
-    expect(wrong).toEqual([]);
-  });
-
-  it("are null for a code on no list", () => {
-    expect(["", "jpy", "ZZZ", "constructor"].map(currencyDecimals)).toEqual([
-      null,
-      null,
-      null,
-      null,
-    ]);
-  });
-});
 
 describe("a package's price in words", () => {
   it.each([0, 2, 3])("is the same in a browser that gives every currency %i decimals", (gives) => {

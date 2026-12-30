@@ -243,7 +243,7 @@ const openOn = async (name: string) => {
 const dietary = () => screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Anything else" });
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const comeBack = () => {
-  vi.spyOn(Date, "now").mockReturnValue(performance.timeOrigin + performance.now() + 60_000);
+  vi.setSystemTime(performance.timeOrigin + performance.now() + 60_000);
   document.dispatchEvent(new Event("visibilitychange"));
 };
 
@@ -251,6 +251,7 @@ describe("the Answers page", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    vi.useRealTimers();
     resetOrganiserMocks();
     __resetEventsCache();
     __resetRsvpsCache();
@@ -338,7 +339,7 @@ describe("the Answers page", () => {
     expect(count("/rsvp-answers")).toBe(1);
     comeBack();
     await waitFor(() => expect(count("/rsvp-answers")).toBe(2));
-    vi.mocked(Date.now).mockReturnValue(performance.timeOrigin + performance.now() + 120_000);
+    vi.setSystemTime(performance.timeOrigin + performance.now() + 120_000);
     document.dispatchEvent(new Event("visibilitychange"));
     await waitFor(() => expect(edit("Ada Hale")).toBeNull());
     older.resolve(json(viewOf(NOBODY)));

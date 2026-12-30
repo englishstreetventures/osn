@@ -26,6 +26,7 @@ import {
 import { taskRow } from "../test-support/checklist-server";
 import { expectReadable } from "../test-support/painted";
 import { PanelShell } from "../test-support/panel-shell";
+import { frames } from "../test-support/reveal";
 
 const row = (over: Partial<TaskRow>) => taskRow({ timeframeBucket: "day_of", ...over });
 
@@ -128,6 +129,8 @@ async function still() {
       .map((a) => a.finished.catch(() => {})),
   );
   await new Promise((done) => setTimeout(done, 80));
+  // WARNING: the list takes its place on the frame after it opens, and a busy machine may draw none in that time.
+  await frames(2);
 }
 
 async function openFor(title: string, top: number) {

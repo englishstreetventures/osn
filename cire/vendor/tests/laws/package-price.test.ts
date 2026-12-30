@@ -1,4 +1,5 @@
-import { priceDecimals, priceWords } from "@cire/places";
+import { priceWords } from "@cire/places";
+import { decimalsOf } from "@cire/places/amount";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { amountText, readAmount } from "../../src/lib/package-amount";
@@ -65,7 +66,7 @@ afterEach(realBrowser);
 
 it("the model and the code count each currency's decimals alike", () => {
   for (const currency of CURRENCIES) {
-    expect([currency, priceDecimals(currency)]).toEqual([currency, DECIMALS[currency]]);
+    expect([currency, decimalsOf(currency)]).toEqual([currency, DECIMALS[currency]]);
     expect([currency, modelDecimals(currency)]).toEqual([currency, DECIMALS[currency]]);
   }
 });

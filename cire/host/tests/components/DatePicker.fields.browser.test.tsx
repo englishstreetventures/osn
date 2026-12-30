@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -14,6 +15,7 @@ import ChecklistView from "../../src/components/ChecklistView";
 import DatePicker from "../../src/components/DatePicker";
 import RegistrySettingsView from "../../src/components/RegistrySettingsView";
 import { __resetBudgetCache } from "../../src/lib/budget-store";
+import { addDays, countedDay, dayText, localDay } from "../../src/lib/days";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetHostsCache } from "../../src/lib/hosts-store";
 import {
@@ -30,16 +32,13 @@ import { PanelShell } from "../test-support/panel-shell";
 import { settle } from "../test-support/picture-each";
 import { createVendorBudgetServer, lineRow } from "../test-support/vendor-budget-server";
 
-const isoOf = (date: Date) => {
-  const two = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+const nextMonth = (from: string) => {
+  const month = String(Number(from.slice(5, 7)) + 1).padStart(2, "0");
+  return dayText(countedDay(`${from.slice(0, 4)}-${month}-15`)!);
 };
-const later = (from: Date, days: number) =>
-  isoOf(new Date(from.getFullYear(), from.getMonth(), from.getDate() + days));
-const nextMonth = (from: Date) => isoOf(new Date(from.getFullYear(), from.getMonth() + 1, 15));
 
-const TODAY = new Date();
-const STORED = new Date(TODAY.getFullYear(), TODAY.getMonth(), TODAY.getDate() + 5);
+const TODAY = localDay(epochMilliseconds());
+const STORED = addDays(TODAY, 5);
 
 const SETTINGS: RegistrySettings = {
   weddingId: WEDDING,
@@ -48,7 +47,7 @@ const SETTINGS: RegistrySettings = {
   message: null,
   cashGiftsEnabled: false,
   shippingAddress: "1 Example St",
-  shippingVisibleFrom: isoOf(STORED),
+  shippingVisibleFrom: STORED,
   stripeConnected: false,
   stripeConnectedByOsnProfileId: null,
   stripeAccountType: null,
@@ -60,7 +59,7 @@ const SETTINGS: RegistrySettings = {
 };
 
 interface DateField {
-  from: Date;
+  from: string;
   label: string;
   show: () => Promise<unknown>;
   send?: () => Promise<unknown>;
@@ -170,7 +169,7 @@ beforeEach(async () => {
   ])
     reset();
   saved.length = 0;
-  checklist = createChecklistServer([taskRow({ dueAt: isoOf(STORED), title: "Book the venue" })]);
+  checklist = createChecklistServer([taskRow({ dueAt: STORED, title: "Book the venue" })]);
   budget = createVendorBudgetServer();
   budget.state.items = [lineRow({ name: "Flowers" })];
   await page.viewport(1280, 900);
@@ -210,14 +209,14 @@ describe.each(Object.entries(FIELDS))("the date of %s", (_name, field) => {
     dateButton(field.label).focus();
     await userEvent.keyboard("{Enter}");
     await calendar();
-    await waitFor(() => expect(document.activeElement).toBe(day(later(field.from, 0))));
+    await waitFor(() => expect(document.activeElement).toBe(day(field.from)));
     await userEvent.keyboard("{ArrowRight}");
-    await waitFor(() => expect(document.activeElement).toBe(day(later(field.from, 1))));
+    await waitFor(() => expect(document.activeElement).toBe(day(addDays(field.from, 1))));
     await userEvent.keyboard("{Enter}");
     await calendarGone();
     await waitFor(() => expect(document.activeElement).toBe(dateButton(field.label)));
     await field.send?.();
-    await waitFor(() => expect(field.stored()).toBe(later(field.from, 1)));
+    await waitFor(() => expect(field.stored()).toBe(addDays(field.from, 1)));
   });
 });
 
@@ -267,9 +266,7 @@ describe("a date the server refuses", () => {
     expect(why.getBoundingClientRect().top).toBeGreaterThanOrEqual(
       button.getBoundingClientRect().bottom,
     );
-    await waitFor(() =>
-      expect(button.getAttribute("aria-label")).toBe(`Due: ${dayName(isoOf(STORED))}`),
-    );
+    await waitFor(() => expect(button.getAttribute("aria-label")).toBe(`Due: ${dayName(STORED)}`));
   });
 });
 

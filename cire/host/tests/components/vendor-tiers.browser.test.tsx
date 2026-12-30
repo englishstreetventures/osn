@@ -1,4 +1,6 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { resetToasts, Toaster } from "@shared/toast";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -60,7 +62,7 @@ const BY_EMAIL = enquiryRow({
   status: "open",
   emailed: true,
   quotedMinor: null,
-  lastMessageAt: Date.now() - 86_400_000,
+  lastMessageAt: epochMilliseconds() - 86_400_000,
 });
 
 const CONTACT = { email: "hello@rosewood-barn.example", phone: "02 5550 0101" };
@@ -278,7 +280,7 @@ describe.each(LOOKS)("vendors on Ivory, $viewport.name $theme", (look) => {
   });
 
   it("says a refusal where the person pressed Send, with the message still there", async () => {
-    const nextAt = new Date(Date.now() + 5 * 3_600_000).toISOString();
+    const nextAt = epochMillisecondsToIso(epochMilliseconds() + 5 * 3_600_000);
     send = () => json({ error: "enquiry_limit", limit: 20, nextAt }, 429);
     await open(look);
     const barn = await card("Rosewood Barn");
@@ -454,7 +456,7 @@ describe("a listing's contact details, painted", () => {
 
 describe("a composer that must wait, painted", () => {
   it.each(LOOKS)("says so as it opens, $viewport.name $theme", async (look) => {
-    const nextAt = new Date(Date.now() + 5 * 3_600_000).toISOString();
+    const nextAt = epochMillisecondsToIso(epochMilliseconds() + 5 * 3_600_000);
     mustWait = { error: "enquired_recently", nextAt };
     await open(look);
     const barn = await card("Rosewood Barn");
@@ -510,7 +512,7 @@ describe("a refusal from a vendor who replies by email", () => {
         ? json({ listing: { repliesByEmail: true, canReceive: true } })
         : rest(url, init),
     );
-    const nextAt = new Date(Date.now() + 5 * 3_600_000).toISOString();
+    const nextAt = epochMillisecondsToIso(epochMilliseconds() + 5 * 3_600_000);
     send = () => json({ error: "enquired_recently", nextAt }, 409);
     await open(look);
     const barn = await card("Rosewood Barn");
@@ -641,7 +643,7 @@ describe("vendors on Ivory at 320 px wide and 32 px text", () => {
   });
 
   it("shows the refusal whole, over Send", async () => {
-    const nextAt = new Date(Date.now() + 5 * 3_600_000).toISOString();
+    const nextAt = epochMillisecondsToIso(epochMilliseconds() + 5 * 3_600_000);
     send = () => json({ error: "enquiry_limit", limit: 5, nextAt }, 429);
     await openNarrow("browse");
     const barn = await card("Rosewood Barn");

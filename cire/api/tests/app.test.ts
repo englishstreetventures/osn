@@ -163,6 +163,7 @@ const BEFORE_GUARD = new Set([
   "POST /api/csp-report/",
   "POST /internal/revoke-organiser-sessions",
   "POST /internal/erase-cire-data",
+  "POST /internal/delete-vendor-listing",
   "POST /internal/deletion-records/replay",
   "POST /internal/ai/probe",
   "POST /internal/account-deletion-preview",
@@ -621,7 +622,7 @@ describe("a refused request does no credential work", () => {
       appRequest(guestApp, CONTRIBUTE, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...headers },
-        body: JSON.stringify({ amountMinor: 5000 }),
+        body: JSON.stringify({ amount: "50", currency: "AUD" }),
       });
 
     it("answers a caller with no cookie 401 without asking the limiter", async () => {

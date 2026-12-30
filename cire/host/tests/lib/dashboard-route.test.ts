@@ -128,6 +128,7 @@ describe("dashboard-route", () => {
 
     it("falls back to the list for an unknown top segment", () => {
       expect(parseRoute("#/nonsense/x/y")).toEqual(LIST_ROUTE);
+      expect(parseRoute("#/nonsense/new")).toEqual(LIST_ROUTE);
     });
 
     it("falls back to the list when a wedding id is missing", () => {
@@ -177,59 +178,29 @@ describe("dashboard-route", () => {
       });
     });
 
-    describe("legacy pre-IA aliases (kept for one release)", () => {
-      const cases: Array<[string, { module: string; sub: string }]> = [
-        ["events", { module: "events", sub: "index" }],
-        ["guests", { module: "guests", sub: "list" }],
-        ["rsvps", { module: "guests", sub: "rsvps" }],
-        ["invite", { module: "invite", sub: "template" }],
-        ["codes", { module: "invite", sub: "codes" }],
-        ["hosts", { module: "settings", sub: "hosts" }],
-        ["settings", { module: "settings", sub: "wedding" }],
-      ];
-      for (const [tab, expected] of cases) {
-        it(`aliases #/weddings/wed_1/${tab} → ${expected.module}/${expected.sub}`, () => {
-          expect(parseRoute(`#/weddings/wed_1/${tab}`)).toEqual({
-            view: "weddings",
-            weddingId: "wed_1",
-            module: expected.module,
-            sub: expected.sub,
-          });
-        });
-      }
-
-      it("lands a bare #/weddings/:id on the default module", () => {
-        expect(parseRoute("#/weddings/wed_1")).toEqual({
-          view: "weddings",
-          weddingId: "wed_1",
-          module: DEFAULT_MODULE,
-          sub: defaultSub(DEFAULT_MODULE),
-        });
-      });
-
+    describe("a `#/weddings/…` address that is not setup's", () => {
       it.each([
-        "constructor",
-        "__proto__",
-        "toString",
-        "valueOf",
-        "hasOwnProperty",
-        "%5F%5Fproto%5F%5F",
-      ])("lands #/weddings/w/%s on the wedding's default module", (tab) => {
-        expect(parseRoute(`#/weddings/w/${tab}`)).toEqual({
-          view: "weddings",
-          weddingId: "w",
-          module: DEFAULT_MODULE,
-          sub: defaultSub(DEFAULT_MODULE),
-        });
+        "#/weddings",
+        "#/weddings/wed_1",
+        "#/weddings/wed_1/events",
+        "#/weddings/wed_1/guests",
+        "#/weddings/wed_1/rsvps",
+        "#/weddings/wed_1/invite",
+        "#/weddings/wed_1/codes",
+        "#/weddings/wed_1/hosts",
+        "#/weddings/wed_1/settings",
+        "#/weddings/w/constructor",
+      ])("reads %s as the wedding list", (hash) => {
+        expect(parseRoute(hash)).toEqual(LIST_ROUTE);
       });
+    });
 
-      it("still resolves the legacy bare #security hash", () => {
-        expect(parseRoute("#security")).toEqual({
-          view: "security",
-          weddingId: null,
-          module: DEFAULT_MODULE,
-          sub: defaultSub(DEFAULT_MODULE),
-        });
+    it("resolves the bare #security hash", () => {
+      expect(parseRoute("#security")).toEqual({
+        view: "security",
+        weddingId: null,
+        module: DEFAULT_MODULE,
+        sub: defaultSub(DEFAULT_MODULE),
       });
     });
   });
@@ -354,12 +325,9 @@ describe("dashboard-route", () => {
 });
 
 describe("a dot-segment wedding id", () => {
-  it.each(["#/w/..", "#/w/%2E%2E/guests", "#/w/./budget", "#/weddings/../rsvps", "#/weddings/%2e"])(
-    "%s opens the wedding list",
-    (hash) => {
-      expect(parseRoute(hash)).toEqual(LIST_ROUTE);
-    },
-  );
+  it.each(["#/w/..", "#/w/%2E%2E/guests", "#/w/./budget"])("%s opens the wedding list", (hash) => {
+    expect(parseRoute(hash)).toEqual(LIST_ROUTE);
+  });
 
   it("still allows ids that merely contain dots", () => {
     expect(parseRoute("#/w/wed.1/guests").weddingId).toBe("wed.1");

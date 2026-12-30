@@ -1,10 +1,14 @@
+import { isMainThread } from "node:worker_threads";
+
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { createRoot, flush } from "solid-js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { createDayClock } from "../../src/lib/day-clock";
+import { localDay } from "../../src/lib/days";
 import { checklistCount } from "../../src/lib/rail-counts";
 
-const FIRST_EVENING = new Date(2026, 9, 1, 23, 59, 0).getTime();
+const FIRST_EVENING = isoToEpochMilliseconds("2026-10-01T23:59:00");
 
 const dueIn15Days = [{ status: "open" as const, dueAt: "2026-10-16" }];
 
@@ -32,8 +36,24 @@ describe("createDayClock", () => {
     expect(now()).toBe(FIRST_EVENING);
     vi.advanceTimersByTime(40_000);
     flush();
-    expect(new Date(now()).getDate()).toBe(2);
+    expect(localDay(now())).toBe("2026-10-02");
     expect(checklistCount(dueIn15Days, now())?.shown).toBe("1 due");
+  });
+
+  it.runIf(isMainThread)("moves at the reader's midnight where UTC is a day ahead", () => {
+    vi.stubEnv("TZ", "America/Los_Angeles");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    vi.setSystemTime(isoToEpochMilliseconds("2026-10-02T05:30:00Z"));
+    const now = createRoot((done) => {
+      dispose = done;
+      return createDayClock();
+    });
+    expect(localDay(now())).toBe("2026-10-01");
+    vi.advanceTimersByTime(2 * 3_600_000);
+    flush();
+    expect(localDay(now())).toBe("2026-10-02");
   });
 
   it("stops with its owner", () => {

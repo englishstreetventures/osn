@@ -321,6 +321,27 @@ describe("formatGiftPrice", () => {
     expect(formatGiftPrice(1000, "KWD")).toContain("1.000");
   });
 
+  it("keeps ISO 4217's decimals in a browser that gives every currency none", async () => {
+    const Real = Intl.NumberFormat;
+    vi.resetModules();
+    Intl.NumberFormat = class extends Real {
+      constructor(_locale?: Intl.LocalesArgument, options?: Intl.NumberFormatOptions) {
+        super("en-AU", { minimumFractionDigits: 0, maximumFractionDigits: 0, ...options });
+      }
+    } as typeof Intl.NumberFormat;
+    try {
+      const { formatGiftPrice: format } = await import("../../src/lib/gift-registry");
+      const plain = (minor: number, currency: string) =>
+        format(minor, currency)?.replaceAll("\u00a0", " ");
+      expect(plain(500_000, "HUF")).toBe("HUF 5,000.00");
+      expect(plain(1_250_050, "IDR")).toBe("IDR 12,500.50");
+      expect(plain(1250, "KWD")).toBe("KWD 1.250");
+      expect(plain(5000, "JPY")).toBe("JPY 5,000");
+    } finally {
+      Intl.NumberFormat = Real;
+    }
+  });
+
   it("renders no price at all when the item has none", () => {
     expect(formatGiftPrice(null, "AUD")).toBeNull();
   });
@@ -381,7 +402,7 @@ describe("groupGiftRegistryItems", () => {
 describe("contributeGift", () => {
   it("carries the household cookie, and never caches", async () => {
     fetchMock.mockResolvedValueOnce(json({ url: "https://checkout.stripe.com/c/pay/cs_1" }));
-    await contributeGift(API, SLUG, { amountMinor: 5000 });
+    await contributeGift(API, SLUG, { amount: "50", currency: "AUD" });
     expect(lastUrl()).toBe(`${API}/api/invite/${SLUG}/registry/contribute`);
     expect(lastInit().credentials).toBe("include");
     expect(lastInit().cache).toBe("no-store");
@@ -390,7 +411,7 @@ describe("contributeGift", () => {
 
   it("takes a Stripe checkout URL, and refuses anything else", async () => {
     fetchMock.mockResolvedValueOnce(json({ url: "https://checkout.stripe.com/c/pay/cs_1" }));
-    expect(await contributeGift(API, SLUG, { amountMinor: 5000 })).toEqual({
+    expect(await contributeGift(API, SLUG, { amount: "50", currency: "AUD" })).toEqual({
       kind: "ok",
       url: "https://checkout.stripe.com/c/pay/cs_1",
     });
@@ -402,7 +423,9 @@ describe("contributeGift", () => {
       "",
     ]) {
       fetchMock.mockResolvedValueOnce(json({ url }));
-      expect(await contributeGift(API, SLUG, { amountMinor: 5000 })).toEqual({ kind: "error" });
+      expect(await contributeGift(API, SLUG, { amount: "50", currency: "AUD" })).toEqual({
+        kind: "error",
+      });
     }
   });
 
@@ -410,6 +433,8 @@ describe("contributeGift", () => {
     const cases: [number, unknown, unknown][] = [
       [401, { error: "Unauthorized" }, { kind: "signed-out" }],
       [409, { error: "cash_gifts_unavailable" }, { kind: "unavailable" }],
+      [409, { error: "currency_changed" }, { kind: "currency-changed" }],
+      [409, { error: "fund_unavailable" }, { kind: "fund-closed" }],
       [400, { error: "Missing or invalid fields" }, { kind: "invalid" }],
       [502, { error: "stripe_unavailable" }, { kind: "error" }],
       [403, { error: "preview_read_only" }, { kind: "preview" }],
@@ -417,18 +442,18 @@ describe("contributeGift", () => {
     ];
     for (const [status, body, expected] of cases) {
       fetchMock.mockResolvedValueOnce(json(body, status));
-      expect(await contributeGift(API, SLUG, { amountMinor: 5000 })).toEqual(expected);
+      expect(await contributeGift(API, SLUG, { amount: "50", currency: "AUD" })).toEqual(expected);
     }
   });
 
   it("names a wait only when the server named one", async () => {
     fetchMock.mockResolvedValueOnce(json({}, 429, { "retry-after": "45" }));
-    expect(await contributeGift(API, SLUG, { amountMinor: 5000 })).toEqual({
+    expect(await contributeGift(API, SLUG, { amount: "50", currency: "AUD" })).toEqual({
       kind: "rate-limited",
       retryAfterSeconds: 45,
     });
     fetchMock.mockResolvedValueOnce(json({}, 429));
-    expect(await contributeGift(API, SLUG, { amountMinor: 5000 })).toEqual({
+    expect(await contributeGift(API, SLUG, { amount: "50", currency: "AUD" })).toEqual({
       kind: "rate-limited",
       retryAfterSeconds: null,
     });

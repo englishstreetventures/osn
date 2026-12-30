@@ -39,7 +39,7 @@ const ROW = enquiryRow({
 const MESSAGES = [
   { id: "msg_1", side: "couple", mine: true, senderName: null, body: "Free in March?" },
   { id: "msg_2", side: "vendor", mine: false, senderName: "Priya Raman", body: "We are free." },
-].map((message, at) => ({ ...message, createdAt: 1_790_000_000_000 + at }));
+].map((message, at) => Object.assign(message, { createdAt: 1_790_000_000_000 + at }));
 
 type Answer = () => Response | Promise<Response>;
 let read: Answer;

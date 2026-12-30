@@ -323,6 +323,12 @@ export interface MessageDto {
   createdAt: number;
 }
 
+/** A couple's reply once sent. `enquiry`: its row as the reply left it. */
+export interface SentReply {
+  message: MessageDto;
+  enquiry: CoupleEnquiryDto;
+}
+
 /** An enquiry's messages. `ended`: Zap no longer has the chat, so there are none to show and none can be sent. */
 export interface EnquiryThread {
   messages: MessageDto[];
@@ -1686,6 +1692,70 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       : Effect.succeed(null);
   };
 
+  const sendReply = (
+    input: ReplyEnquiryInput,
+  ): Effect.Effect<{ message: MessageDto; row: EnquiryRow }, SendError | ListingGone, DbService> =>
+    Effect.gen(function* () {
+      const db = yield* DbService;
+      const { enquiry } = input;
+      if (enquiry.status === "closed") return yield* Effect.fail(new ListingGone());
+      if (!enquiry.zapChatId) return yield* Effect.fail(new EnquiryAwaitingVendor());
+      if (!deps.zap) return yield* Effect.fail(new ZapUnavailable());
+      const zap = deps.zap;
+      const chatId = enquiry.zapChatId;
+
+      yield* Effect.annotateCurrentSpan("joined", false);
+      const send = askZap(() =>
+        zap.sendC2bMessage(chatId, {
+          senderProfileId: input.senderProfileId,
+          body: input.message,
+          side: ZAP_SIDE[input.side],
+          key: input.key,
+        }),
+      );
+      const join = askZap(() => zap.addC2bMember(chatId, input.senderProfileId)).pipe(
+        Effect.catch(refusedByZap("join", enquiry.id)),
+        Effect.andThen(Effect.annotateCurrentSpan("joined", true)),
+      );
+      const refusedSend = refusedByZap("message", enquiry.id);
+      const sent = yield* send.pipe(
+        Effect.catch((failure) =>
+          notAMember(failure.cause)
+            ? join.pipe(Effect.andThen(send.pipe(Effect.catch(refusedSend))))
+            : refusedSend(failure),
+        ),
+      );
+
+      const now = Temporal.Now.instant();
+      const [row] = yield* dbQuery(() =>
+        db
+          .update(vendorEnquiries)
+          .set({ lastMessageAt: now, updatedAt: now })
+          .where(eq(vendorEnquiries.id, enquiry.id))
+          .returning()
+          .all(),
+      );
+      if (!row) return yield* Effect.fail(new EnquiryNotFound());
+
+      if (input.recipientEmail) {
+        yield* sendEmail({
+          template: "enquiry-reply",
+          to: input.recipientEmail,
+          data: {
+            recipientName: input.recipientName,
+            senderName: input.senderName,
+            message: input.message,
+            threadUrl: linkFor(input.side === "vendor" ? "couple" : "vendor", enquiry.weddingId),
+          },
+        });
+      }
+
+      return {
+        message: sentMessage(sent, input.side, input.message),
+        row: row as EnquiryRow,
+      };
+    }).pipe(Effect.withSpan("cire.enquiries.reply"));
+
   const threadOf = (
     enquiry: EnquiryRow,
     reader: EnquirySide,
@@ -2064,61 +2134,22 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
     },
 
     reply(input: ReplyEnquiryInput): Effect.Effect<MessageDto, SendError | ListingGone, DbService> {
-      return Effect.gen(function* () {
-        const db = yield* DbService;
-        const { enquiry } = input;
-        if (enquiry.status === "closed") return yield* Effect.fail(new ListingGone());
-        if (!enquiry.zapChatId) return yield* Effect.fail(new EnquiryAwaitingVendor());
-        if (!deps.zap) return yield* Effect.fail(new ZapUnavailable());
-        const zap = deps.zap;
-        const chatId = enquiry.zapChatId;
+      return sendReply(input).pipe(Effect.map(({ message }) => message));
+    },
 
-        yield* Effect.annotateCurrentSpan("joined", false);
-        const send = askZap(() =>
-          zap.sendC2bMessage(chatId, {
-            senderProfileId: input.senderProfileId,
-            body: input.message,
-            side: ZAP_SIDE[input.side],
-            key: input.key,
+    replyFromCouple(
+      input: Omit<ReplyEnquiryInput, "side">,
+    ): Effect.Effect<SentReply, SendError | ListingGone, DbService> {
+      return sendReply({ ...input, side: "couple" }).pipe(
+        Effect.map(({ message, row }) => ({
+          message,
+          enquiry: Object.assign(toDto(row), {
+            closedAfter: closedAfter(row),
+            senderLeft: false,
+            emailedUnclaimed: false,
           }),
-        );
-        const join = askZap(() => zap.addC2bMember(chatId, input.senderProfileId)).pipe(
-          Effect.catch(refusedByZap("join", enquiry.id)),
-          Effect.andThen(Effect.annotateCurrentSpan("joined", true)),
-        );
-        const refusedSend = refusedByZap("message", enquiry.id);
-        const sent = yield* send.pipe(
-          Effect.catch((failure) =>
-            notAMember(failure.cause)
-              ? join.pipe(Effect.andThen(send.pipe(Effect.catch(refusedSend))))
-              : refusedSend(failure),
-          ),
-        );
-
-        const now = Temporal.Now.instant();
-        yield* dbQuery(() =>
-          db
-            .update(vendorEnquiries)
-            .set({ lastMessageAt: now, updatedAt: now })
-            .where(eq(vendorEnquiries.id, enquiry.id))
-            .run(),
-        );
-
-        if (input.recipientEmail) {
-          yield* sendEmail({
-            template: "enquiry-reply",
-            to: input.recipientEmail,
-            data: {
-              recipientName: input.recipientName,
-              senderName: input.senderName,
-              message: input.message,
-              threadUrl: linkFor(input.side === "vendor" ? "couple" : "vendor", enquiry.weddingId),
-            },
-          });
-        }
-
-        return sentMessage(sent, input.side, input.message);
-      }).pipe(Effect.withSpan("cire.enquiries.reply"));
+        })),
+      );
     },
 
     quote(

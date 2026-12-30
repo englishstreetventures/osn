@@ -1,4 +1,5 @@
 import type { AuthFetch } from "@shared/rp-auth";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 
 import { apiUrl, weddingPath } from "./api";
 import type { DeletedWeddingSummary } from "./wedding-summary";
@@ -118,6 +119,6 @@ const DAY = new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "long", ye
 
 /** "8 October 2026" — the last day a deleted wedding can be restored. */
 export function restoreUntilLabel(iso: string): string {
-  const at = new Date(iso);
-  return Number.isNaN(at.getTime()) ? "" : DAY.format(at);
+  const at = isoToEpochMilliseconds(iso);
+  return Number.isNaN(at) ? "" : DAY.format(at);
 }
