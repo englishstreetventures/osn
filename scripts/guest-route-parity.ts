@@ -360,6 +360,7 @@ export function probePaths(clientDir: string, publicDir: string): readonly strin
       ...SEEDED_PROBES,
       "/cire/invite",
       "/cire/registry",
+      "/cire/visits-off",
       `/${UNKNOWN_SLUG}`,
       "/privacy",
       "/privacy/",
