@@ -1,5 +1,11 @@
 # @cire/api
 
+## 0.102.8
+
+### Patch Changes
+
+- 1d75af0: A daily sweep deletes a finished upgrade refund record seven years after its last change. A refund still being made, or one that failed, keeps its record.
+
 ## 0.102.7
 
 ### Patch Changes
