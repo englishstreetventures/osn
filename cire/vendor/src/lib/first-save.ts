@@ -6,6 +6,7 @@ import {
   type Listing,
   type ListingInput,
   mayBeStored,
+  mayStillLand,
   putListing,
   refusedAs,
 } from "./vendor-store";
@@ -34,16 +35,20 @@ const holds = (found: Listing, sent: Typed) =>
  * Save an organisation's first listing. An answer that is lost says nothing of
  * whether the listing was made, so the listing is read before anything is said:
  * one that holds what was sent is this save's, and any other is a colleague's.
- * When that read fails too the save throws {@link AnswerLostError}, and a later
- * one that finds the listing there changes it.
+ * When that read fails too, or finds no listing while the save may still be on
+ * its way, the save throws {@link AnswerLostError}, and a later one that finds
+ * the listing there changes it.
  */
 export function createFirstSave(
   authFetch: AuthFetch,
   orgId: string,
 ): (typed: Typed) => Promise<Listing> {
   let unsure: readonly Typed[] = [];
-  const put = (typed: Typed, listingId: string | null) =>
-    putListing(authFetch, orgId, { ...typed, listingId });
+  const put = async (typed: Typed, listingId: string | null) => {
+    const saved = await putListing(authFetch, orgId, { ...typed, listingId });
+    unsure = [];
+    return saved;
+  };
 
   return async (typed) => {
     try {
@@ -51,14 +56,14 @@ export function createFirstSave(
     } catch (err) {
       const isLost = mayBeStored(err);
       if (!isLost && !(unsure.length > 0 && refusedAs(err, "listing_exists"))) throw err;
-      const { listing } = await fetchListing(authFetch, orgId).catch(() => {
+      const cannotTell = () => {
         if (isLost) unsure = [...unsure, typed];
-        throw new AnswerLostError();
+        return new AnswerLostError();
+      };
+      const { listing } = await fetchListing(authFetch, orgId).catch(() => {
+        throw cannotTell();
       });
-      if (listing === null) {
-        unsure = [];
-        throw err;
-      }
+      if (listing === null) throw mayStillLand(err) ? cannotTell() : err;
       if (listing.awaitingConfirmation)
         throw new Error("listing_awaiting_confirmation", { cause: err });
       if (isLost && holds(listing, typed)) return listing;

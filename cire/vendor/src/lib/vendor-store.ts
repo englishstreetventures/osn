@@ -93,12 +93,16 @@ async function safeJson<T>(res: Response): Promise<(T & { error?: string }) | nu
 
 class RefusedError extends Error {
   readonly status: number;
-  constructor(message: string, status: number) {
+  readonly isTheApis: boolean;
+  constructor(message: string, status: number, isTheApis: boolean) {
     super(message);
     this.name = "RefusedError";
     this.status = status;
+    this.isTheApis = isTheApis;
   }
 }
+
+class UnreadableAnswerError extends Error {}
 
 /**
  * Whether a write that threw this may have been stored all the same: no answer
@@ -108,8 +112,18 @@ export const mayBeStored = (err: unknown): boolean =>
   !isAuthExpired(err) && !(err instanceof RefusedError && err.status < 500);
 
 /**
- * A write's answer was lost, and so was the read that would have shown whether
- * it was stored.
+ * Whether the API may still be at work on a write that threw this: no answer of
+ * its own came, not even a fault. A read that finds the change proves that it
+ * was stored, and one that does not find it proves nothing.
+ */
+export const mayStillLand = (err: unknown): boolean =>
+  mayBeStored(err) &&
+  !(err instanceof UnreadableAnswerError) &&
+  !(err instanceof RefusedError && err.isTheApis);
+
+/**
+ * A write's answer was lost, and no read has shown whether it was stored: none
+ * could be made, or the write may still be on its way.
  */
 export class AnswerLostError extends Error {
   constructor() {
@@ -121,11 +135,9 @@ export class AnswerLostError extends Error {
 async function ensureOk(res: Response): Promise<void> {
   if (res.ok) return;
   const body = await safeJson<{ error?: string }>(res);
-  const msg =
-    typeof body?.error === "string" && body.error.length > 0
-      ? body.error
-      : `Request failed: ${res.status}`;
-  throw new RefusedError(msg.length > 200 ? `${msg.slice(0, 200)}…` : msg, res.status);
+  const isTheApis = typeof body?.error === "string" && body.error.length > 0;
+  const msg = isTheApis ? body.error! : `Request failed: ${res.status}`;
+  throw new RefusedError(msg.length > 200 ? `${msg.slice(0, 200)}…` : msg, res.status, isTheApis);
 }
 
 export async function listMyOrgs(authFetch: AuthFetch): Promise<OrgSummary[]> {
@@ -177,7 +189,7 @@ export async function putListing(
   });
   await ensureOk(res);
   const body = await safeJson<{ listing: Listing }>(res);
-  if (!body?.listing) throw new Error("Invalid response saving listing");
+  if (!body?.listing) throw new UnreadableAnswerError("Invalid response saving listing");
   return body.listing;
 }
 
@@ -203,7 +215,8 @@ export const photoUrl = (photoId: string): string =>
 async function photosOf(res: Response): Promise<ListingPhoto[]> {
   await ensureOk(res);
   const body = await safeJson<{ photos: ListingPhoto[] }>(res);
-  if (!Array.isArray(body?.photos)) throw new Error("Invalid response changing photos");
+  if (!Array.isArray(body?.photos))
+    throw new UnreadableAnswerError("Invalid response changing photos");
   return body.photos;
 }
 
