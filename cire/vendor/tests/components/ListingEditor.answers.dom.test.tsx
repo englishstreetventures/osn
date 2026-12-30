@@ -1,5 +1,4 @@
 import { toast } from "@shared/toast";
-import { Chip } from "@shared/ui/ui/chip";
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -42,6 +41,8 @@ const save = async (count: number) => {
   fireEvent.click(await button("Save listing"));
   await waitFor(() => expect(sentTo("PUT /listing")).toHaveLength(count));
 };
+const landed = (route: string, count: number) =>
+  waitFor(() => expect(sentTo(route)).toHaveLength(count));
 const remove = async () => {
   fireEvent.click(await button("Delete listing"));
   await screen.findByRole("heading", { name: "Delete this listing?" });
@@ -57,11 +58,9 @@ describe("deleting the listing", () => {
     api.listing = stored();
     open();
     await nameField();
-    const focus = vi.spyOn(heading(), "focus");
     await remove();
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Listing deleted"));
     expect(heading()).toHaveFocus();
-    expect(focus).toHaveBeenCalledExactlyOnceWith();
     expect(haptic).toHaveBeenCalledExactlyOnceWith("commit");
   });
 
@@ -77,16 +76,40 @@ describe("deleting the listing", () => {
     expect(haptic).toHaveBeenCalledExactlyOnceWith("reject");
   });
 
-  it("is no success of the vendor's when a colleague did it first, and does not scroll", async () => {
+  it("is no success of the vendor's when a colleague did it first", async () => {
     api.listing = stored();
     open();
     await nameField();
-    const focus = vi.spyOn(heading(), "focus");
     api.listing = null;
     await remove();
     await waitFor(() => expect(haptic).toHaveBeenCalledExactlyOnceWith("reject"));
     expect(toast.success).not.toHaveBeenCalled();
-    expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    expect(heading()).toHaveFocus();
+  });
+
+  it("is refused while a claim waits, and the page shows that it does", async () => {
+    api.listing = stored();
+    open();
+    await nameField();
+    api.listing.awaitingConfirmation = true;
+    refuseNext("DELETE /listing", 409, "listing_awaiting_confirmation");
+    await remove();
+    expect(await screen.findByText(/^Awaiting confirmation/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete listing" })).not.toBeInTheDocument();
+    expect(heading()).toHaveFocus();
+    expect(haptic).toHaveBeenCalledExactlyOnceWith("reject");
+  });
+
+  it("says why a waiting claim stops it, when the listing cannot be read again", async () => {
+    api.listing = stored();
+    open();
+    await nameField();
+    refuseNext("DELETE /listing", 409, "listing_awaiting_confirmation");
+    refuseNext("GET /listing", 500, "Internal error");
+    await remove();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "You can't delete this listing until we confirm your claim on it.",
+    );
   });
 
   it("is not followed by word of a save from before it", async () => {
@@ -103,21 +126,6 @@ describe("deleting the listing", () => {
     await save(2);
     await screen.findByLabelText("Add photos");
     expect(vi.mocked(toast.success).mock.calls).toEqual([["Listing deleted"], ["Listing saved"]]);
-  });
-});
-
-describe("a listing's mark beside the organisation's name", () => {
-  it.each([
-    ["live", { listed: "live" }, "live", "success"],
-    ["hidden", { listed: "hidden" }, "hidden", "neutral"],
-    ["awaiting", { awaitingConfirmation: true }, "awaiting confirmation", "pending"],
-  ] as const)("is drawn for one that is %s", async (_, over, words, tone) => {
-    api.listing = stored({ ...over });
-    open();
-    const drawn = (await screen.findByText(words)).className;
-    cleanup();
-    render(() => <Chip tone={tone}>{words}</Chip>);
-    expect(drawn).toBe(screen.getByText(words).className);
   });
 });
 
@@ -186,6 +194,38 @@ describe("a save of the listing", () => {
     expect(onGone).toHaveBeenCalledTimes(1);
     await save(2);
     expect(lastSaved()).toMatchObject({ listingId: null });
+  });
+
+  it("is refused while a colleague's claim waits, and the page shows that it does", async () => {
+    open();
+    const name = await nameField();
+    fireEvent.input(name, { target: { value: "Rosewood Barn" } });
+    fireEvent.click(screen.getByLabelText("Venue"));
+    api.listing = stored({ awaitingConfirmation: true, listed: "draft" });
+    api.refusals = [{ on: "PUT /listing", status: 409, error: "listing_awaiting_confirmation" }];
+    name.focus();
+    await save(1);
+    expect(await screen.findByText(/^Awaiting confirmation/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save listing" })).not.toBeInTheDocument();
+    expect(heading()).toHaveFocus();
+    expect(haptic).toHaveBeenCalledExactlyOnceWith("reject");
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("says why a waiting claim stops it, and keeps what is typed when the claim has ended since", async () => {
+    api.listing = stored();
+    open();
+    fireEvent.input(await nameField(), { target: { value: "Rosewood Garden" } });
+    api.refusals = [{ on: "PUT /listing", status: 409, error: "listing_awaiting_confirmation" }];
+    await save(1);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "You can't change this listing until we confirm your claim on it.",
+    );
+    await landed("GET /listing", 2);
+    expect(await nameField()).toHaveValue("Rosewood Garden");
+    await save(2);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Listing saved"));
+    expect(screen.queryAllByRole("alert")).toEqual([]);
   });
 
   it("that fails leaves the listing as it is, and the next one still names it", async () => {

@@ -4,7 +4,7 @@ import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
-import { getWaitUntil } from "../lib/execution-ctx";
+import { afterWrite } from "../lib/deletion-records";
 import {
   metricRegistryGift,
   metricRegistryItemWrite,
@@ -117,18 +117,6 @@ const readerOf = (role: WeddingRole): SettingsReader => ({
 
 const logDefect = (weddingId: string) => (cause: unknown) =>
   Effect.logError("registry handler defect", cause).pipe(Effect.annotateLogs({ weddingId }));
-
-function reapAfterResponse(
-  request: Request,
-  assets: AssetsBucket | undefined,
-  imageKey: string | null,
-): Effect.Effect<void> {
-  if (!imageKey) return Effect.void;
-  const reap = Effect.asVoid(reapR2Objects(assets, "assets", [imageKey]));
-  const waitUntil = getWaitUntil(request);
-  if (!waitUntil) return reap;
-  return Effect.sync(() => waitUntil(Effect.runPromise(reap)));
-}
 
 interface GiftPageQuery {
   offset?: unknown;
@@ -394,7 +382,14 @@ export const createRegistryWriteRoutes = (
                 Effect.sync(() => metricRegistryItemWrite("remove", itemKindAttr(removed))),
               ),
               Effect.tap(({ imageKey, imageKeyOrphaned }) =>
-                reapAfterResponse(request, deps.assets, imageKeyOrphaned ? imageKey : null),
+                Effect.promise(() =>
+                  afterWrite(
+                    request,
+                    Effect.asVoid(
+                      reapR2Objects(deps.assets, "assets", imageKeyOrphaned ? [imageKey] : []),
+                    ),
+                  ),
+                ),
               ),
               Effect.map(() => ({ ok: true as const })),
               Effect.provideService(DbService, db),

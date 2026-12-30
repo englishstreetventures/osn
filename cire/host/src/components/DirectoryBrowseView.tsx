@@ -56,6 +56,18 @@ const ListingAvailability = lazy(loadListingAvailability);
 
 const LISTING_CLASS = cardClass({ padding: "sm" });
 
+const OPENED = {
+  alone: {
+    frame: "max-w-lg",
+    photos: "(min-width: 32rem) calc(29rem - 2px), calc(100vw - 3rem - 2px)",
+  },
+  withDays: {
+    frame: "max-w-4xl",
+    photos:
+      "(min-width: 56rem) calc(25rem - 2px), (min-width: 45.125rem) calc(100vw - 31rem - 2px), calc(100vw - 3rem - 2px)",
+  },
+} as const;
+
 const EVENTS_ON_CARD = 3;
 
 function CardEvents(props: { events: readonly EventAvailability[] }) {
@@ -138,6 +150,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     const listing = shownListing();
     return listing?.availability !== undefined && !isGone(listing.id);
   };
+  const opened = () => (shownDays() ? OPENED.withDays : OPENED.alone);
   const shownWebsite = createMemo(() => safeHref(shownListing()?.website));
   const shownInstagram = createMemo(() => safeInstagramHref(shownListing()?.instagram));
 
@@ -615,7 +628,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
         onClose={closeModal}
         label={shownListing()?.name ?? "Vendor"}
         class={`mt-[5vh] max-h-[90vh] w-full gap-4 overflow-y-auto open:flex open:flex-col ${
-          shownDays() ? "max-w-4xl" : "max-w-lg"
+          opened().frame
         }`}
       >
         <Show when={shownListing()}>
@@ -654,7 +667,11 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                         read.opened()?.photos ?? (ml().cover ? [ml().cover!] : []);
                       return (
                         <div class="flex min-w-0 flex-1 flex-col gap-4 wrap-anywhere">
-                          <ListingPhotos photos={photos()} business={ml().name} />
+                          <ListingPhotos
+                            photos={photos()}
+                            business={ml().name}
+                            sizes={opened().photos}
+                          />
 
                           <div class="flex flex-wrap gap-1">
                             <For each={ml().categories}>

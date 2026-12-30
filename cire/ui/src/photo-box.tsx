@@ -6,6 +6,10 @@ const BOX =
 
 interface PhotoBoxProps {
   src: string;
+  /** Wider copies of the same photo, each with its width, for the browser to choose from by {@link PhotoBoxProps.sizes}. */
+  srcset?: string;
+  /** How wide the box is on each screen, as `<img sizes>` says it. Goes with `srcset`. */
+  sizes?: string;
   /** What the vendor wrote of the photo, or an empty string. */
   altText: string;
   /** Whose photo it is, which names one with no description. */
@@ -36,6 +40,8 @@ export default function PhotoBox(props: PhotoBoxProps) {
         }
       >
         <img
+          sizes={props.sizes}
+          srcset={props.srcset}
           src={props.src}
           alt={words()}
           class="base:size-full base:object-cover"

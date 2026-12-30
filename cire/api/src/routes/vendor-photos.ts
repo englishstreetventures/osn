@@ -5,7 +5,7 @@ import { Elysia } from "elysia";
 import { DbService } from "../db";
 import type { Db } from "../db";
 import { declaresMoreThan, PAYLOAD_TOO_LARGE, readBoundedJson } from "../lib/bounded-json";
-import { getWaitUntil } from "../lib/execution-ctx";
+import { afterWrite } from "../lib/deletion-records";
 import { readBoundedBytes } from "../lib/webhook-body";
 import { metricVendorPhoto } from "../metrics";
 import type { VendorPhotoAction, VendorPhotoResult } from "../metrics";
@@ -140,17 +140,6 @@ function jsonBody(request: Request): Effect.Effect<unknown, BodyTooLarge> {
   );
 }
 
-function reapAfterResponse(
-  request: Request,
-  assets: AssetsBucket | undefined,
-  keys: readonly string[],
-): Effect.Effect<void> {
-  const reap = Effect.asVoid(reapR2Objects(assets, "assets", keys));
-  const waitUntil = getWaitUntil(request);
-  if (!waitUntil) return reap;
-  return Effect.sync(() => waitUntil(Effect.runPromise(reap)));
-}
-
 /** Dependencies of {@link createVendorPhotoWriteRoutes}. */
 export interface VendorPhotoWriteDeps {
   readonly orgMembership: OsnOrgMembershipResolver;
@@ -254,7 +243,11 @@ export function createVendorPhotoWriteRoutes(
 
         return runCire(
           removePhoto(params.orgId, params.photoId).pipe(
-            Effect.tap(({ keys }) => reapAfterResponse(request, assets, keys)),
+            Effect.tap(({ keys }) =>
+              Effect.promise(() =>
+                afterWrite(request, Effect.asVoid(reapR2Objects(assets, "assets", keys))),
+              ),
+            ),
             Effect.map(({ photos }) => photosAnswer(photos)),
             Effect.provideService(DbService, db),
             answered(set, "remove"),

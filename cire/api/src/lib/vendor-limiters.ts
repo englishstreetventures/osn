@@ -7,7 +7,7 @@ import { RateLimiterUnbound } from "../middleware/rate-limit";
 import { runCire } from "../observability";
 
 /** The native binding behind the writes to a listing's photos. */
-export interface VendorLimiterBindings {
+interface VendorLimiterBindings {
   VENDOR_PHOTO_RATE_LIMITER?: WorkersRateLimitBinding;
 }
 

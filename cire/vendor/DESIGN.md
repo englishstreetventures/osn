@@ -252,8 +252,8 @@ vendor portal's other loading words next"), as in the host portal (host §4,
 Hollow rows). `HollowWait` (`src/components/HollowWait.tsx`) draws the content's
 own markup hollow from a sample, unseen for the first 300ms, beside a status
 only a screen reader finds: one organisation in the list, three rows of the
-inbox, the listing's form with no packages, a month of the calendar, and the billing view of an
-organisation with no subscription, with its two plans. A view whose code is
+inbox, the listing's form with no packages, a month of the calendar, and the
+billing view of an organisation with no subscription, with its two plans. A view whose code is
 still on its way (`PaneBody`) is two lines and a block in its card, as tall as
 the view's own outline to a line of text: the calendar's and billing's under the organisation's
 name, an enquiry's under none. An address that names an organisation draws `OrgOutline`,

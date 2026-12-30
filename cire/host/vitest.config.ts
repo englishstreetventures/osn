@@ -9,7 +9,9 @@ import {
   emulateMedia,
   pushRealtime,
   realtimeSocketCount,
+  serveListingPhotos,
   servePhotos,
+  setPixelRatio,
   startRealtimeServer,
   stopRealtimeServer,
 } from "./tests/test-support/browser-commands.ts";
@@ -77,7 +79,9 @@ function browserProject(
         commands: {
           cancelButton,
           emulateMedia,
+          serveListingPhotos,
           servePhotos,
+          setPixelRatio,
           startRealtimeServer,
           pushRealtime,
           dropRealtime,

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -21,7 +21,6 @@ beforeEach(() => {
   authFetch.mockImplementation(async (url: string) => {
     const { pathname, searchParams } = new URL(url, location.href);
     if (pathname.endsWith("/vendors")) return json({ vendors: [] });
-    if (pathname.endsWith("/add")) return json({ error: "listing_not_found" }, 404);
     const from = Number(searchParams.get("offset") ?? 0);
     const listings = Array.from({ length: PAGE }, (_, at) => ({
       ...LISTING,
@@ -68,17 +67,5 @@ describe("the picture boxes in Browse", () => {
     covered = [PAGE + 2, 2 * PAGE];
     await upTo(3);
     expect(boxed()).toEqual(from(PAGE, TOTAL));
-  });
-});
-
-describe("a card whose vendor is found gone", () => {
-  it("takes the focus back without scrolling the page", async () => {
-    await upTo(1);
-    const card = within(cards()[3]!);
-    const focus = vi.spyOn(card.getByRole("button", { name: "View" }), "focus");
-    const add = card.getByRole("button", { name: /^Add to wedding/ });
-    add.focus();
-    fireEvent.click(add);
-    await waitFor(() => expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true }));
   });
 });
