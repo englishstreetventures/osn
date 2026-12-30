@@ -125,7 +125,7 @@ type SettingsSaveError =
   | BudgetCurrencyChanged;
 
 type SettingsPatch = UpdateSettingsBody & {
-  readonly budgetTotalTypedIn?: string;
+  readonly onlyWhileCurrencyIs?: string;
 };
 
 type SavedProfile = Omit<WeddingProfile, "weddingDate">;
@@ -169,8 +169,8 @@ const passedMonthIn = (patch: UpdateSettingsBody): string | null => {
 
 const refuseNewValues = (patch: SettingsPatch, current: WeddingProfile) =>
   Effect.gen(function* () {
-    const { displayName, country, currency, budgetTotalTypedIn } = patch;
-    if (budgetTotalTypedIn !== undefined && budgetTotalTypedIn !== current.currency) {
+    const { displayName, country, currency, onlyWhileCurrencyIs } = patch;
+    if (onlyWhileCurrencyIs !== undefined && onlyWhileCurrencyIs !== current.currency) {
       return yield* new BudgetCurrencyChanged({
         currency: current.currency,
         budgetTotalMinor: current.budgetTotalMinor,
@@ -199,12 +199,12 @@ const refuseNewValues = (patch: SettingsPatch, current: WeddingProfile) =>
   });
 
 const stillHolds = (patch: SettingsPatch, current: WeddingProfile): (SQL | undefined)[] => {
-  const { country, currency, budgetTotalTypedIn } = patch;
+  const { country, currency, onlyWhileCurrencyIs } = patch;
   const starting = startingCurrencyIn(patch);
   const month = passedMonthIn(patch);
   const deadline = deadlineAfter(patch, current);
   return [
-    budgetTotalTypedIn === undefined ? undefined : eq(weddings.currency, budgetTotalTypedIn),
+    onlyWhileCurrencyIs === undefined ? undefined : eq(weddings.currency, onlyWhileCurrencyIs),
     country && !isCountryCode(country) ? eq(weddings.country, country) : undefined,
     currency === undefined
       ? undefined
@@ -311,11 +311,11 @@ export const weddingSettingsService = {
    * deadline that has passed, are refused only where they differ from the saved
    * ones, so a wedding that already holds one can still save the rest of its
    * settings. The write's own `WHERE` holds each of these rules, the money-gifts
-   * lock and `budgetTotalTypedIn` to the row as it is written, so a save that
+   * lock and `onlyWhileCurrencyIs` to the row as it is written, so a save that
    * another owner's lands inside is refused as if it had come after;
    * `startingCurrency` moves the currency there too, or leaves it.
-   * `budgetTotalTypedIn` is the currency the total was typed in: it sets none, and
-   * nothing is saved unless the wedding's is the same.
+   * `onlyWhileCurrencyIs` sets no currency: nothing is saved unless the wedding's
+   * is that one.
    *
    * A patch naming one half of the deadline takes the other from the wedding, and
    * writes only while the wedding still holds the pair it read; when another

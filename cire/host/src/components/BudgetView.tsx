@@ -50,7 +50,7 @@ import { isVendorDeleted } from "../lib/deleted-vendors";
 import { dueWords } from "../lib/due-dates";
 import { formatMinor } from "../lib/money";
 import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
-import { currencyChanged } from "../lib/settings-saved";
+import { takeCurrencyFromRefusal } from "../lib/settings-saved";
 import { patchBudgetTotal } from "../lib/settings-store";
 import { showNewRow } from "../lib/show-new-row";
 import { haptic } from "../lib/touch-feedback";
@@ -402,8 +402,7 @@ export default function BudgetView(props: BudgetViewProps) {
   };
 
   let lastTotal: ((s: BudgetSnapshot) => BudgetSnapshot) | undefined;
-  const saveTotal = async (minor: number | null) => {
-    const typedIn = untrack(currency);
+  const saveTotal = async (minor: number | null, typedIn: string) => {
     const withTotal = (s: BudgetSnapshot) => ({ ...s, budgetTotalMinor: minor });
     patchSnap(withTotal);
     lastTotal = withTotal;
@@ -418,13 +417,18 @@ export default function BudgetView(props: BudgetViewProps) {
         return null;
       }
       if (res.status === 409) {
-        const now = (await res.json()) as Pick<BudgetSnapshot, "currency" | "budgetTotalMinor">;
-        const held = { currency: now.currency, budgetTotalMinor: now.budgetTotalMinor };
-        patchSnap((s) => ({ ...s, ...held }));
-        currencyChanged(props.weddingId, held);
-        void reload("keep");
-        haptic("reject");
-        return { currency: held.currency };
+        const { error: code, ...answer } = (await res.json()) as { error: string } & Pick<
+          BudgetSnapshot,
+          "currency" | "budgetTotalMinor"
+        >;
+        if (code === "budget_currency_changed") {
+          const held = lastTotal === withTotal ? answer : { currency: answer.currency };
+          patchSnap((s) => ({ ...s, ...held }));
+          takeCurrencyFromRefusal(props.weddingId, held);
+          void reload("keep");
+          haptic("reject");
+          return { currency: held.currency };
+        }
       }
       if (!res.ok) throw new Error(`total ${res.status}`);
       land((s) => (lastTotal === withTotal ? withTotal(s) : s));

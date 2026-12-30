@@ -5,7 +5,7 @@ import Skeleton from "@cire/ui/skeleton";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, flush, For, Show, untrack } from "solid-js";
+import { createSignal, createUniqueId, flush, For, Show, untrack } from "solid-js";
 
 import type { BudgetFigures as Figures } from "../lib/budget-figures";
 import { formatMinor, moneyField, readMoney } from "../lib/money";
@@ -30,18 +30,21 @@ export default function BudgetFigures(props: {
   /** The vendors could not be read, and a quote depends on one. */
   vendorsUnread: boolean;
   canManage?: boolean;
-  /** Answers why the total was refused, or `null`; or the wedding's `currency`,
-   *  where another owner had changed it from the one the total was typed in. */
-  onSaveTotal: (minor: number | null) => Promise<string | { currency: string } | null>;
+  /** Saves a total typed in `currency`. Answers why it was refused, or `null`; or
+   *  the wedding's `currency`, where that is another. */
+  onSaveTotal: (
+    minor: number | null,
+    currency: string,
+  ) => Promise<string | { currency: string } | null>;
 }) {
   const money = (minor: number) => formatMinor(minor, props.currency, { wholeUnits: "exact" });
   const [editing, setEditing] = createSignal(false);
   const refusals = createRefusals<"total" | "currency">();
   let opener: HTMLButtonElement | undefined;
   let totalField!: HTMLInputElement;
-  let opening = { text: "", focused: true };
-  let typedIn = "";
-  let saves = 0;
+  const noticeId = createUniqueId();
+  let opened = { text: "", currency: "", takesFocus: true };
+  let unsaved: { text: string; currency: string } | null = null;
 
   const left = () => props.figures.left ?? 0;
   const span = () => Math.max(props.total ?? 0, props.figures.cost, 1);
@@ -53,16 +56,17 @@ export default function BudgetFigures(props: {
 
   const openedAt = () =>
     untrack(() => (props.total === null ? "" : moneyField(props.total, props.currency)));
-  const open = (text: string, focused: boolean) => {
-    opening = { text, focused };
-    typedIn = untrack(() => props.currency);
+  const open = (text: string, takesFocus: boolean) => {
+    opened = { text, currency: untrack(() => props.currency), takesFocus };
     setEditing(true);
   };
   const refuseCurrency = (now: string) => {
-    typedIn = now;
+    opened.currency = now;
+    const changed = `Your wedding's currency is now ${now}, so your`;
     refusals.say(
       "currency",
-      `Your wedding's currency is now ${now}, so this total wasn't saved. Check it, then save.`,
+      `${changed} total wasn't saved. Check the amount in ${now}, then save.`,
+      `${changed} budget total wasn't saved.`,
     );
   };
   const refusal = () =>
@@ -76,17 +80,22 @@ export default function BudgetFigures(props: {
   };
   const save = async (e: Event) => {
     e.preventDefault();
-    if (props.currency !== typedIn) return refuseCurrency(props.currency);
-    const typed = readMoney(totalField, typedIn);
+    const { currency } = opened;
+    if (props.currency !== currency) return refuseCurrency(props.currency);
+    const typed = readMoney(totalField, currency);
     if (!typed.ok) return refusals.say("total", typed.refused);
-    const text = totalField.value;
+    const sent = { text: totalField.value, currency };
+    unsaved = sent;
     close();
-    const nth = ++saves;
-    const refused = await props.onSaveTotal(typed.minor);
-    if (refused === null || typeof refused === "string") return refusals.say("total", refused);
-    if (nth !== saves) return;
+    const refused = await props.onSaveTotal(typed.minor, currency);
+    if (refused === null || typeof refused === "string") {
+      if (refused === null && unsaved === sent) unsaved = null;
+      return refusals.say("total", refused);
+    }
+    if (unsaved === null || unsaved.currency === refused.currency) return;
     const at = document.activeElement;
-    open(text, at === opener || at === document.body);
+    open(unsaved.text, at === opener || at === document.body);
+    unsaved = null;
     refuseCurrency(refused.currency);
   };
 
@@ -140,10 +149,18 @@ export default function BudgetFigures(props: {
                   <Input
                     size="form"
                     {...field}
+                    aria-describedby={
+                      [
+                        field["aria-describedby"],
+                        refusals.at("currency").length > 0 ? noticeId : undefined,
+                      ]
+                        .filter(Boolean)
+                        .join(" ") || undefined
+                    }
                     ref={(el) => {
                       totalField = el;
-                      el.value = opening.text;
-                      if (opening.focused) queueMicrotask(() => el.focus());
+                      el.value = opened.text;
+                      if (opened.takesFocus) queueMicrotask(() => el.focus());
                     }}
                     type="number"
                     min="0"
@@ -163,7 +180,7 @@ export default function BudgetFigures(props: {
       </div>
       <Show when={refusal()}>
         {(message) => (
-          <Notice size="inline" tone="danger" alert>
+          <Notice id={noticeId} size="inline" tone="danger" alert>
             {message()}
           </Notice>
         )}

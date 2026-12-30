@@ -317,7 +317,7 @@ export const createBudgetWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) 
               const body = yield* Schema.decodeUnknownEffect(SetBudgetTotalBody)(raw);
               const settings = yield* weddingSettingsService.update(
                 weddingId,
-                { budgetTotalMinor: body.budgetTotalMinor, budgetTotalTypedIn: body.currency },
+                { budgetTotalMinor: body.budgetTotalMinor, onlyWhileCurrencyIs: body.currency },
                 osnProfileId,
               );
               return { budgetTotalMinor: settings.budgetTotalMinor };
