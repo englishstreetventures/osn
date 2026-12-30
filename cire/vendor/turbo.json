@@ -7,10 +7,30 @@
     // site's two and landing's, to hold all four apps to one corner scale and one
     // motion ladder. Named here, a change to any of them re-runs the suite
     // rather than replaying a cached green.
+    //
+    // Only tests/laws/ reads laws/, and only the compiled model.mjs and its
+    // types there, never a .bend file. So `test` and the type check (which
+    // reads the tests) leave the .bend files out, and the build and the browser
+    // tier leave the whole folder out: a proof-only edit reruns none of them.
+    // `transit`, which the type check depends on, hashes the package's files
+    // too, so it leaves the .bend files out as well.
+    "transit": {
+      "inputs": ["$TURBO_DEFAULT$", "!**/*.md", "!laws/**/*.bend"]
+    },
+    "build": {
+      "inputs": ["$TURBO_DEFAULT$", "!laws/**"]
+    },
+    "typecheck": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/astro-typecheck.ts", "!laws/**/*.bend"]
+    },
+    "test:browser": {
+      "inputs": ["$TURBO_DEFAULT$", "!**/*.md", "!laws/**"]
+    },
     "test": {
       "inputs": [
         "$TURBO_DEFAULT$",
         "!**/*.md",
+        "!laws/**/*.bend",
         "$TURBO_ROOT$/cire/host/src/styles/global.css",
         "$TURBO_ROOT$/cire/invites/src/styles/global.css",
         "$TURBO_ROOT$/cire/invites/src/styles/page.css",

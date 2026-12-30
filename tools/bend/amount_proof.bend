@@ -580,28 +580,28 @@ def read_fitting(+limit: Nat, +decimals: Nat, +p: Spec.Typed, h: {Spec.has_digit
 
 # Theorem: a plain amount in range is taken, as what it is worth.
 def taken(+limit: Nat, +decimals: Nat, +p: Spec.Typed, h: {Spec.has_digit(p) == True{} : Bool},
-  +w: K.T(Nat.is_le(Spec.decimals_typed(p), decimals)), +v: K.T(Nat.is_le(Spec.worth(decimals, p), limit)))
+  fine: {Nat.is_le(Spec.decimals_typed(p), decimals) == True{} : Bool}, low: {Nat.is_le(Spec.worth(decimals, p), limit) == True{} : Bool})
   -> {M.read(limit, decimals, Spec.text(p)) == M.Stored{Spec.worth(decimals, p)} : M.Read}:
   Equal.trans(M.Read, M.read(limit, decimals, Spec.text(p)), M.limited(limit, Spec.worth(decimals, p)), M.Stored{Spec.worth(decimals, p)},
-    read_fitting(limit, decimals, p, h, w),
-    Equal.cong(Bool, M.Read, x => M.capped(x, Spec.worth(decimals, p)), Nat.is_le(Spec.worth(decimals, p), limit), True{}, K.to_eq(Nat.is_le(Spec.worth(decimals, p), limit), v)))
+    read_fitting(limit, decimals, p, h, holds(Nat.is_le(Spec.decimals_typed(p), decimals), fine)),
+    Equal.cong(Bool, M.Read, x => M.capped(x, Spec.worth(decimals, p)), Nat.is_le(Spec.worth(decimals, p), limit), True{}, low))
 
 # Theorem: a plain amount over the limit is refused.
 def too_high(+limit: Nat, +decimals: Nat, +p: Spec.Typed, h: {Spec.has_digit(p) == True{} : Bool},
-  +w: K.T(Nat.is_le(Spec.decimals_typed(p), decimals)), +v: K.T(Nat.is_gt(Spec.worth(decimals, p), limit)))
+  fine: {Nat.is_le(Spec.decimals_typed(p), decimals) == True{} : Bool}, high: {Nat.is_gt(Spec.worth(decimals, p), limit) == True{} : Bool})
   -> {M.read(limit, decimals, Spec.text(p)) == M.TooHigh{} : M.Read}:
   Equal.trans(M.Read, M.read(limit, decimals, Spec.text(p)), M.limited(limit, Spec.worth(decimals, p)), M.TooHigh{},
-    read_fitting(limit, decimals, p, h, w),
-    Equal.cong(Bool, M.Read, x => M.capped(x, Spec.worth(decimals, p)), Nat.is_le(Spec.worth(decimals, p), limit), False{}, gt_not_le(Spec.worth(decimals, p), limit, v)))
+    read_fitting(limit, decimals, p, h, holds(Nat.is_le(Spec.decimals_typed(p), decimals), fine)),
+    Equal.cong(Bool, M.Read, x => M.capped(x, Spec.worth(decimals, p)), Nat.is_le(Spec.worth(decimals, p), limit), False{}, gt_not_le(Spec.worth(decimals, p), limit, holds(Nat.is_gt(Spec.worth(decimals, p), limit), high))))
 
 # Theorem: a plain amount with more decimals than the currency has is refused.
 def too_fine(+limit: Nat, +decimals: Nat, +p: Spec.Typed, h: {Spec.has_digit(p) == True{} : Bool},
-  w: K.T(Nat.is_gt(Spec.decimals_typed(p), decimals)))
+  extra: {Nat.is_gt(Spec.decimals_typed(p), decimals) == True{} : Bool})
   -> {M.read(limit, decimals, Spec.text(p)) == M.TooFine{} : M.Read}:
   %Equal.sym(M.Read, M.read(limit, decimals, Spec.text(p)), M.judged(True{}, limit, decimals, fraction_of(p), whole_of(p)), read_typed(limit, decimals, p, h))
     : {_ == M.TooFine{} : M.Read}
   %decimals_count(p) : {M.sized(Nat.is_le(_, decimals), limit, decimals, fraction_of(p), whole_of(p)) == M.TooFine{} : M.Read}
-  %Equal.sym(Bool, Nat.is_le(Spec.decimals_typed(p), decimals), False{}, gt_not_le(Spec.decimals_typed(p), decimals, w))
+  %Equal.sym(Bool, Nat.is_le(Spec.decimals_typed(p), decimals), False{}, gt_not_le(Spec.decimals_typed(p), decimals, holds(Nat.is_gt(Spec.decimals_typed(p), decimals), extra)))
     : {M.sized(_, limit, decimals, fraction_of(p), whole_of(p)) == M.TooFine{} : M.Read}
   {==}
 
@@ -887,46 +887,52 @@ def le_self(+a: Nat, +b: Nat, e: {a == b : Nat}) -> K.T(Nat.is_le(a, b)):
   %e : K.T(Nat.is_le(a, _))
   K.le_refl(a)
 
-def le_same(+a: Nat, +b: Nat, +limit: Nat, e: {a == b : Nat}, w: K.T(Nat.is_le(b, limit))) -> K.T(Nat.is_le(a, limit)):
-  %Equal.sym(Nat, a, b, e) : K.T(Nat.is_le(_, limit))
-  w
+def limited_within(+limit: Nat, +n: Nat, low: {Nat.is_le(n, limit) == True{} : Bool}) -> {M.limited(limit, n) == M.Stored{n} : M.Read}:
+  Equal.cong(Bool, M.Read, x => M.capped(x, n), Nat.is_le(n, limit), True{}, low)
 
-def read_as_whole(+limit: Nat, +decimals: Nat, +n: Nat, +z: K.T(M.zeros(M.low(decimals, n))), +w: K.T(Nat.is_le(n, limit)))
-  -> {M.read(limit, decimals, M.marks(M.numeral(M.high(decimals, n)))) == M.Stored{n} : M.Read}:
+def read_as_whole(+limit: Nat, +decimals: Nat, +n: Nat, +z: K.T(M.zeros(M.low(decimals, n))))
+  -> {M.read(limit, decimals, M.marks(M.numeral(M.high(decimals, n)))) == M.limited(limit, n) : M.Read}:
   %Equal.sym(+List<M.Ch>, M.marks(M.numeral(M.high(decimals, n))), Spec.put(M.numeral(M.high(decimals, n)), Nil{}), marks_put(M.numeral(M.high(decimals, n))))
-    : {M.read(limit, decimals, _) == M.Stored{n} : M.Read}
-  Equal.trans(M.Read, M.read(limit, decimals, Spec.text(as_whole(decimals, n))), M.Stored{Spec.worth(decimals, as_whole(decimals, n))}, M.Stored{n},
-    taken(limit, decimals, as_whole(decimals, n), any_or_zero(M.digits(M.high(decimals, n), M.high(decimals, n))), zero_le(decimals),
-      le_same(Spec.worth(decimals, as_whole(decimals, n)), n, limit, worth_whole(decimals, n, z), w)),
-    Equal.cong(Nat, M.Read, x => M.Stored{x}, Spec.worth(decimals, as_whole(decimals, n)), n, worth_whole(decimals, n, z)))
+    : {M.read(limit, decimals, _) == M.limited(limit, n) : M.Read}
+  Equal.trans(M.Read, M.read(limit, decimals, Spec.text(as_whole(decimals, n))), M.limited(limit, Spec.worth(decimals, as_whole(decimals, n))), M.limited(limit, n),
+    read_fitting(limit, decimals, as_whole(decimals, n), any_or_zero(M.digits(M.high(decimals, n), M.high(decimals, n))), zero_le(decimals)),
+    Equal.cong(Nat, M.Read, x => M.limited(limit, x), Spec.worth(decimals, as_whole(decimals, n)), n, worth_whole(decimals, n, z)))
 
-def read_as_pointed(+limit: Nat, +decimals: Nat, +n: Nat, +w: K.T(Nat.is_le(n, limit)))
-  -> {M.read(limit, decimals, M.pointed(M.low(decimals, n), M.numeral(M.high(decimals, n)))) == M.Stored{n} : M.Read}:
+def read_as_pointed(+limit: Nat, +decimals: Nat, +n: Nat)
+  -> {M.read(limit, decimals, M.pointed(M.low(decimals, n), M.numeral(M.high(decimals, n)))) == M.limited(limit, n) : M.Read}:
   %Equal.sym(+List<M.Ch>, M.pointed(M.low(decimals, n), M.numeral(M.high(decimals, n))), Spec.text(as_pointed(decimals, n)), pointed_put(M.low(decimals, n), M.numeral(M.high(decimals, n))))
-    : {M.read(limit, decimals, _) == M.Stored{n} : M.Read}
-  Equal.trans(M.Read, M.read(limit, decimals, Spec.text(as_pointed(decimals, n))), M.Stored{Spec.worth(decimals, as_pointed(decimals, n))}, M.Stored{n},
-    taken(limit, decimals, as_pointed(decimals, n),
+    : {M.read(limit, decimals, _) == M.limited(limit, n) : M.Read}
+  Equal.trans(M.Read, M.read(limit, decimals, Spec.text(as_pointed(decimals, n))), M.limited(limit, Spec.worth(decimals, as_pointed(decimals, n))), M.limited(limit, n),
+    read_fitting(limit, decimals, as_pointed(decimals, n),
       or_true(Spec.any(M.low(decimals, n)), Spec.any(M.numeral(M.high(decimals, n))), any_or_zero(M.digits(M.high(decimals, n), M.high(decimals, n)))),
-      le_self(Spec.length(M.low(decimals, n)), decimals, length_low(decimals, n)),
-      le_same(Spec.worth(decimals, as_pointed(decimals, n)), n, limit, worth_pointed(decimals, n), w)),
-    Equal.cong(Nat, M.Read, x => M.Stored{x}, Spec.worth(decimals, as_pointed(decimals, n)), n, worth_pointed(decimals, n)))
+      le_self(Spec.length(M.low(decimals, n)), decimals, length_low(decimals, n))),
+    Equal.cong(Nat, M.Read, x => M.limited(limit, x), Spec.worth(decimals, as_pointed(decimals, n)), n, worth_pointed(decimals, n)))
 
-# Theorem: what a field shows for an amount reads back as that amount.
-def shown_reads_back(+limit: Nat, +decimals: Nat, +n: Nat, +w: K.T(Nat.is_le(n, limit)))
-  -> {M.read(limit, decimals, M.shown(decimals, n)) == M.Stored{n} : M.Read}:
+# Theorem: what a field shows for an amount reads back as that amount, or as
+# too high where it is over the limit: never as another amount.
+def shown_read(+limit: Nat, +decimals: Nat, +n: Nat) -> {M.read(limit, decimals, M.shown(decimals, n)) == M.limited(limit, n) : M.Read}:
   K.bool_case(M.zeros(M.low(decimals, n)),
-    z => {M.read(limit, decimals, M.short_or_full(z, M.low(decimals, n), M.numeral(M.high(decimals, n)))) == M.Stored{n} : M.Read},
-    e => read_as_whole(limit, decimals, n, K.from_eq(M.zeros(M.low(decimals, n)), e), w),
-    e => read_as_pointed(limit, decimals, n, w))
+    z => {M.read(limit, decimals, M.short_or_full(z, M.low(decimals, n), M.numeral(M.high(decimals, n)))) == M.limited(limit, n) : M.Read},
+    e => read_as_whole(limit, decimals, n, K.from_eq(M.zeros(M.low(decimals, n)), e)),
+    e => read_as_pointed(limit, decimals, n))
 
-# Theorem: what is printed for an amount reads back as that amount.
-def printed_reads_back(+limit: Nat, +decimals: Nat, +n: Nat, +w: K.T(Nat.is_le(n, limit)))
-  -> {M.read(limit, decimals, M.printed(decimals, n)) == M.Stored{n} : M.Read}:
+# Theorem: the same of what is printed.
+def printed_read(+limit: Nat, +decimals: Nat, +n: Nat) -> {M.read(limit, decimals, M.printed(decimals, n)) == M.limited(limit, n) : M.Read}:
   match decimals:
     case 0n:
-      read_as_whole(limit, 0n, n, Unit{}, w)
+      read_as_whole(limit, 0n, n, Unit{})
     case 1n+p:
-      read_as_pointed(limit, 1n+p, n, w)
+      read_as_pointed(limit, 1n+p, n)
+
+# Theorem: what a field shows for an amount in range reads back as it.
+def shown_reads_back(+limit: Nat, +decimals: Nat, +n: Nat, low: {Nat.is_le(n, limit) == True{} : Bool})
+  -> {M.read(limit, decimals, M.shown(decimals, n)) == M.Stored{n} : M.Read}:
+  Equal.trans(M.Read, M.read(limit, decimals, M.shown(decimals, n)), M.limited(limit, n), M.Stored{n}, shown_read(limit, decimals, n), limited_within(limit, n, low))
+
+# Theorem: what is printed for an amount in range reads back as it.
+def printed_reads_back(+limit: Nat, +decimals: Nat, +n: Nat, low: {Nat.is_le(n, limit) == True{} : Bool})
+  -> {M.read(limit, decimals, M.printed(decimals, n)) == M.Stored{n} : M.Read}:
+  Equal.trans(M.Read, M.read(limit, decimals, M.printed(decimals, n)), M.limited(limit, n), M.Stored{n}, printed_read(limit, decimals, n), limited_within(limit, n, low))
 
 def le_sum_l(+m: Nat, +n: Nat) -> K.T(Nat.is_le(m, Nat.add(m, n))):
   le_add(m, m, n, K.le_refl(m))
@@ -939,19 +945,19 @@ def le_sum_r(+m: Nat, +n: Nat) -> K.T(Nat.is_le(n, Nat.add(m, n))):
 def shown_apart(+decimals: Nat, +m: Nat, +n: Nat, e: {M.shown(decimals, m) == M.shown(decimals, n) : +List<M.Ch>}) -> {m == n : Nat}:
   same_minor(m, n,
     Equal.trans(M.Read, M.Stored{m}, M.read(Nat.add(m, n), decimals, M.shown(decimals, m)), M.Stored{n},
-      Equal.sym(M.Read, M.read(Nat.add(m, n), decimals, M.shown(decimals, m)), M.Stored{m}, shown_reads_back(Nat.add(m, n), decimals, m, le_sum_l(m, n))),
+      Equal.sym(M.Read, M.read(Nat.add(m, n), decimals, M.shown(decimals, m)), M.Stored{m}, shown_reads_back(Nat.add(m, n), decimals, m, K.to_eq(Nat.is_le(m, Nat.add(m, n)), le_sum_l(m, n)))),
       Equal.trans(M.Read, M.read(Nat.add(m, n), decimals, M.shown(decimals, m)), M.read(Nat.add(m, n), decimals, M.shown(decimals, n)), M.Stored{n},
         Equal.cong(+List<M.Ch>, M.Read, x => M.read(Nat.add(m, n), decimals, x), M.shown(decimals, m), M.shown(decimals, n), e),
-        shown_reads_back(Nat.add(m, n), decimals, n, le_sum_r(m, n)))))
+        shown_reads_back(Nat.add(m, n), decimals, n, K.to_eq(Nat.is_le(n, Nat.add(m, n)), le_sum_r(m, n))))))
 
 # Theorem: two amounts printed alike are one amount.
 def printed_apart(+decimals: Nat, +m: Nat, +n: Nat, e: {M.printed(decimals, m) == M.printed(decimals, n) : +List<M.Ch>}) -> {m == n : Nat}:
   same_minor(m, n,
     Equal.trans(M.Read, M.Stored{m}, M.read(Nat.add(m, n), decimals, M.printed(decimals, m)), M.Stored{n},
-      Equal.sym(M.Read, M.read(Nat.add(m, n), decimals, M.printed(decimals, m)), M.Stored{m}, printed_reads_back(Nat.add(m, n), decimals, m, le_sum_l(m, n))),
+      Equal.sym(M.Read, M.read(Nat.add(m, n), decimals, M.printed(decimals, m)), M.Stored{m}, printed_reads_back(Nat.add(m, n), decimals, m, K.to_eq(Nat.is_le(m, Nat.add(m, n)), le_sum_l(m, n)))),
       Equal.trans(M.Read, M.read(Nat.add(m, n), decimals, M.printed(decimals, m)), M.read(Nat.add(m, n), decimals, M.printed(decimals, n)), M.Stored{n},
         Equal.cong(+List<M.Ch>, M.Read, x => M.read(Nat.add(m, n), decimals, x), M.printed(decimals, m), M.printed(decimals, n), e),
-        printed_reads_back(Nat.add(m, n), decimals, n, le_sum_r(m, n)))))
+        printed_reads_back(Nat.add(m, n), decimals, n, K.to_eq(Nat.is_le(n, Nat.add(m, n)), le_sum_r(m, n))))))
 
 # Digits and decimals as written
 # ------------------------------
