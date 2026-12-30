@@ -1,5 +1,11 @@
 # @cire/host
 
+## 0.106.11
+
+### Patch Changes
+
+- 352fc4f: The change history's date test passes in an `en_AU` locale, and the money tests drop the formatters they build with a swapped `Intl`, so the tests after them read their own.
+
 ## 0.106.10
 
 ### Patch Changes
