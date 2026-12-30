@@ -354,6 +354,26 @@ export function beforeStatement(db: TestDb, pattern: RegExp, write: () => void):
   });
 }
 
+/**
+ * Runs `write` once, just after `db` next commits a batch: another request's
+ * write landing between this request's batch and whatever it does next.
+ */
+export function afterBatch(db: TestDb, write: () => void): void {
+  const transaction = db.transaction.bind(db);
+  let spent = false;
+  Object.defineProperty(db, "transaction", {
+    configurable: true,
+    value: (...args: Parameters<TestDb["transaction"]>) => {
+      const results = transaction(...args);
+      if (!spent) {
+        spent = true;
+        write();
+      }
+      return results;
+    },
+  });
+}
+
 /** A session for `familyId` on the code it has now, as a claim of that code mints it. */
 export const mintSession = (
   familyId: string,
