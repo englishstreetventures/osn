@@ -267,6 +267,7 @@ export const createEventsRoutes = (
   writeRateLimiters: {
     eventCreate?: RateLimiterBackend;
     eventUpdate?: RateLimiterBackend;
+    eventDelete?: RateLimiterBackend;
     rsvpUpsert?: RateLimiterBackend;
     eventInvite?: RateLimiterBackend;
     commsBlast?: RateLimiterBackend;
@@ -285,6 +286,8 @@ export const createEventsRoutes = (
     writeRateLimiters.eventCreate ?? createDefaultWriteRateLimiter("event_create");
   const eventUpdateLimiter =
     writeRateLimiters.eventUpdate ?? createDefaultWriteRateLimiter("event_update");
+  const eventDeleteLimiter =
+    writeRateLimiters.eventDelete ?? createDefaultWriteRateLimiter("event_delete");
   const rsvpUpsertLimiter =
     writeRateLimiters.rsvpUpsert ?? createDefaultWriteRateLimiter("rsvp_upsert");
   const eventInviteLimiter =
@@ -640,6 +643,8 @@ export const createEventsRoutes = (
           401: messageResponse,
           403: messageResponse,
           404: messageResponse,
+          422: errorResponse,
+          429: errorResponse,
         },
         detail: { operationId: "deleteEvent", security: [{ bearerAuth: [] }] },
       },
@@ -650,6 +655,10 @@ export const createEventsRoutes = (
           return { message: "Unauthorized" } as const;
         }
         const profileId = claims.profileId;
+        if (!(await checkWriteRateLimit(eventDeleteLimiter, "event_delete", profileId))) {
+          set.status = 429;
+          return { error: "Too many requests" } as const;
+        }
         const result = await runtime.runPromise(
           deleteEvent(params.id, profileId).pipe(
             Effect.catchTag("EventNotFound", () => Effect.succeed(null)),
@@ -659,13 +668,19 @@ export const createEventsRoutes = (
                 return { message: "Forbidden" } as const;
               }),
             ),
+            Effect.catchTag("ValidationError", (e) =>
+              Effect.sync(() => {
+                set.status = 422;
+                return { error: String(e.cause) } as const;
+              }),
+            ),
           ),
         );
         if (result === null) {
           set.status = 404;
           return { message: "Event not found" };
         }
-        if (result != null && "message" in result) return result;
+        if (result != null) return result;
         set.status = 204;
         return;
       },

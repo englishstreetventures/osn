@@ -14,11 +14,13 @@ const ONE_HOUR_MS = 60 * 60_000;
 export const PULSE_WRITE_LIMITS = {
   event_create: { maxRequests: 20, windowMs: FIVE_MINUTES_MS },
   event_update: { maxRequests: 60, windowMs: ONE_MINUTE_MS },
+  event_delete: { maxRequests: 60, windowMs: ONE_MINUTE_MS },
   rsvp_upsert: { maxRequests: 30, windowMs: ONE_MINUTE_MS },
   event_invite: { maxRequests: 10, windowMs: ONE_MINUTE_MS },
   comms_blast: { maxRequests: 5, windowMs: ONE_MINUTE_MS },
   series_create: { maxRequests: 10, windowMs: ONE_HOUR_MS },
   series_update: { maxRequests: 60, windowMs: ONE_HOUR_MS },
+  series_delete: { maxRequests: 60, windowMs: ONE_HOUR_MS },
   close_friend_mutate: { maxRequests: 60, windowMs: ONE_MINUTE_MS },
 } as const satisfies Record<PulseWriteEndpoint, { maxRequests: number; windowMs: number }>;
 

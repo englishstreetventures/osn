@@ -1,7 +1,7 @@
-import { events, eventRsvps } from "@pulse/db/schema";
+import { events, eventComms, eventLineup, eventRsvps } from "@pulse/db/schema";
 import type { Event } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
-import { jsonEachIn } from "@shared/db-utils";
+import { commitBatchResults, jsonEachIn } from "@shared/db-utils";
 import { toEpochSeconds } from "@shared/db-utils/instant";
 import type { Temporal } from "@shared/temporal";
 import { and, asc, eq, gt, gte, inArray, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
@@ -691,12 +691,36 @@ export const createEvent = (
     return result;
   }).pipe(withEventCreateDuration, Effect.withSpan("events.create"));
 
-const refuseSystemCancelled = Effect.suspend(() => {
-  metricEventValidationFailure("update", "system_cancelled");
-  return Effect.fail(
-    new ValidationError({ cause: "event was cancelled by the system and cannot be changed" }),
-  );
-});
+const refuseSystemCancelled = (operation: "update" | "delete") =>
+  Effect.suspend(() => {
+    metricEventValidationFailure(operation, "system_cancelled");
+    return Effect.fail(
+      new ValidationError({ cause: "event was cancelled by the system and cannot be changed" }),
+    );
+  });
+
+const isLeaveOwned = (event: Event): boolean =>
+  event.hardDeleteAt !== null ||
+  (event.cancellationReason !== null && event.cancellationReason !== "organiser");
+
+const notLeaveOwned = and(
+  isNull(events.hardDeleteAt),
+  or(isNull(events.cancellationReason), eq(events.cancellationReason, "organiser")),
+);
+
+const refuseUnmatchedWrite = (
+  id: string,
+  operation: "update" | "delete",
+): Effect.Effect<never, EventNotFound | ValidationError | DatabaseError, Db> =>
+  Effect.gen(function* () {
+    const { db } = yield* Db;
+    const still = yield* Effect.tryPromise({
+      try: () => db.select({ id: events.id }).from(events).where(eq(events.id, id)).limit(1),
+      catch: (cause) => new DatabaseError({ cause }),
+    });
+    if (still.length === 0) return yield* Effect.fail(new EventNotFound({ id }));
+    return yield* refuseSystemCancelled(operation);
+  });
 
 export const updateEvent = (
   id: string,
@@ -711,12 +735,7 @@ export const updateEvent = (
       metricEventUpdated("forbidden");
       return yield* Effect.fail(new NotEventOwner({ id }));
     }
-    if (
-      existing.hardDeleteAt !== null ||
-      (existing.cancellationReason !== null && existing.cancellationReason !== "organiser")
-    ) {
-      return yield* refuseSystemCancelled;
-    }
+    if (isLeaveOwned(existing)) return yield* refuseSystemCancelled("update");
 
     const validated = yield* Schema.decodeUnknownEffect(UpdateEventSchema)(data).pipe(
       Effect.tapError(() => Effect.sync(() => metricEventValidationFailure("update", "schema"))),
@@ -780,34 +799,27 @@ export const updateEvent = (
         db
           .update(events)
           .set(update)
-          .where(
-            and(
-              eq(events.id, id),
-              isNull(events.hardDeleteAt),
-              or(isNull(events.cancellationReason), eq(events.cancellationReason, "organiser")),
-            ),
-          )
+          .where(and(eq(events.id, id), notLeaveOwned))
           .returning() as Promise<Event[]>,
       catch: (cause) => new DatabaseError({ cause }),
     });
-    if (written.length === 0) {
-      const still = yield* Effect.tryPromise({
-        try: () => db.select({ id: events.id }).from(events).where(eq(events.id, id)).limit(1),
-        catch: (cause) => new DatabaseError({ cause }),
-      });
-      if (still.length === 0) return yield* Effect.fail(new EventNotFound({ id }));
-      return yield* refuseSystemCancelled;
-    }
+    if (written.length === 0) return yield* refuseUnmatchedWrite(id, "update");
 
     const result = yield* applyTransition(written[0]!);
     metricEventUpdated("ok");
     return result;
   }).pipe(Effect.withSpan("events.update"));
 
+/**
+ * Deletes an event its organiser owns, with its replies, messages and lineup.
+ *
+ * An event the leave flow cancelled or scheduled for hard delete is refused:
+ * it stays for its guests until that flow takes it.
+ */
 export const deleteEvent = (
   id: string,
   requestingProfileId: string | null = null,
-): Effect.Effect<void, EventNotFound | NotEventOwner | DatabaseError, Db> =>
+): Effect.Effect<void, EventNotFound | NotEventOwner | ValidationError | DatabaseError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
 
@@ -816,10 +828,22 @@ export const deleteEvent = (
       metricEventDeleted("forbidden");
       return yield* Effect.fail(new NotEventOwner({ id }));
     }
+    if (isLeaveOwned(existing)) return yield* refuseSystemCancelled("delete");
 
-    yield* Effect.tryPromise({
-      try: () => db.delete(events).where(eq(events.id, id)),
+    const deletable = and(eq(events.id, id), notLeaveOwned);
+    const deletableIds = db.select({ id: events.id }).from(events).where(deletable);
+    const results = yield* Effect.tryPromise({
+      try: () =>
+        commitBatchResults(db, [
+          db.delete(eventRsvps).where(inArray(eventRsvps.eventId, deletableIds)),
+          db.delete(eventComms).where(inArray(eventComms.eventId, deletableIds)),
+          db.delete(eventLineup).where(inArray(eventLineup.eventId, deletableIds)),
+          db.delete(events).where(deletable).returning({ id: events.id }),
+        ]),
       catch: (cause) => new DatabaseError({ cause }),
     });
+    if ((results.at(-1) as { id: string }[]).length === 0) {
+      return yield* refuseUnmatchedWrite(id, "delete");
+    }
     metricEventDeleted("ok");
   }).pipe(Effect.withSpan("events.delete"));

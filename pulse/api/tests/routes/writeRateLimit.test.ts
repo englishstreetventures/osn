@@ -113,6 +113,30 @@ describe("per-user write rate limiting → 429", () => {
     expect(res.status).toBe(429);
   });
 
+  it("event delete returns 429 when the limiter blocks, and 401 before it without a session", async () => {
+    const event = await Effect.runPromise(
+      seedEvent({ title: "E", startTime: FUTURE, createdByProfileId: "usr_alice" }).pipe(
+        Effect.provide(layer),
+      ),
+    );
+    const none = undefined;
+    const app = createEventsRoutes(layer, TEST_VERIFICATION, testPublicKey, none, none, none, {
+      eventDelete: block,
+    });
+    expect((await send(app, "DELETE", `/events/${event.id}`, "nope")).status).toBe(401);
+    expect((await send(app, "DELETE", `/events/${event.id}`, token)).status).toBe(429);
+    const still = await app.handle(new Request(`http://localhost/events/${event.id}`));
+    expect(still.status).toBe(200);
+  });
+
+  it("series cancel returns 429 when the limiter blocks, and 401 before it without a session", async () => {
+    const app = createSeriesRoutes(layer, TEST_VERIFICATION, testPublicKey, {
+      seriesDelete: block,
+    });
+    expect((await send(app, "DELETE", "/series/srs_nope", "nope")).status).toBe(401);
+    expect((await send(app, "DELETE", "/series/srs_nope", token)).status).toBe(429);
+  });
+
   it("RSVP upsert returns 429 when the limiter blocks", async () => {
     const event = await Effect.runPromise(
       seedEvent({ title: "E", startTime: FUTURE }).pipe(Effect.provide(layer)),

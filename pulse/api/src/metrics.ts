@@ -86,11 +86,13 @@ export const PULSE_METRICS = {
 export type PulseWriteEndpoint =
   | "event_create"
   | "event_update"
+  | "event_delete"
   | "rsvp_upsert"
   | "event_invite"
   | "comms_blast"
   | "series_create"
   | "series_update"
+  | "series_delete"
   | "close_friend_mutate";
 
 type WriteRateLimitedAttrs = {
@@ -143,7 +145,7 @@ type EventsStatusTransitionAttrs = {
 };
 
 /**
- * `system_cancelled`: the organiser tried to change an event the erasure flow
+ * `system_cancelled`: the organiser tried to change or delete an event the erasure flow
  * owns (cancelled because the host left, or scheduled for hard delete).
  * `status_not_settable`: a status that is only ever derived on read.
  */
@@ -156,7 +158,7 @@ type EventsValidationFailureReason =
   | "status_not_settable";
 
 type EventsValidationFailureAttrs = {
-  operation: "create" | "update";
+  operation: "create" | "update" | "delete";
   reason: EventsValidationFailureReason;
 };
 
@@ -488,7 +490,7 @@ export const metricEventStatusTransitionBatch = (
 ): void => eventStatusTransitions.add(count, { from, to });
 
 export const metricEventValidationFailure = (
-  operation: "create" | "update",
+  operation: "create" | "update" | "delete",
   reason: EventsValidationFailureReason,
 ): void => eventValidationFailures.inc({ operation, reason });
 

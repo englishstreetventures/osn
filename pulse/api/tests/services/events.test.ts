@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 
 import { expect, it } from "@effect/vitest";
-import { events as eventsTable, eventRsvps } from "@pulse/db/schema";
+import { eventComms, eventLineup, events as eventsTable, eventRsvps } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { localTimeZone, Temporal } from "@shared/temporal";
 import { eq, inArray } from "drizzle-orm";
@@ -512,6 +512,112 @@ it.effect("deleteEvent fails with NotEventOwner when no requestingProfileId prov
   ),
 );
 
+const seedChildren = (eventId: string) =>
+  Effect.gen(function* () {
+    const { db } = yield* Db;
+    yield* seedRsvp(eventId, "usr_guest");
+    yield* Effect.promise(async () => {
+      await db.insert(eventComms).values({
+        id: `evcm_${eventId}`,
+        eventId,
+        channel: "email",
+        body: "Doors at eight",
+        sentByProfileId: "usr_alice",
+      });
+      await db.insert(eventLineup).values({
+        id: `lnp_${eventId}`,
+        eventId,
+        artistName: "DJ X",
+        slotStart: moment(FUTURE),
+        slotEnd: moment("2030-06-01T11:00:00.000Z"),
+      });
+    });
+  });
+
+const countRows = Effect.gen(function* () {
+  const { db } = yield* Db;
+  return yield* Effect.promise(async () => ({
+    events: (await db.select().from(eventsTable)).length,
+    rsvps: (await db.select().from(eventRsvps)).length,
+    comms: (await db.select().from(eventComms)).length,
+    lineup: (await db.select().from(eventLineup)).length,
+  }));
+});
+
+it.effect("deleteEvent takes the replies, messages and lineup with the event, and no other's", () =>
+  provide(
+    Effect.gen(function* () {
+      const gone = yield* seedEvent({ title: "Gone", startTime: FUTURE });
+      const kept = yield* seedEvent({ title: "Kept", startTime: FUTURE });
+      yield* seedChildren(gone.id);
+      yield* seedChildren(kept.id);
+      const spy = vi.spyOn(metrics, "metricEventDeleted");
+      yield* deleteEvent(gone.id, "usr_alice");
+      expect(spy.mock.calls).toEqual([["ok"]]);
+      spy.mockRestore();
+      expect(yield* countRows).toEqual({ events: 1, rsvps: 1, comms: 1, lineup: 1 });
+      expect((yield* getEvent(kept.id)).title).toBe("Kept");
+    }),
+  ),
+);
+
+for (const [name, state] of [
+  ["cancelled because its host left", { status: "cancelled", cancellationReason: "host_left" }],
+  ["scheduled for its hard delete", { status: "cancelled", hardDeleteAt: 4_000_000_000 }],
+] as const)
+  it.effect(`deleteEvent refuses an event ${name} and deletes nothing`, () =>
+    provide(
+      Effect.gen(function* () {
+        const event = yield* seedEvent({ title: "Owned by the leave", startTime: FUTURE });
+        yield* seedChildren(event.id);
+        yield* setRow(event.id, state);
+        const deleted = vi.spyOn(metrics, "metricEventDeleted");
+        const refused = vi.spyOn(metrics, "metricEventValidationFailure");
+        const error = yield* Effect.flip(deleteEvent(event.id, "usr_alice"));
+        expect(error._tag).toBe("ValidationError");
+        expect(deleted).not.toHaveBeenCalled();
+        expect(refused).toHaveBeenCalledWith("delete", "system_cancelled");
+        deleted.mockRestore();
+        refused.mockRestore();
+        expect(yield* countRows).toEqual({ events: 1, rsvps: 1, comms: 1, lineup: 1 });
+      }),
+    ),
+  );
+
+it.effect("deleteEvent deletes an event the organiser cancelled", () =>
+  provide(
+    Effect.gen(function* () {
+      const event = yield* createEvent({ title: "Off", startTime: FUTURE }, ALICE);
+      yield* updateEvent(event.id, { status: "cancelled" }, "usr_alice");
+      yield* deleteEvent(event.id, "usr_alice");
+      expect((yield* countRows).events).toBe(0);
+    }),
+  ),
+);
+
+for (const [name, sql, left] of [
+  ["the leave schedules", "UPDATE events SET status = 'cancelled', hard_delete_at = 4000000000", 1],
+  ["another delete takes", "DELETE FROM events", 0],
+] as const)
+  it.effect(`deleteEvent counts nothing for an event ${name} after its read`, () => {
+    let landed = false;
+    const { layer } = createCapturingTestLayer((statement, sqlite) => {
+      if (landed || !statement.startsWith("delete")) return;
+      landed = true;
+      sqlite.run(sql);
+    });
+    return Effect.gen(function* () {
+      const event = yield* seedEvent({ title: "Raced", startTime: FUTURE });
+      if (left === 1) yield* seedChildren(event.id);
+      const deleted = vi.spyOn(metrics, "metricEventDeleted");
+      const error = yield* Effect.flip(deleteEvent(event.id, "usr_alice"));
+      expect(error._tag).toBe(left === 1 ? "ValidationError" : "EventNotFound");
+      expect(deleted).not.toHaveBeenCalled();
+      deleted.mockRestore();
+      expect(yield* countRows).toEqual({ events: left, rsvps: left, comms: left, lineup: left });
+    }).pipe(Effect.provide(layer));
+  });
+
 it.effect("getEvent auto-transitions upcoming → ongoing when startTime passed", () =>
   provide(
     Effect.gen(function* () {
@@ -932,7 +1038,7 @@ const movedOnBeforeWrite = (set: string) => {
 };
 const inSeconds = (ms: number) => Math.floor((nowMs() + ms) / 1_000);
 
-it.effect.each([
+for (const [name, status, set, expected] of [
   ["an end moved on", "ongoing", `end_time = ${inSeconds(2 * hour)}`, "ongoing"],
   [
     "a start moved on",
@@ -940,34 +1046,35 @@ it.effect.each([
     `start_time = ${inSeconds(2 * hour)}, end_time = ${inSeconds(4 * hour)}`,
     "upcoming",
   ],
-] as const)("a read answers and leaves %s just before its write", ([, status, set, expected]) => {
-  const read = (via: "getEvent" | "listEvents") => {
-    const { layer } = movedOnBeforeWrite(set);
-    return Effect.gen(function* () {
-      const seeded = yield* seedEvent({
-        title: "Moved",
-        startTime: iso(nowMs() - hour),
-        endTime: ENDED,
-        status,
-      });
-      const spy = vi.spyOn(metrics, "metricEventStatusTransition");
-      const batch = vi.spyOn(metrics, "metricEventStatusTransitionBatch");
-      const answered =
-        via === "getEvent"
-          ? yield* getEvent(seeded.id)
-          : (yield* listEvents({ viewerId: "usr_alice" }))[0]!;
-      expect(spy).not.toHaveBeenCalled();
-      expect(batch).not.toHaveBeenCalled();
-      spy.mockRestore();
-      batch.mockRestore();
-      const stored = yield* readRow(seeded.id);
-      expect(stored.status).toBe(expected);
-      expect(answered.status).toBe(expected);
-      expect(iso(answered.endTime!)).toBe(iso(stored.endTime!));
-    }).pipe(Effect.provide(layer));
-  };
-  return Effect.andThen(read("getEvent"), read("listEvents"));
-});
+] as const)
+  it.effect(`a read answers and leaves ${name} just before its write`, () => {
+    const read = (via: "getEvent" | "listEvents") => {
+      const { layer } = movedOnBeforeWrite(set);
+      return Effect.gen(function* () {
+        const seeded = yield* seedEvent({
+          title: "Moved",
+          startTime: iso(nowMs() - hour),
+          endTime: ENDED,
+          status,
+        });
+        const spy = vi.spyOn(metrics, "metricEventStatusTransition");
+        const batch = vi.spyOn(metrics, "metricEventStatusTransitionBatch");
+        const answered =
+          via === "getEvent"
+            ? yield* getEvent(seeded.id)
+            : (yield* listEvents({ viewerId: "usr_alice" }))[0]!;
+        expect(spy).not.toHaveBeenCalled();
+        expect(batch).not.toHaveBeenCalled();
+        spy.mockRestore();
+        batch.mockRestore();
+        const stored = yield* readRow(seeded.id);
+        expect(stored.status).toBe(expected);
+        expect(answered.status).toBe(expected);
+        expect(iso(answered.endTime!)).toBe(iso(stored.endTime!));
+      }).pipe(Effect.provide(layer));
+    };
+    return Effect.andThen(read("getEvent"), read("listEvents"));
+  });
 
 it.effect("updateEvent to cancelled stamps cancelledAt and the organiser reason", () =>
   provide(

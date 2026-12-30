@@ -88,6 +88,7 @@ export const createSeriesRoutes = (
   writeRateLimiters: {
     seriesCreate?: RateLimiterBackend;
     seriesUpdate?: RateLimiterBackend;
+    seriesDelete?: RateLimiterBackend;
   } = {},
   secureCookies: boolean = false,
 ) => {
@@ -102,6 +103,8 @@ export const createSeriesRoutes = (
     writeRateLimiters.seriesCreate ?? createDefaultWriteRateLimiter("series_create");
   const seriesUpdateLimiter =
     writeRateLimiters.seriesUpdate ?? createDefaultWriteRateLimiter("series_update");
+  const seriesDeleteLimiter =
+    writeRateLimiters.seriesDelete ?? createDefaultWriteRateLimiter("series_delete");
   return new Elysia({ prefix: "/series" })
     .model({ Event: eventResponseSchema, Series: seriesResponseSchema })
     .post(
@@ -324,6 +327,7 @@ export const createSeriesRoutes = (
           401: messageResponse,
           403: messageResponse,
           404: messageResponse,
+          429: errorResponse,
         },
         detail: { operationId: "cancelSeries", security: [{ bearerAuth: [] }] },
       },
@@ -332,6 +336,10 @@ export const createSeriesRoutes = (
         if (!claims) {
           set.status = 401;
           return { message: "Unauthorized" } as const;
+        }
+        if (!(await checkWriteRateLimit(seriesDeleteLimiter, "series_delete", claims.profileId))) {
+          set.status = 429;
+          return { error: "Too many requests" } as const;
         }
         const result = await runtime.runPromise(
           cancelSeries(params.id, claims.profileId).pipe(

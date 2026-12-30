@@ -89,6 +89,8 @@ describe("PULSE_WRITE_LIMITS", () => {
   it("keeps the per-user write budgets at their set values", () => {
     expect(PULSE_WRITE_LIMITS.event_create).toEqual({ maxRequests: 20, windowMs: 5 * 60_000 });
     expect(PULSE_WRITE_LIMITS.event_update).toEqual({ maxRequests: 60, windowMs: 60_000 });
+    expect(PULSE_WRITE_LIMITS.event_delete).toEqual({ maxRequests: 60, windowMs: 60_000 });
+    expect(PULSE_WRITE_LIMITS.series_delete).toEqual({ maxRequests: 60, windowMs: 60 * 60_000 });
     expect(PULSE_WRITE_LIMITS.rsvp_upsert).toEqual({ maxRequests: 30, windowMs: 60_000 });
     expect(PULSE_WRITE_LIMITS.event_invite).toEqual({ maxRequests: 10, windowMs: 60_000 });
     expect(PULSE_WRITE_LIMITS.comms_blast).toEqual({ maxRequests: 5, windowMs: 60_000 });

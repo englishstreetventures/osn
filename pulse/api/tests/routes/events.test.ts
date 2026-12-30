@@ -1,4 +1,7 @@
+import { events } from "@pulse/db/schema";
+import { Db } from "@pulse/db/service";
 import { makeAccessTokenSigner, type AccessTokenSigner } from "@shared/crypto/testing";
+import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { describe, it, expect, beforeEach, beforeAll, vi } from "vitest";
 
@@ -272,6 +275,48 @@ describe("events routes", () => {
     const { event } = (await createRes.json()) as { event: { id: string } };
     const res = await del(app, `/events/${event.id}`, aliceToken);
     expect(res.status).toBe(204);
+  });
+
+  it("DELETE /events/:id returns 204 for an event a guest answered and the host messaged", async () => {
+    const event = await Effect.runPromise(
+      seedEvent({ title: "Answered", startTime: FUTURE, createdByProfileId: "usr_alice" }).pipe(
+        Effect.provide(layer),
+      ),
+    );
+    const bob = await makeToken("usr_bob");
+    const reply = await post(app, `/events/${event.id}/rsvps`, { status: "going" }, bob);
+    expect(reply.status).toBe(200);
+    const blast = { channels: ["email"], body: "Doors at eight" };
+    const sent = await post(app, `/events/${event.id}/comms/blasts`, blast, aliceToken);
+    expect(sent.status).toBe(201);
+
+    expect((await del(app, `/events/${event.id}`, aliceToken)).status).toBe(204);
+    expect((await del(app, `/events/${event.id}`, aliceToken)).status).toBe(404);
+  });
+
+  it("DELETE /events/:id returns 422 for an event the leave flow owns", async () => {
+    const event = await Effect.runPromise(
+      seedEvent({ title: "Left", startTime: FUTURE, createdByProfileId: "usr_alice" }).pipe(
+        Effect.tap((seeded) =>
+          Effect.gen(function* () {
+            const { db } = yield* Db;
+            yield* Effect.promise(async () =>
+              db
+                .update(events)
+                .set({ status: "cancelled", cancellationReason: "host_left", hardDeleteAt: 4e9 })
+                .where(eq(events.id, seeded.id)),
+            );
+          }),
+        ),
+        Effect.provide(layer),
+      ),
+    );
+    const res = await del(app, `/events/${event.id}`, aliceToken);
+    expect(res.status).toBe(422);
+    expect(await res.json()).toEqual({
+      error: "event was cancelled by the system and cannot be changed",
+    });
+    expect((await app.handle(new Request(`http://localhost/events/${event.id}`))).status).toBe(200);
   });
 
   it("DELETE /events/:id returns 404 for nonexistent event", async () => {
