@@ -1,5 +1,11 @@
 # @cire/infra
 
+## 0.12.2
+
+### Patch Changes
+
+- 1ebd7a9: The kept item an account erasure answers now links the hosts' privacy notice. The cire stack gives cire-api the marketing site's origin as `MARKETING_ORIGIN`.
+
 ## 0.12.1
 
 ### Patch Changes
