@@ -1,0 +1,360 @@
+import { beforeAll, describe, expect, it } from "bun:test";
+
+import { directoryVendorPhotos, directoryVendors, vendorPhotoTransforms } from "@cire/db";
+import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
+
+import { createApp } from "../../src/app";
+import type { AppOptions } from "../../src/app";
+import { createDb } from "../../src/db/setup";
+import type { TestDb } from "../../src/db/setup";
+import { setExecutionCtx } from "../../src/lib/execution-ctx";
+import { vendorPhotoLimiters } from "../../src/lib/vendor-limiters";
+import { createAssetsStub } from "../../src/services/invite-assets";
+import type {
+  ImagesBindingLike,
+  ImageTransformHandle,
+} from "../../src/services/invite-image-transform";
+import { appRequest } from "../test-helpers";
+import { captureLogs } from "../test-helpers/capture-logs";
+import { counterValue } from "../test-helpers/metrics-harness";
+import { makeOsnTestAuth } from "../test-helpers/osn-token";
+import type { OsnTestAuth } from "../test-helpers/osn-token";
+import { webpOf } from "../test-helpers/webp";
+
+const ADMIN = "usr_admin";
+const ORG = "org_fern";
+const LISTING = "dv_fern";
+const ORIGIN = "http://localhost:4321";
+const PHOTOS = `/api/vendor/orgs/${ORG}/listing/photos`;
+const COUNTER = "cire.vendor.photo.count";
+const NOW = Temporal.Instant.from("2026-06-20T04:00:00.000Z");
+
+const text = (value: string) => Uint8Array.from(new TextEncoder().encode(value));
+const PNG = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...text("pixels"));
+const PICTURE = webpOf([["VP8 ", text("a lossy picture")]]);
+
+function imagesStub(
+  before: () => unknown = () => undefined,
+  made: ArrayBuffer = PICTURE,
+): ImagesBindingLike & { calls: number } {
+  const stub = {
+    calls: 0,
+    input() {
+      const handle: ImageTransformHandle = {
+        transform: () => handle,
+        async output(options) {
+          stub.calls += 1;
+          await before();
+          return { response: () => new Response(made), contentType: () => options.format };
+        },
+      };
+      return handle;
+    },
+  };
+  return stub;
+}
+
+let auth: OsnTestAuth;
+beforeAll(async () => {
+  auth = await makeOsnTestAuth();
+});
+
+const addListing = (db: TestDb, id: string, ownerOrgId = ORG) =>
+  db
+    .insert(directoryVendors)
+    .values({ id, name: id, listed: "live", ownerOrgId, createdAt: NOW, updatedAt: NOW })
+    .run();
+
+function setup(options: Partial<AppOptions> = {}) {
+  const db = createDb(":memory:");
+  const assets = createAssetsStub();
+  const app = createApp(db, {
+    osnTestKey: auth.key,
+    orgMembership: () => Promise.resolve("admin"),
+    assets,
+    images: imagesStub(),
+    vendorPhotoLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
+    vendorPhotoRequireTransform: true,
+    ...options,
+  });
+  return { db, assets, app };
+}
+
+type Setup = ReturnType<typeof setup>;
+
+function addPhoto({ db, assets }: Setup, id = "dvp_1"): string {
+  db.insert(directoryVendorPhotos)
+    .values({
+      id,
+      directoryVendorId: LISTING,
+      imageKey: `assets/${LISTING}/photo-full`,
+      cardImageKey: `assets/${LISTING}/photo-card`,
+      altText: "",
+      position: 0,
+      createdAt: NOW,
+    })
+    .run();
+  for (const size of ["full", "card"]) {
+    void assets.put(`assets/${LISTING}/photo-${size}`, text(size), {
+      httpMetadata: { contentType: "image/webp" },
+    });
+  }
+  return id;
+}
+
+async function ask({ app }: Setup, method: string, path: string, body?: BodyInit) {
+  const headers = {
+    authorization: `Bearer ${await auth.sign(ADMIN)}`,
+    "content-type": "application/json",
+  };
+  return appRequest(app, path, { method, headers, ...(body === undefined ? null : { body }) });
+}
+
+const answerOf = async (asked: Promise<Response>) => {
+  const response = await asked;
+  const { error } = (await response.json()) as { error?: unknown };
+  return { status: response.status, error };
+};
+
+async function countedBy(action: string, result: string, run: () => Promise<unknown>) {
+  const before = await counterValue(COUNTER, { action, result });
+  await run();
+  return (await counterValue(COUNTER, { action, result })) - before;
+}
+
+const describing = (altText: string) => JSON.stringify({ altText });
+
+describe("what a write to a listing's photos answers and counts", () => {
+  it("counts each write that is taken once, under what it did", async () => {
+    const built = setup();
+    addListing(built.db, LISTING);
+    const photo = addPhoto(built);
+    for (const [action, method, path, body] of [
+      ["describe", "PATCH", `${PHOTOS}/${photo}`, describing("A long table")],
+      ["order", "PUT", PHOTOS, JSON.stringify({ photoIds: [photo] })],
+      ["remove", "DELETE", `${PHOTOS}/${photo}`, undefined],
+      ["add", "POST", PHOTOS, PNG],
+    ] as const) {
+      const counted = await countedBy(action, "ok", async () => {
+        const { status } = await ask(built, method, path, body);
+        expect(status).toBe(method === "POST" ? 201 : 200);
+      });
+      expect([action, counted]).toEqual([action, 1]);
+    }
+  });
+
+  it("counts a refusal, a spent month and a fault apart", async () => {
+    const built = setup();
+    addListing(built.db, LISTING);
+    const refused = await countedBy("add", "refused", async () => {
+      const answer = await answerOf(ask(built, "POST", PHOTOS, text("no picture")));
+      expect(answer).toEqual({ status: 415, error: "unsupported_image_type" });
+    });
+    expect(refused).toBe(1);
+
+    built.db
+      .insert(vendorPhotoTransforms)
+      .values({ period: Temporal.Now.instant().toString().slice(0, 7), orgId: ORG, used: 72 })
+      .run();
+    const spent = await countedBy("add", "budget_spent", async () => {
+      const answer = await answerOf(ask(built, "POST", PHOTOS, PNG));
+      expect(answer).toEqual({ status: 429, error: "photo_budget_spent" });
+    });
+    expect(spent).toBe(1);
+
+    built.db.$client.exec("DROP TABLE directory_vendor_photos");
+    let logs = "";
+    const broken = await countedBy("describe", "error", async () => {
+      logs = await captureLogs(async () => {
+        const answer = await answerOf(
+          ask(built, "PATCH", `${PHOTOS}/dvp_1`, describing("A long table")),
+        );
+        expect(answer).toEqual({ status: 500, error: "Internal error" });
+      });
+    });
+    expect(broken).toBe(1);
+    expect(logs).toContain("vendor photo write failed");
+    expect(logs).toContain("directory_vendor_photos");
+  });
+
+  it("answers 400 to an empty upload, to one that breaks off, and to JSON it cannot read", async () => {
+    const built = setup();
+    addListing(built.db, LISTING);
+    const photo = addPhoto(built);
+    const breaksOff = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(PNG);
+      },
+      pull(controller) {
+        controller.error(new Error("the connection closed"));
+      },
+    });
+    const broken = new Request(`http://localhost${PHOTOS}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${await auth.sign(ADMIN)}`, origin: ORIGIN },
+      body: breaksOff,
+    });
+    const answers = [
+      ask(built, "POST", PHOTOS),
+      ask(built, "POST", PHOTOS, new Uint8Array(0)),
+      Promise.resolve(built.app.handle(broken)),
+      ask(built, "PUT", PHOTOS, "not json"),
+      ask(built, "PATCH", `${PHOTOS}/${photo}`, JSON.stringify({ altText: 7 })),
+    ];
+    for (const answer of answers) {
+      // oxlint-disable-next-line no-await-in-loop
+      expect(await answerOf(answer)).toEqual({ status: 400, error: "Missing or invalid fields" });
+    }
+  });
+
+  it("answers 404 to an organisation with no listing, and makes it no picture", async () => {
+    const images = imagesStub();
+    const built = setup({ images });
+    expect(await answerOf(ask(built, "POST", PHOTOS, PNG))).toEqual({
+      status: 404,
+      error: "listing_not_found",
+    });
+    expect(images.calls).toBe(0);
+  });
+
+  it("answers 404 to an upload whose listing was deleted and made anew, and keeps nothing", async () => {
+    const images = imagesStub(() => {
+      built.db.delete(directoryVendors).run();
+      addListing(built.db, "dv_anew");
+    });
+    const built = setup({ images });
+    addListing(built.db, LISTING);
+    expect(await answerOf(ask(built, "POST", PHOTOS, PNG))).toEqual({
+      status: 404,
+      error: "listing_not_found",
+    });
+    expect(built.db.select().from(directoryVendorPhotos).all()).toEqual([]);
+    expect([...built.assets._store.keys()]).toEqual([]);
+  });
+
+  it.each([
+    { reason: "no_binding", options: () => ({ images: undefined }) },
+    {
+      reason: "transform_failed",
+      options: () => ({ images: imagesStub(() => Promise.reject(new Error("no answer"))) }),
+    },
+    {
+      reason: "transform_gave_up",
+      options: () => ({
+        images: imagesStub(() =>
+          Promise.reject(Object.assign(new Error("out of time"), { code: 9529 })),
+        ),
+      }),
+    },
+    {
+      reason: "not_a_still_webp",
+      options: () => ({ images: imagesStub(undefined, webpOf([["ANMF", text("a frame")]])) }),
+    },
+    {
+      reason: "store_failed",
+      options: () => ({
+        assets: Object.assign(createAssetsStub(), {
+          put: () => Promise.reject(new Error("R2 is down")),
+        }),
+      }),
+    },
+  ])("answers 503 and logs $reason", async ({ reason, options }) => {
+    const built = setup(options());
+    addListing(built.db, LISTING);
+    const logs = await captureLogs(async () => {
+      expect(await answerOf(ask(built, "POST", PHOTOS, PNG))).toEqual({
+        status: 503,
+        error: "photo_unavailable",
+      });
+    });
+    expect(logs).toContain("vendor photo unavailable");
+    expect(logs).toContain(reason);
+  });
+
+  it("stores the file as it came, as both sizes, only where no Images binding is asked for", async () => {
+    const built = setup({ images: undefined, vendorPhotoRequireTransform: undefined });
+    addListing(built.db, LISTING);
+    expect((await ask(built, "POST", PHOTOS, PNG)).status).toBe(201);
+    const [photo] = built.db.select().from(directoryVendorPhotos).all();
+    for (const size of ["full", "card"]) {
+      // oxlint-disable-next-line no-await-in-loop
+      const picture = await ask(built, "GET", `/api/vendor/photos/${photo!.id}?size=${size}`);
+      expect(picture.headers.get("content-type")).toBe("image/png");
+      // oxlint-disable-next-line no-await-in-loop
+      expect(new Uint8Array(await picture.arrayBuffer())).toEqual(PNG);
+    }
+  });
+
+  it("answers a removal without waiting for its objects to go, on a Worker", async () => {
+    const built = setup();
+    addListing(built.db, LISTING);
+    const photo = addPhoto(built);
+    const request = new Request(`http://localhost${PHOTOS}/${photo}`, {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${await auth.sign(ADMIN)}`, origin: ORIGIN },
+    });
+    const { promise: r2Answers, resolve: answerR2 } = Promise.withResolvers<void>();
+    const remove = built.assets.delete.bind(built.assets);
+    Object.assign(built.assets, {
+      delete: async (keys: string | string[]) => {
+        await r2Answers;
+        await remove(keys as string);
+      },
+    });
+    const handedOver: Promise<unknown>[] = [];
+    setExecutionCtx(request, { waitUntil: (work) => void handedOver.push(work) });
+    expect((await built.app.handle(request)).status).toBe(200);
+    expect(built.assets._store.size).toBe(2);
+    expect(handedOver).toHaveLength(1);
+    answerR2();
+    await Promise.all(handedOver);
+    expect(built.assets._store.size).toBe(0);
+  });
+
+  it("lets one person make 30 writes a minute where no limiter is given", async () => {
+    const built = setup({ vendorPhotoLimiter: undefined });
+    addListing(built.db, LISTING);
+    const statuses: number[] = [];
+    for (let nth = 0; nth < 31; nth += 1) {
+      // oxlint-disable-next-line no-await-in-loop
+      statuses.push((await ask(built, "DELETE", `${PHOTOS}/dvp_none`)).status);
+    }
+    expect(statuses).toEqual([...Array.from({ length: 30 }, () => 404), 429]);
+  });
+
+  it("gives a local Worker no limiter of its own when the binding is missing", () => {
+    expect(vendorPhotoLimiters({}, false)).toEqual({});
+  });
+});
+
+describe("what a read of a photo's picture answers", () => {
+  it("names why there is no picture", async () => {
+    const built = setup();
+    addListing(built.db, LISTING);
+    const photo = addPhoto(built);
+    const path = `/api/vendor/photos/${photo}`;
+    expect((await ask(built, "GET", path)).headers.get("vary")).toContain("Origin");
+
+    const gone = { status: 404, error: "photo_not_found" };
+    expect(await answerOf(ask(built, "GET", "/api/vendor/photos/dvp_none"))).toEqual(gone);
+    const logs = await captureLogs(async () => {
+      built.assets._store.clear();
+      expect(await answerOf(ask(built, "GET", path))).toEqual(gone);
+
+      Object.assign(built.assets, { get: () => Promise.reject(new Error("R2 is down")) });
+      expect(await answerOf(ask(built, "GET", path))).toEqual({
+        status: 503,
+        error: "photo_unavailable",
+      });
+
+      built.db.$client.exec("DROP TABLE directory_vendor_photos");
+      expect(await answerOf(ask(built, "GET", path))).toEqual({
+        status: 500,
+        error: "Internal error",
+      });
+    });
+    expect(logs).toContain("vendor photo object missing");
+    expect(logs).toContain("vendor photo read failed");
+  });
+});
