@@ -63,9 +63,9 @@ function Turn(props: { label: string; d: string; end: boolean; onTurn: () => voi
   return (
     <Button
       variant="round"
-      size="md"
+      size="touch"
       type="button"
-      class="pointer-events-auto [--turn-size:44px] max-md:size-(--turn-size)"
+      class="pointer-events-auto"
       aria-label={props.label}
       aria-disabled={props.end ? "true" : undefined}
       onClick={() => {

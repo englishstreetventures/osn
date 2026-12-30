@@ -8,13 +8,20 @@ import Button, { type ButtonSize } from "../src/button";
 import "./test-support/tailwind.css";
 import { composite, inkRatio, painted, ratio } from "./test-support/paint";
 
+const forcedColors = (value: "active" | "none") =>
+  (
+    commands as unknown as {
+      emulateMedia: (o: { forcedColors: typeof value }) => Promise<void>;
+    }
+  ).emulateMedia({ forcedColors: value });
+
 const RAMPS = ["dark", "light"] as const;
 type Ramp = (typeof RAMPS)[number];
 
 afterEach(async () => {
   cleanup();
   document.documentElement.removeAttribute("style");
-  await commands.emulateMedia({ forcedColors: "none" });
+  await forcedColors("none");
 });
 
 function Ramp(props: { ramp: Ramp; children: JSX.Element }) {
@@ -144,7 +151,7 @@ describe('Button variant="round"', () => {
   it("draws that ring in the button's own system colours in a contrast theme", async () => {
     render(() => <Round />);
     const button = screen.getByRole("button");
-    await commands.emulateMedia({ forcedColors: "active" });
+    await forcedColors("active");
     await userEvent.tab();
     const probe = document.createElement("span");
     probe.style.cssText = "color: ButtonText; background: ButtonFace; forced-color-adjust: none";
