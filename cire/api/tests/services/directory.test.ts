@@ -154,7 +154,8 @@ describe("directoryService.upsertListingForOrg", () => {
   });
 
   const isSelect = (s: { sql: string }) => /^select\b/i.test(s.sql);
-  const WHY_REFUSED = /^\s*select "id", "review_org_id" from "directory_vendors" where /;
+  const WHY_REFUSED =
+    /^\s*select 1 from "directory_vendors" where "directory_vendors"\."review_org_id" = \?\s*(?:\/\*.*\*\/\s*)?$/;
 
   it("answers a first save from what it wrote, reading only what a refusal needs", async () => {
     const db = db0();
