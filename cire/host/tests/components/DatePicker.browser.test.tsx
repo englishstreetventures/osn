@@ -1,13 +1,15 @@
 import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
 import { Modal } from "@shared/ui/ui/modal";
-import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
+import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
+import { For } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
 import DatePicker from "../../src/components/DatePicker";
-import { backdrop, over } from "../test-support/painted";
+import { backdrop, expectReadable, over } from "../test-support/painted";
+import { settle } from "../test-support/picture-each";
 
 afterEach(async () => {
   cleanup();
@@ -321,6 +323,80 @@ describe("DatePicker, the calendar", () => {
   });
 });
 
+describe("DatePicker, with no date set", () => {
+  const GROUNDS = ["bg-bg", "bg-surface", "bg-surface-raised", "bg-brand-wash"];
+
+  it.each(["light", "dark"] as const)(
+    "says so in upright words at 4.5:1 on every ground, in the %s theme",
+    async (scheme) => {
+      await commands.emulateMedia({ colorScheme: scheme });
+      render(() => (
+        <div class="bg-bg">
+          <For each={GROUNDS}>
+            {(ground) => (
+              <div class={`${ground} p-3`} data-testid={ground}>
+                <DatePicker label="Due" value={null} onChange={() => {}} />
+              </div>
+            )}
+          </For>
+        </div>
+      ));
+      for (const ground of GROUNDS) {
+        expectReadable(screen.getByTestId(ground));
+        const words = within(screen.getByTestId(ground)).getByText("Pick a date…");
+        const drawn = getComputedStyle(words);
+        expect([drawn.opacity, drawn.fontStyle]).toEqual(["1", "normal"]);
+      }
+    },
+  );
+});
+
+describe("DatePicker, the height of its button", () => {
+  const heights = () =>
+    screen.getAllByRole("button").map((button) => {
+      expect(button.scrollHeight).toBeLessThanOrEqual(button.clientHeight);
+      expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
+      return button.getBoundingClientRect().height;
+    });
+  const draw = (words: "long" | "short", width: string) =>
+    render(() => (
+      <div class="flex flex-col items-start gap-3" style={{ width }}>
+        <DatePicker label="Due" words={words} value={null} onChange={() => {}} />
+        <DatePicker label="Due" words={words} value="2027-09-22" onChange={() => {}} />
+      </div>
+    ));
+
+  afterEach(() => {
+    document.documentElement.style.fontSize = "";
+  });
+
+  it("is a form field's, empty and filled", async () => {
+    await page.viewport(1280, 800);
+    draw("long", "20rem");
+    expect(heights()).toEqual([34, 34]);
+  });
+
+  describe.each([320, 319])("at %ipx with text at 200%%", (width) => {
+    it("is a form field's, empty and with a short date", async () => {
+      await page.viewport(width, 800);
+      document.documentElement.style.fontSize = "32px";
+      await document.fonts.ready;
+      draw("short", "100%");
+      expect(heights()).toEqual([68, 68]);
+    });
+
+    it("grows with a long date on two lines, and holds it whole", async () => {
+      await page.viewport(width, 800);
+      document.documentElement.style.fontSize = "32px";
+      await document.fonts.ready;
+      draw("long", "100%");
+      const [empty, filled] = heights();
+      expect(empty).toBe(68);
+      expect(filled).toBeGreaterThan(100);
+    });
+  });
+});
+
 function inTheDrawer(onChange: (value: string | null) => void, onClose: () => void) {
   render(() => (
     <Modal open onClose={onClose} label="Edit event" presentation="drawer" class="max-w-md">
@@ -369,6 +445,41 @@ describe("DatePicker, inside a drawer", () => {
     expect(drawer.open).toBe(true);
     expect(onClose).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(trigger);
+  });
+});
+
+describe("DatePicker, inside a drawer in a window too short for a month", () => {
+  afterEach(() => page.viewport(1280, 800));
+
+  it("scrolls inside the window, so Clear date is reached and pressed", async () => {
+    await page.viewport(1024, 360);
+    const changes: (string | null)[] = [];
+    inTheDrawer(
+      (next) => changes.push(next),
+      () => {},
+    );
+    const drawer = await openDrawer();
+    const trigger = screen.getByRole("button", { name: /^Start date/ });
+    trigger.scrollIntoView({ block: "center" });
+    const panel = await openCalendar(trigger);
+    await settle();
+    expect(panel.closest("dialog")).toBe(drawer);
+    const box = panel.getBoundingClientRect();
+    expect(box.top).toBeGreaterThanOrEqual(0);
+    expect(box.bottom).toBeLessThanOrEqual(360);
+    expect(panel.scrollHeight).toBeGreaterThan(panel.clientHeight);
+    const clear = screen.getByRole("button", { name: "Clear date" });
+    await userEvent.wheel(panel, { delta: { y: 600 } });
+    await waitFor(() =>
+      expect(clear.getBoundingClientRect().bottom).toBeLessThanOrEqual(box.bottom),
+    );
+    const at = clear.getBoundingClientRect();
+    expect(
+      clear.contains(document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2)),
+    ).toBe(true);
+    await userEvent.click(clear);
+    expect(changes).toEqual([null]);
+    expect(drawer.open).toBe(true);
   });
 });
 

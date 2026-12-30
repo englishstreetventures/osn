@@ -361,7 +361,7 @@ const WAITS: readonly Wait[] = [
     land: async () => {
       cleanup();
       show(() => <Details seats={[seat("me"), seat("sam")]} />);
-      await screen.findByRole("button", { name: "@sam" });
+      await screen.findByRole("combobox", { name: /^Who: / });
     },
   },
   {
@@ -543,7 +543,7 @@ describe("what is still on its way inside a view", () => {
     it(`holds the room of the people and the fields to come, ${size}`, async () => {
       await page.viewport(width, height);
       const parts = [
-        ["task-people", () => screen.getByRole("group", { name: "Who" })],
+        ["task-people", () => screen.getByText("Who").parentElement!],
         ["budget-line-vendor", () => screen.getByRole("form")],
         ["run-time-event", () => screen.getByRole("dialog")],
         ["task-notes", () => document.querySelector("textarea")!.parentElement!],

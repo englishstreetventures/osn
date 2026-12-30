@@ -373,9 +373,9 @@ rule whatever their specificity, so a `flex` or `block` on the element —
 `:where()`-wrapped or not — lays the closed dialog out. With the user-agent
 `position: absolute; inset-inline: 0; margin: auto` it sits centred in the
 nearest positioned box, at the top of its parent's column, painting its border,
-fill and shadow around no content. Cire's host Checklist drew its starter
-preview's closed `Modal` this way: a 512×2 strip across the top of the panel,
-on the first card's top edge, so the starter card seemed to grow out of a line.
+fill and shadow around no content. A closed `Modal` 512px wide shows as a 512×2
+strip across the top of its panel, on the first card's top edge, so the card
+seems to grow out of a line.
 
 A dialog laid out while closed also loses its entry. Cire's guest sheet reads
 the page's width before `Modal` opens it, which gives the closed dialog a
@@ -390,8 +390,7 @@ class only while open (`open:flex`).
 
 The fast tier cannot see it: happy-dom computes no user-agent styles. Read
 `getComputedStyle(dialog).display` and `getClientRects()` of a closed dialog in
-the browser tier (`shared/ui` `tests/modal.browser.test.tsx`, `cire/host`
-`tests/components/ChecklistStarter.browser.test.tsx`).
+the browser tier (`shared/ui` `tests/modal.browser.test.tsx`).
 
 ### `position: sticky` resolves its offsets against the scrollport
 

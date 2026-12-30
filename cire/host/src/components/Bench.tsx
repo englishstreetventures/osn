@@ -14,7 +14,7 @@ import {
 } from "solid-js";
 
 import { CLEAR_OF_SAVE_BAR, CLEAR_OF_STUCK_STACK } from "../lib/save-bar";
-import { isReturning, returned } from "../lib/undo-delete";
+import RowEnter from "./RowEnter";
 import { createPane } from "./ViewBar";
 
 const createHolder = (): HTMLElement => document.createElement("div");
@@ -419,10 +419,16 @@ export function ListHead(props: { late?: boolean; end?: JSX.Element; children: J
  * A service in a card of them: its name, with a quiet line under it, above its
  * rows on a narrow list and beside them on a wide one.
  */
-export function ServiceGroup(props: { name: string; note?: JSX.Element; children: JSX.Element }) {
+export function ServiceGroup(props: {
+  name: string;
+  /** The service's name in `undo-delete`, where one new to the list opens whole. */
+  rowKey?: string;
+  note?: JSX.Element;
+  children: JSX.Element;
+}) {
   const note = children(() => props.note);
   return (
-    <section class="bench-group border-border/60 border-t first:border-t-0">
+    <RowEnter as="section" rowKey={props.rowKey} class="bench-group">
       <div class="px-4 pt-3 pb-1 @lg/list:py-3">
         <h4 class="text-text text-ui-sm leading-ui-snug font-medium">{props.name}</h4>
         <Show when={note()}>
@@ -430,7 +436,7 @@ export function ServiceGroup(props: { name: string; note?: JSX.Element; children
         </Show>
       </div>
       <div class="min-w-0">{props.children}</div>
-    </section>
+    </RowEnter>
   );
 }
 
@@ -453,16 +459,10 @@ export function PickRow(props: {
   end?: JSX.Element;
 }) {
   const open = () => props.pick.id() === props.id;
-  const returning = () => props.undoKey !== undefined && isReturning(props.undoKey);
   const lead = children(() => props.lead);
   const meta = children(() => props.meta);
   return (
-    <li
-      class={["border-border/60 border-t first:border-t-0", { "row-return": returning() }]}
-      onAnimationEnd={(e) => {
-        if (e.target === e.currentTarget && props.undoKey !== undefined) returned(props.undoKey);
-      }}
-    >
+    <RowEnter as="li" rowKey={props.undoKey}>
       <div
         class={[
           "transition-ui-colors relative flex min-h-13 items-center gap-3 px-4 py-2.5 duration-(--dur-fast) max-[20rem]:flex-wrap max-[20rem]:[&>:last-child]:ml-auto",
@@ -502,6 +502,6 @@ export function PickRow(props: {
           </div>
         </Reveal>
       </div>
-    </li>
+    </RowEnter>
   );
 }

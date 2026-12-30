@@ -16,7 +16,6 @@ vi.mock("../../src/lib/api", async () => {
   return organiserApiMock();
 });
 
-import ChecklistStarter from "../../src/components/ChecklistStarter";
 import { __resetStarterPreview, type StarterPreviewItem } from "../../src/lib/starter-store";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
 import {
@@ -25,6 +24,7 @@ import {
   toastError,
   toastSuccess,
 } from "../test-support/mocks";
+import { STARTER, StarterList } from "../test-support/starter-list";
 
 const item = (
   key: string,
@@ -50,9 +50,9 @@ async function open(items: StarterPreviewItem[], applied: unknown = { added: 1, 
   authFetchMock.mockResolvedValueOnce(json({ preview: { countsFrom: "2027-03-01", items } }));
   authFetchMock.mockResolvedValueOnce(json({ preview: { countsFrom: "2027-03-01", items } }));
   authFetchMock.mockResolvedValueOnce(json(applied));
-  render(() => <ChecklistStarter weddingId="wed_1" canManage taskCount={0} />);
-  fireEvent.click(screen.getByRole("button", { name: "Preview the starter checklist" }));
-  const dialog = within(await screen.findByRole("dialog", { name: "Starter checklist" }));
+  render(() => <StarterList weddingId="wed_1" canManage />);
+  fireEvent.click(screen.getByRole("button", { name: STARTER }));
+  const dialog = within(await screen.findByRole("dialog", { name: STARTER }));
   await dialog.findAllByRole("checkbox");
   return dialog;
 }
@@ -141,7 +141,7 @@ it.each([
 ])("does not say the checklist holds everything when %s", async (_state, items, headings) => {
   const dialog = await open(items);
   expect(groupsOf(dialog).map((g) => g.heading)).toEqual(headings);
-  expect(dialog.queryByText(/already on yours/)).not.toBeInTheDocument();
+  expect(dialog.queryByText(/already on your checklist/)).not.toBeInTheDocument();
 });
 
 it.each([
@@ -159,6 +159,6 @@ it.each([
       ),
     );
     expect(toastSuccess).not.toHaveBeenCalled();
-    expect(screen.queryByRole("dialog", { name: "Starter checklist" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: STARTER })).toBeNull();
   },
 );

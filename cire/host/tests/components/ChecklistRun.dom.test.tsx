@@ -29,7 +29,8 @@ function marks(...tasks: Pick<TaskRow, "dueAt" | "status">[]): string[] {
       done={0}
       total={rows.length}
       nowMs={NOW}
-      leads={() => false}
+      leads={() => null}
+      isOpen={() => false}
       onLead={() => {}}
     />
   ));

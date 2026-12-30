@@ -339,7 +339,7 @@ function expectLaidOut(width: number) {
       const what = li.dataset.runSheetItem;
       expect(contains(box, row), `${what} inside its day`).toBe(true);
       for (const part of li.querySelectorAll(
-        "time, p, [data-flag], [data-holder], [data-more], [role=img]",
+        "time, p, [data-flag], [data-face], [data-more], [role=img]",
       )) {
         expect(
           contains(row, part.getBoundingClientRect()),

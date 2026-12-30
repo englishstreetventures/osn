@@ -11,6 +11,7 @@ import {
   type RegistrySnapshot,
   setCachedRegistry,
 } from "../../src/lib/registry-store";
+import { dateButton, pickDay } from "../test-support/date-picker";
 
 const authFetch = vi.fn();
 const ME = "usr_me";
@@ -424,7 +425,7 @@ describe("what gets saved", () => {
     for (const label of [/Heading/i, /A note above the list/i, /^Address/i]) {
       fireEvent.input(screen.getByLabelText(label), { target: { value: "   " } });
     }
-    fireEvent.input(screen.getByLabelText(/Hide the address until/i), { target: { value: "" } });
+    pickDay(dateButton("Hide the address until"), null);
     fireEvent.submit(container.querySelector("form") as HTMLFormElement);
 
     await waitFor(() => expect(authFetch).toHaveBeenCalled());

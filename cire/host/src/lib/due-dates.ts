@@ -34,18 +34,3 @@ const threeLetters = new Intl.DateTimeFormat("en-GB", DAY);
  *  month and year: "19 Jun". */
 export const dayWords = (day: string): string =>
   threeLetters.format(isoToEpochMilliseconds(`${day}T00:00:00Z`));
-
-const YEARS = { from: 2000, to: 2199 } as const;
-
-/** A date as its field holds it, or why it cannot be sent. */
-export type TypedDate = { ok: true; day: string | null } | { ok: false; refused: string };
-
-/** Read a date field. One with some of its parts empty reads as `""`, as an
- *  empty one does, and only `badInput` tells them apart. */
-export function readDate(field: HTMLInputElement): TypedDate {
-  if (field.validity.badInput) return { ok: false, refused: "Finish the date, or clear it." };
-  if (!field.value) return { ok: true, day: null };
-  const year = Number(field.value.split("-")[0]);
-  if (year < YEARS.from || year > YEARS.to) return { ok: false, refused: "Check the year." };
-  return { ok: true, day: field.value };
-}

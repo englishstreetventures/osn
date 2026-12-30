@@ -1,6 +1,5 @@
 import Button from "@cire/ui/button";
 import { cardBoxClass, cardClass } from "@cire/ui/card";
-import SegmentedTabs from "@cire/ui/segmented-tabs";
 import { useAuth } from "@shared/rp-auth/solid";
 import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
@@ -24,6 +23,7 @@ import {
   bandOf,
   checklistGroups,
   type HeldSpot,
+  isLine,
   isReadable,
   type MonthAhead,
   monthsAhead,
@@ -56,6 +56,7 @@ import { useMembersChanged } from "../lib/members-changed";
 import { type Draft, hasMention } from "../lib/mentions";
 import { editRefusal } from "../lib/row-edits";
 import { ensureSettings, settingsAccessor, settingsFailedAccessor } from "../lib/settings-store";
+import { showNewRow } from "../lib/show-new-row";
 import { patchTask, type TaskPatch } from "../lib/task-patch";
 import { useTasksChanged } from "../lib/tasks-changed";
 import {
@@ -78,11 +79,12 @@ import { weddingAnchorDay } from "../lib/wedding-month";
 import { needsSignIn } from "../lib/wedding-read";
 import { Bench, createPick, ListHead, PickedHere, PickRow } from "./Bench";
 import ChecklistRun from "./ChecklistRun";
-import ChecklistStarter from "./ChecklistStarter";
+import ChecklistStarter, { createStarter, StarterLink } from "./ChecklistStarter";
 import ChecklistTask, { AddTask, type NewTask, TaskWords } from "./ChecklistTask";
 import Fold from "./Fold";
 import { MentionWords } from "./MentionText";
 import PanelLoading from "./PanelLoading";
+import PeoplePicker, { type PersonChoice } from "./PeoplePicker";
 import { runTimeWords } from "./RunTimeEditor";
 import TaskHolders, { type Holder } from "./TaskHolders";
 
@@ -90,6 +92,7 @@ const NEW_TASK = "new";
 const EVERYONE = "all";
 const NOBODY = "none";
 const DONE = "done";
+const NOTHING_SOON = `Nothing due in the next ${SOON_DAYS} days`;
 
 const LIST = `${cardBoxClass()} overflow-clip`;
 const LATE_LIST = `${cardBoxClass({ fill: "none", tone: "danger" })} bg-error/8 overflow-clip`;
@@ -104,7 +107,7 @@ interface ChecklistViewProps {
   weddingId: string;
   /** Owner/editor may add, edit and complete; a viewer sees a read-only list. */
   canEdit?: boolean;
-  /** Owner? Decides how the starter checklist asks for a missing month or event. */
+  /** Owner? Decides how the starter list asks for a missing month or event. */
   canManage?: boolean;
 }
 
@@ -310,7 +313,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
     return counts;
   });
   const leftFor = (whose: string) => left().get(whose) ?? 0;
-  const choices = createMemo(() => {
+  const choices = createMemo<PersonChoice[]>(() => {
     const me = viewerHostId();
     const holding = new Set([...heldBy().values()].flat());
     if (holding.size === 0 && who() === EVERYONE) return [];
@@ -318,24 +321,18 @@ export default function ChecklistView(props: ChecklistViewProps) {
       ({ hostId }) => hostId !== me && (holding.has(hostId) || hostId === who()),
     );
     return [
-      { value: EVERYONE, label: "Everyone" },
-      ...(me === null ? [] : [{ value: me, label: "Mine" }]),
+      { value: EVERYONE, label: "Everyone", count: leftFor(EVERYONE) },
+      ...(me === null ? [] : [{ value: me, label: "Mine", seat: seatOf(me), count: leftFor(me) }]),
       ...people.map((seat) => ({
         value: seat.hostId,
-        label: shared().has(seat.hostId) ? fullName(seat) : seatName(seat),
+        label: seatName(seat),
+        aside: shared().has(seat.hostId) ? (tellingHandle(seat, shared()) ?? undefined) : undefined,
+        seat,
+        count: leftFor(seat.hostId),
       })),
-      { value: NOBODY, label: "Nobody yet" },
+      { value: NOBODY, label: "Nobody yet", count: leftFor(NOBODY) },
     ];
   });
-
-  const names = createMemo(() =>
-    choices().map((choice) => ({
-      value: choice.value,
-      label: choice.label,
-      name: `${choice.label}, ${leftFor(choice.value)} to do`,
-      after: () => <span class="font-ui-mono tabular-nums">{leftFor(choice.value)}</span>,
-    })),
-  );
 
   const [unfolded, setUnfolded] = createSignal<ReadonlySet<string>>(new Set());
   const setFold = (key: string, open: boolean) =>
@@ -345,17 +342,18 @@ export default function ChecklistView(props: ChecklistViewProps) {
       else next.delete(key);
       return next;
     });
-  const unfoldRoundTask = (taskId: string) => {
-    const task = find(taskId);
-    if (!task) return;
-    const place = placeOfTask(
+  const foldOf = (task: TaskRow) =>
+    placeOfTask(
       checklistGroups([task], {
         weddingDay: untrack(weddingDay),
         nowMs: untrack(today),
         held: untrack(ticked),
       }),
-      taskId,
+      task.id,
     );
+  const unfoldRoundTask = (taskId: string) => {
+    const task = find(taskId);
+    const place = task ? foldOf(task) : null;
     if (place !== null) setFold(place, true);
   };
 
@@ -390,13 +388,32 @@ export default function ChecklistView(props: ChecklistViewProps) {
   const groups = createMemo(() =>
     checklistGroups(listed(), { weddingDay: weddingDay(), nowMs: today(), held: held() }),
   );
+  const hasFirst = () => {
+    const { late, soon, undated } = groups();
+    return late.length + soon.length + undated.length > 0;
+  };
+  const hasLater = () => groups().months.length > 0 || groups().done.length > 0;
+  const columns = createMemo<{ whose: string; open: boolean; moves: boolean }>((was) => {
+    const now = { whose: who(), open: hasFirst() || !hasLater() };
+    if (was?.whose === now.whose && was.open === now.open) return was;
+    return { ...now, moves: was?.whose === now.whose };
+  });
+  const [atRest, setAtRest] = createSignal<object | null>(null);
+  const moving = () => columns().moves && atRest() !== columns();
+  createEffect(columns, (now) => {
+    if (!now.moves) return;
+    const runs = list?.querySelector("[data-columns]")?.getAnimations?.({ subtree: true }) ?? [];
+    void Promise.allSettled(runs.map((run) => run.finished)).then(() => setAtRest(now));
+  });
   const openPlace = createMemo(() => {
     const id = pick.id();
     return id === null ? null : placeOfTask(groups(), id);
   });
   const isUnfolded = (key: string) => unfolded().has(key) || (!pick.pane() && openPlace() === key);
+  const [doneAt, setDoneAt] = createSignal<string | null>(null);
   const toggleFold = (key: string) => {
     const open = !isUnfolded(key);
+    if (key === DONE) setDoneAt(null);
     if (!open && !pick.pane() && openPlace() === key) pick.drop();
     setFold(key, open);
   };
@@ -464,6 +481,17 @@ export default function ChecklistView(props: ChecklistViewProps) {
     return saved;
   };
 
+  const opensAGap = (added: TaskRow, unfolds: boolean) =>
+    untrack(() => {
+      const all = tasks() ?? [];
+      if (!list?.isConnected || all.length === 0) return false;
+      if (all.some((task) => task.id === added.id)) return false;
+      const place = foldOf(added);
+      if (place === null || !isLine(place)) return columns().open;
+      if (groups().months.some((month) => month.key === place)) return isUnfolded(place);
+      return unfolds || unfolded().has(place);
+    });
+
   const tick = async (task: TaskRow) => {
     setError(null);
     setTicked((spots) =>
@@ -491,7 +519,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
       }
       if (!res.ok) throw new Error(`create ${res.status}`);
       const added = readTaskRow(((await res.json()) as { task: TaskWire }).task);
-      arrive(taskKey(added.id));
+      if (opensAGap(added, untrack(pick.id) === NEW_TASK)) arrive(taskKey(added.id), "open");
       patchTasks((rows) => [...rows.filter((t) => t.id !== added.id), added]);
       if (holder !== null) holderWrites.toggle(added.id, holder);
       done();
@@ -500,6 +528,8 @@ export default function ChecklistView(props: ChecklistViewProps) {
         unfoldRoundTask(added.id);
         pick.show(added.id);
       }
+      flush();
+      showNewRow(added.id);
       return null;
     } catch {
       done();
@@ -575,6 +605,8 @@ export default function ChecklistView(props: ChecklistViewProps) {
   );
   const noteDrafts = new Map<string, Draft>();
 
+  const starter = createStarter(props);
+
   const openNew = (click: MouseEvent & { pointerType?: string }) => {
     pick.toggle(NEW_TASK, click);
     if (click.detail === 0 || click.pointerType === "mouse")
@@ -586,7 +618,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
     { lazy: true },
   );
   const goTo = (place: Place) => {
-    const isFold = unfolded().has(place) || groups().months.some((month) => month.key === place);
+    const isFold = isLine(place);
     if (isFold) setFold(place, true);
     flush();
     const target = list.querySelector<HTMLElement>(
@@ -595,9 +627,35 @@ export default function ChecklistView(props: ChecklistViewProps) {
     target?.focus({ preventScroll: true });
     target?.scrollIntoView?.({ block: "center" });
   };
-  const goToMonth = (month: MonthAhead<EventRow>) => {
-    const place = placeOfMonth(month, groups());
-    if (place !== null) goTo(place);
+  const goToDone = (month: MonthAhead<EventRow>) => {
+    setDoneAt(month.key);
+    setFold(DONE, true);
+    flush();
+    const first = groups().done.find(({ id }) => month.tasks.some((task) => task.id === id));
+    const line = list.querySelector(`[data-testid="tasks-${DONE}"]`)?.closest("section");
+    for (const opening of line?.getAnimations?.({ subtree: true }) ?? []) opening.finish();
+    const target =
+      first && list.querySelector<HTMLElement>(`[data-pick="${CSS.escape(first.id)}"]`);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: "center" });
+  };
+  const placeOf = (month: MonthAhead<EventRow>) => placeOfMonth(month, groups());
+  const leads = (month: MonthAhead<EventRow>) => {
+    const place = placeOf(month);
+    if (place === null) return null;
+    return isLine(place) ? "toggle" : "go";
+  };
+  const isMonthOpen = (month: MonthAhead<EventRow>) => {
+    const place = placeOf(month);
+    if (place === DONE) return isUnfolded(DONE) && doneAt() === month.key;
+    return place !== null && isLine(place) && isUnfolded(place);
+  };
+  const pressMonth = (month: MonthAhead<EventRow>) => {
+    const place = placeOf(month);
+    if (place === null) return;
+    if (isMonthOpen(month)) toggleFold(place);
+    else if (place === DONE) goToDone(month);
+    else goTo(place);
   };
 
   const row = (task: () => TaskRow) => {
@@ -726,8 +784,9 @@ export default function ChecklistView(props: ChecklistViewProps) {
               done={theirs().filter((t) => !isOpen(t)).length}
               total={theirs().length}
               nowMs={today()}
-              leads={(month) => placeOfMonth(month, groups()) !== null}
-              onLead={goToMonth}
+              leads={leads}
+              isOpen={isMonthOpen}
+              onLead={pressMonth}
             />
           </Portal>
         </Show>
@@ -736,7 +795,11 @@ export default function ChecklistView(props: ChecklistViewProps) {
             <Portal mount={pick.details}>
               <Show
                 when={id !== NEW_TASK}
-                fallback={<AddTask goesTo={newHolderName()} onAdd={addTask} />}
+                fallback={
+                  <AddTask goesTo={newHolderName()} onAdd={addTask}>
+                    <StarterLink starter={starter} />
+                  </AddTask>
+                }
               >
                 <Show when={openTask()}>{(task) => details(task)}</Show>
               </Show>
@@ -752,33 +815,25 @@ export default function ChecklistView(props: ChecklistViewProps) {
           <div ref={(el) => (list = el)} class="flex flex-col gap-6 @3xl/panel:gap-8">
             <div class="flex flex-wrap items-center justify-end gap-x-2 gap-y-3 empty:hidden">
               <Show when={choices().length > 0}>
-                <div class="max-w-full min-w-0 grow">
-                  <SegmentedTabs
-                    semantics="radio"
-                    scroll
+                <div class="flex min-w-0 grow basis-40">
+                  <PeoplePicker
                     label="Whose tasks"
+                    choices={choices()}
                     value={who()}
                     onChange={chooseWho}
-                    items={names()}
                   />
                 </div>
               </Show>
               <Show when={props.canEdit}>
-                <ChecklistStarter
-                  weddingId={weddingId}
-                  canManage={props.canManage}
-                  taskCount={tasks()?.length ?? null}
+                <Button
+                  variant="primary"
+                  size="form"
+                  data-pick={NEW_TASK}
+                  aria-expanded={pick.id() === NEW_TASK ? "true" : "false"}
+                  onClick={openNew}
                 >
-                  <Button
-                    variant="primary"
-                    size="form"
-                    data-pick={NEW_TASK}
-                    aria-expanded={pick.id() === NEW_TASK ? "true" : "false"}
-                    onClick={openNew}
-                  >
-                    Add task
-                  </Button>
-                </ChecklistStarter>
+                  Add task
+                </Button>
               </Show>
             </div>
             <Show when={!pick.pane() && pick.id() === NEW_TASK}>
@@ -794,75 +849,95 @@ export default function ChecklistView(props: ChecklistViewProps) {
                   title="No tasks yet"
                   description={
                     props.canEdit
-                      ? "Add one with the date it is due or a rough time, or start from the suggested checklist."
+                      ? "Press Add task to add one with a date or a rough time, or to start from a list."
                       : "The wedding's owners and editors add its planning tasks here."
                   }
                 />
               }
             >
-              <div class="grid items-start gap-6 @3xl/panel:gap-8 @min-[80rem]/panel:grid-cols-2">
-                <div class="flex min-w-0 flex-col gap-6 @3xl/panel:gap-8">
-                  <Show when={groups().late.length > 0}>
-                    <section data-group="late">
-                      <ListHead late end={<ToDo tasks={groups().late} />}>
-                        Overdue
-                      </ListHead>
-                      {rows(() => groups().late, "late", LATE_LIST)}
-                    </section>
-                  </Show>
-                  <section data-group="soon">
-                    <ListHead
-                      end={groups().soon.length > 0 ? <ToDo tasks={groups().soon} /> : undefined}
-                    >
-                      Next {SOON_DAYS} days
-                    </ListHead>
-                    <Show
-                      when={groups().soon.length > 0}
-                      fallback={
-                        <p class="text-text-muted text-ui-base px-1">
-                          Nothing due in the next {SOON_DAYS} days.
-                        </p>
-                      }
-                    >
-                      {rows(() => groups().soon, "soon", LIST)}
-                    </Show>
-                  </section>
-                  <Show when={groups().undated.length > 0}>
-                    <section data-group="undated">
-                      <ListHead end={weddingDay() === null ? undefined : "usually done by now"}>
-                        No date yet
-                      </ListHead>
-                      {rows(() => groups().undated, "undated", LIST)}
+              <div class="@container/columns">
+                <div
+                  data-columns
+                  class="later-columns"
+                  data-open={columns().open ? "" : undefined}
+                  data-moving={moving() ? "" : undefined}
+                >
+                  <div>
+                    <div class="min-h-0 min-w-0">
+                      <Show when={columns().open}>
+                        <div class="flex flex-col gap-6 @3xl/panel:gap-8">
+                          <Show when={groups().late.length > 0}>
+                            <section data-group="late">
+                              <ListHead late end={<ToDo tasks={groups().late} />}>
+                                Overdue
+                              </ListHead>
+                              {rows(() => groups().late, "late", LATE_LIST)}
+                            </section>
+                          </Show>
+                          <section data-group="soon">
+                            <ListHead
+                              end={
+                                groups().soon.length > 0 ? (
+                                  <ToDo tasks={groups().soon} />
+                                ) : undefined
+                              }
+                            >
+                              Next {SOON_DAYS} days
+                            </ListHead>
+                            <Show
+                              when={groups().soon.length > 0}
+                              fallback={
+                                <p class="text-text-muted text-ui-base px-1">{NOTHING_SOON}.</p>
+                              }
+                            >
+                              {rows(() => groups().soon, "soon", LIST)}
+                            </Show>
+                          </section>
+                          <Show when={groups().undated.length > 0}>
+                            <section data-group="undated">
+                              <ListHead
+                                end={weddingDay() === null ? undefined : "usually done by now"}
+                              >
+                                No date yet
+                              </ListHead>
+                              {rows(() => groups().undated, "undated", LIST)}
+                            </section>
+                          </Show>
+                        </div>
+                      </Show>
+                    </div>
+                  </div>
+                  <Show when={hasLater()}>
+                    <section class="min-w-0">
+                      <ListHead end={columns().open ? undefined : NOTHING_SOON}>Later</ListHead>
+                      <div class={LIST}>
+                        <For each={groups().months} keyed={(month) => month.key}>
+                          {(month) =>
+                            fold(
+                              untrack(month).key,
+                              () => monthWords(month().key, today()),
+                              () => month().tasks,
+                            )
+                          }
+                        </For>
+                        <Show when={groups().done.length > 0}>
+                          {fold(
+                            DONE,
+                            () => "Done",
+                            () => groups().done,
+                          )}
+                        </Show>
+                      </div>
                     </section>
                   </Show>
                 </div>
-                <Show when={groups().months.length > 0 || groups().done.length > 0}>
-                  <section class="min-w-0">
-                    <ListHead>Later</ListHead>
-                    <div class={LIST}>
-                      <For each={groups().months} keyed={(month) => month.key}>
-                        {(month) =>
-                          fold(
-                            untrack(month).key,
-                            () => monthWords(month().key, today()),
-                            () => month().tasks,
-                          )
-                        }
-                      </For>
-                      <Show when={groups().done.length > 0}>
-                        {fold(
-                          DONE,
-                          () => "Done",
-                          () => groups().done,
-                        )}
-                      </Show>
-                    </div>
-                  </section>
-                </Show>
               </div>
             </Show>
           </div>
         </Bench>
+      </Show>
+      <Show when={props.canEdit}>
+        <ChecklistStarter starter={starter} />
       </Show>
     </div>
   );

@@ -19,6 +19,7 @@ import { __resetHostsCache } from "../../src/lib/hosts-store";
 import { __resetSettingsCache } from "../../src/lib/settings-store";
 import { __resetTasksCache, readTaskList, setCachedTasks } from "../../src/lib/tasks-store";
 import { taskRow } from "../test-support/checklist-server";
+import { chosenDay, dateButton } from "../test-support/date-picker";
 import { timeOpeningMs } from "../test-support/popover-pace";
 
 const SYDNEY = "Australia/Sydney";
@@ -83,7 +84,7 @@ const timeDialog = () => screen.findByRole("dialog", { name: "Set task time" });
 async function openedTask(width?: string) {
   checklist(width);
   await userEvent.click(await screen.findByRole("button", { name: TITLE }));
-  await screen.findByRole("group", { name: "Who" });
+  await screen.findByRole("combobox", { name: /^Who: / });
   return timeTrigger();
 }
 
@@ -129,11 +130,7 @@ describe("the time popover opens with nothing in it focused", () => {
       await page.viewport(1280, 800);
       await open(await openedTask(), how);
       const dialog = await timeDialog();
-      await waitFor(() =>
-        expect((within(dialog).getByLabelText("Date") as HTMLInputElement).value).toBe(
-          "2099-06-20",
-        ),
-      );
+      await waitFor(() => expect(chosenDay(dateButton("Date", dialog))).toBe("2099-06-20"));
       await settled(dialog);
       expectPanelFocused(dialog);
 
@@ -165,16 +162,16 @@ describe("the time popover opens with nothing in it focused", () => {
         document.documentElement.dataset.theme = theme;
         await userEvent.click(await openedTask());
         const dialog = await timeDialog();
-        await waitFor(() =>
-          expect((within(dialog).getByLabelText("Date") as HTMLInputElement).value).not.toBe(""),
-        );
+        await waitFor(() => expect(chosenDay(dateButton("Date", dialog))).not.toBeNull());
         await settled(dialog);
         expectPanelFocused(dialog);
         const form = dialog.querySelector("form")!;
         const edge =
           form.getBoundingClientRect().right -
           Number.parseFloat(getComputedStyle(form).paddingRight);
-        for (const field of form.querySelectorAll("select, input:not([type=radio])")) {
+        for (const field of form.querySelectorAll(
+          "select, input:not([type=radio]), [aria-label^=Date]",
+        )) {
           expect(
             field.getBoundingClientRect().right,
             `${field.outerHTML.slice(0, 60)} inside the padding`,
@@ -414,28 +411,5 @@ describe("the time popover's pace follows the input", () => {
     await page.viewport(1280, 800);
     expect(matchMedia("(pointer: fine)").matches).toBe(true);
     expect(await timeOpeningMs(authFetch)).toBeLessThanOrEqual(200);
-  });
-});
-
-describe("a task the organiser adds", () => {
-  it("fades in where it lands, opacity alone, while the rows read before it arrive at once", async () => {
-    await page.viewport(1280, 800);
-    checklist();
-    for (const li of (await screen.findByTestId("tasks-undated")).querySelectorAll("li")) {
-      expect(getComputedStyle(li).animationName).toBe("none");
-    }
-    await userEvent.click(screen.getByRole("button", { name: "Add task" }));
-    const form = screen.getByRole("form", { name: "Add a task" });
-    await userEvent.fill(within(form).getByLabelText("Task"), "Book the photographer");
-    await userEvent.click(within(form).getByRole("button", { name: "Add task" }));
-    const added = (await screen.findByRole("checkbox", { name: "Book the photographer" })).closest(
-      "li",
-    )!;
-    expect(getComputedStyle(added).animationName).toBe("row-return");
-    expect(Number(getComputedStyle(added).opacity)).toBeLessThan(1);
-    expect(getComputedStyle(added).transform).toBe("none");
-    await Promise.all(added.getAnimations().map((a) => a.finished));
-    await waitFor(() => expect(getComputedStyle(added).animationName).toBe("none"));
-    expect(Number(getComputedStyle(added).opacity)).toBe(1);
   });
 });

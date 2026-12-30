@@ -2711,6 +2711,9 @@ Bars, blocks and glyphs are the ink at 10% and pulse on `PULSE`'s timing (2s ×
 do not pulse. The outline is `aria-hidden` and `inert`; the region that holds
 it and what replaces it carries `aria-busy`, and an outline lent to a bar
 outside that region (the households' count line in the view bar) needs none.
+A text query still finds the sample's words in it, since `getByText` and
+`findByText` read hidden text: a test that waits for such words goes on before
+the page has loaded, so it waits for `[data-skeleton-outline]` to go as well.
 It builds its runs with `document` as it renders, so it renders in the browser
 only: in a `client:only` island, never in a server render.
 

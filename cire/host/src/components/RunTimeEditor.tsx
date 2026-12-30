@@ -27,6 +27,7 @@ import { type RunTimePatch, type RunTimeRefusal, saveTaskRunTime } from "../lib/
 import type { TaskRow } from "../lib/tasks-store";
 import { browserTimeZone, describeTimeZone, timeZoneGroups } from "../lib/timezones";
 import { haptic } from "../lib/touch-feedback";
+import DatePicker from "./DatePicker";
 import HollowWait from "./HollowWait";
 import { ClockGlyph, UnlinkGlyph } from "./RunGlyphs";
 
@@ -539,19 +540,16 @@ function DateAndTime(props: {
   onTime: (value: string) => void;
 }) {
   return (
-    <div class="flex items-end gap-2">
-      <Field label="Date" class="min-w-0 flex-1">
-        {(field) => (
-          <Input
-            size="form"
-            {...field}
-            type="date"
-            value={props.date}
-            onInput={(e) => props.onDate(e.currentTarget.value)}
-          />
-        )}
-      </Field>
-      <Field label="Time" class="min-w-0 flex-1">
+    <div class="flex flex-wrap items-end gap-2">
+      <div class="min-w-0 grow basis-36">
+        <DatePicker
+          label="Date"
+          words="short"
+          value={props.date || null}
+          onChange={(day) => props.onDate(day ?? "")}
+        />
+      </div>
+      <Field label="Time" class="min-w-0 grow basis-26">
         {(field) => (
           <Input
             size="form"

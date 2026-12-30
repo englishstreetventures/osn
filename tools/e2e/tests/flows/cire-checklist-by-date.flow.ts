@@ -1,9 +1,17 @@
 import { resolve } from "node:path";
 
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
-import { openTask, taskDetails, taskRow } from "../support/cire-checklist";
+import {
+  chooseWhose,
+  closeTask,
+  expectWhose,
+  openTask,
+  taskDetails,
+  taskRow,
+} from "../support/cire-checklist";
+import { dateButton, expectDay, pickDay } from "../support/date-picker";
 import { expect, queryOne, suiteNow, test, writeRow } from "../support/fixtures";
 import { holdOrganiserSession, writeHost, writeWedding } from "../support/organiser-session";
 
@@ -47,6 +55,13 @@ const LATER = {
   dueAt: dayAfter(`${WEDDING_MONTH}-01`, -60),
   holder: null,
 };
+const FINISHED = {
+  id: "tsk_e2e_by_date_finished",
+  title: "Choose the rings",
+  dueAt: dayAfter(`${WEDDING_MONTH}-01`, -15),
+  holder: null,
+};
+const NEAR = { title: "Ring the florist", dueAt: dayAfter(TODAY, 10) };
 const ADDED = {
   title: "Book the band",
   dueAt: dayAfter(`${WEDDING_MONTH}-01`, -120),
@@ -65,16 +80,17 @@ const inWords = (day: string): string =>
 
 const TASKS_API = `${ORIGINS.cireApi}/api/organiser/weddings/${WEDDING.id}/tasks`;
 
-function writeTasks(): void {
+function writeTasks(...tasks: (typeof LATE | typeof SOON | typeof LATER)[]): void {
   const now = Math.floor(suiteNow() / 1000);
-  [LATE, SOON, LATER].forEach((task, sortOrder) => {
+  tasks.forEach((task, sortOrder) => {
     writeRow(
       DB_FILES.cire,
-      "INSERT INTO tasks (id, wedding_id, title, timeframe_bucket, due_at, status, sort_order, created_at) VALUES (?, ?, ?, '6m', ?, 'open', ?, ?)",
+      "INSERT INTO tasks (id, wedding_id, title, timeframe_bucket, due_at, status, sort_order, created_at) VALUES (?, ?, ?, '6m', ?, ?, ?, ?)",
       task.id,
       WEDDING.id,
       task.title,
       task.dueAt,
+      task === FINISHED ? "done" : "open",
       sortOrder,
       now,
     );
@@ -114,6 +130,19 @@ async function groupsOnPage(page: Page): Promise<string> {
   ].join(" / ");
 }
 
+const laterShare = (page: Page): Promise<number> =>
+  page.locator("[data-columns]").evaluate((columns) => {
+    const later = columns.lastElementChild!.getBoundingClientRect().width;
+    return later / columns.getBoundingClientRect().width;
+  });
+
+const monthLine = (page: Page, day: string): Locator =>
+  taskDetails(page).getByRole("button", {
+    name: new RegExp(
+      `^${new Intl.DateTimeFormat("en-AU", { month: "long", timeZone: "UTC" }).format(Date.parse(day))}`,
+    ),
+  });
+
 const shot = (page: Page, name: string) =>
   page.screenshot({
     path: resolve(SCREENSHOT_DIR, "cire-checklist-by-date", name),
@@ -127,23 +156,55 @@ test("cire-checklist-by-date", async ({ page, context, flow }) => {
       (r) => r.request().method() === method && r.url().startsWith(TASKS_API) && r.ok(),
     );
 
-  await flow.step("hold an organiser session and three dated tasks", async () => {
+  await flow.step("hold an organiser session, a task months away and a finished one", async () => {
     await holdOrganiserSession(context, "by-date");
     writeWedding(WEDDING);
     writeHost({ ...COHOST, weddingId: WEDDING.id, role: "editor" });
-    writeTasks();
+    writeTasks(LATER, FINISHED);
   });
 
-  await flow.step("open the wedding's checklist", async () => {
-    await page.setViewportSize({ width: 1280, height: 900 });
+  const noDevToolbar = () =>
+    page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
+
+  const alone = await flow.step("open a checklist with nothing due soon", async () => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
     await page.goto(`${ORIGINS.cireHost}/#/w/${WEDDING.id}/checklist`);
-    await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
+    await noDevToolbar();
+    await expect(monthLine(page, LATER.dueAt)).toBeVisible();
+    await expect(page.getByText("Nothing due in the next 30 days", { exact: true })).toBeVisible();
+    return { share: await laterShare(page), groups: await page.locator("[data-group]").count() };
+  });
+  flow.check("later alone: it takes the full width", 1, alone.share);
+  flow.check("later alone: no first column is drawn", 0, alone.groups);
+  await shot(page, "later-alone-1920.png");
+
+  const opened = await flow.step("add a task due in ten days", async () => {
+    await page.getByRole("button", { name: "Add task", exact: true }).first().click();
+    const form = page.getByRole("form", { name: "Add a task" });
+    await form.getByLabel("Task", { exact: true }).fill(NEAR.title);
+    await pickDay(page, dateButton(form, "Due"), NEAR.dueAt);
+    const saved = saveOf("POST");
+    await form.getByRole("button", { name: "Add task" }).click();
+    const status = (await saved).status();
+    await expect(page.getByTestId("tasks-soon").getByText(NEAR.title)).toBeVisible();
+    await expect.poll(() => laterShare(page)).toBeLessThan(0.5);
+    return { status, soon: await titlesIn(page, "soon") };
+  });
+  flow.check("near task: saved", 200, opened.status);
+  flow.check("near task: it is in the first column, beside Later", NEAR.title, opened.soon);
+  await shot(page, "first-column-open-1920.png");
+
+  await flow.step("open it again with a task overdue and one due next week", async () => {
+    writeTasks(LATE, SOON);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.reload();
+    await noDevToolbar();
     await expect(taskRow(page, LATE.title)).toBeVisible();
-    await expect(page.getByRole("radio", { name: "Everyone, 3 to do" })).toBeVisible();
+    await expectWhose(page, "Everyone, 4 to do");
   });
   flow.check(
     "groups: yesterday's task is overdue, next week's is soon, the rest is in its month",
-    `late: ${LATE.title} / soon: ${SOON.title} / later: ${LATER.dueAt.slice(0, 7)}`,
+    `late: ${LATE.title} / soon: ${SOON.title}|${NEAR.title} / later: ${LATER.dueAt.slice(0, 7)} done`,
     await groupsOnPage(page),
   );
   flow.check(
@@ -154,19 +215,17 @@ test("cire-checklist-by-date", async ({ page, context, flow }) => {
   flow.check(
     "side column: it counts what is done",
     true,
-    ((await taskDetails(page).textContent()) ?? "").includes("0 of 3 tasks done"),
+    ((await taskDetails(page).textContent()) ?? "").includes("1 of 5 tasks done"),
   );
   await shot(page, "groups-1280.png");
 
   const filtered = await flow.step("narrow the list to one person's tasks", async () => {
-    const theirs = page.getByRole("radio", { name: `${COHOST.profileId}, 1 to do` });
-    await theirs.click();
-    await expect(theirs).toHaveAttribute("aria-checked", "true");
+    await chooseWhose(page, `${COHOST.profileId}, 1 to do`);
     await expect(taskRow(page, SOON.title)).toHaveCount(0);
     const listed = await page.locator("li [data-pick]").allTextContents();
     const side = (await taskDetails(page).textContent()) ?? "";
     const months = await taskDetails(page).getByRole("listitem").allTextContents();
-    await page.getByRole("radio", { name: "Everyone, 3 to do" }).click();
+    await chooseWhose(page, "Everyone, 4 to do");
     await expect(taskRow(page, SOON.title)).toBeVisible();
     const toDo = months.map((month) => Number(/(\d+) to do$/.exec(month)?.[1] ?? 0));
     return {
@@ -186,7 +245,7 @@ test("cire-checklist-by-date", async ({ page, context, flow }) => {
     await page.keyboard.press("Space");
     const status = (await saved).status();
     await expect(box).toBeChecked();
-    await expect(page.getByRole("radio", { name: "Everyone, 2 to do" })).toBeVisible();
+    await expectWhose(page, "Everyone, 3 to do");
     const focused = await page.evaluate(
       () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName,
     );
@@ -197,8 +256,8 @@ test("cire-checklist-by-date", async ({ page, context, flow }) => {
   flow.check("tick: the tasks row is done", "done", taskInDb(SOON.title)?.status ?? "missing");
 
   const settled = await flow.step("change the filter and come back", async () => {
-    await page.getByRole("radio", { name: `${COHOST.profileId}, 1 to do` }).click();
-    await page.getByRole("radio", { name: "Everyone, 2 to do" }).click();
+    await chooseWhose(page, `${COHOST.profileId}, 1 to do`);
+    await chooseWhose(page, "Everyone, 3 to do");
     const done = page.locator('[data-fold="done"]');
     await expect(done).toBeVisible();
     return {
@@ -210,15 +269,15 @@ test("cire-checklist-by-date", async ({ page, context, flow }) => {
   flow.check(
     "filter: the ticked task is under Done",
     true,
-    settled.done.includes(SOON.title) && settled.done.includes("1 done"),
+    settled.done.includes(SOON.title) && settled.done.includes("2 done"),
   );
 
   const moved = await flow.step("give the overdue task a later date", async () => {
     const details = await openTask(page, LATE.title);
-    const due = details.getByLabel("Due", { exact: true });
-    await expect(due).toHaveValue(LATE.dueAt);
+    const due = dateButton(details, "Due");
+    await expectDay(due, LATE.dueAt);
     const saved = saveOf("PATCH");
-    await due.fill(LATE.movedTo);
+    await pickDay(page, due, LATE.movedTo);
     const status = (await saved).status();
     await expect(
       page.getByTestId("tasks-soon").getByRole("checkbox", { name: LATE.title }),
@@ -238,12 +297,12 @@ test("cire-checklist-by-date", async ({ page, context, flow }) => {
     await page.getByRole("button", { name: "Add task", exact: true }).first().click();
     const form = page.getByRole("form", { name: "Add a task" });
     await form.getByLabel("Task", { exact: true }).fill(ADDED.title);
-    await form.getByLabel("Due", { exact: true }).fill(ADDED.dueAt);
+    await pickDay(page, dateButton(form, "Due"), ADDED.dueAt);
     const saved = saveOf("POST");
     await form.getByRole("button", { name: "Add task" }).click();
     const status = (await saved).status();
     await expect(form).toHaveCount(0);
-    await expect(taskDetails(page).getByLabel("Due", { exact: true })).toHaveValue(ADDED.dueAt);
+    await expectDay(dateButton(taskDetails(page), "Due"), ADDED.dueAt);
     return {
       status,
       unfolded: await page.locator(`[data-fold="${month}"]`).getAttribute("aria-expanded"),
@@ -268,11 +327,46 @@ test("cire-checklist-by-date", async ({ page, context, flow }) => {
   await flow.step("see the same page on a phone", async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(taskDetails(page)).toHaveCount(0);
-    await expect(taskRow(page, ADDED.title).getByLabel("Due", { exact: true })).toHaveValue(
-      ADDED.dueAt,
-    );
+    await expectDay(dateButton(taskRow(page, ADDED.title), "Due"), ADDED.dueAt);
     await shot(page, "added-390.png");
   });
+
+  const pressed = await flow.step("press a month twice in Tasks by month", async () => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await closeTask(page);
+    await expect(
+      taskDetails(page).getByRole("heading", { name: "Tasks by month", exact: true }),
+    ).toBeVisible();
+    const line = monthLine(page, LATER.dueAt);
+    const inList = page.locator(`[data-fold="${LATER.dueAt.slice(0, 7)}"]`);
+    const states: string[] = [];
+    for (const expanded of ["true", "false"]) {
+      await line.click();
+      await expect(line).toHaveAttribute("aria-expanded", expanded);
+      await expect(inList).toHaveAttribute("aria-expanded", expanded);
+      states.push(`${expanded}: ${(await titlesIn(page, LATER.dueAt.slice(0, 7))) || "shut"}`);
+      if (expanded === "true") await shot(page, "month-open-1280.png");
+    }
+    return states.join(", ");
+  });
+  flow.check(
+    "months: one press opens the month's tasks, a second closes them",
+    `true: ${LATER.title}, false: shut`,
+    pressed,
+  );
+
+  const finished = await flow.step("press a finished month", async () => {
+    await monthLine(page, FINISHED.dueAt).click();
+    const task = taskRow(page, FINISHED.title).getByRole("button", { name: FINISHED.title });
+    await expect(task).toBeFocused();
+    await shot(page, "finished-month-1280.png");
+    return titlesIn(page, "done");
+  });
+  flow.check(
+    "months: a finished month opens its done tasks, and goes to them",
+    true,
+    finished.split("|").includes(FINISHED.title),
+  );
 
   const bare = await flow.step("open the portal in a browser with no Temporal", async () => {
     writeRow(
@@ -312,12 +406,13 @@ test("cire-checklist-by-date", async ({ page, context, flow }) => {
   flow.check("that browser has no Temporal", false, bare.temporal);
   flow.check(
     "no Temporal: each task is in the group its date puts it in",
-    `late:  / soon: ${LATE.title} / later: ${[month, LATER.dueAt.slice(0, 7)].toSorted().join(" ")} done`,
+    `late:  / soon: ${NEAR.title}|${LATE.title} / later: ${[month, LATER.dueAt.slice(0, 7)].toSorted().join(" ")} done`,
     bare.groups,
   );
   flow.check(
     "no Temporal: What's next gives each day as it is",
     [
+      `${NEAR.title}: ${inWords(NEAR.dueAt)}`,
       `${LATE.title}: ${inWords(LATE.movedTo)}`,
       `${ADDED.title}: ${inWords(ADDED.dueAt)}`,
       `${CEREMONY.name}: ${inWords(CEREMONY.day)}`,

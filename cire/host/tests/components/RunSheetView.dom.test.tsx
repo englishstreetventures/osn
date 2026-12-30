@@ -323,8 +323,8 @@ describe("RunSheetView", () => {
     );
     view();
     await waitFor(() => expect(rowOf("rings")).toBeTruthy());
-    expect(rowOf("rings")!.querySelectorAll("[data-holder]")).toHaveLength(2);
-    expect(rowOf("rings")!.querySelector('[data-holder="whost_nameless"]')).toBeTruthy();
+    expect(rowOf("rings")!.querySelectorAll("[data-face]")).toHaveLength(2);
+    expect(rowOf("rings")!.querySelector('[data-face="whost_nameless"]')).toBeTruthy();
     expect(rowOf("rings")!.textContent).toContain("Held by 2 people");
     expect(rowOf("rings")!.textContent).not.toContain("whost_nameless");
   });
@@ -345,7 +345,7 @@ describe("RunSheetView", () => {
     );
     view();
     await waitFor(() => expect(rowOf("rings")).toBeTruthy());
-    expect(rowOf("rings")!.querySelectorAll("[data-holder]")).toHaveLength(1);
+    expect(rowOf("rings")!.querySelectorAll("[data-face]")).toHaveLength(1);
     expect(rowOf("rings")!.textContent).toContain("Held by Me Myself");
   });
 

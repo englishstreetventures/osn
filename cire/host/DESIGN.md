@@ -546,8 +546,7 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   takes the other's place without changing shape. A visually hidden `<output>` says what is loading,
   and beside it, never around it, the box of blocks carries `aria-busy` and
   holds 20rem, so the panel does not fall and rise again. Seating's chart draws a bar for the count line and card
-  blocks in the chart's own two columns; the starter checklist's preview draws
-  six of its own rows hollow.
+  blocks in the chart's own two columns.
 - **No wait for content shows words** (the owner's choice, 2026-12-24: "yes it
   should replace all the loading lines"). A part of a view still on its way is
   `HollowWait`: the part's own markup, filled from a sample and drawn hollow,
@@ -631,8 +630,11 @@ heights, chosen by what the field does (the owner's choice):
   `--dur-fast` with `--ease-out`; under reduced motion it turns at once. The
   date picker's read-only box and the invite link's are a `readOnly` `Input`
   at `form`, in full ink; the date picker's trigger takes
-  `controlClass("form", …)` and `CONTROL_HEIGHT.form`, so its edge, fill and
-  focus are a form field's, and so are the colour picker's and a task's time.
+  `controlClass("form", …)`, so its edge, fill and focus are a form field's, and
+  so are the colour picker's and a task's time, both at `CONTROL_HEIGHT.form`.
+  The date picker's height is one rule, 34px at least with 4px above and below
+  its words, so a long date that takes two lines grows it and is never cut. With
+  no date set it says "Pick a date…" in the placeholder's ink, at full strength.
   Under forced colours, where `controlClass`'s ring, a box shadow, is dropped,
   the colour picker's and the time's draw a 2px outline, 2px off. The dietary picker's trigger is `Button`'s
   `field` at `form`, 34px. A
@@ -650,15 +652,17 @@ heights, chosen by what the field does (the owner's choice):
   or under it on a narrow panel) and Add guest at the card's foot. A
   borderless button (`link`, `subtle`, `bare`) draws no box and keeps its
   size; so does a button stacked under the fields rather than beside them. The
-  Budget's Add item is the same 34px beside its list's heading, and so are the
-  Checklist's Starter checklist and Add task, which wrap as one.
+  Budget's Add item is the same 34px beside its list's heading, and so is the
+  Checklist's Add task.
 - **A filter is 28px, and grows with its bar on a wide window** (§5, The bars, a
   size up on a wide window) — `FilterSearch` or `FilterSelect`
   (`src/components/FilterField.tsx`), the shared `sm` field, 28px of its own —
   so the 14px corner is half its height and rounds its ends: the guest-list
   and RSVP search boxes, the RSVP sort select, the vendor directory's
   Category, Keyword and Location, and the seating chart's Event and Plan
-  selects (which chart, and which of its plans, to show). At rest a filter
+  selects (which chart, and which of its plans, to show). The Checklist's Whose
+  tasks is one too, drawn by `PeoplePicker` with the same edge and ground
+  (`FILTER_EDGE`) and the same steps (`--strip-h`). At rest a filter
   takes the glass track's look beside it, the hairline on the pill ground, so
   it is not the heaviest thing in its bar; what says "a field" at 3:1 (WCAG 1.4.11) is its glyph in the secondary
   ink — a 14px magnifier leading a search box (Location's too), a select's own
@@ -715,7 +719,7 @@ native input in a block pressed to choose (§7) — is `@shared/ui`'s `Checkbox`
 box (by default the parts draw pulse's own). Its label is body ink — a consent
 statement too, which reads more easily than the secondary ink did — at
 `text-ui-sm`, or `text-ui-base` where the row is a form's own line (the
-checklist starter, the gift list's visibility and "Let guests give money"),
+starter list, the gift list's visibility and "Let guests give money"),
 8px from the box, at prose leading, the box on its first line whatever the
 label's length (`@shared/ui`'s one rule, `wiki/shared/component-library.md`
 §Choice controls). Radios sit 16px apart in a row, so each reads with
@@ -1549,15 +1553,36 @@ borderless "Delete", muted at rest and in the danger ink under the pointer,
 rather than a ✕; a question comes back to its own place even when the others
 were put in another order meanwhile. The row Undo puts back fades in where it stood (`row-return`: opacity
 alone, so the box a drag measures does not move, on `--dur-slow` and
-`--ease-out`). A task the organiser adds on the checklist fades in the same
-way where it lands, the owner's choice of 2026-11-17 (#2373), and so does a
-vendor added in My vendors; a row read from the server, another session's
+`--ease-out`). A vendor added in My vendors fades in the same way; a row read from the server, another session's
 included, and one that moves to another group, by a new date or a booking,
 arrive at once. Under reduced motion the global switch
 makes all of it immediate. `tests/lib/undo-delete.browser.test.tsx` and the
 three `*.undo.browser.test.tsx` files hold it, with
 `row-editor.browser.test.tsx` for a vendor's, and picture the stack at 390
 and 1280px in both ramps in `e2e-artifacts/cire-host/undo-delete/`.
+
+**A line the couple adds to a list opens a gap there and is uncovered in it**
+(`RowEnter.tsx`, `row-open`; a budget item, a checklist task). The line above
+stays still and the one below moves down off the new row, on `--dur-slow` with
+`--ease-out`, so the words stand where they will stay and are uncovered from the
+top: nothing fades and nothing slides in from the side. On the first frame there
+is one line, at the place it opens. The row grows from `0fr` to `1fr` inside a
+box that clips, in keyframes, so no script measures it. Where nothing follows the
+new row its box draws the lower line itself, and lets it go as it comes to rest.
+
+- A budget item under a service with none yet opens the whole service, heading
+  and row together. The first item of all, and the first task, takes the empty
+  page's place with no motion.
+- A row that lands outside the window is brought to the middle of it at once,
+  before it opens. One that lands inside leaves the window where it is.
+- One thing opens at a time. A task that lands in a closed month opens the
+  month, and one that brings the first column back opens the column (§7, The
+  Checklist); the row inside is then whole from the first frame.
+- Only what this person has just added opens. A row another session added is
+  whole at once, and one Undo puts back fades.
+- Under reduced motion the row is whole on its first frame.
+
+`RowEnter.browser.test.tsx` reads it frame by frame on both pages.
 
 **A theme change cross-fades the page.** A theme chosen in the account menu
 (§6) is applied inside `document.startViewTransition` (`@cire/ui/lib/theme`),
@@ -2854,8 +2879,9 @@ choice):
 ### Who holds a task: faces, not names
 
 A checklist row shows its holders as an overlapping stack of faces
-(`TaskHolders.tsx`, `@cire/ui`'s `PersonAvatar`). The decisions it settles, for any
-later stack of people:
+(`TaskHolders.tsx`, `@cire/ui`'s `PersonAvatar`). `FaceStack.tsx` draws the stack
+here and in the button that says who holds a task. The decisions it settles, for
+any later stack of people:
 
 - **Faces are 28px on a row and 32px in a list**, overlapping by 8px, each with
   a 2px ring in the page's colour standing in for the gap. Every layer is
@@ -2878,13 +2904,38 @@ later stack of people:
 - **An open task nobody holds shows an empty dotted circle**, "Nobody assigned
   yet", for every role; a done one shows nothing.
 
-The stack is not a control. Who holds a task is chosen in its details, from a
-row of names (`Button`'s `toggle`), one press each: every person on the
-wedding, the reader first and marked "(you)", pressed when they hold it. A helper
-shows their handle and "(helper)", and two people whose names read the same show
-their handles, on a second line when the first is full; a long name is cut, a
-handle never. A press shows at once and is saved on its own; while one is out the row says
-`aria-busy` and stays usable.
+The stack is not a control. People are chosen with `PeoplePicker.tsx`, one
+control for both jobs: whose tasks the page lists, and who holds a task.
+
+- **Who holds a task is a form field, 34px and one line**, labelled by `Field`.
+  It shows the faces of the people chosen, 24px and overlapping, three and then
+  "+N", and their names. A long list of names is cut with an ellipsis; it never
+  widens its row. "Nobody yet" has no face. A press on its label opens the list
+  and a second one closes it, as a date's label does its calendar.
+- **Whose tasks is a filter, a 28px pill with the bars' steps** (§4, One
+  form-field height; §5, The bars, a size up on a wide window): one 20px face,
+  the name and the count of open tasks. "Mine" shows the reader's own face;
+  "Everyone" and "Nobody yet" have none. On a phone its target runs 9px past it
+  above and below, 46px in all, short of what stands under it.
+- **Its menu is the portal's** (`menuPanelClass("accent")`) on UI SDK's
+  `Select`: a 28px face, the name, the count of open tasks where it filters,
+  and a check on who is chosen. A row is 40px with a mouse and 44px on touch.
+  Where it says who holds a task, everyone on the wedding is listed, the reader
+  first and marked "(you)", and a helper shows their handle and "(helper)". The
+  filter lists Everyone, the reader as "Mine", each other person who holds a
+  task, and Nobody yet, and marks no helper. In both, two people whose names
+  read the same show their handles. In the menu a long name wraps, so it is read
+  whole.
+- **From eight people the menu opens on a search field**, "Find a person". No
+  match says "Nobody by that name".
+- **A filter closes as it is chosen. Who holds a task stays open**, so several
+  people are put on in one visit. A press shows at once and is saved on its own;
+  while one is out the button says `aria-busy` and stays usable.
+- **It outlives a turned or unfolded phone.** The list and the date picker's
+  calendar are drawn in `<body>` (in the dialog, inside one) and not beside
+  their button, whose column can move under them: they stay open, follow the
+  button and keep the focus. In a window too short for a whole month the
+  calendar scrolls inside itself, so "Clear date" is always in reach.
 
 ### A list inside a form: an event's run of show
 
@@ -3109,6 +3160,13 @@ The page answers one question, what is due next, and lists each task once
   mark is a muted chevron that turns on `--dur-base`, not `Disclosure`'s gold
   one, since the months beside the list open it too. From 80rem of panel, Later
   stands in a second column.
+- **Later takes the full width while the first column would be empty**: nothing
+  overdue, due soon or undated. Its heading then ends in "Nothing due in the
+  next 30 days", and the first column is not drawn. A task added, moved or
+  deleted slides the column open or shut on `--dur-slow` with `--ease-in-out`,
+  over rows already laid out at their final width, so no words rewrap on the
+  way (`later-columns` in `global.css`). Under 80rem it opens downwards on
+  `--dur-base` with `--ease-out`. Choosing another person changes it at once.
 - **A date is said in the fewest words**: "20 days late" in `--error`, "today",
   "tomorrow", "30 Dec", with the year when it is not this one; a month takes its
   year from twelve months ahead. Late rows sit on
@@ -3124,37 +3182,55 @@ The page answers one question, what is due next, and lists each task once
   next opened or the filter changes, so the next task does not slide under the
   pointer and the focus stays on the box. The late mark and the counts drop at
   once.
-- **Whose tasks** is a segmented strip of names (`SegmentedTabs`, `radio`), each
-  with its count of open tasks: Everyone, Mine, each person who holds one, and
-  Nobody yet. It shows once somebody holds a task, scrolls inside itself, and
-  the months beside the list count what it leaves.
-- **The side column rests on "The run to the wedding"**: a line per month
+- **Whose tasks** is the people picker (Who holds a task, above), beside Add
+  task: Everyone, Mine, each person who holds one, and Nobody yet, each with its
+  count of open tasks. It shows once somebody holds a task, and the months
+  beside the list count what it leaves.
+- **The side column rests on "Tasks by month"**: a line per month
   that holds something, a 14px square per task — `--gold-mark` when done, an `--error`
   edge when late, else an outline, each edge at 3:1 or more, and in forced colours a
   full square, a thick edge and a thin one — the month's events in `--gold-ink`, and how
-  many are left to do. The squares are `aria-hidden`; the count says it. A month
-  is a press that opens its tasks in the list. Under 48rem of panel there is no
-  such list, since the groups say the same.
+  many are left to do. The squares are `aria-hidden`; the count says it. A press
+  opens the month's tasks in the list and a second press closes them. Such a
+  month leads with the arrow of the list's own lines (`FoldArrow` in
+  `Fold.tsx`), which points along the line while it is shut and down while it is
+  open, so the two sides read alike; an open one also stands on `--brand-wash`.
+  The arrow is 3:1 or more on the card and on the wash, and takes the button's
+  own colour in forced colours. A month with nothing left to do opens Done and
+  goes to its own tasks there. A month whose tasks stand in the open, overdue or
+  due soon, is gone to and has no open or closed state: it has no arrow, nor has
+  one with only an event, and the arrow's place stays empty so that every name
+  starts on one line. Under 48rem of panel there is no such list, since the
+  groups say the same.
 - **There is nothing to drag** (the owner's choice, 2026-12-24): the date is the
   order. An open row is marked by the tint alone, as the Budget's is.
 - **A task's details** run title, who, due, run sheet, notes, Delete task. Each
   is saved alone as it is left, with no Save. The title is a text area one line
-  high that grows, so a long one is never cut; Enter saves it. A date typed with
-  the keys is saved as the field is left or on Enter, one picked from the
-  calendar at once. A refusal stands under its field and keeps what was typed.
-  "Clear date" shows only when there is a date, and moves the focus to the date.
+  high that grows, so a long one is never cut; Enter saves it. The date is the
+  portal's `DatePicker`, as every date in the portal is, and never the browser's
+  own field: a day picked is saved at once, and so is "Clear date", in the
+  calendar. A refusal stands under its field and keeps what was typed.
 - **Beside the list, a task whose date moves goes to its new group at once.
   Under its row it stays put** until it is closed, so the form never leaves from
   under a hand.
 - **Adding asks for a name and a date**, or a rough time where there is no date
   yet, and opens the new task.
+- **The starter list is offered in the Add task form**, as "Start from a list"
+  under its button, so the page has one way in to new tasks. The form reads the
+  list as it opens, and the dialog opens only once the list is read: it has one
+  size from its first frame to its last. A press that comes before the read is
+  in says "Opening…" in place of its words, and a read that fails says so under
+  the link.
 - **A viewer reads the same page**: every task, and the details as words. No box,
   no field and no button that writes.
 
 `ChecklistView.dates.browser.test.tsx` holds the focus on a ticked box in every
-frame and the date field's keys, `ChecklistView.assign.browser.test.tsx` the
-stack inside the row at 390 and 1280px, and `ChecklistView.side.dom.test.tsx`
-the details in both places.
+frame, `ChecklistView.columns.browser.test.tsx` the first column as it opens and
+shuts, `ChecklistRun.browser.test.tsx` the months, `PeoplePicker.browser.test.tsx`
+the picker, pictured with 3 and with 20 people, `ChecklistStarter.list.browser.test.tsx` the
+starter list's one size, `ChecklistView.assign.browser.test.tsx` the stack inside
+the row at 390 and 1280px, and `ChecklistView.side.dom.test.tsx` the details in
+both places.
 
 ### A task's time
 
@@ -3290,15 +3366,23 @@ what is due next, and where it goes
 
 - **One card says how it stands.** "A$5,959.50 left of your A$60,000", or
   "A$350 over your A$1,000" in `--error`, then a bar, then Paid, Agreed and
-  Estimated. With no total it says "No total set" and draws no bar. On a phone
-  the three share one row in the middle type step and drop their notes, so the
-  card is no taller than a third of a 580px screen. Three amounts of six figures
+  Estimated, each a word over its amount and nothing under it. With no total it
+  says "No total set" and draws no bar. On a phone the three share one row in
+  the middle type step, so the card is no taller than a third of a 580px screen.
+  Three amounts of six figures
   with cents do not fit one row there, and the last wraps to a second.
-- **The three are told apart by pattern, not colour**: paid is solid, agreed
-  hatched, estimated dotted, all in `--gold-mark` on `--surface-sunk`, with a
-  swatch of each beside its word. In forced colours each keeps its pattern in
-  system colours. The bar is `aria-hidden`: the figures say all it shows. Its
-  parts slide to their share on `--dur-slow` with `--ease-in-out`.
+- **The bar is three solid parts** (the owner's choice, 2026-12-29: "Both go
+  clean"), one gold getting less certain. Paid is `--gold-mark`; Agreed is 60%
+  of it and Estimated 30%, each mixed in oklab into the bar's own
+  `--surface-sunk` (`split-*` in `global.css`). A 2px gap in the track's colour
+  ends each part, but not one that ends the bar, so a spent budget's bar is
+  full. On the track they hold 6.9, 2.8 and 1.5:1 in dark, and 4.2,
+  2.2 and 1.5:1 in light. Only Paid is held to 3:1, since the shades carry
+  nothing alone: a swatch stands beside each word, inside a `--border-strong`
+  edge at 3:1 on the card, and the figures say all the bar shows, which is
+  `aria-hidden`. In forced colours, where every shade would be the canvas, the
+  parts are solid, hatched and dotted in system colours. The parts slide to
+  their share on `--dur-slow` with `--ease-in-out`.
 - **The word under an amount says how firm it is**: "final", "agreed", "quote",
   "estimate", "payments" or "no price yet". An amount not yet agreed is
   `--text-muted`; an agreed one is the body ink.
@@ -3340,7 +3424,8 @@ what is due next, and where it goes
   its vendor, so the three amounts are bars until the vendors are read. The bars
   are held for 300ms and said once out of sight, as every wait is (§4, Skeletons).
 
-`BudgetView.bench.browser.test.tsx` holds the widths, the move and the bar.
+`BudgetView.bench.browser.test.tsx` holds the widths, the move and the bar's
+shares, and `BudgetFigures.bar.browser.test.tsx` its shades, gaps and patterns.
 
 ### The Vendors page
 
