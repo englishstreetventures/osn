@@ -10,6 +10,7 @@ packages:
   - "@cire/host"
   - "@cire/vendor"
   - "@cire/ui"
+  - "@cire/waves"
   - "@musubi/social"
   - "@pulse/web"
   - "@shared/ui"
@@ -19,7 +20,7 @@ last-reviewed: 2026-12-30
 # Browser Tests
 
 A second Vitest project — in `@cire/invites`, `@cire/host`, `@cire/vendor`,
-`@cire/ui`, `@shared/ui`, `@musubi/social` and `@pulse/web` — that runs a handful of tests
+`@cire/ui`, `@cire/waves`, `@shared/ui`, `@musubi/social` and `@pulse/web` — that runs a handful of tests
 in a **real Chromium** instead of jsdom/happy-dom. Files are named
 `*.browser.test.ts(x)`.
 
@@ -852,12 +853,12 @@ gitignored.
 ## CI
 
 The `browser` job in `.github/workflows/ci.yml`, beside the unit tests rather
-than after them, runs the tier in four legs, each on its own runner:
+than after them, runs the tier in six legs, each on its own runner:
 
 | Leg | Packages |
 |---|---|
 | `cire-invites` | `@cire/invites` |
-| `cire-host-1`, `cire-host-2` | `@cire/host`, half of its test files each |
+| `cire-host-1` to `cire-host-4` | `@cire/host`, a quarter of its test files each |
 | `rest` | `@musubi/social`, `@pulse/web`, `@shared/ui`, `@cire/vendor`, `@cire/ui`, `@cire/waves` |
 
 Within a leg the packages still run one at a time (`--concurrency=1`): each
@@ -867,18 +868,22 @@ pull request: `scripts/tests/deploy-workflows.test.ts` fails while any package
 with the script is missing from the legs, and each leg checks before it runs
 that turbo found as many packages as it names.
 
-A leg that holds part of a package has a `shard`, such as `1/2`, which its step
+A leg that holds part of a package has a `shard`, such as `1/4`, which its step
 passes to Vitest as `--shard`. Vitest sorts the test files by a hash of their
 paths, whichever project each is in, and cuts the list into parts of equal
-count, so every file runs in one leg and a new file can land in either. Count
-says nothing of time: when one leg grows much longer than the other, look first
-for a file that waits on real time. `deploy-workflows.test.ts` also checks that
+count, so every file runs in one leg and a new file can land in any of them.
+Count says nothing of time: when one leg grows much longer than the others, look
+first for a file that waits on real time. When none does and a leg's passing run
+on `main` nears five minutes, split the package over more legs: a slow runner
+takes about a fifth longer, and a leg cut at the limit below fails with every
+test passing. `deploy-workflows.test.ts` also checks that
 the legs hold every shard once.
 
-`cire-host-1` should take about 240 s on CI and `cire-host-2` about 210 s; the
-whole suite in one leg would take about 440 s, past the limit below.
+On CI `cire-host-3` should take about 220 s, `cire-host-1` and `cire-host-2`
+about 185 s each, and `cire-host-4` about 150 s; the whole suite in one leg
+would take about 650 s, past the limit below.
 
-*Worked out 2026-12-24 — each file's time in CI run 51576464176, summed over the shard (673 s and 589 s) and divided by the 2.9 pages that ran at once there, plus 10 s to start. The files that run did not finish, and those changed since, are their times on macOS on Apple silicon (`bunx --bun vitest run --project browser --project browser-touch --project browser-webmcp --maxWorkers=3 --shard=1/2`, then `2/2`) times 1.2, the ratio of the 87 unchanged files timed in both*
+*Worked out 2026-12-30 — each file's time in CI jobs 162923134562 (`1/2`) and 162915217931 (`2/2`), summed over the shard `vitest list --filesOnly --shard` puts it in (441, 424, 525 and 352 s) and divided by 2.5, the pages that ran at once in the slower of the two, plus 10 s to start; the whole suite is the two runs' durations added, 345 s and 306 s*
 
 Each leg runs the tier once. When that run fails,
 [`test-with-retry.sh`](../../scripts/test-with-retry.sh) runs the leg's turbo
@@ -1069,7 +1074,7 @@ and WebKit too would triple the download for nothing.
 On a push to `main` the first leg saves both caches, the browser and its
 system packages, each straight after its install: no E2E job runs on that
 push, and `main`'s copy is the one every pull request and queue group
-restores. Only the first leg saves, so four legs do not race for one key, and
+restores. Only the first leg saves, so six legs do not race for one key, and
 each save has a 5-minute limit and may fail without failing the leg, since it
 only writes a cache.
 
