@@ -196,7 +196,7 @@ async function answer(url: string, init?: RequestInit): Promise<Response> {
   if (path.endsWith("/budget")) return json(NO_BUDGET);
   if (path.endsWith("/events")) return json([]);
   if (path.endsWith("/rsvps")) return json({ events: [] });
-  if (path.endsWith("/tasks")) return json({ tasks: [] });
+  if (path.endsWith("/tasks")) return json({ tasks: [], viewerHostId: null });
   return json({});
 }
 

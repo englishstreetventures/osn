@@ -1,12 +1,5 @@
 import { apiUrl, type AuthFetch, isAuthExpired, weddingPath } from "./api";
-import {
-  beginTaskWrite,
-  peekCachedTasks,
-  readTaskRow,
-  setCachedTasks,
-  type TaskRow,
-  type TaskWire,
-} from "./tasks-store";
+import { beginTaskWrite, peekCachedTasks, setCachedTasks, type TaskRow } from "./tasks-store";
 import { createWriteQueue } from "./write-queue";
 
 export type TaskPatch = Partial<Pick<TaskRow, "title" | "dueAt" | "notes" | "status">>;
@@ -51,7 +44,7 @@ export async function patchTask(
     );
     if (res.status === 401) return { ok: false, reason: "signed_out" };
     if (!res.ok) return { ok: false, reason: "failed", status: res.status };
-    const saved = readTaskRow(((await res.json()) as { task: TaskWire }).task);
+    const saved = ((await res.json()) as { task: TaskRow }).task;
     const sent = Object.keys(patch).filter(isNewest);
     const fields = sent.includes("status")
       ? [...sent, "completedAt", ...["dueAt"].filter(isNewest)]

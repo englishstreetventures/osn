@@ -14,7 +14,7 @@ related:
   - "[[dev-environment]]"
   - "[[realtime]]"
   - "[[ai-worker]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # Free-Tier Limits & Unavailability Runbook
@@ -280,14 +280,18 @@ production wrote between 3 and 116 rows a day.
 
 An earlier version of this page said a seed was "on the order of tens of rows".
 That was wrong by three orders of magnitude, and it blamed the wrong step. The
-seed is about 2,060 rows; the cost is the **migration replay**. SQLite rebuilds
-the whole table for every `ALTER TABLE ... DROP COLUMN`, and D1 bills that
-schema churn even when the table is empty — one such statement on
-`wedding_invite_customisations` costs 54 rows written and 421 read against no
-data at all. Of the 200 heaviest queries on `cire-db-dev` in the week to
+seed is about 2,060 rows; the cost is the **migration replay**. SQLite rewrites
+the table for every `ALTER TABLE ... DROP COLUMN`, and D1 bills that schema
+churn even when the table is empty. Of the 200 heaviest queries on `cire-db-dev` in the week to
 2026-09-10, DDL was 89% of rows written and 99.7% of rows read.
 
 *Measured 2026-09-10 — `bunx wrangler d1 insights cire-db-dev --time-period=7d --sort-by=writes`, and the same with `--sort-by=reads`.*
+
+With 281 schema objects, one `DROP COLUMN` on `tasks` or `guests` writes 216
+rows, plus one per row of the table.
+
+*Measured 2026-12-31 — Miniflare D1 over the live chain: `rows_written` of the
+drop on each table at 0, 500 and 5,000 rows (216, 716 and 5,216).*
 
 No job rebuilds a database from zero. The dev stacks migrate each dev database
 forward, as production does, and import a seed only when its file changes. A
@@ -302,17 +306,17 @@ the amount of data, and that number only grows. Before adding one, work out its
 cost against 100K/day. `scripts/guard-d1-migration-cost.ts` works the cire chain
 out on every pull request — replaying it offline into an in-memory SQLite and
 failing when the estimate passes the budget in
-`scripts/d1-migration-cost-budgets.txt`. The chain is **210 schema writes**,
-the baseline squashed on 2026-12-30, against a line of 250; priced at 27 rows
-each that is about 5,670 written and roughly 17 replays a day, but the price
-per schema write is only pinned to about 22–27, so read the row figure as
-indicative and the schema-write count as exact. When the chain reaches the
+`scripts/d1-migration-cost-budgets.txt`. The chain is **228 schema writes**,
+the baseline squashed on 2026-12-30 and the migrations since, against a line of
+250; priced at 27 rows each that is about 6,156 written and roughly 16 replays a
+day, but the price per schema write is only pinned to about 22–27, so read the
+row figure as indicative and the schema-write count as exact. When the chain reaches the
 line, a squash brings it back to its baseline, one write per table, index and
 trigger (`cire/db/README.md`).
 Method, calibration and how to re-baseline: [[bundle-size-guards]], which also
 sets out why the "89% / 11%" split above cannot be read as a share of one
 rebuild.
-*Measured 2026-12-30 — `bun run scripts/guard-d1-migration-cost.ts --all`.*
+*Measured 2026-12-31 — `bun run scripts/guard-d1-migration-cost.ts --all`.*
 
 **Seating plan copies have a daily ceiling.** One copy of a seating plan writes
 the plan, up to 100 tables and a seat for every guest seated in it, and D1

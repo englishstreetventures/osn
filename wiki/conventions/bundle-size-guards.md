@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # Guards with a threshold
@@ -2010,13 +2010,14 @@ guard reads; if the two disagree, it is right and this page is stale.
 
 | Chain | Schema writes now | Line | Priced at 27 | Replays a day (indicative) |
 |---|---:|---:|---:|---:|
-| `cire/db/migrations` | **210** | **250** | 5,670 rows | ~17 |
+| `cire/db/migrations` | **228** | **250** | 6,156 rows | ~16 |
 
-*Measured 2026-12-30 — `bun run scripts/guard-d1-migration-cost.ts --all`.*
+*Measured 2026-12-31 — `bun run scripts/guard-d1-migration-cost.ts --all`.*
 
 The chain is one baseline file, one `CREATE` per table, index and trigger
-(59 tables, 109 indexes, 42 triggers), squashed on 2026-12-30. The line is 250
-schema writes (6,750 rows), 40 above it. A squash cannot go below the schema's
+(59 tables, 109 indexes, 42 triggers), squashed on 2026-12-30, and the
+migrations added since. The line is 250 schema writes (6,750 rows), 22 above the
+chain. A squash cannot go below the schema's
 own object count, so that count is the floor, and it rises with the schema. The
 owner set the line at 250 over a floor of 182
 (englishstreetventures/osn#2915), and only the owner moves it.
@@ -2031,7 +2032,7 @@ scale, the chains the baseline stands for replay at more:
 
 *Measured 2026-12-30 — `bun -e 'import { measureChain } from "./scripts/guard-d1-migration-cost.ts"; console.log(measureChain("cire/db/migrations-archive/long-lived"), measureChain("cire/db/migrations-archive"))'`.*
 
-To see the guard fail, lower the row in the budgets file below 5,670 and run
+To see the guard fail, lower the row in the budgets file below 6,156 and run
 it. When the chain reaches the line, squash it into a fresh baseline again —
 `cire/db/README.md` has the method — and raise the line only when the schema's
 own object count has come near it.

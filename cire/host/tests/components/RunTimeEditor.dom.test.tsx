@@ -222,18 +222,6 @@ describe("RunTimeEditor", () => {
     await waitFor(() => expect(sentRunTime()).toBeNull());
   });
 
-  it("says the time was not saved when the API answers without one", async () => {
-    authFetchMock.mockResolvedValue(json({ task: { id: "tsk_1", title: "Bring the rings" } }));
-    editor();
-    fireEvent.click(trigger());
-    pickDay(await waitFor(() => dateButton("Date")), "2099-06-20");
-    fireEvent.input(screen.getByLabelText("Time"), { target: { value: "12:00" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() =>
-      expect(screen.getByText("This time wasn't saved — reload and try again.")).toBeTruthy(),
-    );
-  });
-
   it.each([
     ["event_not_in_wedding", "That event is gone — pick another."],
     ["run_time_out_of_range", "Pick a time within a day of the event."],

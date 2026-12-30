@@ -589,10 +589,10 @@ describe("tasks-store", () => {
       expect(viewerHostIdOf("wed_2")).toBeNull();
     });
 
-    it("reads an answer without the field as no seat", () => {
+    it("takes the seat the latest answer names", () => {
       readTaskList("wed_1", { tasks: [], viewerHostId: "whost_me" });
-      readTaskList("wed_1", { tasks: [] });
-      expect(viewerHostIdOf("wed_1")).toBeNull();
+      readTaskList("wed_1", { tasks: [], viewerHostId: "whost_new" });
+      expect(viewerHostIdOf("wed_1")).toBe("whost_new");
     });
 
     it("forgets the seat with the wedding", () => {

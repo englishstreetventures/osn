@@ -134,7 +134,7 @@ function answer({
       ]);
     }
     if (path.endsWith("/rsvps")) return json({ events: [ceremony] });
-    if (path.endsWith("/tasks")) return json({ tasks: [] });
+    if (path.endsWith("/tasks")) return json({ tasks: [], viewerHostId: null });
     if (path.endsWith("/vendors")) return json({ vendors: [] });
     if (path.endsWith("/budget")) {
       return json({ items: [], payments: [], budgetTotalMinor: null, currency: "AUD" });

@@ -172,7 +172,7 @@ describe("ChecklistView — the open wedding's signals", () => {
   it("reads the tasks again on tasks-changed and shows the answer", async () => {
     setCachedTasks("wed_1", [row({ id: "a", title: "Book venue" })]);
     authFetch.mockImplementation(async () =>
-      json({ tasks: [row({ id: "a", title: "Book the hall" })] }),
+      json({ tasks: [row({ id: "a", title: "Book the hall" })], viewerHostId: null }),
     );
     const signals = renderWithSignals();
     await screen.findByText("Book venue");
@@ -199,8 +199,9 @@ describe("ChecklistView — the open wedding's signals", () => {
               row({ id: "a", status: "done", completedAt: 2 }),
               row({ id: "b", title: "Order flowers", sortOrder: 1 }),
             ],
+            viewerHostId: null,
           })
-        : json({ tasks: [row({ id: "a", status: "open" })] });
+        : json({ tasks: [row({ id: "a", status: "open" })], viewerHostId: null });
     });
     const signals = renderWithSignals();
     const ticked = () =>
@@ -233,7 +234,7 @@ describe("ChecklistView — the open wedding's signals", () => {
           answerFirst = resolve;
         });
       }
-      return json({ tasks: [row({ id: "a", title: "Book the hall" })] });
+      return json({ tasks: [row({ id: "a", title: "Book the hall" })], viewerHostId: null });
     });
     const signals = renderWithSignals();
     await screen.findByText("Book venue");
@@ -246,7 +247,7 @@ describe("ChecklistView — the open wedding's signals", () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(calls("/tasks")).toHaveLength(1);
 
-    answerFirst(json({ tasks: [row({ id: "a", title: "Book a band" })] }));
+    answerFirst(json({ tasks: [row({ id: "a", title: "Book a band" })], viewerHostId: null }));
 
     expect(await screen.findByText("Book the hall")).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -294,7 +295,7 @@ describe("ChecklistView — the open wedding's signals", () => {
     setCachedTasks("wed_1", twoTasks());
     authFetch.mockImplementation(async (_url: string, init?: RequestInit) => {
       if (init?.method) return json({ task: row({ id: "c", title: "Send invites" }), ok: true });
-      return json({ tasks: [row({ id: "z", title: "From the server" })] });
+      return json({ tasks: [row({ id: "z", title: "From the server" })], viewerHostId: null });
     });
     const signals = renderWithSignals();
     await screen.findByText("Book venue");
@@ -312,7 +313,7 @@ describe("ChecklistView — the open wedding's signals", () => {
     authFetch.mockImplementation(async (_url: string, init?: RequestInit) =>
       init?.method
         ? new Response(null, { status: 500 })
-        : json({ tasks: [row({ id: "z", title: "From the server" })] }),
+        : json({ tasks: [row({ id: "z", title: "From the server" })], viewerHostId: null }),
     );
     renderWithSignals();
     await screen.findByText("Book venue");

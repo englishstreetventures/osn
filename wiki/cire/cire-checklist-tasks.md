@@ -12,7 +12,7 @@ related:
   - "[[d1-limits]]"
   - "[[toast]]"
   - "[[realtime]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 # Checklist / Tasks
 
@@ -31,9 +31,10 @@ Built by the baseline `0001_initial.sql` (`migrations-archive/0038_tasks.sql`
 first); `0086_task_templates.sql` added the four template columns and the
 unique index with `ALTER TABLE ADD` and no rebuild, and
 `0091_task_assignees.sql` the unique index on `(id, wedding_id)` that the
-holders table references ([[#Assignees]]). `0087_task_assigned_host.sql` added
-`assigned_host_id`, below the table. `20261021153838_task_run_time.sql` added the five
-run-time columns and `tasks_event_idx`, again in place ([[cire-run-sheet]]).
+holders table references ([[#Assignees]]). `20261021153838_task_run_time.sql` added
+the five run-time columns and `tasks_event_idx`, again in place
+([[cire-run-sheet]]). `20261230182825_drop_task_assigned_host.sql` drops the
+single-assignee column and its index, which the baseline creates.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -65,27 +66,6 @@ read.
 
 Who holds a task is not a column here: it is the `task_assignees` table
 ([[#Assignees]]).
-
-> [!important] `assigned_host_id` is in the database and nowhere else
-> `0087_task_assigned_host.sql` added `assigned_host_id` (nullable `text`, FK →
-> `wedding_hosts(id)` ON DELETE SET NULL) and its partial index
-> `tasks_assigned_host_idx (assigned_host_id) WHERE assigned_host_id IS NOT NULL`,
-> for a single assignee. `0091_task_assignees.sql` copied each value onto
-> `task_assignees` and left the column, because every deploy migrates before the
-> new Worker serves and the Worker before it still reads the column
-> ([[production-deploy#4. Database migrations]]). `cire/db/src/schema.ts` does not
-> declare it, since Drizzle names every declared column in each insert, select
-> and returning, so no statement this API sends names it; only the Worker before
-> `0091` reads and writes it, if it serves again. The test DDL in
-> `cire/api/src/db/setup.ts` keeps it, and `cire/api/tests/db/ddl-lockstep.test.ts`
-> excuses it from the Drizzle comparison alone. Never declare it again, and never
-> copy it onto `task_assignees` a second time: a holder removed since `0091` may
-> still be in it. englishstreetventures/osn#1636 drops it, in the first cire-api
-> release after the one shipping `0091` reaches production.
->
-> If cire-api rolls back past this release, holders changed while the old Worker
-> serves are lost when the new Worker returns. Roll forward rather than leave the
-> old Worker serving.
 
 **Indexes:**
 
@@ -363,9 +343,9 @@ a profile id, because the helper run sheet filters on the seat
 
 ### `task_assignees` table
 
-Built by `0091_task_assignees.sql`: one row per task and seat. The migration
-also gave each task whose `assigned_host_id` named a seat of its own wedding one
-holder row, stamped with the time it ran.
+Built by `0091_task_assignees.sql`: one row per task and seat. A row the
+migration copied from a task's single assignee carries the time the migration
+ran in `assigned_at`.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -498,12 +478,7 @@ An open task nobody holds shows an empty dotted circle, "Nobody assigned yet"
 
 The reader's seat is `viewerHostId` from `GET /tasks`; `readTaskList` in
 `tasks-store.ts` keeps it beside the rows, and both readers of the list — the
-checklist and Overview — go through it. Every task the portal reads, from the
-list or from a write's answer, goes through `readTaskRow`, which also reads the
-API before holders: that API sends one `assignedHostId` and no
-`assigneeHostIds`, and the cire stack job uploads the portal and cire-api in one run in no set order
-([[production-deploy#5.6 Approval order when a cire release changes what a plan tier opens]]),
-so the portal shows that one seat as the task's holder, or nobody. The seats come from `lib/hosts-store.ts`,
+checklist and Overview — go through it. The seats come from `lib/hosts-store.ts`,
 a cache with the contract in [[cire-host-portal-layout#Organiser client caches: stale-while-revalidate]];
 the checklist reads it only once some task is held or some note mentions
 someone, or when an owner or editor opens a task. Until the seats answer, the stack shows an empty avatar per
@@ -944,8 +919,7 @@ Public API:
 | `beginTaskWrite(weddingId)` | Mark one of the portal's own task writes as out; returns the function that marks it done (idempotent). See [Live refresh](#live-refresh) |
 | `openTaskCount(weddingId)` | `number \| null` — open-task count for the Overview widget |
 | `taskCounts(weddingId)` | `{ open, done, total } \| null` — reactive counts for the Overview completion bar |
-| `readTaskList(weddingId, list)` | Take a `GET /tasks` answer apart: keeps its `viewerHostId` for the wedding and returns the rows, each through `readTaskRow`, for the loader. Keeps nothing for a closed wedding |
-| `readTaskRow(task)` | A task from either API shape (`TaskWire`) as a `TaskRow`: its `assigneeHostIds`, else the single `assignedHostId` the API before holders sends as its one holder, else none. The create, tick and starter-apply answers go through it too |
+| `readTaskList(weddingId, list)` | Take a `GET /tasks` answer apart: keeps its `viewerHostId` for the wedding and returns the rows for the loader. Keeps nothing for a closed wedding |
 | `viewerHostIdOf(weddingId)` | `string \| null` — the reader's own seat, as the last task read named it; reactive |
 
 `TaskRow` mirrors `TaskDto` from the API (ms-epoch numbers for `createdAt` /

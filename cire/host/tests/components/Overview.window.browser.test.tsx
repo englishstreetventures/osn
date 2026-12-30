@@ -146,7 +146,7 @@ function route(wedding: Wedding = {}) {
         },
       ]);
     }
-    if (path.endsWith("/tasks")) return json({ tasks: wedding.tasks ?? [] });
+    if (path.endsWith("/tasks")) return json({ tasks: wedding.tasks ?? [], viewerHostId: null });
     if (path.endsWith("/vendors")) return json({ vendors: [] });
     if (path.endsWith("/budget")) {
       return json({

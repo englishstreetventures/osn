@@ -22,7 +22,7 @@ import {
   starterPreviewFrom,
   type StarterPreviewWire,
 } from "../lib/starter-store";
-import { readTaskRow, setFreshTasks, type TaskWire } from "../lib/tasks-store";
+import { setFreshTasks, type TaskRow } from "../lib/tasks-store";
 import { haptic } from "../lib/touch-feedback";
 import { monthOf } from "../lib/wedding-month";
 import { needsSignIn, readWeddingJson } from "../lib/wedding-read";
@@ -243,8 +243,8 @@ export function createStarter(props: StarterProps) {
       });
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) throw new Error(`apply ${res.status}`);
-      const { added, tasks } = (await res.json()) as { added: number; tasks: TaskWire[] };
-      setFreshTasks(props.weddingId, tasks.map(readTaskRow));
+      const { added, tasks } = (await res.json()) as { added: number; tasks: TaskRow[] };
+      setFreshTasks(props.weddingId, tasks);
       setOpen(false);
       const left = undated.filter((key) => !tasks.some((t) => t.templateItem === key)).length;
       if (left > 0) {
