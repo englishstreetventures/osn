@@ -1,3 +1,5 @@
+import { decimalsOf, roundedMinor } from "@cire/places/amount";
+
 /** Distinct formatter shapes the organiser asks for. */
 interface MoneyFormatOptions {
   /** Drop the cents (the Overview's payment rows), or with `"exact"` only
@@ -15,17 +17,6 @@ interface MoneyPair {
 
 const formatters = new Map<string, Intl.NumberFormat | null>();
 
-const exponents = new Map<string, number>();
-
-function exponentFor(currency: string): number {
-  const hit = exponents.get(currency);
-  if (hit !== undefined) return hit;
-  const resolved = formatterFor(currency, false)?.resolvedOptions().maximumFractionDigits;
-  const exponent = resolved ?? 2;
-  exponents.set(currency, exponent);
-  return exponent;
-}
-
 function formatterFor(currency: string, wholeUnits: boolean): Intl.NumberFormat | null {
   const key = `${currency}|${wholeUnits ? "0" : "d"}`;
   const hit = formatters.get(key);
@@ -33,9 +24,13 @@ function formatterFor(currency: string, wholeUnits: boolean): Intl.NumberFormat 
 
   let built: Intl.NumberFormat | null = null;
   try {
-    const options: Intl.NumberFormatOptions = { style: "currency", currency };
-    if (wholeUnits) options.maximumFractionDigits = 0;
-    built = new Intl.NumberFormat(undefined, options);
+    const decimals = wholeUnits ? 0 : decimalsOf(currency);
+    built = new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency,
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
   } catch {
     built = null;
   }
@@ -55,7 +50,7 @@ export function formatMinor(
   currency: string,
   options: MoneyFormatOptions = {},
 ): string {
-  const exponent = exponentFor(currency);
+  const exponent = decimalsOf(currency);
   const wholeUnits =
     options.wholeUnits === "exact" ? minor % 10 ** exponent === 0 : (options.wholeUnits ?? false);
   const units = minor / 10 ** exponent;
@@ -67,11 +62,9 @@ export function formatMinor(
 /**
  * Parse a major-unit amount typed into a price field ("12.50") into minor units.
  *
- * The inverse of {@link formatMinor}, and it exists for the same reason that one
- * reads the exponent instead of dividing by 100: the portal's older price inputs
- * multiply by a hardcoded 100, which is right for AUD and wrong by 100× the
- * moment a wedding's primary currency is JPY. Reuses the memoised exponent, so
- * parsing constructs no extra formatter.
+ * The inverse of {@link formatMinor}, with the same decimals: `decimalsOf`, and
+ * never a fixed 100, which is wrong by 100× in JPY, nor what `Intl` says, which
+ * is wrong by 100× in HUF in some browsers.
  *
  * Rounds half-way amounts up by decimal rules, not by the binary product:
  * `1.005 * 100` is `100.49999999999999` in floating point, so "1.005" AUD would
@@ -88,18 +81,14 @@ export function parseMinor(text: string, currency: string): number | null {
   if (trimmed === "") return null;
   const units = Number(trimmed);
   if (!Number.isFinite(units) || units < 0) return null;
-  const minor = unitsToMinor(units, exponentFor(currency));
+  const minor = unitsToMinor(units, decimalsOf(currency));
   if (minor === 0 && units > 0) return null;
   return minor;
 }
 
 function unitsToMinor(units: number, exponent: number): number {
   const text = String(units);
-  if (text.includes("e")) return Math.round(units * 10 ** exponent);
-  const [whole = "0", fraction = ""] = text.split(".");
-  const digits = fraction.padEnd(exponent + 1, "0");
-  const roundUp = digits.charAt(exponent) >= "5" ? 1 : 0;
-  return Number(whole + digits.slice(0, exponent)) + roundUp;
+  return text.includes("e") ? Math.round(units * 10 ** exponent) : roundedMinor(text, exponent);
 }
 
 /**
@@ -110,7 +99,7 @@ function unitsToMinor(units: number, exponent: number): number {
 export function belowSmallestUnitError(text: string, currency: string): string | null {
   const units = Number(text.trim());
   if (!Number.isFinite(units) || units <= 0) return null;
-  if (unitsToMinor(units, exponentFor(currency)) !== 0) return null;
+  if (unitsToMinor(units, decimalsOf(currency)) !== 0) return null;
   return `Amounts between 0 and ${formatMinor(1, currency)} are not allowed.`;
 }
 
@@ -125,7 +114,7 @@ export function belowSmallestUnitError(text: string, currency: string): string |
  * both and would silently come up empty.
  */
 export function minorToInput(minor: number, currency: string): string {
-  const exponent = exponentFor(currency);
+  const exponent = decimalsOf(currency);
   return (minor / 10 ** exponent).toFixed(exponent);
 }
 
@@ -180,5 +169,4 @@ export function formatMinorPair(
 /** Test-only: drop the memoised formatters so each test starts cold. */
 export function __resetMoneyFormatters(): void {
   formatters.clear();
-  exponents.clear();
 }
