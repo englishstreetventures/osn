@@ -207,7 +207,7 @@ describe("GiftRegistryPage — the money panel holds still on a phone", () => {
         });
       }
       expect(new Set(seen.map(({ says }) => says)).size).toBe(5);
-      expect(seen).toEqual(seen.map((each) => ({ ...each, top: seen[0]?.top })));
+      expect(seen.map(({ top }) => top)).toEqual(seen.map(() => seen[0]?.top));
     },
   );
 
