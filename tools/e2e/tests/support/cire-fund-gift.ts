@@ -34,9 +34,8 @@ export const GIFT = {
 const FORINT_GIFT = {
   amount: "5000",
   amountMinor: 500_000,
-  shown: "HUF 5,000",
-  logged: "HUF 5,000.00",
-  offered: "HUF 5,000 / HUF 10,000 / HUF 20,000",
+  shown: "HUF 5,000.00",
+  offered: "HUF 5,000.00 / HUF 10,000.00 / HUF 20,000.00",
   name: "Pia, in forints",
 } as const;
 
@@ -549,6 +548,6 @@ export async function giveToANewFund(flow: Flow, owner: Page, browser: Browser):
   flow.check(
     "gift log: the forints as given, not a hundredth of them",
     true,
-    logged.forints.includes(FORINT_GIFT.logged),
+    logged.forints.includes(FORINT_GIFT.shown),
   );
 }
