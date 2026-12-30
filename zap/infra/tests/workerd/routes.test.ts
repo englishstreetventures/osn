@@ -17,6 +17,12 @@ import { buildZapApi, modulesOf, type BuiltWorker } from "./build";
 const INFRA = resolve(import.meta.dirname, "../..");
 const ARTIFACTS = join(INFRA, "e2e-artifacts");
 const KID_SECRET = "kid-secret-kid-secret-kid-secret-kid";
+const RUNTIME_COMPILER = [
+  "Code generation from strings disallowed",
+  "EvalError",
+  "exactMirror",
+  "[elysia-aot]",
+];
 const SERVICE_SECRET = "service-secret-service-secret-service";
 const REPLAY_SECRET = "replay-secret-replay-secret-replay-secret";
 const ALICE = "usr_alice";
@@ -491,7 +497,7 @@ describe.each(["dev", "production"] as const)("zap-api's AOT bundle on workerd (
   });
 
   test("K11: no route was compiled at runtime or drifted from its build", () => {
-    expect(logs.join("")).not.toContain("Code generation from strings disallowed");
-    expect(logs.join("")).not.toContain("[elysia-aot]");
+    const log = logs.join("");
+    expect(RUNTIME_COMPILER.filter((line) => log.includes(line))).toEqual([]);
   });
 });

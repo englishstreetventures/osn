@@ -11,7 +11,12 @@ import { buildMusubiWorker, type BuiltWorker } from "./build";
 const INFRA = resolve(import.meta.dirname, "../..");
 const ARTIFACTS = join(INFRA, "e2e-artifacts");
 const HOST = "https://id.example.test";
-const RUNTIME_COMPILER = "Code generation from strings disallowed";
+const RUNTIME_COMPILER = [
+  "Code generation from strings disallowed",
+  "EvalError",
+  "exactMirror",
+  "[elysia-aot]",
+];
 const FOREIGN_ORIGIN = "https://k11-foreign.example";
 
 const PUBLIC: Readonly<Record<Stage, readonly string[]>> = {
@@ -188,8 +193,8 @@ describe.each(["dev", "production"] as const)(
 
     test("K11: every captured route answers without a server error, and nothing reached the runtime compiler", () => {
       expect(outcomes.filter((outcome) => outcome.status >= 500)).toEqual([]);
-      expect(booted.logs.join("")).not.toContain(RUNTIME_COMPILER);
-      expect(booted.logs.join("")).not.toContain("[elysia-aot]");
+      const log = booted.logs.join("");
+      expect(RUNTIME_COMPILER.filter((line) => log.includes(line))).toEqual([]);
     });
 
     test("K11: the routes that answer a caller with no credential are exactly the public ones", () => {

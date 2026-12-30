@@ -1,43 +1,35 @@
-import sceneSheet from "./scene/scene.css?url";
-import setupSheet from "./setup.css?url";
+import sheet from "./sheet.css?url";
 
-const arriving = new Map<string, Promise<void>>();
+let arriving: Promise<void> | undefined;
 
-function loadSheet(href: string): Promise<void> {
-  const known = arriving.get(href);
-  if (known) return known;
-  const link = document.createElement("link");
-  link.rel = "stylesheet";
-  link.href = href;
-  const arrived = new Promise<void>((resolve, reject) => {
+function loadSheet(): Promise<void> {
+  arriving ??= new Promise<void>((resolve, reject) => {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = sheet;
     link.addEventListener("load", () => resolve(), { once: true });
     link.addEventListener(
       "error",
       () => {
-        arriving.delete(href);
+        arriving = undefined;
         link.remove();
-        reject(new Error(`setup's stylesheet did not load: ${href}`));
+        reject(new Error(`setup's stylesheet did not load: ${sheet}`));
       },
       { once: true },
     );
+    document.head.append(link);
   });
-  arriving.set(href, arrived);
-  document.head.append(link);
-  return arrived;
+  return arriving;
 }
 
 /**
- * Reads setup's own chunk and its two stylesheets, which the portal's first
- * load leaves out. The sheets are imported by URL and linked here because
- * Astro links a plain CSS import of a lazy chunk in the page's `<head>`, where
- * every page of the portal would wait for it before it paints.
+ * Reads setup's own chunk and its stylesheet, which the portal's first load
+ * leaves out. The sheet is imported by URL and linked here because Astro links
+ * a plain CSS import of a lazy chunk in the page's `<head>`, where every page
+ * of the portal would wait for it before it paints.
  */
 export const loadSetup = async (): Promise<typeof import("./Setup")> => {
-  const [setup] = await Promise.all([
-    import("./Setup"),
-    loadSheet(setupSheet),
-    loadSheet(sceneSheet),
-  ]);
+  const [setup] = await Promise.all([import("./Setup"), loadSheet()]);
   return setup;
 };
 

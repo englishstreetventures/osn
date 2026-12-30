@@ -470,15 +470,15 @@ type DropdownMenuContentProps = Omit<MenuPartProps<"div">, "onKeyDown" | "onFocu
  *
  * When the menu closes, focus goes to the first still on the page of a list
  * that starts with `finalFocus`. After Escape, a chosen row or a press outside
- * on something that takes no focus, UI SDK walks the list: for a menu its trigger opened, the trigger, what had focus
- * before it opened, where a popup it opened from would send focus, then a
- * nearby control that takes focus; for one a handle opened, what had focus
- * before, where a popup it opened from would send focus, the trigger, then a
- * nearby control. After a press on something outside that could take
+ * on something that takes no focus, UI SDK walks the list: for a menu its
+ * trigger opened, the trigger, what had focus before it opened, where a popup
+ * it opened from would send focus, then a nearby control that takes focus; for
+ * one a handle opened, what had focus before, where a popup it opened from
+ * would send focus, the trigger, then a nearby control. After a press on something outside that could take
  * focus and did not, UI SDK moves none, so the menu walks a shorter list
  * once the close has finished: the trigger and what had focus before, in
- * the same order as UI SDK's, and with neither left focus stays on the page. Tab is the exception: a menu with a trigger
- * sends focus to the trigger, `finalFocus` or not, and Tab moves on from
+ * the same order as UI SDK's, and with neither left focus stays on the page.
+ * Tab is the exception: a menu with a trigger sends focus to the trigger, `finalFocus` or not, and Tab moves on from
  * there; a menu with no trigger walks the shorter list at once, so Tab moves
  * on from where it lands. Focus that something else took, such as a field a
  * touch outside focused, stays there, and `finalFocus="none"` leaves focus

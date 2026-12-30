@@ -1489,12 +1489,12 @@ would load the whole portal.
 build`, then `bun scripts/guard-first-load.ts --all`, on `feat/cire-main-setup` with
 `main` at `271a8332c` merged in, and on `271a8332c` alone.*
 
-**A lazy chunk's stylesheet is blocking unless the build says otherwise.** Astro links
+**A lazy chunk's stylesheet is blocking unless its importer links it.** Astro links
 every stylesheet a `client:only` island can reach, lazy imports included, into the
-page's `<head>`, and no script fetches it. Setup imports its two sheets with `?url`
-and links them itself before it renders
+page's `<head>`, and no script fetches it. Setup imports its sheet with `?url`
+and links it itself before it renders
 (`cire/host/src/components/setup/load-setup.ts`), so the portal's first load leaves
-them out. A new lazy view with a large stylesheet of its own does the same.
+it out. A new lazy view with a large stylesheet of its own does the same.
 
 `cire/vendor` and `cire/landing` scan `@cire/ui`, so the `Combobox`'s classes reach
 their stylesheets, though neither draws it: 189 B and 273 B.

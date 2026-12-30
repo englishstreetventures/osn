@@ -84,7 +84,7 @@ const PRESS_MS = 300;
 const SIZE = "/#/w/wed_a/setup/size";
 
 beforeAll(async () => {
-  await import("../../../src/components/setup/Setup");
+  await (await import("../../../src/components/setup/load-setup")).loadSetup();
 });
 
 let transitions: () => number;

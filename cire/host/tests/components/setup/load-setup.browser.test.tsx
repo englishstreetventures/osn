@@ -20,12 +20,12 @@ import { openPortal, question, resetPortal } from "../../test-support/setup-port
 
 const linked = () =>
   [...document.head.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')]
-    .map(({ href, sheet }) => ({ name: /(setup|scene)\.css/.exec(href)?.[1], up: sheet !== null }))
-    .filter(({ name }) => name !== undefined);
+    .filter(({ href }) => href.includes("/setup/sheet.css"))
+    .map(({ sheet }) => sheet !== null);
 
-it("tells the host when a stylesheet fails, keeps the one that came, and opens on the next try", async () => {
+it("tells the host when the stylesheet fails, and opens on the next try", async () => {
   await cdp().send("Network.enable");
-  await cdp().send("Network.setBlockedURLs", { urls: ["*scene.css*"] });
+  await cdp().send("Network.setBlockedURLs", { urls: ["*setup/sheet.css*"] });
   try {
     openPortal("/#/w/wed_a/setup/month", { weddings: [inSetup("month")] });
     await waitFor(() =>
@@ -36,20 +36,22 @@ it("tells the host when a stylesheet fails, keeps the one that came, and opens o
     expect(location.hash).toBe("#/w/wed_a");
     expect(document.querySelector(".sc-scene")).toBeNull();
     await expect(loadSetup()).rejects.toThrow(/stylesheet did not load/);
-    expect(linked().map(({ name }) => name)).toEqual(["setup"]);
+    expect(linked()).toEqual([]);
   } finally {
     await cdp().send("Network.setBlockedURLs", { urls: [] });
   }
 
   await Promise.all([loadSetup(), loadSetup()]);
   await loadSetup();
-  expect(linked()).toEqual([
-    { name: "setup", up: true },
-    { name: "scene", up: true },
-  ]);
+  expect(linked()).toEqual([true]);
 
   await userEvent.click(await screen.findByRole("link", { name: "Finish setting up" }));
   await question("When is it?");
-  expect(getComputedStyle(document.querySelector("[data-setup-foot]")!).position).toBe("sticky");
+  const foot = await waitFor(() => {
+    const found = document.querySelector("[data-setup-foot]");
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  expect(getComputedStyle(foot).position).toBe("sticky");
   resetPortal();
 });

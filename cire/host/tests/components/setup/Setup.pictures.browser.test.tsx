@@ -48,7 +48,7 @@ const alert = (words: string | RegExp) =>
   waitFor(() => expect(within(setup()).getByRole("alert").textContent).toMatch(words));
 
 beforeAll(async () => {
-  await import("../../../src/components/setup/Setup");
+  await (await import("../../../src/components/setup/load-setup")).loadSetup();
 });
 
 beforeEach(async () => {

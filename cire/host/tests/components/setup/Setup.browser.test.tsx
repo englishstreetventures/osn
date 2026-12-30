@@ -49,7 +49,7 @@ import { visibleWaitingWords } from "../../test-support/waiting-words";
 const TITLE = "Host portal — Cire";
 
 beforeAll(async () => {
-  await import("../../../src/components/setup/Setup");
+  await (await import("../../../src/components/setup/load-setup")).loadSetup();
 });
 
 beforeEach(async () => {

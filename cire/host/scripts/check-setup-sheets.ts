@@ -34,8 +34,8 @@ problems.push(
 
 if (problems.length > 0) {
   process.stderr.write(
-    `check-setup-sheets: setup's stylesheets must load with setup, not with the page. Import them with ?url in src/components/setup/load-setup.ts.\n${problems.map((problem) => `   ${problem}\n`).join("")}`,
+    `check-setup-sheets: setup's styles must load with setup, not with the page. Import them through sheet.css in src/components/setup/load-setup.ts.\n${problems.map((problem) => `   ${problem}\n`).join("")}`,
   );
   process.exit(1);
 }
-process.stdout.write("check-setup-sheets: setup's stylesheets load with setup alone.\n");
+process.stdout.write("check-setup-sheets: setup's styles load with setup alone.\n");

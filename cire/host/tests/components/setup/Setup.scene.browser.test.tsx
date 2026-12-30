@@ -24,7 +24,7 @@ import { button, openPortal, question, resetPortal } from "../../test-support/se
 const YEAR = Number(localDay(epochMilliseconds()).slice(0, 4)) + 1;
 
 beforeAll(async () => {
-  await import("../../../src/components/setup/Setup");
+  await (await import("../../../src/components/setup/load-setup")).loadSetup();
 });
 
 beforeEach(async () => {
