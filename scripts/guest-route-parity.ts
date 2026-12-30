@@ -945,7 +945,7 @@ function freePort(): Promise<number> {
   });
 }
 
-const PORT_TAKEN = "Address already in use";
+const PORT_TAKEN = /address already in use/i;
 const PORT_RETRIES = 3;
 
 /** What one start of a child on a port came to. */
@@ -964,7 +964,7 @@ export interface Start<T> {
 export async function startOnFreePort<T>(start: (port: number) => Promise<Start<T>>): Promise<T> {
   let attempt = await start(await freePort());
   for (let retry = 0; retry < PORT_RETRIES; retry++) {
-    if (!attempt.exitOutput?.includes(PORT_TAKEN)) break;
+    if (!PORT_TAKEN.test(attempt.exitOutput ?? "")) break;
     // eslint-disable-next-line no-await-in-loop
     attempt = await start(await freePort());
   }

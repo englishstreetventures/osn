@@ -117,6 +117,7 @@ type StandIn =
   | "serve-without-cire-api"
   | "port-taken"
   | "port-taken-once"
+  | "node-port-taken-once"
   | "error-after-ready"
   | "throw"
   | "reject"
@@ -162,6 +163,12 @@ exports.unstable_startWorker = async (options) => {
     setTimeout(() => raw.emit("error", { type: "error", reason: "Address already in use (127.0.0.1:" + port + ")." }), 50);
     return { raw, ready: new Promise(() => {}) };
   }
+  if (mode === "node-port-taken-once" && starts === 1) {
+    const holder = createServer();
+    await new Promise((done) => holder.listen(port, options.dev.server.hostname, done));
+    createServer().listen(port, options.dev.server.hostname);
+    return { raw, ready: new Promise(() => {}) };
+  }
   if (mode === "throw") throw new Error("stand-in refused the config");
   if (mode === "reject") {
     return { raw, ready: new Promise((_, reject) => setTimeout(() => reject(new Error("stand-in never became ready")), 50)) };
@@ -199,7 +206,7 @@ exports.unstable_startWorker = async (options) => {
     seen[path] = count + 1;
     let chosen = answers[path + "#" + count] ?? answers[path];
     const asks = ASKS[path];
-    if (["serve", "error-after-ready", "port-taken-once"].includes(mode) && asks !== undefined) {
+    if (["serve", "error-after-ready", "port-taken-once", "node-port-taken-once"].includes(mode) && asks !== undefined) {
       const seeded = asks[1] === "cire-wedding";
       const status = await ask(asks);
       if (status !== (seeded ? 200 : 404)) chosen = seeded ? SHELL : { status: 500, headers: { "content-type": "text/plain" }, body: "cire-api failed" };
@@ -1131,6 +1138,21 @@ describe("guest-route-parity.ts", () => {
     expect(more).toEqual([]);
     expect(second).not.toBe(first);
     expect(callOf(t).options.dev.server.port).toBe(second!);
+    expect(report(t).result).toBe("match");
+  });
+
+  test("a port Node itself reports taken is tried again on a fresh one", async () => {
+    const { t, api, host, env } = await working(ANSWERS, { standIn: "node-port-taken-once" });
+    try {
+      const { exitCode, stdout } = await runParity(t, env);
+      expect(exitCode, stdout).toBe(0);
+    } finally {
+      host.stop();
+      api.stop();
+    }
+    const [first, second, ...more] = startsOf(t);
+    expect(more).toEqual([]);
+    expect(second).not.toBe(first);
     expect(report(t).result).toBe("match");
   });
 
