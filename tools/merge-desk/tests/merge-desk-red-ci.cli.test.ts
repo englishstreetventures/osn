@@ -1099,6 +1099,9 @@ describe.concurrent("the queue, while main is red", () => {
     expect(d.sent().filter((line) => line.startsWith("rerun"))).toHaveLength(1);
     expect(d.wakes()[0]?.args.at(-1)).toContain("broken on main");
     expect(merges(d)).toHaveLength(1);
+    d.change((fix) => (fix.pulls[2].state = "MERGED"));
+    await d.tick();
+    expect(d.state().red.entries.map((entry: any) => entry.pull)).toEqual([1]);
     expect(d.issues()).toEqual([]);
     expect(d.state().red.flakes).toEqual({});
   });
@@ -1113,6 +1116,8 @@ describe.concurrent("the queue, while main is red", () => {
     await d.tick(11 * MINUTE);
     expect(merges(d)).toEqual([]);
     expect(d.wakes()).toHaveLength(1);
+    d.change((fix) => (fix.pulls[7].state = "MERGED"));
+    await d.tick();
     expect(d.state().red.flakes).toEqual({});
   });
 
@@ -1210,17 +1215,39 @@ describe.concurrent("the queue", () => {
     d.eject(1, [host()]);
     await d.tick();
     expect(merges(d).filter((line) => line.startsWith("pr merge 1 "))).toHaveLength(2);
+    expect(d.state().red.flakes).toEqual({});
+    expect(d.issues()).toEqual([]);
   });
 
   test("a group built on the other's group is no second opinion", async () => {
     const d = await desk();
     d.pull(1);
     d.pull(2);
+    d.session({ opened: 2 });
     const sha = hex(0xfeed);
+    d.eject(2, [host()]);
+    await d.tick();
     d.eject(1, [host()], { sha });
     d.eject(2, [host()], { base: sha });
+    await d.tick(11 * MINUTE);
+    await d.tick(11 * MINUTE);
+    expect(merges(d).filter((line) => line.startsWith("pr merge 2 "))).toHaveLength(1);
+    expect(d.wakes()).toHaveLength(1);
+  });
+
+  test("a stacked pull request is no second opinion", async () => {
+    const d = await desk();
+    const sha = d.pull(1, { baseRefName: "feat/p9" });
+    d.pull(2);
+    d.session({ opened: 2 });
+    d.run("pull_request", 1, [host()], { sha });
+    d.eject(2, [host()]);
     await d.tick();
-    expect(d.state().red.flakes).toEqual({});
+    d.eject(2, [host()]);
+    await d.tick(11 * MINUTE);
+    await d.tick(11 * MINUTE);
+    expect(merges(d).filter((line) => line.startsWith("pr merge 2 "))).toHaveLength(1);
+    expect(d.wakes()).toHaveLength(1);
   });
 
   test("a type error wakes its session and goes back in no queue", async () => {
@@ -1515,6 +1542,51 @@ describe.concurrent("a pull request's own run", () => {
     expect(Object.keys(d.state().red.flakes)).toHaveLength(1);
   });
 
+  test("a test that only the first attempt failed on is a flake once a later one passes", async () => {
+    const d = await desk();
+    const second = [K9, vitest("tests/b.test.ts", "b", "zap/api")];
+    let id = 0;
+    for (const n of [1, 2]) {
+      const sha = d.pull(n);
+      id = d.run("pull_request", n, [host()], { sha });
+      await d.tick();
+      d.finish(id, [unit(second[n - 1])]);
+      await d.tick();
+      await d.tick();
+      d.finish(id);
+      await d.tick();
+      expect(d.sent().filter((line) => line === `rerun ${id}`)).toHaveLength(2);
+    }
+    const runs = Object.entries<any>(d.state().red.flakes).map(([key, f]) => [key, f.runs.length]);
+    expect(Object.fromEntries(runs)).toEqual({
+      [`test ${GUESTS} > files a guest by the reply`]: 2,
+      "test tests/reads.test.ts > K9: every env name is declared": 1,
+      "test tests/b.test.ts > b": 1,
+    });
+    expect(d.issues().map((i) => i.title)).toEqual([`Flaky test in the repository, CI run ${id}`]);
+    const evidence = readFileSync(join(d.app, `evidence/flake-${id}.txt`), "utf8");
+    expect(evidence).toContain("files a guest by the reply");
+  });
+
+  test("a stacked one takes no second opinion", async () => {
+    const d = await desk();
+    const sha = d.pull(1);
+    d.pull(2, { baseRefName: "feat/p1" });
+    d.session({ opened: 2 });
+    d.run("pull_request", 1, [host()], { sha });
+    const stacked = () => d.run("pull_request", 2, [host()], { sha: hex(0xabc002) });
+    const id = stacked();
+    await d.tick();
+    d.finish(id);
+    await d.tick();
+    stacked();
+    await d.tick(11 * MINUTE);
+    await d.tick(11 * MINUTE);
+    expect(d.sent().filter((line) => line === `rerun ${id}`)).toHaveLength(1);
+    expect(d.sent()).toHaveLength(2);
+    expect(d.wakes()).toHaveLength(1);
+  });
+
   test("failing again wakes its session, once", async () => {
     const d = await desk();
     d.pull(1);
@@ -1528,6 +1600,48 @@ describe.concurrent("a pull request's own run", () => {
     expect(d.sent()).toEqual([`rerun ${id}`]);
     expect(d.wakes()).toHaveLength(1);
     expect(d.stateAtStart().red.entries[0].stage).toBe("waking");
+  });
+
+  const flow = (step: string) => ({
+    name: "E2E",
+    log: text(
+      "  ✘  22 tests/flows/a.flow.ts:2152:1 › seating (23.1s)",
+      `  1) tests/flows/a.flow.ts:2152:1 › seating › ${step}`,
+      LAST,
+    ),
+  });
+  const rerunOnTwo = async (d: Desk, end: (n: number, id: number) => void) => {
+    const ids: number[] = [];
+    for (const n of [1, 2]) {
+      const sha = d.pull(n);
+      d.session({ opened: n });
+      const id = d.run("pull_request", n, [flow(`step ${n}`)], { sha });
+      ids.push(id);
+      await d.tick();
+      end(n, id);
+      await d.tick();
+      await d.tick(11 * MINUTE);
+    }
+    expect(d.sent()).toEqual(ids.map((id) => `rerun ${id}`));
+  };
+
+  test("two pull requests that each break one test are no flake", async () => {
+    const d = await desk();
+    await rerunOnTwo(d, (n, id) => d.finish(id, [flow(`step ${n}`)]));
+    expect(d.state().red.flakes).toEqual({});
+    expect(d.issues()).toEqual([]);
+    expect(d.fixes()).toEqual([]);
+    expect(d.wakes()).toHaveLength(2);
+  });
+
+  test("one test that passes when two pull requests rerun it is two flakes", async () => {
+    const d = await desk();
+    await rerunOnTwo(d, (_, id) => d.finish(id));
+    expect(Object.values<any>(d.state().red.flakes).map((f) => f.runs.length)).toEqual([2]);
+    expect(d.issues()).toHaveLength(1);
+    expect(d.issues()[0].body).toContain("passed on the same code, twice in 7 days");
+    expect(d.fixes()).toHaveLength(1);
+    expect(d.wakes()).toEqual([]);
   });
 
   test("a fault that comes back is listed, not blamed", async () => {
@@ -1746,6 +1860,13 @@ describe.concurrent("flakes", () => {
     await d.tick();
   };
 
+  const ejectedThenMerged = async (d: Desk, n: number, job: Job) => {
+    d.eject(n, [job]);
+    await d.tick();
+    d.change((fix) => (fix.pulls[n].state = "MERGED"));
+    await d.tick();
+  };
+
   test("the second in seven days opens one issue and one session; the third does nothing", async () => {
     const d = await desk();
     await flake(d);
@@ -1838,10 +1959,7 @@ describe.concurrent("flakes", () => {
     d.pull(2);
     const names = Array.from({ length: 36 }, (_, i) => `(fail) queue > case ${i} [1.00ms]`);
     const log = text(...names, failed("cire/api"), LAST);
-    d.eject(1, [unit(log)]);
-    await d.tick();
-    d.eject(2, [unit(log)]);
-    await d.tick();
+    for (const n of [1, 2]) await ejectedThenMerged(d, n, unit(log));
     expect(d.issues()).toHaveLength(1);
     expect(d.issues()[0].body).toContain("36 tests");
   });
@@ -2023,10 +2141,7 @@ describe.concurrent("flakes", () => {
     d.pull(1);
     d.pull(2);
     d.session({ opened: 2, account: ".claude-two" });
-    d.eject(1, [host()]);
-    await d.tick();
-    d.eject(2, [host()]);
-    await d.tick();
+    for (const n of [1, 2]) await ejectedThenMerged(d, n, host());
     expect(d.fixes().map((c) => c.account)).toEqual([".claude-two"]);
   });
 });
