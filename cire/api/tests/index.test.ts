@@ -2675,7 +2675,6 @@ describe("D1 session routing at the entry points", () => {
           to: "vendor@example.test",
           data: {
             claimUrl: "https://vendor.example.test/claim",
-            vendorName: "Vendor",
             noticeUrl: "https://example.test/privacy/vendors/",
             contactEmail: "privacy@example.test",
           },
