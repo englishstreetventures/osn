@@ -1,5 +1,11 @@
 # @cire/ui
 
+## 0.21.2
+
+### Patch Changes
+
+- 278fa4e: The empty ring on the vendor portal's Clear pick is drawn in the colour of the host portal's ring for a guest with no reply.
+
 ## 0.21.1
 
 ### Patch Changes
