@@ -283,8 +283,6 @@ Changesets gives the package its version and `tools/merge-desk/CHANGELOG.md`, so
 - **Once an hour** the desk reads `main`'s version. When it is newer, the list names both versions, the changelog entries between them and the command to run. When the two scripts differ and `main`'s version is not newer, the list says so after 6 hours. A check that fails does not stop a pass; a day of failures is listed. The command on the list runs the installed copy and reads no setting from `main/`, which sessions can write.
 - **The state records the version** of the installed copy that last wrote it. An installed copy older than that does nothing but say so, on the list and in one notification, until the owner installs again; a turn's and a hold's minutes run on meanwhile. A `tick` from a worktree never changes the recorded version, and does nothing when its own is older. An `install` of an older version keeps the newer state as `state-<version>.json`.
 
-`merge-desk.ts` under `scripts/` is a symbolic link to the script, for a desk installed before the package had this place: that copy asks GitHub for the old path every hour, and every pass fails if nothing is there. Delete the link once the owner's Mac runs 1.0.0 or later (`version` of the installed copy).
-
 ### Telling a session
 
 The desk has something to tell a session after a merge, after red CI and when the line moves. It works out afresh on every pass what is true and who should hear it.

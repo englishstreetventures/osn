@@ -401,13 +401,6 @@ describe.concurrent("the version", () => {
     expect(await d.join(1)).toContain("bun tools/merge-desk/index.ts wait 1 --since");
   });
 
-  test("V11 the old path runs this script", async () => {
-    const d = await desk();
-    const old = new URL("../../../scripts/merge-desk.ts", import.meta.url).pathname;
-    expect(await d.run(["version"], {}, old)).toEqual({ code: 0, out: `${OWN}\n` });
-    expect(readFileSync(old, "utf8")).toBe(readFileSync(SCRIPT, "utf8"));
-  });
-
   test("V12 a copy with nothing beside it to name its version still runs", async () => {
     const d = await desk();
     const folder = join(d.home, "elsewhere");
