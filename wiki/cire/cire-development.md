@@ -715,10 +715,7 @@ parser resolves them as dot segments, so where a wedding id is read from a URL �
 the dashboard hash (`dashboard-route.ts`) and the upgrade return query
 (`upgrade-return.ts`) — `isDotSegment` refuses it. `parseRoute` drops the RSVP page's event id, also
 read from the hash, the same way, though that id only ever selects among the
-events the API returned and never reaches a request path. A tab name from an old
-`#/weddings/<id>/<tab>` link picks a module only when it is one of the legacy
-alias table's own keys (`Object.hasOwn`); any other name, one every object
-inherits included, opens the wedding's default module. A query after the path
+events the API returned and never reaches a request path. A query after the path
 (`#/remove-data?code=…`, where Musubi sends a person back after they confirm
 removing their Cire data) is read before the path is split, by the
 `remove-data` view alone: a code that is not base64url is dropped, and

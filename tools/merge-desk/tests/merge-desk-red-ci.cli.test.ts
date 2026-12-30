@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 
 setDefaultTimeout(120_000);
 
-const SCRIPT = new URL("../merge-desk.ts", import.meta.url).pathname;
+const SCRIPT = new URL("../index.ts", import.meta.url).pathname;
 const REPO = "englishstreetventures/osn";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -708,6 +708,7 @@ describe.concurrent("main", () => {
     [".claude/skills/new/SKILL.md", 0],
     ["node_modules/.bin/git", 0],
     ["tools/pr-metrics/node_modules/.bin/bun", 0],
+    ["tools/merge-desk/node_modules/.bin/bun", 0],
     ["node_modules/.bin/oxlint", 1],
     ["bunfig.toml", 0],
     [".env.local", 0],
@@ -716,6 +717,9 @@ describe.concurrent("main", () => {
     ["tools/pr-metrics/.env", 0],
     [".claude/settings.local.json", 1],
     ["tools/pr-metrics/node_modules/a.js", 1],
+    ["tools/merge-desk/x.ts", 0],
+    ["tools/merge-desk/.env", 0],
+    ["tools/merge-desk/node_modules/a.js", 1],
     ["HANDOFF.md", 1],
     ["../node_modules/.bin/git", 0],
     ["../CLAUDE.md", 0],
@@ -2027,8 +2031,8 @@ describe.concurrent("flakes", () => {
   });
 });
 
-const RETRY = new URL("../test-with-retry.sh", import.meta.url).pathname;
-const E2E_RETRY = new URL("../e2e-with-retry.sh", import.meta.url).pathname;
+const RETRY = new URL("../../../scripts/test-with-retry.sh", import.meta.url).pathname;
+const E2E_RETRY = new URL("../../../scripts/e2e-with-retry.sh", import.meta.url).pathname;
 
 async function warned(script: string, args: readonly string[], first: string): Promise<string> {
   const at = realpathSync(mkdtempSync(join(tmpdir(), "merge-desk-warning-")));

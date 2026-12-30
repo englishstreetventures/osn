@@ -2,16 +2,16 @@ import { emailSuppressions, families, guests, weddings } from "@cire/db";
 import type { D1Database } from "@cloudflare/workers-types";
 import { insertManyViaJsonEach } from "@shared/db-utils";
 import { Temporal } from "@shared/temporal";
-import {
-  Miniflare,
-  type Request as MiniflareRequest,
-  Response as MiniflareResponse,
-} from "miniflare";
 
 import { createD1Db } from "../../src/db";
 import { DDL } from "../../src/db/setup";
 import { hashGuestEmail, mailboxKey } from "../../src/services/email-suppression";
 import { ddlStatements } from "../test-helpers/ddl-statements";
+import {
+  Miniflare,
+  type Request as MiniflareRequest,
+  Response as MiniflareResponse,
+} from "../test-helpers/miniflare";
 import type { SendReport } from "./fixtures/guest-comms-send.worker";
 
 /** The secret the fixture seals its links with. */

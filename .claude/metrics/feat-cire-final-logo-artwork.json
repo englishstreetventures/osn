@@ -1,0 +1,183 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "feat/cire-final-logo-artwork",
+    "base_sha": "28a27b8f8f112ba12d5f9692d7462f2bac070ebf",
+    "head_sha": "7fc53e8b9fce970e743b54a0a7ba7633ae4d6233",
+    "generated_at": "2026-12-30T06:41:20.277Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 3277,
+    "type": null,
+    "labels": [
+      "product:cire",
+      "complexity:2"
+    ]
+  },
+  "complexity": {
+    "declared": 2,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-30T05:56:53.954Z",
+    "last_ts": "2026-12-30T06:40:24.393Z",
+    "span_seconds": 2610,
+    "active_seconds": 1588,
+    "compactions": 0
+  },
+  "spend": {
+    "usd_equivalent": 4.921736000000002,
+    "tokens": {
+      "input": 126,
+      "output": 61951,
+      "thinking": 15444,
+      "cache_write_5m": 178004,
+      "cache_write_1h": 221433,
+      "cache_read": 10626296
+    },
+    "by_model": {
+      "claude-opus-5-6": {
+        "tokens": {
+          "input": 62,
+          "output": 31181,
+          "thinking": 3934,
+          "cache_write_5m": 0,
+          "cache_write_1h": 221433,
+          "cache_read": 7109364
+        },
+        "usd_equivalent": 3.817204800000001,
+        "messages": 32
+      },
+      "claude-sonnet-5-6": {
+        "tokens": {
+          "input": 64,
+          "output": 30770,
+          "thinking": 11510,
+          "cache_write_5m": 178004,
+          "cache_write_1h": 0,
+          "cache_read": 3516932
+        },
+        "usd_equivalent": 1.1045311999999998,
+        "messages": 29
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 62,
+          "output": 31181,
+          "thinking": 3934,
+          "cache_write_5m": 0,
+          "cache_write_1h": 221433,
+          "cache_read": 7109364
+        },
+        "usd_equivalent": 3.817204800000001,
+        "messages": 32
+      },
+      "subagent": {
+        "tokens": {
+          "input": 64,
+          "output": 30770,
+          "thinking": 11510,
+          "cache_write_5m": 178004,
+          "cache_write_1h": 0,
+          "cache_read": 3516932
+        },
+        "usd_equivalent": 1.1045311999999998,
+        "messages": 29
+      }
+    },
+    "effort": {
+      "medium": 32,
+      "high": 29
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 1,
+      "test": 0,
+      "docs": 4,
+      "config": 0,
+      "source": 11
+    },
+    "loc": {
+      "generated": {
+        "added": 10,
+        "deleted": 0
+      },
+      "test": {
+        "added": 0,
+        "deleted": 0
+      },
+      "docs": {
+        "added": 23,
+        "deleted": 15
+      },
+      "config": {
+        "added": 0,
+        "deleted": 0
+      },
+      "source": {
+        "added": 16,
+        "deleted": 10
+      }
+    },
+    "packages": [
+      "cire/host",
+      "cire/invites",
+      "cire/landing",
+      "cire/ui",
+      "cire/vendor",
+      "tools/lab"
+    ],
+    "touches_migration": false,
+    "commits": 2
+  },
+  "interaction": {
+    "user_turns": 1,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": 634447,
+    "sessions_with_observed_edit": 1,
+    "tool_calls": {
+      "Bash": 73,
+      "Read": 12,
+      "Skill": 7,
+      "ListAgents": 1,
+      "ToolSearch": 1,
+      "TaskStop": 1,
+      "Agent": 1,
+      "SubagentHandback": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 0
+    },
+    "skills": {
+      "new-feat": 1,
+      "design-system": 1,
+      "write-wiki": 1,
+      "review-tests": 1,
+      "review-docs": 1,
+      "review-security": 1,
+      "review-design": 1
+    },
+    "subagents": {
+      "reviewer-light": 1
+    },
+    "requests": {
+      "main": 32,
+      "subagent": 29,
+      "with_tools": 58,
+      "with_one_tool": 34,
+      "context_median": 179881,
+      "context_p90": 273575
+    }
+  },
+  "review": null
+}

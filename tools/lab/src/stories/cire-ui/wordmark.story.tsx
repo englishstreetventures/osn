@@ -116,8 +116,8 @@ export const AtRest: Story<ThemeArgs> = {
         <>
           The top bar's way home in both portals: the monogram, and beside it from a 42rem frame up
           the "CIRE / WEDDINGS" lettering, both in the body ink and named by the <Mono>label</Mono>{" "}
-          alone. The drawings are the SVG files in <Mono>cire/ui/src/brand/</Mono>, traced from the
-          brand sheet until the vector files come. The colours are the host portal's ramps.
+          alone. The drawings are the SVG files in <Mono>cire/ui/src/brand/</Mono>, the designer's
+          final artwork. The colours are the host portal's ramps.
         </>
       }
     >
