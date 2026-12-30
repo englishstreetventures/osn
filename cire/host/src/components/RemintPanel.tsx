@@ -3,8 +3,9 @@ import { cardClass } from "@cire/ui/card";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Fieldset } from "@shared/ui/ui/field";
+import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, For, onSettled, Show } from "solid-js";
+import { createSignal, createUniqueId, For, onSettled, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { isChangeInProgress } from "../lib/change-revision";
@@ -46,6 +47,14 @@ export default function RemintPanel(props: RemintPanelProps) {
   const [loading, setLoading] = createSignal(true);
   const [confirming, setConfirming] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
+  const titleId = createUniqueId();
+  const warned = heldWhileClosing(() => (confirming() ? { sent: sharedCount() } : null));
+
+  function cancel() {
+    if (busy()) return;
+    haptic("dismiss");
+    setConfirming(false);
+  }
 
   async function loadSharedCount() {
     try {
@@ -147,50 +156,65 @@ export default function RemintPanel(props: RemintPanelProps) {
         </div>
       </Fieldset>
 
-      <Show when={!confirming()}>
-        <Button
-          variant="primary"
-          class="self-start"
-          onClick={() => setConfirming(true)}
-          disabled={loading() || familyCount() === 0}
-        >
-          Re-mint all codes
-        </Button>
-      </Show>
+      <Button
+        variant="primary"
+        class="self-start"
+        onClick={() => setConfirming(true)}
+        disabled={loading() || familyCount() === 0}
+      >
+        Re-mint all codes
+      </Button>
 
-      <Show when={confirming()}>
-        <div class="flex flex-col gap-3">
-          <Show when={sharedCount() > 0}>
-            <Notice tone="danger">
-              {sharedCount() === 1
-                ? "1 family has already been sent their code."
-                : `${sharedCount()} families have already been sent their codes.`}{" "}
-              Re-minting will invalidate those codes — anyone who already has a link will need the
-              new one.
-            </Notice>
-          </Show>
-          <p class="font-body text-text text-ui-base">
-            Re-mint all {familyCount()} family codes in the{" "}
-            <span class="text-gold-ink">{targetStyle()}</span> style? This can&apos;t be undone.
-          </p>
-          <div class="flex flex-wrap items-center gap-3">
-            <Button variant="danger" onClick={() => void remint()} disabled={busy()}>
-              {busy() ? "Re-minting…" : "Yes, re-mint"}
-            </Button>
-            <Button
-              variant="subtle"
-              type="button"
-              onClick={() => {
-                haptic("dismiss");
-                setConfirming(false);
-              }}
-              disabled={busy()}
-            >
-              Cancel
-            </Button>
-          </div>
-        </div>
-      </Show>
+      <Modal open={confirming()} onClose={cancel} labelledBy={titleId} class="w-full max-w-md">
+        <Show when={warned()}>
+          {(shown) => {
+            let keep: HTMLButtonElement | undefined;
+            onSettled(() => {
+              keep?.focus();
+            });
+            return (
+              <div class="flex flex-col gap-4">
+                <p id={titleId} class="font-display text-text text-ui-md font-light">
+                  Re-mint all {familyCount()} family codes in the{" "}
+                  <span class="text-gold-ink">{targetStyle()}</span> style?
+                </p>
+                <Show when={shown().sent > 0}>
+                  <Notice tone="danger">
+                    {shown().sent === 1
+                      ? "1 family has already been sent their code."
+                      : `${shown().sent} families have already been sent their codes.`}{" "}
+                    Re-minting will invalidate those codes — anyone who already has a link will need
+                    the new one.
+                  </Notice>
+                </Show>
+                <p class="font-body text-text-muted text-ui-sm leading-ui-normal">
+                  This can&apos;t be undone.
+                </p>
+                <div class="flex flex-wrap justify-end gap-2">
+                  <Button
+                    ref={(el) => (keep = el)}
+                    variant="quiet"
+                    type="button"
+                    autofocus
+                    onClick={cancel}
+                    disabled={busy()}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    variant="danger"
+                    type="button"
+                    onClick={() => void remint()}
+                    disabled={busy()}
+                  >
+                    {busy() ? "Re-minting…" : "Yes, re-mint"}
+                  </Button>
+                </div>
+              </div>
+            );
+          }}
+        </Show>
+      </Modal>
     </div>
   );
 }

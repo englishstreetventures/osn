@@ -514,18 +514,21 @@ async function settingsSteps(flow: Flow, page: Page): Promise<void> {
     "re-mint: the owner is warned a sent code stops working",
     async () => {
       await remint.click();
-      const warning = page.getByText("1 family has already been sent their code.", {
+      const dialog = page.getByRole("dialog", { name: /^Re-mint all 2 family codes in the/ });
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+      const warning = dialog.getByText("1 family has already been sent their code.", {
         exact: false,
       });
       await expect(warning).toBeVisible();
-      const question = page.getByText("Re-mint all 2 family codes in the", { exact: false });
-      await expect(question).toBeVisible();
+      await expect(dialog).toContainText("This can't be undone.");
+      const question = dialog.getByText("Re-mint all 2 family codes in the", { exact: false });
       return (await question.textContent())?.replace(/\s+/g, " ").trim() ?? "";
     },
   );
   flow.check(
     "the confirm names both families and the style",
-    "Re-mint all 2 family codes in the simple style? This can't be undone.",
+    "Re-mint all 2 family codes in the simple style?",
     warned,
   );
 
@@ -536,6 +539,8 @@ async function settingsSteps(flow: Flow, page: Page): Promise<void> {
     await page.getByRole("button", { name: "Yes, re-mint" }).click();
     const status = (await answered).status();
     await expect(page.getByText("Re-minted 2 family codes")).toBeVisible();
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(remint).toBeFocused();
     return status;
   });
   flow.check("cire-api re-mints the codes", 200, reminted);
