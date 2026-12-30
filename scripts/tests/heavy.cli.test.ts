@@ -293,10 +293,10 @@ describe("the turn", () => {
 });
 
 describe("who goes first", () => {
-  const board = (first: unknown, lastOk = Date.now()) => {
+  const board = (first: unknown, lastOk = Date.now(), flaky?: unknown) => {
     const desk = join(dir, "Library/Application Support/osn-merge-desk");
     mkdirSync(desk, { recursive: true });
-    const text = typeof first === "string" ? first : JSON.stringify({ lastOk, first });
+    const text = typeof first === "string" ? first : JSON.stringify({ lastOk, first, flaky });
     writeFileSync(join(desk, "board.json"), text);
   };
   const tree = (name: string) => {
@@ -411,6 +411,79 @@ describe("who goes first", () => {
     const a = await holder("a");
     const b = await queued("b", 1);
     const c = await queued("c", 2, turn, "", older);
+    release("a");
+    await Promise.all([a.done(), b.done(), c.done()]);
+    expect(begun()).toEqual(["+a", "+b", "+c"]);
+  });
+
+  const nobody = { sessions: [], folders: [] };
+
+  test("FQ1: flaky-test fixes go after the merge turn and before the rest, and stop nobody", async () => {
+    const [turn, fix] = [tree("turn"), tree("fix")];
+    board({ sessions: ["main-sid"], folders: [turn] }, Date.now(), {
+      sessions: ["flaky-sid"],
+      folders: [fix],
+    });
+    const a = await holder("a");
+    const runs = [
+      await queued("rest1", 1),
+      await queued("rest2", 2, tree("fixture")),
+      await queued("flaky1", 3, join(fix, "pkg")),
+      await queued("flaky2", 4, dir, "flaky-sid"),
+      await queued("turn", 5, turn),
+      await queued("main", 6, dir, "main-sid"),
+    ];
+    const text = await status();
+    expect(begun()).toEqual(["+a"]);
+    release("a");
+    await Promise.all([a, ...runs].map((run) => run.done()));
+    const order = ["+main", "+turn", "+flaky1", "+flaky2", "+rest1", "+rest2"];
+    expect(begun()).toEqual(["+a", ...order]);
+    const shown = order.map((name) => text.indexOf(name));
+    expect(shown).toEqual(shown.toSorted((x, y) => x - y));
+    expect(shown).not.toContain(-1);
+    for (const n of [3, 4])
+      expect(text).toContain(`${n}. fixes a flaky test, goes before ordinary runs: `);
+    expect(text.match(/goes (?:first|before)/g)).toHaveLength(4);
+  });
+
+  test("FQ2: with an old board, or a damaged list of flaky-test fixes, nobody passes", async () => {
+    const fix = tree("fix");
+    for (const set of [
+      () => board(nobody, Date.now() - 16 * 60_000, { sessions: [], folders: [fix] }),
+      () => board(nobody, Date.now(), { sessions: 7, folders: "x" }),
+      () => board(nobody, Date.now(), null),
+    ]) {
+      writeFileSync(log, "");
+      rmSync(join(dir, "go-a"), { force: true });
+      set();
+      // oxlint-disable no-await-in-loop -- one queue after another
+      const a = await holder("a");
+      const b = await queued("b", 1);
+      const c = await queued("c", 2, fix);
+      release("a");
+      await Promise.all([a.done(), b.done(), c.done()]);
+      // oxlint-enable no-await-in-loop
+      expect(begun()).toEqual(["+a", "+b", "+c"]);
+    }
+  });
+
+  test("FQ3: a copy from before flaky-test fixes went first and a routine run do not wait for each other", async () => {
+    const fix = tree("fix");
+    board(nobody, Date.now(), { sessions: [], folders: [fix] });
+    const older = join(dir, "older.ts");
+    writeFileSync(
+      older,
+      readFileSync(HEAVY, "utf8")
+        .replace("  flaky: true,\n", "")
+        .replace("osn-merge-desk/board", "none"),
+    );
+    const text = readFileSync(older, "utf8");
+    expect(text).toContain("  ranks: true,\n");
+    expect(text).not.toContain("flaky: true");
+    const a = await holder("a");
+    const b = await queued("b", 1);
+    const c = await queued("c", 2, fix, "", older);
     release("a");
     await Promise.all([a.done(), b.done(), c.done()]);
     expect(begun()).toEqual(["+a", "+b", "+c"]);

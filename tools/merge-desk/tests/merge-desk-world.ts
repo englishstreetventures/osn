@@ -62,6 +62,11 @@ if (args[1] === "graphql") {
     out({ data: { repository: states }, ...(errors.length > 0 ? { errors } : {}) });
     process.exit(errors.length > 0 ? 1 : 0);
   }
+  if (query.includes("pullRequests(states:OPEN")) {
+    if (fix.githubDown) die("HTTP 502");
+    out({ data: { repository: { pullRequests: { nodes: Object.values(fix.pulls).filter((p) => p.state === "OPEN").map(shown) } } } });
+    process.exit(0);
+  }
   if (query.includes("mergeQueue(")) {
     if (fix.githubDown) die("HTTP 502");
     const nodes = fix.queue.map((n, position) => ({ position, pullRequest: { number: n, headRefOid: fix.pulls[n].headRefOid, baseRefName: fix.pulls[n].baseRefName } }));

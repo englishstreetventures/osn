@@ -504,7 +504,8 @@ async function desk() {
     stateAtSend: () => JSON.parse(read(join(stubs, "state-at-send.json"))),
     stateAtStart: () => JSON.parse(read(join(stubs, "state-at-start.json"))),
     state: () => JSON.parse(read(join(app, "state.json"))),
-    mail: (): unknown[] => JSON.parse(read(join(app, "board.json"))).mail,
+    board: () => JSON.parse(read(join(app, "board.json"))),
+    mail: (): unknown[] => self.board().mail,
     list: () => self.at(["status"]),
   };
   await self.at(["tick"]);
@@ -2021,6 +2022,13 @@ describe.concurrent("flakes", () => {
     expect(d.fixes()).toHaveLength(1);
     return d;
   };
+
+  test("FD5 the session it starts goes ahead in the test queue", async () => {
+    const d = await twice();
+    d.session({ id: "fix4", opened: 0, tasks: 1 });
+    await d.tick();
+    expect(d.board().flaky).toEqual({ sessions: ["fix4-sid"], folders: [] });
+  });
 
   test("T28 a session that ends with its issue open is followed by one more, then the owner's list", async () => {
     const d = await twice();

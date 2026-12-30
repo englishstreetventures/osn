@@ -705,6 +705,124 @@ describe.concurrent("the board", () => {
   });
 });
 
+describe.concurrent("flaky-test fixes on the board", () => {
+  const NOBODY = { sessions: [], folders: [] };
+  const known = async (issue = 900) => {
+    const d = await desk();
+    d.setState((state) => {
+      const runs = [{ run: 1, at: NOW }];
+      state.red.flakes["test cire/host a > b"] = { runs, issue, fixAt: NOW };
+    });
+    d.change((fix) => {
+      fix.issues = { [`osn#${issue}`]: "OPEN" };
+    });
+    return d;
+  };
+  const fixing = async (body = "Closes #900", more: Record<string, unknown> = {}) => {
+    const d = await known();
+    d.pull(1, { "a.txt": "one\n" }, { body, ...more });
+    const tree = d.worktree(1);
+    await d.tick();
+    return { d, tree };
+  };
+
+  test("FD1 names the session the desk started, until its issue is closed", async () => {
+    const d = await known();
+    d.session(9, { tasks: 1 });
+    d.setState((state) => {
+      const due = { run: 1, pull: 0, issue: 900, at: NOW };
+      state.red.flakeFixes = [{ at: NOW, name: "fix-flake-1-1", job: "job9", due }];
+    });
+    await d.tick();
+    expect(d.board().flaky).toEqual({ sessions: ["job9-sid"], folders: [] });
+    expect(d.board().first).toEqual(NOBODY);
+    d.change((fix) => {
+      fix.issues["osn#900"] = "CLOSED";
+    });
+    await d.tick();
+    expect(d.board().flaky).toEqual(NOBODY);
+  });
+
+  for (const body of ["Closes #900", `Words.\n\nCloses #7\nCloses ${REPO}#900\n`])
+    test(`FD2 names the worktree of a pull request that says ${JSON.stringify(body)}`, async () => {
+      const { d, tree } = await fixing(body, { isDraft: true });
+      expect(d.board().flaky).toEqual({ sessions: [], folders: [tree] });
+      expect(d.board().first).toEqual(NOBODY);
+    });
+
+  const others: readonly [string, string, Record<string, unknown>?][] = [
+    ["only touches the issue", "Part of #900"],
+    ["closes another issue", "Closes #9001"],
+    ["closes the tracker's issue of that number", `Closes ${REPO}-tracker#900`],
+    ["is an outsider's", "Closes #900", { authorAssociation: "NONE" }],
+    ["comes from a fork", "Closes #900", { isCrossRepository: true }],
+  ];
+  for (const [name, body, more] of others)
+    test(`FD2 names no worktree of one that ${name}`, async () => {
+      const { d } = await fixing(body, more);
+      expect(d.board().flaky).toEqual(NOBODY);
+    });
+
+  test("FD3 keeps what it knew while GitHub is down, and through a rebase", async () => {
+    const { d, tree } = await fixing();
+    d.change((fix) => {
+      fix.githubDown = true;
+    });
+    git(tree, "checkout", "-q", "--detach");
+    await d.tick();
+    expect(d.board().flaky.folders).toEqual([tree]);
+    d.change((fix) => {
+      fix.githubDown = false;
+      fix.issuesDown = true;
+    });
+    const { lastOk } = d.board();
+    await d.tick();
+    expect(d.board().flaky.folders).toEqual([tree]);
+    expect(d.board().lastOk).toBeGreaterThan(lastOk);
+    git(tree, "checkout", "-q", "-b", "feat/other");
+    await d.tick();
+    expect(d.board().flaky.folders).toEqual([]);
+  });
+
+  test("FD3 lets the worktree go once the pull request is merged, or the issue closed", async () => {
+    const { d, tree } = await fixing();
+    expect(d.board().flaky.folders).toEqual([tree]);
+    d.change((fix) => {
+      fix.issues["osn#900"] = "CLOSED";
+    });
+    await d.tick();
+    expect(d.board().flaky.folders).toEqual([]);
+    d.change((fix) => {
+      fix.issues["osn#900"] = "OPEN";
+    });
+    await d.tick();
+    expect(d.board().flaky.folders).toEqual([tree]);
+    d.set(1, { state: "MERGED" });
+    await d.tick();
+    expect(d.board().flaky.folders).toEqual([]);
+  });
+
+  test("FD4 an open issue counts for as long as it is open, and a closed one is forgotten", async () => {
+    const { d, tree } = await fixing();
+    await d.tick(20 * DAY);
+    await d.tick(20 * DAY);
+    expect(d.state().red.flakes).toEqual({});
+    expect(d.board().flaky.folders).toEqual([tree]);
+    d.change((fix) => {
+      fix.issues["osn#900"] = "CLOSED";
+    });
+    await d.tick();
+    await d.tick(15 * DAY);
+    expect(d.state().red.flakeWork.issues).toEqual({});
+  });
+
+  test("it asks GitHub nothing while no flaky test has an issue", async () => {
+    const d = await desk();
+    await d.tick();
+    expect(d.looked()).toEqual([]);
+  });
+});
+
 describe.concurrent("handoff files that are finished", () => {
   const files = async (all: Readonly<Record<string, string>>, days = 8) => {
     const d = await desk();
