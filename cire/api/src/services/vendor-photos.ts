@@ -112,7 +112,7 @@ interface Written<Row> {
   readonly state: ListingState;
 }
 
-function write<Row>(
+function writeAndRead<Row>(
   orgId: string,
   statement: (db: Db) => BatchItem<"sqlite">,
 ): Effect.Effect<Written<Row>, never, DbService> {
@@ -286,10 +286,14 @@ function storePhoto(
     const deleteStored = Effect.suspend(() =>
       Effect.asVoid(reapR2Objects(bucket, "assets", stored)),
     );
-    const [imageKey, cardImageKey] = yield* Effect.all([store(full), store(card)]).pipe(
+    const [fullStored, cardStored] = yield* Effect.all(
+      [Effect.exit(store(full)), Effect.exit(store(card))],
+      { concurrency: 2 },
+    );
+    const [imageKey, cardImageKey] = yield* Effect.all([fullStored, cardStored]).pipe(
       Effect.onError(() => deleteStored),
     );
-    const { changed, photos, state } = yield* write<{ id: string }>(orgId, (db) =>
+    const { changed, photos, state } = yield* writeAndRead<{ id: string }>(orgId, (db) =>
       db
         .insert(directoryVendorPhotos)
         .select(
@@ -345,27 +349,28 @@ export interface AddPhotoDeps {
  * to time out, sent again and again, still runs into the organisation's share.
  * One that was made is not given back, whatever fails after it.
  *
- * Stored pictures are deleted when the second cannot be stored, or when the
+ * The listing is looked up while the file arrives, and what is wrong with the
+ * file is answered first. The two pictures are stored at once, and both have
+ * landed or failed before either is deleted.
+ *
+ * Stored pictures are deleted when the other cannot be stored, or when the
  * insert answers that it stored no row. When the insert answers an error the
  * row may exist, so they stay, and the daily clean-up removes them if no row
  * names them.
  */
-export function addPhoto(
+export function addPhoto<E>(
   orgId: string,
-  bytes: ArrayBuffer,
+  file: Effect.Effect<ArrayBuffer, E>,
   { images, requireTransform }: AddPhotoDeps,
 ): Effect.Effect<
   ListingPhotoDto[],
-  ListingRefused | PhotoLimitReached | PictureRefused,
+  E | ListingRefused | PhotoLimitReached | PictureRefused,
   DbService | AssetsR2Service
 > {
   return Effect.gen(function* () {
-    const contentType = detectImageType(bytes);
-    if (contentType === null) return yield* Effect.fail(new UnsupportedImageType());
-
     const db = yield* DbService;
     const period = utcDay(Temporal.Now.instant()).slice(0, 7);
-    const [state] = yield* dbQuery(() =>
+    const lookUp = dbQuery(() =>
       db
         .select({
           ...stateColumns(db, orgId),
@@ -375,6 +380,13 @@ export function addPhoto(
         .from(sql`(select 1)`)
         .all(),
     );
+    const [arrived, lookedUp] = yield* Effect.all([Effect.exit(file), Effect.exit(lookUp)], {
+      concurrency: 2,
+    });
+    const bytes = yield* arrived;
+    const contentType = detectImageType(bytes);
+    if (contentType === null) return yield* Effect.fail(new UnsupportedImageType());
+    const [state] = yield* lookedUp;
     const refused = refusalOf(state);
     if (refused) return yield* Effect.fail(refused);
     if (state.photos >= MAX_LISTING_PHOTOS) return yield* Effect.fail(new PhotoLimitReached());
@@ -405,7 +417,7 @@ export function describePhoto(
   altText: string,
 ): Effect.Effect<ListingPhotoDto[], ListingRefused | PhotoNotFound, DbService> {
   return Effect.gen(function* () {
-    const { changed, photos, state } = yield* write<{ id: string }>(orgId, (db) =>
+    const { changed, photos, state } = yield* writeAndRead<{ id: string }>(orgId, (db) =>
       db
         .update(directoryVendorPhotos)
         .set({ altText })
@@ -433,7 +445,7 @@ export function orderPhotos(
 ): Effect.Effect<ListingPhotoDto[], ListingRefused | PhotosChanged, DbService> {
   return Effect.gen(function* () {
     const ids = JSON.stringify(photoIds);
-    const { changed, photos, state } = yield* write<{ id: string }>(orgId, (db) => {
+    const { changed, photos, state } = yield* writeAndRead<{ id: string }>(orgId, (db) => {
       const ofListing = inArray(
         directoryVendorPhotos.directoryVendorId,
         writableListing(db, orgId),
@@ -472,21 +484,22 @@ export function removePhoto(
   DbService
 > {
   return Effect.gen(function* () {
-    const { changed, photos, state } = yield* write<{ imageKey: string; cardImageKey: string }>(
-      orgId,
-      (db) =>
-        db
-          .delete(directoryVendorPhotos)
-          .where(
-            and(
-              eq(directoryVendorPhotos.id, photoId),
-              inArray(directoryVendorPhotos.directoryVendorId, writableListing(db, orgId)),
-            ),
-          )
-          .returning({
-            imageKey: directoryVendorPhotos.imageKey,
-            cardImageKey: directoryVendorPhotos.cardImageKey,
-          }),
+    const { changed, photos, state } = yield* writeAndRead<{
+      imageKey: string;
+      cardImageKey: string;
+    }>(orgId, (db) =>
+      db
+        .delete(directoryVendorPhotos)
+        .where(
+          and(
+            eq(directoryVendorPhotos.id, photoId),
+            inArray(directoryVendorPhotos.directoryVendorId, writableListing(db, orgId)),
+          ),
+        )
+        .returning({
+          imageKey: directoryVendorPhotos.imageKey,
+          cardImageKey: directoryVendorPhotos.cardImageKey,
+        }),
     );
     const [removed] = changed;
     if (!removed) return yield* Effect.fail(refusalOf(state) ?? new PhotoNotFound());

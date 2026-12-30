@@ -189,8 +189,7 @@ export function createVendorPhotoWriteRoutes(
 
         return runToTheEnd(
           request,
-          photoBytes(request).pipe(
-            Effect.flatMap((bytes) => addPhoto(params.orgId, bytes, { images, requireTransform })),
+          addPhoto(params.orgId, photoBytes(request), { images, requireTransform }).pipe(
             Effect.map((photos) => {
               set.status = 201;
               return photosAnswer(photos);
