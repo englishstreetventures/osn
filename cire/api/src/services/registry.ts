@@ -3273,8 +3273,10 @@ export const registryService = {
    * is either a replay or an event about a charge that is not a wedding gift at
    * all, and neither should write. A `disputed` gift can be refunded while its
    * bank's inquiry is open, and the inquiry's close must not then call it
-   * received. The write accepts either status, so a dispute that opens or
-   * closes between the read and the write loses no refund.
+   * received. The write accepts either status, so a refund is still recorded
+   * when a dispute opens, or closes in the couple's favour, between the read
+   * and the write. A lost close has already ended the gift `refunded`, and the
+   * refund then writes nothing.
    *
    * AND ONLY WHEN THERE IS EXACTLY ONE. The intent column is
    * indexed, not unique — 0058 argues why, and the argument holds: a UNIQUE

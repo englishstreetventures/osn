@@ -1663,6 +1663,9 @@ describe("deliveries that race each other", () => {
     expect((await gifts(db))[0]?.status).toBe("refunded");
   });
 
+  const partialRefund = () =>
+    chargeRefunded({ charge: { refunded: false, amount_refunded: 2_000 } });
+
   it("ignores a refund when the dispute was lost while it was being written", async () => {
     const { app, db, familyId } = buildApp();
     await seedSettled(app, db, familyId);
@@ -1675,9 +1678,6 @@ describe("deliveries that race each other", () => {
     expect(gift?.status).toBe("refunded");
     expect(gift?.refundedAmountMinor).toBeNull();
   });
-
-  const partialRefund = () =>
-    chargeRefunded({ charge: { refunded: false, amount_refunded: 2_000 } });
 
   it("records a partial refund when a dispute opened while it was being written", async () => {
     const { app, db, familyId } = buildApp();
