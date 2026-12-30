@@ -10,6 +10,7 @@ import ../../../../tools/bend/amount_spec.bend as Typed
 import ../../../../tools/bend/amount_proof.bend as P
 import ./LAWS.bend as Laws
 import ./proof_package.bend as PP
+import ./proof_saving.bend as PS
 
 def Laws.typed_price_stored_exactly(limit, decimals, t, minor, taken):
   P.exact(limit, decimals, t, minor, taken)
@@ -58,3 +59,12 @@ def Laws.untouched_form_saves(limit, table, region, saved, one, low):
 
 def Laws.other_currency_asked_for_again(limit, table, region, saved, two):
   PP.untouched_refused(limit, table, region, saved, two)
+
+def Laws.answered_save_stores_the_form(shown, known, stored, sure):
+  PS.sure_kept(shown, known, stored, sure)
+
+def Laws.unsure_save_sends(shown):
+  {==}
+
+def Laws.save_left_out_changes_no_price(shown, known, stored, left_out):
+  PS.unsent_kept(shown, known, stored, left_out)

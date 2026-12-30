@@ -1,7 +1,8 @@
 # The laws of a vendor package's price: what a vendor types is stored exactly,
-# the stored price is the one couples read, and saving the form with nothing
-# changed changes no price. Each is a claim about the model in package.bend and
-# tools/bend/amount.bend, which follow the vendor portal's code;
+# the stored price is the one couples read, saving the form with nothing
+# changed changes no price, and a save leaves the prices out only when the form
+# knows that they are stored. Each is a claim about the model in package.bend,
+# saving.bend and tools/bend/amount.bend, which follow the vendor portal's code;
 # wiki/cire/cire-package-price-laws.md names the code that keeps each one and
 # the agreement test that ties the model to it. PROOF.bend proves every law.
 #
@@ -14,6 +15,7 @@ import Base
 import ../../../../tools/bend/amount.bend as A
 import ../../../../tools/bend/amount_spec.bend as Typed
 import ./package.bend as M
+import ./saving.bend as S
 import ./SPEC.bend as Spec
 
 # Typing a price
@@ -159,3 +161,33 @@ law other_currency_asked_for_again:
   for saved: +List<Maybe<&2, M.Price>>
   for two: {Spec.one_currency(saved) == False{} : Bool}
   {M.untouched(limit, table, region, saved) == None{} : Maybe<&2, +List<Maybe<&2, M.Price>>>}
+
+# Which saves carry the packages
+# ------------------------------
+#
+# A save may leave the packages out, and then the API leaves the stored ones
+# alone. `known` is what the form knows to be stored, or none when it does not
+# know: a save whose answer was lost may have changed it.
+
+# LAW: when the form knows what is stored, or the save sends the packages, the
+# stored prices after an answered save are the ones the form shows.
+law answered_save_stores_the_form:
+  for shown: +List<Maybe<&2, M.Price>>
+  for known: Maybe<&2, +List<Maybe<&2, M.Price>>>
+  for stored: +List<Maybe<&2, M.Price>>
+  for sure: {known == Some{stored} : Maybe<&2, +List<Maybe<&2, M.Price>>>} | {S.sends(shown, known) == True{} : Bool}
+  {S.kept(shown, known, stored) == shown : +List<Maybe<&2, M.Price>>}
+
+# LAW: while the form does not know what is stored, every save sends the
+# packages, a form with none included.
+law unsure_save_sends:
+  for shown: +List<Maybe<&2, M.Price>>
+  {S.sends(shown, None{}) == True{} : Bool}
+
+# LAW: a save that leaves the packages out changes no stored price.
+law save_left_out_changes_no_price:
+  for shown: +List<Maybe<&2, M.Price>>
+  for known: Maybe<&2, +List<Maybe<&2, M.Price>>>
+  for stored: +List<Maybe<&2, M.Price>>
+  for left_out: {S.sends(shown, known) == False{} : Bool}
+  {S.kept(shown, known, stored) == stored : +List<Maybe<&2, M.Price>>}

@@ -614,6 +614,137 @@ function $package_untouched(_limit_0, _table_0, _region_0, _packages_0) {
   return $package_save(_limit_0, _table_0, _currency_0, $$package_open(_table_0, _currency_0, _packages_0));
 }
 
+function $saving_Packages() {
+  return null;
+}
+
+function $saving_same_kind(_a_0, _b_0) {
+  if (_a_0.$ === "From") {
+    if (_b_0.$ === "From") {
+      return true;
+    } else {
+      return false;
+    }
+  } else if (_a_0.$ === "PerPerson") {
+    if (_b_0.$ === "PerPerson") {
+      return true;
+    } else {
+      return false;
+    }
+  } else {
+    if (_b_0.$ === "Fixed") {
+      return true;
+    } else {
+      return false;
+    }
+  }
+}
+
+function $saving_same_price(_a_0, _b_0) {
+  if (_a_0.$ === "None") {
+    if (_b_0.$ === "None") {
+      return true;
+    } else {
+      return false;
+    }
+  } else {
+    const _t_0 = _a_0["value"];
+    const _m_0 = _t_0["minor"];
+    const _c_0 = _t_0["currency"];
+    const _k_0 = _t_0["kind"];
+    if (_b_0.$ === "Some") {
+      const _t_1 = _b_0["value"];
+      const _n_0 = _t_1["minor"];
+      const _d_0 = _t_1["currency"];
+      const _l_0 = _t_1["kind"];
+      return $Bool_and($$Nat_is_eq(_m_0, _n_0), $$Bool_and($$Nat_is_eq(_c_0, _d_0), $$saving_same_kind(_k_0, _l_0)));
+    } else {
+      return false;
+    }
+  }
+}
+
+function $saving_same(_a_0, _b_0) {
+  if (_a_0.$ === "Nil") {
+    if (_b_0.$ === "Nil") {
+      return true;
+    } else {
+      return false;
+    }
+  } else {
+    const _one_0 = _a_0["head"];
+    const _rest_0 = _a_0["tail"];
+    if (_b_0.$ === "Con") {
+      const _other_0 = _b_0["head"];
+      const _more_0 = _b_0["tail"];
+      return $Bool_and($$saving_same_price(_one_0, _other_0), $$saving_same(_rest_0, _more_0));
+    } else {
+      return false;
+    }
+  }
+}
+
+function $saving_sends(_shown_0, _known_0) {
+  if (_known_0.$ === "None") {
+    return true;
+  } else {
+    const _stored_0 = _known_0["value"];
+    return $Bool_not($$saving_same(_shown_0, _stored_0));
+  }
+}
+
+function $saving_kept(_shown_0, _known_0, _stored_0) {
+  return $Bool_pick($$saving_sends(_shown_0, _known_0), _shown_0, _stored_0);
+}
+
+function $saving_answered(_now_0) {
+  return {$: "Form", "shown": _now_0, "known": {$: "Some", "value": _now_0}, "stored": _now_0};
+}
+
+function $saving_step(_s_0, _form_0) {
+  if (_s_0.$ === "Edit") {
+    const _to_0 = _s_0["to"];
+    const _known_0 = _form_0["known"];
+    const _stored_0 = _form_0["stored"];
+    return {$: "Form", "shown": _to_0, "known": _known_0, "stored": _stored_0};
+  } else if (_s_0.$ === "Answered") {
+    const _shown_1 = _form_0["shown"];
+    const _known_1 = _form_0["known"];
+    const _stored_1 = _form_0["stored"];
+    return $saving_answered($$saving_kept(_shown_1, _known_1, _stored_1));
+  } else if (_s_0.$ === "LostStored") {
+    const _shown_2 = _form_0["shown"];
+    const _known_2 = _form_0["known"];
+    const _stored_2 = _form_0["stored"];
+    return {$: "Form", "shown": _shown_2, "known": {$: "None"}, "stored": $$saving_kept(_shown_2, _known_2, _stored_2)};
+  } else if (_s_0.$ === "LostUnstored") {
+    const _shown_3 = _form_0["shown"];
+    const _stored_3 = _form_0["stored"];
+    return {$: "Form", "shown": _shown_3, "known": {$: "None"}, "stored": _stored_3};
+  } else {
+    const _shown_4 = _form_0["shown"];
+    return {$: "Form", "shown": _shown_4, "known": {$: "Some", "value": {$: "Nil"}}, "stored": {$: "Nil"}};
+  }
+}
+
+function $saving_walk($0, $1) {
+  for (;;) {
+    {
+      const _steps_0 = $0;
+      const _form_0 = $1;
+      if (_steps_0.$ === "Nil") {
+        return _form_0;
+      } else {
+        const _s_0 = _steps_0["head"];
+        const _rest_0 = _steps_0["tail"];
+        $0 = _rest_0;
+        $1 = $$saving_step(_s_0, _form_0);
+        continue;
+      }
+    }
+  }
+}
+
 function $Bool_and(_a_0, _b_0) {
   if (!_a_0) {
     return false;
@@ -643,6 +774,14 @@ function $Bool_pick(_c_0, _a_0, _b_0) {
     return _b_0;
   } else {
     return _a_0;
+  }
+}
+
+function $Bool_not(_b_0) {
+  if (!_b_0) {
+    return true;
+  } else {
+    return false;
   }
 }
 
@@ -700,7 +839,13 @@ const $$package_open = $package_open;
 const $$____________tools_bend_amount_read = $____________tools_bend_amount_read;
 const $$package_package_of = $package_package_of;
 const $$package_save = $package_save;
-const $$package_currency_in = $package_currency_in;export default {
+const $$package_currency_in = $package_currency_in;
+const $$saving_same_kind = $saving_same_kind;
+const $$saving_same_price = $saving_same_price;
+const $$saving_same = $saving_same;
+const $$saving_sends = $saving_sends;
+const $$saving_kept = $saving_kept;
+const $$saving_step = $saving_step;export default {
   "../../../../tools/bend/amount:value": run_lib((a0) => run_loop($____________tools_bend_amount_value(a0)), 1),
   "../../../../tools/bend/amount:some": run_lib((a0) => run_loop($____________tools_bend_amount_some(a0)), 1),
   "../../../../tools/bend/amount:zeros": run_lib((a0) => run_loop($____________tools_bend_amount_zeros(a0)), 1),
@@ -738,4 +883,13 @@ const $$package_currency_in = $package_currency_in;export default {
   "package:both": run_lib((a0,a1) => run_loop($package_both(a0,a1)), 2),
   "package:save": run_lib((a0,a1,a2,a3) => run_loop($package_save(nat_in(a0),a1,nat_in(a2),a3)), 4),
   "package:untouched": run_lib((a0,a1,a2,a3) => run_loop($package_untouched(nat_in(a0),a1,nat_in(a2),a3)), 4),
+  "saving:Packages": run_lib(() => run_loop($saving_Packages()), 0),
+  "saving:same_kind": run_lib((a0,a1) => run_loop($saving_same_kind(a0,a1)), 2),
+  "saving:same_price": run_lib((a0,a1) => run_loop($saving_same_price(a0,a1)), 2),
+  "saving:same": run_lib((a0,a1) => run_loop($saving_same(a0,a1)), 2),
+  "saving:sends": run_lib((a0,a1) => run_loop($saving_sends(a0,a1)), 2),
+  "saving:kept": run_lib((a0,a1,a2) => run_loop($saving_kept(a0,a1,a2)), 3),
+  "saving:answered": run_lib((a0) => run_loop($saving_answered(a0)), 1),
+  "saving:step": run_lib((a0,a1) => run_loop($saving_step(a0,a1)), 2),
+  "saving:walk": run_lib((a0,a1) => run_loop($saving_walk(a0,a1)), 2),
 };
