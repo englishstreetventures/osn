@@ -56,7 +56,6 @@ import { applySavedReply } from "../lib/rsvp-save";
 import {
   peekCachedRsvps,
   refuseRsvps,
-  REPLIES_FOCUS_FRESH_MS,
   rereadReplies,
   rsvpsAccessor,
   setCachedRsvpEvents,
@@ -65,6 +64,7 @@ import { chromeFoot, scrollToResults } from "../lib/scroll-to-results";
 import { createSharedSignal } from "../lib/shared-signal";
 import { type Tier, TIER_LABEL, tierAtLeast } from "../lib/tiers";
 import { haptic } from "../lib/touch-feedback";
+import { RETURN_FRESH_MS } from "../lib/wedding-cache";
 import AnswerReply from "./AnswerReply";
 import AnswersDownloads from "./AnswersDownloads";
 import EventStrip from "./EventStrip";
@@ -391,8 +391,7 @@ export default function AnswersView(props: AnswersViewProps) {
       const id = eventId();
       if (document.visibilityState !== "visible" || id === undefined) return;
       const last = held().get(id);
-      if (last?.sections && epochMilliseconds() - last.readAt >= REPLIES_FOCUS_FRESH_MS)
-        void read(id);
+      if (last?.sections && epochMilliseconds() - last.readAt >= RETURN_FRESH_MS) void read(id);
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
@@ -404,7 +403,7 @@ export default function AnswersView(props: AnswersViewProps) {
       last !== undefined &&
       last.failure === null &&
       last.sections?.agrees === true &&
-      epochMilliseconds() - last.readAt < REPLIES_FOCUS_FRESH_MS
+      epochMilliseconds() - last.readAt < RETURN_FRESH_MS
     );
   };
   createEffect(eventId, (id) => {

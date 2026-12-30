@@ -2770,9 +2770,10 @@ choice):
   who wrote this enquiry", with no button and never as an `alert`. When nobody
   can say yet, the offer stays as it was, the button keeps the focus, and a
   toast says "We couldn't move your enquiry just now. Please try again shortly."
-  An enquiry the wedding no longer has, as a move, a reply or the opening of its
-  thread may find, closes, a toast says so, focus goes to the list, which shows
-  the ring, and Browse offers Enquire on its listing again.
+  An enquiry the wedding no longer has, as a move, a reply, the opening of its
+  thread or the read of it on return to the tab may find, closes, a toast says
+  so, focus goes to the list, which shows the ring, and Browse offers Enquire on
+  its listing again.
 - **An enquiry is deleted from its thread**, on every plan, by an owner or
   editor. "Delete enquiry" ends the thread's header row: borderless, muted at
   rest and in the danger ink under the pointer, as a question's Delete is, and

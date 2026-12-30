@@ -184,6 +184,37 @@ describe("EnquiryInbox", () => {
     expect(screen.getByRole("status")).toHaveTextContent("1 more enquiry loaded");
   });
 
+  it.each([
+    { what: "adds a row at the top", kept: ["enq_a", "enq_b"] },
+    { what: "takes the rows out", kept: [] },
+  ])("counts and focuses the page's own rows when a refresh meanwhile $what", async ({ kept }) => {
+    const at = (id: string, lastMessageAt: number) =>
+      item({ id, vendorName: `Vendor ${id}`, lastMessageAt });
+    const held = [at("enq_a", 90), at("enq_b", 80)];
+    const [items, setItems] = createSignal(held);
+    render(() => (
+      <EnquiryInbox
+        items={items()}
+        canEdit={true}
+        currency="AUD"
+        onOpen={() => {}}
+        hasMore
+        onLoadMore={async () => {
+          setItems([
+            at("enq_new", 99),
+            ...held.filter(({ id }) => kept.includes(id)),
+            at("enq_y", 20),
+            at("enq_z", 10),
+          ]);
+        }}
+      />
+    ));
+    fireEvent.click(screen.getByRole("button", { name: "Load more enquiries" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /enq_y/ })).toHaveFocus());
+    expect(screen.getByRole("status")).toHaveTextContent("2 more enquiries loaded");
+  });
+
   it("offers no next page once the last one is loaded", () => {
     render(() => <EnquiryInbox items={[item()]} canEdit={true} currency="AUD" onOpen={() => {}} />);
     expect(screen.queryByRole("button", { name: /load more/i })).not.toBeInTheDocument();
@@ -206,5 +237,64 @@ describe("EnquiryInbox", () => {
       <EnquiryInbox items={[item()]} canEdit={true} currency={null} onOpen={() => {}} />
     ));
     expect(screen.getByRole("button")).not.toHaveTextContent(/2,?500/);
+  });
+
+  it("looks again at no row but the two that open and close", async () => {
+    const looked = new Set<string>();
+    const watched = (id: string) =>
+      Object.defineProperty(item({ vendorName: id }), "id", {
+        enumerable: true,
+        get: () => {
+          looked.add(id);
+          return id;
+        },
+      });
+    const items = ["enq_1", "enq_2", "enq_3", "enq_4", "enq_5"].map(watched);
+    const [selectedId, setSelectedId] = createSignal<string | null>(null);
+    render(() => (
+      <EnquiryInbox
+        items={items}
+        canEdit={true}
+        currency="AUD"
+        selectedId={selectedId()}
+        onOpen={() => {}}
+      />
+    ));
+    const marked = () =>
+      screen
+        .getAllByRole("button")
+        .filter((row) => row.getAttribute("aria-current") === "true")
+        .map((row) => row.textContent?.slice(0, 5));
+    looked.clear();
+
+    setSelectedId("enq_2");
+    await waitFor(() => expect(marked()).toEqual(["enq_2"]));
+    expect([...looked].filter((id) => id !== "enq_2")).toEqual([]);
+
+    looked.clear();
+    setSelectedId("enq_4");
+    await waitFor(() => expect(marked()).toEqual(["enq_4"]));
+    expect([...looked].filter((id) => id !== "enq_2" && id !== "enq_4")).toEqual([]);
+
+    looked.clear();
+    setSelectedId(null);
+    await waitFor(() => expect(marked()).toEqual([]));
+    expect([...looked].filter((id) => id !== "enq_4")).toEqual([]);
+  });
+
+  it("keeps the focus on a row that new activity moves to the top", async () => {
+    const first = item({ id: "enq_a", vendorName: "Blue Roses" });
+    const second = item({ id: "enq_b", vendorName: "Ivy & Ash" });
+    const third = item({ id: "enq_c", vendorName: "Old Oak Films" });
+    const [items, setItems] = createSignal([first, second, third]);
+    render(() => <EnquiryInbox items={items()} canEdit={true} currency="AUD" onOpen={() => {}} />);
+    const row = screen.getByRole("button", { name: /Old Oak Films/ });
+    row.focus();
+
+    setItems([{ ...third, lastMessageAt: 9, quotedMinor: 480000 }, first, second]);
+
+    await waitFor(() => expect(row).toHaveTextContent("$4,800"));
+    expect(screen.getAllByRole("button")[0]).toBe(row);
+    expect(row).toHaveFocus();
   });
 });

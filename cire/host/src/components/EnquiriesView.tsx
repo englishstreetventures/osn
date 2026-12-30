@@ -1,5 +1,4 @@
 import { useAuth } from "@shared/rp-auth/solid";
-import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice } from "@shared/ui/ui/notice";
@@ -18,24 +17,30 @@ import {
 } from "../lib/directory-store";
 import {
   endedConversation,
+  enquiriesLostAccess,
   EnquiryApiError,
   enquiryErrorMessage,
   enquiryIsGone,
+  enquirySignedOut,
   enquiryUrl,
   fetchEnquiries,
   fetchMessages,
   movedWords,
   postEnquiryToBudget,
   replyEnquiry,
+  type SentReply,
 } from "../lib/enquiries-api";
 import {
   enquiriesAccessor,
   enquiriesNextCursor,
-  ensureEnquiriesLoaded,
   type EnquiryListItem,
   type EnquiryMessage,
+  type InboxRefresh,
   invalidateEnquiries,
   loadMoreEnquiries,
+  peekCachedEnquiries,
+  refreshEnquiries,
+  removeCachedEnquiry,
   upsertCachedEnquiry,
 } from "../lib/enquiries-store";
 import { createEnquiryMove } from "../lib/enquiry-move";
@@ -45,6 +50,7 @@ import { deleteWithUndo } from "../lib/undo-delete";
 import { inBudgetText, linesByVendor, linkableLines, saidOfAdd } from "../lib/vendor-budget";
 import { enquiryKey, noteEnquiryDelete, readVendors } from "../lib/vendor-writes";
 import { invalidateVendors } from "../lib/vendors-store";
+import { RETURN_FRESH_MS } from "../lib/wedding-cache";
 import { needsSignIn } from "../lib/wedding-read";
 import { isWeddingClosed } from "../lib/wedding-scope";
 import EnquiryInbox from "./EnquiryInbox";
@@ -64,17 +70,54 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
   const { authFetch, activeProfileId } = useAuth();
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
 
-  const [readFailed, setReadFailed] = createSignal(false);
-  const readInbox = async (weddingId: string): Promise<void> => {
-    const landed = await ensureEnquiriesLoaded(weddingId, () =>
-      fetchEnquiries(authFetch, weddingId),
-    );
-    if (!landed && !isWeddingClosed(weddingId)) await readInbox(weddingId);
+  let inbox: HTMLDivElement | undefined;
+  const inThread = (selector: string) =>
+    document.querySelector<HTMLElement>(`[data-enquiry-thread] ${selector}`);
+  const focusIfLost = (find: () => HTMLElement | null) => {
+    flush();
+    if (document.activeElement === document.body) find()?.focus();
   };
+  const whereFocusIs = (): (() => HTMLElement | null) | null => {
+    const focused = document.activeElement;
+    const toInbox = () => inbox ?? null;
+    if (inbox?.contains(focused)) return toInbox;
+    return focused?.closest("[data-enquiry-thread]")
+      ? () => inThread("textarea") ?? inThread("button") ?? toInbox()
+      : null;
+  };
+  let focusAsReadEnds: ReturnType<typeof whereFocusIs> = null;
+  const fetchPage = (cursor?: string) =>
+    fetchEnquiries(authFetch, props.weddingId, cursor).finally(() => {
+      focusAsReadEnds = whereFocusIs();
+    });
+
+  const [readFailed, setReadFailed] = createSignal(false);
+  const readInbox = async (
+    olderThanMs: number,
+    clearsOnError: (err: unknown) => boolean,
+  ): Promise<InboxRefresh> => {
+    const { weddingId } = props;
+    const outcome = await refreshEnquiries(weddingId, () => fetchPage(), {
+      olderThanMs,
+      clearsOnError,
+      keep: () => untrack(selectedId),
+    });
+    if (outcome === "dropped" && !isWeddingClosed(weddingId)) {
+      return readInbox(olderThanMs, clearsOnError);
+    }
+    if (outcome === "read" && focusAsReadEnds) focusIfLost(focusAsReadEnds);
+    return outcome;
+  };
+  const sayIfEmptied = () => {
+    if (read() !== null) return;
+    setReadFailed(true);
+    if (focusAsReadEnds) focusIfLost(() => inbox ?? null);
+  };
+  const refreshInbox = () => readInbox(RETURN_FRESH_MS, enquiriesLostAccess);
   const loadInbox = () =>
-    readInbox(props.weddingId).catch((err: unknown) => {
+    readInbox(Number.POSITIVE_INFINITY, () => true).catch((err: unknown) => {
       if (isAuthExpired(err)) redirectToLogin();
-      else setReadFailed(true);
+      else sayIfEmptied();
     });
   onSettled(() => void loadInbox());
 
@@ -86,33 +129,53 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
   const handleLoadMore = async () => {
     if (loadingMore()) return;
     setLoadingMore(true);
+    const nextPage = () => loadMoreEnquiries(props.weddingId, fetchPage, enquiriesLostAccess);
     try {
-      await loadMoreEnquiries(props.weddingId, (cursor) =>
-        fetchEnquiries(authFetch, props.weddingId, cursor),
-      );
+      if (!(await nextPage()) && hasMore()) {
+        await refreshInbox();
+        await nextPage();
+      }
     } catch (err) {
       if (isAuthExpired(err)) redirectToLogin();
       else toast.error(enquiryErrorMessage(err));
+      sayIfEmptied();
     } finally {
       setLoadingMore(false);
     }
   };
 
-  const selectedEnquiry = () => {
+  const selectedEnquiry = createMemo(() => {
     const id = selectedId();
     if (!id) return null;
     return enquiries().find((e) => e.id === id) ?? null;
-  };
+  });
 
-  type Thread =
-    | { enquiryId: string; items: EnquiryMessage[]; ended: { justNow: boolean } | null }
-    | { enquiryId: string; error: unknown };
+  type Thread = { enquiryId: string } & (
+    | { items: EnquiryMessage[]; ended: { justNow: boolean } | null }
+    | { error: unknown }
+  );
   const [messages, setMessages] = createSignal<Thread | null>(null);
   const [messagesLoading, setMessagesLoading] = createSignal(false);
   let readSeq = 0;
-  const readThread = async (id: string) => {
+  const heldRow = (id: string) => peekCachedEnquiries(props.weddingId)?.find((e) => e.id === id);
+  const heldItems = (id: string) => {
+    const loaded = messages();
+    return loaded && "items" in loaded && loaded.enquiryId === id ? loaded.items : null;
+  };
+  const [arrived, setArrived] = createSignal("");
+  const sayArrived = (id: string, held: EnquiryMessage[], now: EnquiryMessage[]) => {
+    const vendorName = heldRow(id)?.vendorName;
+    const heldIds = new Set(held.map((m) => m.id));
+    const count = now.filter((m) => m.side === "vendor" && !heldIds.has(m.id)).length;
+    if (count === 0 || vendorName === undefined || selectedId() !== id) return;
+    setArrived(
+      count === 1 ? `New message from ${vendorName}` : `${count} new messages from ${vendorName}`,
+    );
+  };
+  const readThread = async (id: string, why: "opened" | "again" = "opened") => {
     const mine = ++readSeq;
     setMessagesLoading(true);
+    setArrived("");
     let next: Thread;
     try {
       const thread = await fetchMessages(authFetch, props.weddingId, id);
@@ -123,22 +186,27 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
       };
     } catch (error) {
       if (isAuthExpired(error)) redirectToLogin();
-      const row = enquiries().find((e) => e.id === id);
-      if (enquiryIsGone(error) && row) return enquiryGone(row);
+      const row = heldRow(id);
+      if (enquiryIsGone(error) && row) return enquiryGone(row, { readsInbox: why === "opened" });
+      if (why === "again" && heldItems(id) && !enquiriesLostAccess(error)) {
+        if (mine === readSeq) setMessagesLoading(false);
+        return;
+      }
       next = { enquiryId: id, error };
     }
     if (mine !== readSeq) return;
+    const held = why === "again" ? heldItems(id) : null;
+    if (held && "items" in next) sayArrived(id, held, next.items);
+    const focused = whereFocusIs();
     setMessages(next);
     setMessagesLoading(false);
+    if (why === "again" && focused) focusIfLost(focused);
   };
   createEffect(selectedId, (id) => {
     if (id) void readThread(id);
   });
 
-  const messagesFor = (enquiryId: string): EnquiryMessage[] => {
-    const loaded = messages();
-    return loaded && "items" in loaded && loaded.enquiryId === enquiryId ? loaded.items : [];
-  };
+  const messagesFor = (enquiryId: string): EnquiryMessage[] => heldItems(enquiryId) ?? [];
 
   const endedFor = (enquiryId: string) => {
     const loaded = messages();
@@ -150,33 +218,46 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     return !messagesLoading() && loaded && "error" in loaded ? loaded.error : undefined;
   };
 
+  const landAnswer = (
+    id: string,
+    answer: (held: EnquiryListItem) => Partial<EnquiryListItem>,
+  ): boolean => {
+    const held = heldRow(id);
+    if (held) upsertCachedEnquiry(props.weddingId, { ...held, ...answer(held) });
+    return held !== undefined;
+  };
+
   const handleSend = async (message: string, key: string) => {
     const row = selectedEnquiry();
     if (!row) return;
     const { id } = row;
-    let sent: EnquiryMessage;
+    let reply: SentReply;
     try {
-      sent = await replyEnquiry(authFetch, props.weddingId, id, message, key);
+      reply = await replyEnquiry(authFetch, props.weddingId, id, message, key);
     } catch (err) {
       if (endedConversation(err) && selectedId() === id) {
         readSeq += 1;
-        setMessages({ enquiryId: id, items: [], ended: { justNow: true } });
+        setMessages({
+          enquiryId: id,
+          items: [],
+          ended: { justNow: true },
+        });
         setMessagesLoading(false);
       }
       if (enquiryIsGone(err)) enquiryGone(row);
       throw err;
     }
-    const current = selectedEnquiry();
-    if (current) {
-      const now = epochMilliseconds();
-      upsertCachedEnquiry(props.weddingId, { ...current, lastMessageAt: now, updatedAt: now });
+    const sent = reply.message;
+    landAnswer(
+      id,
+      (held) => reply.enquiry ?? { lastMessageAt: Math.max(held.lastMessageAt, sent.createdAt) },
+    );
+    const items = heldItems(id);
+    if (items) {
+      const withSent = [sent, ...items.filter((m) => m.id !== sent.id)];
+      setMessages({ enquiryId: id, items: withSent, ended: endedFor(id) });
     }
-    const loaded = messages();
-    if (loaded && "items" in loaded && loaded.enquiryId === id && !messagesLoading()) {
-      setMessages({ ...loaded, items: [sent, ...loaded.items.filter((m) => m.id !== sent.id)] });
-    } else if (selectedId() === id) {
-      await readThread(id);
-    }
+    if ((!items || messagesLoading()) && selectedId() === id) await readThread(id, "again");
   };
 
   const readBudget = budgetAccessor(props.weddingId);
@@ -201,6 +282,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
 
   const open = (id: string | null) => {
     choice.drop(selectedId() ?? "");
+    setArrived("");
     setSelectedId(id);
   };
 
@@ -277,26 +359,55 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     await addNewLine(enquiry, "add");
   };
 
-  let inbox: HTMLDivElement | undefined;
-  const inThread = (selector: string) =>
-    document.querySelector<HTMLElement>(`[data-enquiry-thread] ${selector}`);
-  const focusIfLost = (find: () => HTMLElement | null) => {
-    flush();
-    if (document.activeElement === document.body) find()?.focus();
+  const backToInbox = () => {
+    open(null);
+    focusIfLost(() => inbox ?? null);
   };
-  const enquiryGone = (enquiry: EnquiryListItem) => {
-    if (isEnquiryDeleted(enquiry.id)) return;
+  const toldGone = new Set<string>();
+  const enquiryGone = (enquiry: EnquiryListItem, { readsInbox = true } = {}) => {
+    const told = toldGone.has(enquiry.id) && !heldRow(enquiry.id);
+    if (isEnquiryDeleted(enquiry.id) || told) return;
+    toldGone.add(enquiry.id);
+    removeCachedEnquiry(props.weddingId, enquiry.id);
+    if (readsInbox) {
+      invalidateEnquiries(props.weddingId);
+      void loadInbox();
+    }
     haptic("reject");
     toast.error(`Your enquiry with ${enquiry.vendorName} is no longer in this wedding.`);
     markDirectoryEnquiryGone(props.weddingId, enquiry.directoryVendorId);
     invalidateVendors(props.weddingId);
     if (!props.listLocked) readVendors(props.weddingId, authFetch);
-    invalidateEnquiries(props.weddingId);
-    void loadInbox();
-    if (selectedId() !== enquiry.id) return;
-    open(null);
-    focusIfLost(() => inbox ?? null);
+    if (selectedId() === enquiry.id) backToInbox();
   };
+
+  const openWithoutRow = createMemo(() => selectedId() !== null && selectedEnquiry() === null);
+  createEffect(openWithoutRow, (rowIsGone) => {
+    if (rowIsGone) open(null);
+  });
+
+  const backInFront = async () => {
+    const readsBefore = readSeq;
+    let outcome: InboxRefresh;
+    try {
+      outcome = await refreshInbox();
+    } catch (err) {
+      if (isAuthExpired(err) || enquirySignedOut(err)) redirectToLogin();
+      else sayIfEmptied();
+      return;
+    }
+    flush();
+    const id = selectedId();
+    if (outcome !== "read" || id === null || messagesLoading() || readSeq !== readsBefore) return;
+    void readThread(id, "again");
+  };
+  onSettled(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void backInFront();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  });
 
   const [deleteRefused, setDeleteRefused] = createSignal<string | null>(null);
   const refuseDelete = createDeleteRefusal(setDeleteRefused);
@@ -318,8 +429,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
         hide: () => {
           hideEnquiry(id);
           markDirectoryEnquiryLeaving(weddingId, directoryVendorId);
-          open(null);
-          focusIfLost(() => inbox ?? null);
+          backToInbox();
         },
         restore: () => {
           keep();
@@ -355,8 +465,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
       authFetch,
       enquiry: () => (props.canEdit ? selectedEnquiry() : null),
       onMoved: (from, now) => {
-        upsertCachedEnquiry(props.weddingId, { ...from, ...now });
-        if (isEnquiryDeleted(from.id)) return;
+        if (!landAnswer(from.id, () => now) || isEnquiryDeleted(from.id)) return;
         haptic("commit");
         toast.success(movedWords(now));
         if (selectedId() !== from.id) return;
@@ -368,7 +477,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
         haptic("reject");
         if (selectedId() === enquiry.id) focusIfLost(() => inThread("[data-enquiry-move]"));
       },
-      onGone: enquiryGone,
+      onGone: (enquiry) => enquiryGone(enquiry),
       onFailed: (error, enquiry) => {
         const signedOut = error instanceof EnquiryApiError && error.status === 401;
         if (signedOut || isAuthExpired(error)) return redirectToLogin();
@@ -385,6 +494,9 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
         <Notice tone="danger" alert>
           {deleteRefused()}
         </Notice>
+      </Show>
+      <Show when={read() !== null}>
+        <output class="sr-only">{arrived()}</output>
       </Show>
       <div class="flex flex-col gap-4 @3xl/enquiries:grid @3xl/enquiries:grid-cols-[minmax(20rem,28rem)_minmax(0,1fr)] @3xl/enquiries:items-start">
         <div

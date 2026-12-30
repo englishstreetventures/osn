@@ -190,7 +190,11 @@ const loadEnquiryInWedding = (
  * `{ ok: true }` and removes the enquiry with everything sent in it; the
  * vendor, its budget lines and the record that holds the next enquiry back
  * stay. A thread answers `{ messages, ended }`; a co-host new to the chat joins
- * it with their first reply.
+ * it with their first reply. A reply answers 201 with `{ message, enquiry }`, a
+ * `SentReply`: the message, and the enquiry as the reply left it, at the
+ * server's time and without `vendorName` or `category`. When the enquiry was
+ * deleted while the reply was on its way it answers 404, though the vendor chat
+ * holds the message.
  */
 export const createOrganiserEnquiriesRoutes = (
   db: Db,
@@ -477,9 +481,8 @@ export const createOrganiserEnquiriesRoutes = (
                 const body = yield* Schema.decodeUnknownEffect(ReplyBody)(raw.value);
                 const enquiry = yield* loadEnquiryInWedding(weddingId, params.id);
                 if (!enquiry) return yield* notFound(set);
-                const message = yield* enquiryService.reply({
+                const { message, enquiry: replied } = yield* enquiryService.replyFromCouple({
                   enquiry,
-                  side: "couple",
                   senderProfileId: osnProfileId,
                   senderName: "The couple",
                   recipientEmail: null,
@@ -488,7 +491,7 @@ export const createOrganiserEnquiriesRoutes = (
                   key: body.key,
                 });
                 set.status = 201;
-                return { message };
+                return { message, enquiry: replied };
               }).pipe(
                 Effect.provideService(DbService, db),
                 Effect.catchTag("SchemaError", () => badBody(set)),
