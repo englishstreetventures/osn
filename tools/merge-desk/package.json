@@ -1,0 +1,21 @@
+{
+  "name": "@tools/merge-desk",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The merge desk — finishes what a merge leaves behind, answers red CI and keeps the line of pull requests",
+  "license": "UNLICENSED",
+  "author": "English Street Ventures Pty Ltd",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/englishstreetventures/osn.git"
+  },
+  "type": "module",
+  "scripts": {
+    "typecheck": "bun check --no-script",
+    "test": "bun test --preload ../../scripts/tests/xcode-git.ts"
+  },
+  "devDependencies": {
+    "@shared/typescript-config": "workspace:*",
+    "typescript": "7.1.0-beta"
+  }
+}

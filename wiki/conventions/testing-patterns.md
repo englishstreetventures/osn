@@ -365,7 +365,7 @@ A package's `test` script says which runner it uses. Both run test files that im
 | Runner | Packages |
 |---|---|
 | `bun test --isolate` | `@osn/db`, `@pulse/db`, `@zap/db`, `@tools/metrics`, and in `shared/`: `color`, `coordination`, `db-utils`, `design-tokens`, `dev-urls`, `feature-flags`, `observability`, `openapi-tools`, `osn-auth-client`, `rate-limit`, `turnstile` |
-| `bun test` | `@cire/api`, `@cire/db`, `@cire/dietary`, `@cire/guest-email`, `@cire/places`, `@cire/theme`, `@tools/e2e`, `@tools/local-billing`, `@tools/local-stripe`, `@tools/oxlint-house`, `@tools/pr-metrics`, `@tools/stryker` |
+| `bun test` | `@cire/api`, `@cire/db`, `@cire/dietary`, `@cire/guest-email`, `@cire/places`, `@cire/theme`, `@tools/e2e`, `@tools/local-billing`, `@tools/local-stripe`, `@tools/merge-desk`, `@tools/oxlint-house`, `@tools/pr-metrics`, `@tools/stryker` |
 | Vitest | the rest: packages that need a Vite plugin, a DOM project or a browser tier, cire packages that Stryker tests through its Vitest runner, and those whose tests fail under `bun test`: `@shared/infra`, and the packages that use `@effect/vitest` (`@osn/api`, `@osn/client`, `@pulse/api`, `@zap/api`, `@shared/crypto`, `@shared/email`) |
 
 - **Plain `bun test` runs every file in one process**, with one `process.env` and one `globalThis`. `--isolate` gives each file fresh ones, as Vitest does by default, and `--parallel` does the same over several processes. A package that moves off Vitest takes one of the two.
@@ -1705,9 +1705,10 @@ whether the job runs again and whether the test counts as a flake
 
 | Step (`.github/workflows/ci.yml`) | Runs | Each run cut at |
 |---|---|---|
-| `Build & Test`, "Test" | `bun run test` for every package but `@cire/api` and `@cire/invites` | 8 minutes |
+| `Build & Test`, "Test" | `bun run test` for every package but `@cire/api`, `@cire/invites` and `@tools/merge-desk` | 8 minutes |
 | `Unit tests (@cire/api)` and `Unit tests (@cire/invites)`, "Test" | that package's `test` | 5 minutes |
 | `Scripts`, "Test the scripts" | `bun run test:scripts` | 5 minutes |
+| `Scripts`, "Test the merge desk" | `bun test ./tools/merge-desk/` | 5 minutes |
 | `Browser tests (<leg>)`, "Browser tests" | `turbo run test:browser` with the leg's filters | 7 minutes |
 
 - **Only after a failure.** A run that passes never runs again, and no step

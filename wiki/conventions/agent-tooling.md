@@ -229,14 +229,15 @@ An idle background session can open a question dialog on the strength of a messa
 
 ## The merge desk
 
-[`scripts/merge-desk.ts`](../../scripts/merge-desk.ts) finishes what a merge leaves behind and answers red CI, so neither a session nor the owner has to notice either. A launchd job on the owner's Mac, `social.osn.merge-desk`, runs it every 2 minutes for every Claude account on that machine (each `~/.claude` or `~/.claude-*` folder). Remote sessions have no desk.
+[`@tools/merge-desk`](../../tools/merge-desk/index.ts) finishes what a merge leaves behind and answers red CI, so neither a session nor the owner has to notice either. A launchd job on the owner's Mac, `social.osn.merge-desk`, runs it every 2 minutes for every Claude account on that machine (each `~/.claude` or `~/.claude-*` folder). Remote sessions have no desk.
 
 | Command | Does |
 |---|---|
-| `bun scripts/merge-desk.ts status` | Prints the last good pass, what needs the owner, which worktrees wait on a session, the line, and the test queue ([[#The heavy test queue]]) |
-| `bun scripts/merge-desk.ts join`, `wait`, `hold`, `bump`, `leave`, `list` | The line of pull requests and its restack turns ([[#The line]]) |
-| `bun scripts/merge-desk.ts tick --dry-run` | Prints what a pass would do, and changes nothing |
-| `bun scripts/merge-desk.ts install`, `uninstall` | Copies the script GitHub's `main` holds to the desk's folder and loads the launchd job, or removes the job. The owner runs these, outside the sandbox |
+| `bun tools/merge-desk/index.ts status` | Prints the last good pass, the installed version and `main`'s when that is newer, what needs the owner, which worktrees wait on a session, the line, and the test queue ([[#The heavy test queue]]) |
+| `bun tools/merge-desk/index.ts join`, `wait`, `hold`, `bump`, `leave`, `list` | The line of pull requests and its restack turns ([[#The line]]) |
+| `bun tools/merge-desk/index.ts tick --dry-run` | Prints what a pass would do, and changes nothing |
+| `bun tools/merge-desk/index.ts version` | Prints the version of the copy it runs from |
+| `bun tools/merge-desk/index.ts install`, `uninstall` | Copies the script GitHub's `main` holds to the desk's folder and loads the launchd job, or removes the job. The owner runs these, outside the sandbox |
 
 When a pull request from this repository lands on `main`, by itself or through the stack it is part of, a pass does three things:
 
@@ -249,6 +250,16 @@ A worktree waits while a session that used it has been active in the last 24 hou
 What it cannot settle goes on one list, which `status` prints, and a new entry raises one Mac notification. The session and job files it reads are Claude Code's own and undocumented: when one lacks a field the desk needs, or an account folder has gone, it removes and wakes nothing and says so on the list. The log holds the sha of every branch it deleted.
 
 The list also names the `HANDOFF-*.md` and `ORCHESTRATE*.md` files in `main/` that are finished with: each names at least one issue or pull request of the two repositories, all of those are closed, the file is a week old, and no session's tool call named it in that week. The desk looks once a day, and never moves, changes or deletes one.
+
+### Its version
+
+Changesets gives the package its version and `tools/merge-desk/CHANGELOG.md`, so a pull request that changes the desk says in a changeset what the owner gets. Name `@tools/merge-desk` in it.
+
+- **`install`** takes the script and its version from one commit of `main`, writes the version beside the script in `installed.json` with the script's hash, and prints and logs the version it replaces and the one it installs. A copy whose hash is not the one recorded claims no version, and the list asks for an install.
+- **Once an hour** the desk reads `main`'s version. When it is newer, the list names both versions, the changelog entries between them and the command to run. When the two scripts differ and `main`'s version is not newer, the list says so after 6 hours. A check that fails does not stop a pass; a day of failures is listed. The command on the list runs the installed copy and reads no setting from `main/`, which sessions can write.
+- **The state records the version** of the installed copy that last wrote it. An installed copy older than that does nothing but say so, on the list and in one notification, until the owner installs again; a turn's and a hold's minutes run on meanwhile. A `tick` from a worktree never changes the recorded version, and does nothing when its own is older. An `install` of an older version keeps the newer state as `state-<version>.json`.
+
+`merge-desk.ts` under `scripts/` is a symbolic link to the script, for a desk installed before the package had this place: that copy asks GitHub for the old path every hour, and every pass fails if nothing is there. Delete the link once the owner's Mac runs 1.0.0 or later (`version` of the installed copy).
 
 ### Telling a session
 
@@ -307,7 +318,7 @@ The desk starts a session for a red `main`, for a flaky test, and to take over a
 
 Pull requests that change the same lines cannot all be restacked at once: each merge makes the others conflict again. The desk keeps them in a line and says whose turn it is. It does no more than say so: the session's own `wait` queues the pull request, and the session restacks it.
 
-| `bun scripts/merge-desk.ts …` | Does |
+| `bun tools/merge-desk/index.ts …` | Does |
 |---|---|
 | `join <pr>... [--after <pr>]` | Puts a ready pull request in the line, or a stack named bottom to top. `--after` keeps it back until another one merges, and moves it with that one |
 | `wait <pr> [--since <id>]` | Run in the background. Ends when there is something to do and prints it, with the next `wait` to run. When nothing is in the way it runs `gh pr merge --squash --auto` itself and goes on waiting. Exit 0: merged. 1: something to do. 2: its deadline, 8 hours. 3: no desk, or none for an hour |
@@ -315,7 +326,7 @@ Pull requests that change the same lines cannot all be restacked at once: each m
 | `hold <pr> --minutes <n> --why <text>`, `bump <pr> --why <text>` | Answers the question asked when the pull request with the turn goes red |
 | `leave <pr>` | Takes it out, and its `wait` turns its auto-merge off |
 
-On a branch cut before the line existed, run `main/`'s copy of the script. Each pass tries the merges in a repository of the desk's own, fetched from GitHub, and decides for each one:
+On a branch with no `tools/merge-desk/`, run `main/`'s copy of the script or the installed one. A command the desk itself hands a session names the installed copy, which works in a worktree of any age. Each pass tries the merges in a repository of the desk's own, fetched from GitHub, and decides for each one:
 
 - **Nothing in the way**: go.
 - **It conflicts with `main`**: it needs a turn. One is given at a time, to the first in the line whose session can be told. That session restacks once, without asking the owner, and pushes within 45 minutes; CI and the queue then have an hour. Past either limit the turn ends, but only when another pull request waits on it. A turn whose session is lost before it pushed passes on at once, and does not count as unused.
@@ -327,10 +338,10 @@ On a branch cut before the line existed, run `main/`'s copy of the script. Each 
 - **While `main` is red** nothing goes and no turn starts, but for the desk's own fix session.
 - **A command writes a request** to `merge-turns/` in the bare repository, which every session can write. The desk reads it as data, and the `--why` text goes to its log only. While the session that joined a pull request can still be reached, only that session or the one that opened it may join it again, hold, bump or leave. A session id in a request can be made up. What it gains is a place in the line, and for one of this repository's own pull requests whose session is lost, a new session within the limits in [[#Sessions the desk starts]]. The desk stops no session for it that neither opened the pull request nor worked in its worktree.
 - **A stack** is told to go once every layer's checks are green, and its session merges it whole. Joining it again with more layers, or with `--after`, changes the entry in place.
-- **Waking a session.** One with a running task is left to its `wait`. An idle one is told ([[#Telling a session]]), at most six times an hour, and in its worktree only when the files a session loads there (`changedInWorktree` in the script: `.claude/`, `scripts/`, `AGENTS.md`, the root `package.json` and the like) are what `main` holds at the branch point. The same holds for the wake after a merge and after red CI. No session is started or woken while the hook scripts at the shared `refs/remotes/origin/main` differ from GitHub's `main`; when `main` has only moved, any `git fetch` settles it. A branch that changes them is not woken: keep a `wait` running on it.
+- **Waking a session.** One with a running task is left to its `wait`. An idle one is told ([[#Telling a session]]), at most six times an hour, and in its worktree only when the files a session loads there (`changedInWorktree` in the script: `.claude/`, `scripts/`, `tools/merge-desk/`, `AGENTS.md`, the root `package.json` and the like) are what `main` holds at the branch point. The same holds for the wake after a merge and after red CI. No session is started or woken while the hook scripts at the shared `refs/remotes/origin/main` differ from GitHub's `main`; when `main` has only moved, any `git fetch` settles it. A branch that changes them is not woken: keep a `wait` running on it.
 - A pull request queued by hand still merges. It can cost whoever has the turn another restack.
 
-The job runs outside the sandbox, so everything it trusts is in `~/Library/Application Support/osn-merge-desk/`, which the sandbox lets no session write: the script it runs, its state, its lock, its logs and the archives. `board.json` there is what the mod and the test queue read. A merged change to the script therefore does nothing until the owner runs `install` again; the list says when `main` has another version. A sandboxed session can run the line's commands, `status` and `tick --dry-run`, not a real pass. [`scripts/tests/merge-desk.cli.test.ts`](../../scripts/tests/merge-desk.cli.test.ts) runs the cleanup against a real repository, and [`merge-desk-red-ci.cli.test.ts`](../../scripts/tests/merge-desk-red-ci.cli.test.ts) runs the answers to red CI against a stand-in for GitHub. [`merge-desk-turns.cli.test.ts`](../../scripts/tests/merge-desk-turns.cli.test.ts) runs the line, with real merges, [`merge-desk-takeover.cli.test.ts`](../../scripts/tests/merge-desk-takeover.cli.test.ts) the takeovers, and [`merge-desk-mod.cli.test.ts`](../../scripts/tests/merge-desk-mod.cli.test.ts) runs the offers, the board and the finished files.
+The job runs outside the sandbox, so everything it trusts is in `~/Library/Application Support/osn-merge-desk/`, which the sandbox lets no session write: the script it runs, the record of its version (`installed.json`), its state, any `state-<version>.json` an install kept, its lock, its logs and the archives. From GitHub it takes only what `main` holds: the package's version, its changelog and the script's hash each hour, and the script at `install`. `board.json` there is what the mod and the test queue read. A merged change to the script therefore does nothing until the owner runs `install` again ([[#Its version]]). A sandboxed session can run the line's commands, `status` and `tick --dry-run`, not a real pass. [`tools/merge-desk/tests/merge-desk.cli.test.ts`](../../tools/merge-desk/tests/merge-desk.cli.test.ts) runs the cleanup against a real repository, and [`merge-desk-red-ci.cli.test.ts`](../../tools/merge-desk/tests/merge-desk-red-ci.cli.test.ts) runs the answers to red CI against a stand-in for GitHub. [`merge-desk-turns.cli.test.ts`](../../tools/merge-desk/tests/merge-desk-turns.cli.test.ts) runs the line, with real merges, [`merge-desk-takeover.cli.test.ts`](../../tools/merge-desk/tests/merge-desk-takeover.cli.test.ts) the takeovers, and [`merge-desk-mod.cli.test.ts`](../../tools/merge-desk/tests/merge-desk-mod.cli.test.ts) runs the offers, the board and the finished files.
 
 ## The heavy test queue
 

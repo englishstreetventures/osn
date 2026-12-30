@@ -184,6 +184,7 @@ tools/            # @tools/* — local-only developer tooling, never shipped
   local-ai/         # The Musubi AI Worker in workerd, against a stand-in for Anthropic
   local-billing/    # Cire's billing Worker in workerd, on local Stripe
   local-stripe/     # An in-process Stripe for the billing Worker
+  merge-desk/       # Finishes what a merge leaves behind and keeps the line of pull requests
   metrics/          # Session-metrics dashboard over .claude/metrics
   oxlint/house/     # This repo's own lint rules (@tools/oxlint-house)
   pr-metrics/       # The session-performance cards

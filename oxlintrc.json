@@ -532,6 +532,7 @@
         "tools/lab/**",
         "tools/local-billing/**",
         "tools/local-stripe/**",
+        "tools/merge-desk/**",
         "tools/pr-metrics/**",
         "zap/api/**",
         "zap/db/**",
