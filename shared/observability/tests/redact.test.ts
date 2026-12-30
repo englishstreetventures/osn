@@ -190,6 +190,22 @@ describe("redact", () => {
     expect(out.createdAtTs).toBe(1234567890);
   });
 
+  it("redacts what a support ticket holds about a person, and the owner's own address", () => {
+    const input = {
+      page: "guests",
+      replyTo: "ada@example.com",
+      reply_to: "ada@example.com",
+      operatorEmail: "owner@example.com",
+      subjectName: "Ada & Grace",
+      subject_name: "Ada & Grace",
+    };
+    const out = redact(input) as Record<string, unknown>;
+    expect(out.page).toBe("guests");
+    for (const key of ["replyTo", "reply_to", "operatorEmail", "subjectName", "subject_name"]) {
+      expect(out[key], `key "${key}" was not redacted`).toBe(REDACTION_PLACEHOLDER);
+    }
+  });
+
   it("redacts nested object fields", () => {
     const input = {
       user: {
@@ -567,6 +583,11 @@ describe("redact", () => {
       "text_value",
       "osnaccountid",
       "osn_account_id",
+      "replyto",
+      "reply_to",
+      "operatoremail",
+      "subjectname",
+      "subject_name",
       "secretkey",
       "webhooksecret",
       "anthropickey",

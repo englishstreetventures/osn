@@ -62,6 +62,17 @@ describe("buildDevEnv", () => {
     expect(buildDevEnv("@tools/local-ai", urlFor("@tools/local-ai"))).toEqual({});
   });
 
+  it("names the local Musubi support Worker to no app, since none calls it over HTTP yet", () => {
+    const host = new URL(`https://${DEV_APPS["@tools/local-support"].name}.localhost`).host;
+    const named = (Object.keys(DEV_APPS) as DevAppId[]).flatMap((id) =>
+      Object.entries(buildDevEnv(id, urlFor(id)))
+        .filter(([, value]) => value.includes(host))
+        .map(([key]) => `${id} ${key}`),
+    );
+    expect(named).toEqual([]);
+    expect(buildDevEnv("@tools/local-support", urlFor("@tools/local-support"))).toEqual({});
+  });
+
   it("names no billing or Musubi AI Worker under another TLD, where both APIs would refuse it and not start", () => {
     for (const id of ["@osn/api", "@cire/api"] as const) {
       const env = buildDevEnv(id, { PORTLESS_URL: `https://${DEV_APPS[id].name}.local.test` });
