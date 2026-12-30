@@ -1,3 +1,4 @@
+import { toStripeAmount } from "@cire/places/gift-amount";
 import { Data, Effect } from "effect";
 
 const STRIPE_API_BASE = "https://api.stripe.com";
@@ -93,6 +94,7 @@ export interface CreateAccountLinkInput {
 export interface CreateCheckoutSessionInput {
   /** The couple's connected account. The charge is DIRECT — see the header. */
   accountId: string;
+  /** In the currency's smallest unit; the client turns it into Stripe's figure. */
   amountMinor: number;
   /** The wedding's primary currency, lower-cased for Stripe. */
   currency: string;
@@ -382,7 +384,7 @@ export function createStripeClient(config: StripeConfig): StripeClient {
               quantity: 1,
               price_data: {
                 currency: input.currency.toLowerCase(),
-                unit_amount: input.amountMinor,
+                unit_amount: toStripeAmount(input.amountMinor, input.currency),
                 product_data: { name: input.productName },
               },
             },

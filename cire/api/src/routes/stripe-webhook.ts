@@ -155,7 +155,7 @@ export const createStripeWebhookRoutes = (db: Db, deps: StripeWebhookDeps) =>
             stripeAccountId,
             paymentIntentId: metaString(session?.payment_intent),
             paid: type === CHECKOUT_ASYNC_SUCCEEDED || session?.payment_status === "paid",
-            paidAmountMinor:
+            stripeAmountPaid:
               typeof session?.amount_total === "number" ? session.amount_total : null,
             paidCurrency: metaString(session?.currency),
           });
@@ -194,7 +194,7 @@ export const createStripeWebhookRoutes = (db: Db, deps: StripeWebhookDeps) =>
           const outcome = yield* registryService.refundContribution({
             paymentIntentId,
             stripeAccountId,
-            refundedAmountMinor:
+            stripeAmountRefunded:
               typeof charge?.amount_refunded === "number" ? charge.amount_refunded : null,
             fullyRefunded: charge?.refunded === true,
           });

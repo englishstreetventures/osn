@@ -932,6 +932,7 @@ describe("the amount", () => {
     ["AUD", "50", 5000, "5000"],
     ["AUD", "12.345", 1235, "1235"],
     ["KWD", "5.125", 5125, "5125"],
+    ["AUD", `${"0".repeat(30)}50`, 5000, "5000"],
   ])(
     "in %s, %s typed is kept as %i and sent to Stripe as %s, whatever the runtime's decimals",
     async (currency, amount, kept, sent) => {
@@ -960,7 +961,7 @@ describe("the amount", () => {
     ["AUD", ["4.99", "10000.01", "0", ""]],
     ["HUF", ["50", "499.99", "1000000.01"]],
     ["JPY", ["499", "1000001"]],
-    ["AUD", ["-50", "1,000", "5e3", "0x64", "$50", "5.0.0", "9".repeat(33)]],
+    ["AUD", ["-50", "1,000", "5e3", "0x64", "$50", "5.0.0", `${"0".repeat(31)}50`]],
   ])("refuses in %s: %j", async (currency, amounts) => {
     const stripe = stripeStub();
     const { app, db } = buildApp({ stripe: stripe.client });

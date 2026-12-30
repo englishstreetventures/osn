@@ -74,6 +74,9 @@ export function fromStripeAmount(figure: number, currency: string): number | nul
   return figure % 10 ** shift === 0 ? figure / 10 ** shift : null;
 }
 
+/** The most characters a typed gift may have. The API refuses a longer one. */
+export const GIFT_TEXT_LENGTH = 32;
+
 /** Why a typed gift was not taken. */
 export type GiftRefusal = "missing" | "not_plain" | "too_low" | "too_high";
 

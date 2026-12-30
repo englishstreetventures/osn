@@ -93,11 +93,7 @@ export const UpdatePaymentBody = Schema.Struct({
 });
 export type UpdatePaymentBody = Schema.Schema.Type<typeof UpdatePaymentBody>;
 
-const BudgetTotal = Schema.Number.check(
-  Schema.isInt(),
-  Schema.isBetween({ minimum: 0, maximum: 100_000_000_000 }),
-);
 export const SetBudgetTotalBody = Schema.Struct({
-  budgetTotalMinor: Schema.NullOr(BudgetTotal),
+  budgetTotalMinor: Schema.NullOr(Minor),
 });
 export type SetBudgetTotalBody = Schema.Schema.Type<typeof SetBudgetTotalBody>;

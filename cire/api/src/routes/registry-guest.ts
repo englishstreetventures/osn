@@ -1,4 +1,5 @@
 import { toEpochSeconds } from "@cire/db/instant";
+import { readGift, toStripeAmount } from "@cire/places/gift-amount";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
 import { Effect, Schema } from "effect";
@@ -235,7 +236,7 @@ function giftIdempotencyKey(input: {
   stripeAccountId: string;
   familyId: string;
   slug: string;
-  amountMinor: number;
+  stripeAmount: number;
   currency: string;
   itemId: string | null;
   message: string | null;
@@ -247,7 +248,7 @@ function giftIdempotencyKey(input: {
       input.stripeAccountId,
       input.familyId,
       input.slug,
-      input.amountMinor,
+      input.stripeAmount,
       input.currency,
       input.itemId,
       input.message,
@@ -317,11 +318,18 @@ export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeD
       return runCire(
         Effect.gen(function* () {
           const body = yield* Schema.decodeUnknownEffect(ContributeBody)(raw);
+          const gift = readGift(body.amount, body.currency);
+          if (!gift.ok) return yield* badRequest(set);
+          const amountMinor = gift.minor;
           const context = yield* registryService.contributionContext({
             slug: params.slug,
             familyId,
             itemId: body.itemId,
           });
+          if (context.currency !== body.currency) {
+            set.status = 409;
+            return { error: "currency_changed" };
+          }
           const { itemId, itemTitle } = context;
 
           const openAttempt = yield* registryService.findReusableContribution({
@@ -329,7 +337,7 @@ export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeD
             stripeAccountId: context.stripeAccountId,
             familyId,
             itemId,
-            amountMinor: body.amountMinor,
+            amountMinor,
             currency: context.currency,
             message: body.message,
             displayName: body.displayName,
@@ -354,7 +362,7 @@ export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeD
             familyId,
             itemId,
             itemTitle,
-            amountMinor: body.amountMinor,
+            amountMinor,
             currency: context.currency,
             message: body.message,
             displayName: body.displayName,
@@ -364,7 +372,7 @@ export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeD
           const session = yield* deps.stripe
             .createCheckoutSession({
               accountId: context.stripeAccountId,
-              amountMinor: body.amountMinor,
+              amountMinor,
               currency: context.currency,
               productName: "Wedding gift",
               successUrl: `${giftUrl}&gift=thanks`,
@@ -376,7 +384,7 @@ export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeD
                 stripeAccountId: context.stripeAccountId,
                 familyId,
                 slug: params.slug,
-                amountMinor: body.amountMinor,
+                stripeAmount: toStripeAmount(amountMinor, context.currency),
                 currency: context.currency,
                 itemId,
                 message: body.message,
