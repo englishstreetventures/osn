@@ -171,11 +171,20 @@ describe("insertManyViaJsonEach", () => {
 
   it("still throws on a conflict over a column `onConflictDoNothing` does not name", () => {
     const db = makeDb();
+    db.run(sql.raw("CREATE UNIQUE INDEX widgets_label_idx ON widgets (label)"));
+    const row = (id: string) => ({ id, label: "A", ownerId: null, createdAt: now });
+    db.run(insertManyViaJsonEach(widgets, [row("a")]));
+    const again = (id: string) =>
+      db.run(insertManyViaJsonEach(widgets, [row(id)], { onConflictDoNothing: [widgets.id] }));
+    expect(rowsChanged(again("a"))).toBe(0);
+    expect(() => again("b")).toThrow(/Failed query|UNIQUE/);
+  });
+
+  it("throws on an empty `onConflictDoNothing`, which names no index", () => {
     const row = { id: "a", label: "A", ownerId: null, createdAt: now };
-    db.run(insertManyViaJsonEach(widgets, [row]));
-    expect(() =>
-      db.run(insertManyViaJsonEach(widgets, [row], { where: sql`${"x"} = ${"x"}` })),
-    ).toThrow(/Failed query|UNIQUE/);
+    expect(() => insertManyViaJsonEach(widgets, [row], { onConflictDoNothing: [] })).toThrow(
+      /insertManyViaJsonEach: onConflictDoNothing/,
+    );
   });
 
   it("throws on an empty row set rather than emitting a no-op insert", () => {

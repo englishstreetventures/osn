@@ -87,6 +87,11 @@ export function insertManyViaJsonEach<TTable extends Table>(
   if (rows.length === 0) {
     throw new Error("insertManyViaJsonEach: rows must be non-empty — guard at the call site");
   }
+  if (options.onConflictDoNothing?.length === 0) {
+    throw new Error(
+      "insertManyViaJsonEach: onConflictDoNothing must name the columns of a unique index",
+    );
+  }
 
   const allColumns = getTableColumns(table);
   const keys = Object.keys(rows[0]!) as (keyof InferInsertModel<TTable> & string)[];
