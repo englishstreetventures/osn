@@ -33,6 +33,11 @@ import {
 import { SITE_DIRECTORIES } from "../production-sites-artifact";
 import { devDeployStep, MAX_RECORDS } from "../release-plan";
 import { devTarget, type Probe, productionTarget, SMOKE_TARGETS } from "../smoke-check";
+import {
+  discoverScriptTestFiles,
+  filesForScriptTestLeg,
+  SCRIPT_TEST_LEGS,
+} from "../test-scripts-leg";
 
 interface Step {
   readonly id?: string;
@@ -862,12 +867,13 @@ describe("PR3: ci.yml runs the unit, scripts and browser tiers once, and the who
     expect(job?.["timeout-minutes"] ?? 0).toBeGreaterThan(id === "browser" ? stepMinutes : limits);
   };
 
-  test("the Scripts job runs `bun run test:scripts` through test-with-retry.sh, at most two runs of five minutes", () => {
+  test("each Scripts leg runs its `test-scripts-leg.ts` slice through test-with-retry.sh, at most two runs of five minutes", () => {
     throughTheWrapper(
       "script-tests",
-      /\bbun run test:scripts(\s|$)/,
-      "bash scripts/test-with-retry.sh 2 300 Scripts bun run test:scripts",
+      /\bscripts\/test-scripts-leg\.ts(\s|$)/,
+      'bash scripts/test-with-retry.sh 2 300 "Scripts ($LEG)" bun run scripts/test-scripts-leg.ts "$LEG"',
     );
+    expect(ci.jobs["script-tests"]?.env?.LEG).toBe("${{ matrix.leg }}");
   });
 
   test("each browser leg runs its turbo `test:browser` through test-with-retry.sh, at most two runs of seven minutes, with no `--force`, streaming each test and the logs of failed tests only", () => {
@@ -1936,12 +1942,16 @@ describe("PR2: ci.yml's Scripts job runs the relay's idle-timeout test, which ne
   const steps = stepsOf(load(".github/workflows/ci.yml").jobs["script-tests"]);
   const at = steps.findIndex((step) => step.run === RUN);
 
-  test("a step of its own runs it after Bun is set up, under a time limit, and fails the job when it fails", () => {
+  test("a step of its own runs it on the rest leg after Bun is set up, under a time limit, and fails the job when it fails", () => {
     expect(at).toBeGreaterThan(-1);
     const step = steps[at];
     expect(step?.["timeout-minutes"]).toBeNumber();
-    expect(step?.if).toBeUndefined();
+    expect(step?.if).toBe("matrix.leg == 'rest'");
     expect(step?.["continue-on-error"]).toBeUndefined();
+    const legs = (
+      load(".github/workflows/ci.yml").jobs["script-tests"]?.strategy?.matrix?.include ?? []
+    ).map((entry) => entry.leg);
+    expect(legs).toContain("rest");
     const bun = steps.findIndex((one) => one.uses?.startsWith("oven-sh/setup-bun@") === true);
     expect(bun).toBeGreaterThan(-1);
     expect(at).toBeGreaterThan(bun);
@@ -3097,8 +3107,12 @@ describe("workflow supply-chain and timeout invariants", () => {
     expect(persisting).toEqual([]);
   });
 
-  test("release.yml installs frozen without scripts and passes RELEASE_TOKEN only to the commit/push step", () => {
+  test("release.yml runs batched on schedule and dispatch, installs frozen without scripts, and passes RELEASE_TOKEN only to the release PR step", () => {
     const release = load(".github/workflows/release.yml");
+    const triggers = release.on as Record<string, unknown>;
+    expect(triggers.push).toBeUndefined();
+    expect(triggers.schedule).toBeDefined();
+    expect(triggers).toHaveProperty("workflow_dispatch");
     const steps = stepsOf(release.jobs.release);
     const installs = steps.filter((step) => /\bbun install\b/.test(step.run ?? ""));
     expect(installs.map((step) => step.run)).toEqual([
@@ -3107,7 +3121,37 @@ describe("workflow supply-chain and timeout invariants", () => {
     const tokenSteps = steps
       .filter((step) => JSON.stringify(step).includes("RELEASE_TOKEN"))
       .map((step) => step.name);
-    expect(tokenSteps).toEqual(["Commit and push if changed"]);
+    expect(tokenSteps).toEqual(["Commit and open release PR if changed"]);
+    const prStep = steps.find((step) => step.name === "Commit and open release PR if changed");
+    expect(prStep?.run).toContain(
+      "bash scripts/release-commit.sh --pr-branch chore/version-packages",
+    );
+  });
+
+  test("cancel-destroyed-merge-group.yml cancels stale runs on destroyed merge groups except merged ones", () => {
+    const cancel = load(".github/workflows/cancel-destroyed-merge-group.yml");
+    const triggers = cancel.on as { merge_group?: { types?: string[] } };
+    expect(triggers.merge_group?.types).toEqual(["destroyed"]);
+    expect(cancel.permissions).toEqual({ actions: "write", contents: "read" });
+    expect(cancel.jobs.cancel?.if).toBe("github.event.reason != 'merged'");
+    const step = stepsOf(cancel.jobs.cancel)[0];
+    expect(step?.run).toContain("/actions/runs/$run_id/cancel");
+  });
+
+  test("ci.yml's script-tests legs partition every bun test file under scripts/ exactly once", () => {
+    const ci = load(".github/workflows/ci.yml");
+    const legs = (ci.jobs["script-tests"]?.strategy?.matrix?.include ?? []).map((entry) =>
+      String(entry.leg ?? ""),
+    );
+    expect(legs.toSorted()).toEqual([...SCRIPT_TEST_LEGS].toSorted());
+    const seen: string[] = [];
+    for (const leg of legs) {
+      const files = filesForScriptTestLeg(leg, root);
+      expect(files.length).toBeGreaterThan(0);
+      seen.push(...files);
+    }
+    expect(seen.toSorted()).toEqual(discoverScriptTestFiles(root));
+    expect(new Set(seen).size).toBe(seen.length);
   });
 
   test("ci.yml runs test:tear without printing failure details to the public log", () => {

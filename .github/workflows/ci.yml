@@ -1241,16 +1241,25 @@ jobs:
           key: ${{ runner.os }}-turbo-browser-${{ matrix.leg }}-${{ github.sha }}
 
   script-tests:
-    name: Scripts
+    name: Scripts (${{ matrix.leg }})
     runs-on: ubuntu-latest
     # The backstop under this job's own checks. Without it the job's ceiling
     # is GitHub's six hours — and because the aggregate `ci` job `needs` it,
     # and `CI` is a required check, a wedged runner here holds the merge gate
     # open for that long. Fourteen minutes holds the test step's eleven (two
-    # runs of `bun test ./scripts/` at their five-minute limit, the second only
-    # when the first fails), the relay test's two, and a checkout, a shasum and
-    # two shell tests, with no install.
+    # runs of the leg's scripts tests at their five-minute limit, the second
+    # only when the first fails), the relay test's two on the `rest` leg, and
+    # a checkout, a shasum and two shell tests, with no install.
     timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: rest
+          - leg: merge-desk-turns
+          - leg: merge-desk-ci
+    env:
+      LEG: ${{ matrix.leg }}
     steps:
       # Two commits deep so a pull request's merge commit has its base,
       # `HEAD^1`, for the migration order check below.
@@ -1280,7 +1289,7 @@ jobs:
       # rule: a pull request runs its own copy of this workflow, so one that
       # edits this step is caught only by review.
       - name: Check landmines allow counts only fall
-        if: github.event_name == 'pull_request'
+        if: matrix.leg == 'rest' && github.event_name == 'pull_request'
         run: |
           base="$(git rev-parse HEAD^1)"
           script=scripts/check-landmines-allowlist.ts
@@ -1313,7 +1322,7 @@ jobs:
       # The browser-test job runs the orb engine in parallel with this one, not
       # after it; the lint job's own anti-slop check is the one that orders.
       - name: Verify vendored trees match their checksums
-        if: github.event_name != 'pull_request'
+        if: matrix.leg == 'rest' && github.event_name != 'pull_request'
         run: |
           trees=$(grep -v -e '^#' -e '^$' scripts/vendored-trees.txt || true)
           [ -n "$trees" ] || { echo "scripts/vendored-trees.txt lists no tree" >&2; exit 1; }
@@ -1326,7 +1335,7 @@ jobs:
       # single commit is enough: the guard diffs two trees, which needs no
       # common ancestor between them.
       - name: Verify vendored trees match their checksums and pins
-        if: github.event_name == 'pull_request'
+        if: matrix.leg == 'rest' && github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -1344,12 +1353,15 @@ jobs:
       # every local commit; others build a base and a head commit to drive the
       # pin half. They run on every event, unlike the pin half itself.
       - name: Test the vendored-tree guard
+        if: matrix.leg == 'rest'
         run: bash scripts/tests/verify-vendored.test.sh
 
-      # release.yml's commit step runs only on main, after a merge, so this is
-      # the one place its staging and message choice are seen to work before
-      # then. Throwaway repositories with a bare remote; git only.
+      # release.yml's commit step runs on schedule and by hand, so this is the
+      # one place its staging, message choice and PR opening are seen to work
+      # before then. Throwaway repositories with a bare remote and stub `gh`;
+      # git only.
       - name: Test the release commit script
+        if: matrix.leg == 'rest'
         run: bash scripts/tests/release-commit.test.sh
 
       # A migration is named by when it was generated, so one generated before
@@ -1363,7 +1375,7 @@ jobs:
       # queue they are everything since the queue's base. No install: the
       # script imports bun:sqlite and sibling scripts only.
       - name: Check new migrations apply in either order
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        if: matrix.leg == 'rest' && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
         env:
           QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
@@ -1375,43 +1387,26 @@ jobs:
           fi
           bun run scripts/check-migration-orders.ts --base "$base"
 
-      # `scripts/` is not a workspace, so `turbo test` never reaches it and the
-      # tests under it ran nowhere: `test:migration` was declared in the root
-      # package.json and called by no workflow, so the throttle and backfill
-      # tests had never run in CI at all. They do now, along with the tests of
-      # every deploy guard under scripts/ — the D1 ledger and database-id
-      # checks, the smoke check and the release planner — whose failure mode
-      # when weakened is *passing*, so they run on every PR, not just when
-      # someone remembers.
-      #
-      # (The changeset gate's two shell tests live in changeset-check.yml
-      # instead, beside the job whose scripts they self-test.)
-      #
-      # The `./` in `bun test ./scripts/` is load-bearing. A bare `scripts/` is
-      # a SUBSTRING filter on the test path, not a directory, so it also picks
-      # up `cire/api/tests/scripts/grant-tier.test.ts`, whose package needs an
-      # install this job does not do.
-      # `./scripts/` anchors to the directory.
+      # `scripts/` is not a workspace, so `turbo test` never reaches it.
+      # `scripts/test-scripts-leg.ts` splits the files across three legs so the
+      # heavy `merge-desk` CLI suites do not hold the merge queue behind one
+      # runner; `rest` discovers every other test file under `scripts/` so new
+      # files are never dropped, and `deploy-workflows.test.ts` proves the
+      # matrix covers every file once.
       #
       # No `bun install` on purpose: the files under scripts/ import nothing
-      # but `bun:test`, Bun/Node built-ins, and each other, so an install here
-      # would be a minute spent on nothing. Two test files are named so this
-      # step skips them: the one that needs installed packages,
+      # but `bun:test`, Bun/Node built-ins, and each other. Two test files are
+      # named so `bun test` skips them:
       # scripts/tests/guest-route-parity-wrangler.e2e.ts (real Wrangler under
       # Node), which runs in `build-test` instead, and the relay's idle-timeout
-      # test, which runs in the next step. The CLI tests of the guest route
-      # comparison spawn its Node child, scripts/guest-route-parity-reference.js,
-      # on the Node the runner ships, with a stand-in for wrangler.
+      # test, which runs in the next step on the `rest` leg.
       #
-      # The files run once; when that run fails, scripts/test-with-retry.sh
-      # runs them all once more, on every event, so a test that fails only
-      # sometimes does not drop a pull request from the merge queue. A pass on
-      # the second run is a flake: the step passes with a warning and a
-      # summary naming what failed in the first. A run takes about a minute
-      # (57 s at most in 18 runs, 2026-11-13); each is cut at five.
+      # Each leg runs once; when that run fails, scripts/test-with-retry.sh
+      # runs it once more, on every event, so a test that fails only sometimes
+      # does not drop a pull request from the merge queue.
       - name: Test the scripts
         timeout-minutes: 11
-        run: bash scripts/test-with-retry.sh 2 300 Scripts bun run test:scripts
+        run: bash scripts/test-with-retry.sh 2 300 "Scripts ($LEG)" bun run scripts/test-scripts-leg.ts "$LEG"
 
       # scripts/tests/guest-route-parity-relay-idle.slow.ts: the guest route
       # comparison's relay still answers after a cire-api call that takes
@@ -1421,6 +1416,7 @@ jobs:
       # whose time sets when the `ci` gate finishes on a cold turbo cache. It
       # fails rather than skips.
       - name: Test the guest route comparison's relay over a slow cire-api
+        if: matrix.leg == 'rest'
         timeout-minutes: 2
         run: bun run test:scripts:relay-idle
 
@@ -1429,6 +1425,7 @@ jobs:
       # over synthetic fixtures proves the guard works, not that the tree it is
       # guarding still passes it.
       - name: Check jest-dom suppression markers
+        if: matrix.leg == 'rest'
         run: bun run check:jest-dom-markers
 
       # A prior version of this job ran `checkReleaseAgeExcludes` only from
@@ -1440,16 +1437,19 @@ jobs:
       # makes that true: the CLI test above proves the wiring works in
       # general, this step proves it against this repo's own bunfig.toml.
       - name: Check release-age excludes are marked and bounded
+        if: matrix.leg == 'rest'
         run: bun run check:release-age-excludes
 
       # Every playwright, @playwright/test, vitest and @vitest/* specifier is
       # an exact version, and each group agrees on one.
       - name: Check Playwright and Vitest pins
+        if: matrix.leg == 'rest'
         run: bun run check:playwright-pins
 
       # The guard's own tests run in "Test the scripts"; this runs it against
       # the committed package scripts, workflows and stack files.
       - name: Check Alchemy usage
+        if: matrix.leg == 'rest'
         run: bun run check:alchemy-usage
 
       # The pre-push hook's `audit-ignores` check, run against the committed
@@ -1461,6 +1461,7 @@ jobs:
       # `--no-verify` or from a machine without lefthook is not audited before
       # it merges. Invoked by path for the reason given at the D1 guard below.
       - name: Check audit ignores are marked and bounded
+        if: matrix.leg == 'rest'
         run: bun run scripts/check-audit-ignores.ts
 
       # The same split as the step above, for the same reason. The tests in the
@@ -1483,6 +1484,7 @@ jobs:
       # changeset allowlist on purpose, and this change ships nothing any
       # versioned package would name.
       - name: Guard the D1 cost of the migration chains
+        if: matrix.leg == 'rest'
         run: bun run scripts/guard-d1-migration-cost.ts --all
 
       # The trace-redaction guard's tests run in "Test the scripts"; this runs
@@ -1492,6 +1494,7 @@ jobs:
       # API deploy jobs have no step of their own, so this is the check that
       # covers them. No install: the script reads files with Bun built-ins.
       - name: Check Worker configs redact query strings
+        if: matrix.leg == 'rest'
         run: bun run scripts/check-trace-redaction.ts
 
       # The motion-literal guard's tests run in "Test the scripts"; this runs
@@ -1501,6 +1504,7 @@ jobs:
       # the rule's own matcher (scripts/lib/motion-literals.ts). No install:
       # the script reads files with Bun built-ins.
       - name: Check stylesheets and Astro files for literal motion
+        if: matrix.leg == 'rest'
         run: bun run scripts/check-motion-literals.ts
 
   openapi-freshness:
