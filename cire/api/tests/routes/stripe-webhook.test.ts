@@ -1004,6 +1004,15 @@ describe("charge.dispute — events that arrive out of order", () => {
     expect(await gift()).toEqual({ status: "succeeded", wonAt: FIRST_OPENED });
   });
 
+  it("records a win for a dispute opened in the second it is handled", async () => {
+    const { send, gift } = await settled();
+    const now = nowSeconds();
+
+    await send(closed("won", now));
+
+    expect(await gift()).toEqual({ status: "succeeded", wonAt: now });
+  });
+
   it("holds the gift for a second dispute opened after the first was won", async () => {
     const { send, gift } = await settled();
     await send(opened(FIRST_OPENED));
@@ -1643,16 +1652,51 @@ describe("deliveries that race each other", () => {
     expect(gift?.status).toBe("succeeded");
   });
 
-  it("does not refund a gift a dispute took hold of first", async () => {
+  it("refunds a gift in full when a dispute opened while the refund was being written", async () => {
     const { app, db, familyId } = buildApp();
     await seedSettled(app, db, familyId);
     beforeStatement(db, UPDATE, () => setRow(db, { status: "disputed" }));
 
     const res = await deliver(app, chargeRefunded());
 
-    expect(await jsonBody(res)).toEqual({ received: true, outcome: "ignored" });
-    expect((await gifts(db))[0]?.status).toBe("disputed");
+    expect(await jsonBody(res)).toEqual({ received: true, outcome: "refunded" });
+    expect((await gifts(db))[0]?.status).toBe("refunded");
   });
+
+  const partialRefund = () =>
+    chargeRefunded({ charge: { refunded: false, amount_refunded: 2_000 } });
+
+  it("records a partial refund when a dispute opened while it was being written", async () => {
+    const { app, db, familyId } = buildApp();
+    await seedSettled(app, db, familyId);
+    beforeStatement(db, UPDATE, () => setRow(db, { status: "disputed" }));
+
+    const res = await deliver(app, partialRefund());
+
+    expect(await jsonBody(res)).toEqual({ received: true, outcome: "partial" });
+    const [gift] = await gifts(db);
+    expect(gift?.status).toBe("disputed");
+    expect(gift?.refundedAmountMinor).toBe(2_000);
+  });
+
+  it.each([
+    ["a full refund", chargeRefunded, "refunded", 12_500],
+    ["a partial refund", partialRefund, "succeeded", 2_000],
+  ] as const)(
+    "keeps %s that raced the dispute's opening once the dispute is won",
+    async (_, refund, ended, amount) => {
+      const { app, db, familyId } = buildApp();
+      await seedSettled(app, db, familyId);
+      beforeStatement(db, UPDATE, () => setRow(db, { status: "disputed" }));
+      await deliver(app, refund());
+
+      await deliver(app, dispute("charge.dispute.closed", { dispute: { status: "won" } }));
+
+      const [gift] = await gifts(db);
+      expect(gift?.status).toBe(ended);
+      expect(gift?.refundedAmountMinor).toBe(amount);
+    },
+  );
 
   it("refunds a gift whose dispute opened while its lost close was being written", async () => {
     const { app, db, familyId } = buildApp();
