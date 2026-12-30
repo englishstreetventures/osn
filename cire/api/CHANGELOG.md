@@ -1,5 +1,13 @@
 # @cire/api
 
+## 0.104.2
+
+### Patch Changes
+
+- 1c4bf32: A household that comes back when a change is reverted keeps its invite code where one is kept, and stays deactivated if it was; otherwise it gets a new code. A change of every invite's code style is refused while another change to the wedding is being saved. The preview of an upload says how many households will use the invite codes in the file.
+- Updated dependencies [1c4bf32]
+  - @cire/db@0.63.1
+
 ## 0.104.1
 
 ### Patch Changes
