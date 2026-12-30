@@ -409,10 +409,10 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # UI SDK's Select, which draws the people picker with its search field, then the picker itself, the months that open
 # in the Checklist and the row that opens a gap. It adds no dependency; the Select is new to the portal's first load.
 # main at cca98cab3b, built the same way, measures 839096. The threshold is the measured total with that main merged in.
-# cire/host is then lowered by 86 B (englishstreetventures/osn#2893, 2026-12-30): its calendar days are counted in one
+# cire/host is then lowered by 127 B (englishstreetventures/osn#2893, 2026-12-30): its calendar days are counted in one
 # place, src/lib/days.ts, and time is read through @shared/temporal/now and /iso. No Temporal polyfill ships, which
 # scripts/guard-no-temporal-polyfill.sh now checks at the end of its build. The threshold is the measured total.
-cire/host      static  848230   # measured 848230
+cire/host      static  848189   # measured 848189
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

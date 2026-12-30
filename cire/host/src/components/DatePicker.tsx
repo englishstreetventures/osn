@@ -5,7 +5,7 @@ import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Popover, PopoverContent, type PopoverProps, PopoverTrigger } from "@shared/ui/ui/popover";
 import type { SafeProps } from "@shared/ui/ui/props";
-import { createMemo, createSignal, createUniqueId, For, Show, untrack } from "solid-js";
+import { createMemo, createSignal, For, Show, untrack } from "solid-js";
 
 import { countedDay, DAY_MS, dayText, localDay, realDay } from "../lib/days";
 import { optionalLabel } from "../lib/optional-label";
@@ -207,20 +207,18 @@ export default function DatePicker(props: {
   };
 
   if (props.readOnly) {
-    const labelId = createUniqueId();
     return (
-      <div class="flex flex-col gap-1.5">
-        <span id={labelId} class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase">
-          {props.label}
-        </span>
-        <Input
-          size="form"
-          readonly
-          aria-labelledby={labelId}
-          value={selectedWords() ?? ""}
-          placeholder="No date set"
-        />
-      </div>
+      <Field label={props.label}>
+        {(field) => (
+          <Input
+            size="form"
+            readonly
+            {...field}
+            value={selectedWords() ?? ""}
+            placeholder="No date set"
+          />
+        )}
+      </Field>
     );
   }
 
