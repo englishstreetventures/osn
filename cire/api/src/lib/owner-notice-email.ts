@@ -3,7 +3,7 @@ import { EmailError, EmailService } from "@shared/email";
 import type { EmailTemplateData, SendEmailInput } from "@shared/email";
 import { LEGAL_ENTITY } from "@shared/legal";
 import { Temporal } from "@shared/temporal";
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Cause, Effect, type Layer } from "effect";
 
 import { commitBatchResults, DbService, dbQuery } from "../db";
@@ -16,7 +16,7 @@ import type { RetireReason } from "../services/registry";
 import type { RefundNotice, RefundNoticeResult } from "../services/upgrades";
 import { getWaitUntil } from "./execution-ctx";
 import { formatMinor } from "./money";
-import { noticeBudgetDay, noticeBudgetKey } from "./notice-budget";
+import { dropPastCountsStatement, noticeBudgetDay, noticeBudgetKey } from "./notice-budget";
 import { OwnerNoticeMarkerError, type OwnerNoticeMarkerStore } from "./owner-notice-markers";
 
 const OWNER_NOTICE_EMAILS_PER_DAY = 30;
@@ -199,7 +199,7 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
       const day = noticeBudgetDay(now);
       const results = yield* Effect.tryPromise(() =>
         commitBatchResults(db, [
-          db.delete(ownerNoticeBudget).where(lt(ownerNoticeBudget.day, day)),
+          dropPastCountsStatement(db, now),
           ...keys.map((key) =>
             db
               .insert(ownerNoticeBudget)

@@ -104,6 +104,7 @@ const appOptions: Parameters<typeof createApp>[1] = {
   ownerNoticeMarkers: memoryOwnerNoticeMarkers(ownerNoticeMarkSecret),
   vendorInviteSecret: ownerNoticeMarkSecret,
   guestLinkSecret: process.env.CIRE_GUEST_LINK_SECRET || LOCAL_GUEST_LINK_SECRET,
+  apiOrigin: process.env.CIRE_API_ORIGIN,
   osnJwksUrl: process.env.OSN_JWKS_URL,
   osnIssuerUrl: process.env.OSN_ISSUER_URL,
   osnAudience: process.env.OSN_AUDIENCE,

@@ -8,6 +8,7 @@ import {
   families,
   guestCommsLog,
   guests,
+  ownerNoticeBudget,
   weddings,
 } from "@cire/db";
 import { GUEST_EMAIL_CONSENT, ORGANISER_EMAIL_ATTESTATION } from "@cire/guest-email";
@@ -790,6 +791,7 @@ describe("an address unsubscribed from the wedding", () => {
         const { familyId } = db.select().from(guests).where(eq(guests.firstName, as)).get()!;
         db.delete(guestCommsLog).run();
         db.delete(emailConfirmationAsks).run();
+        db.delete(ownerNoticeBudget).run();
         return (await sendSaveTheDate(db, familyId)).mailed;
       },
     };
