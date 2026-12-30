@@ -103,6 +103,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     clearsOnError: (err: unknown) => boolean,
   ): Promise<InboxRefresh> => {
     const { weddingId } = props;
+    const before = new Map(peekCachedEnquiries(weddingId)?.map(({ id, status }) => [id, status]));
     const outcome = await refreshEnquiries(weddingId, () => fetchPage(), {
       olderThanMs,
       clearsOnError,
@@ -111,7 +112,13 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     if (outcome === "dropped" && !isWeddingClosed(weddingId)) {
       return readInbox(olderThanMs, clearsOnError);
     }
-    if (outcome === "read" && focusAsReadEnds) focusIfLost(focusAsReadEnds);
+    if (outcome === "read") {
+      for (const { id, status, directoryVendorId } of peekCachedEnquiries(weddingId) ?? []) {
+        const wasOpen = (before.get(id) ?? "closed") !== "closed";
+        if (wasOpen && status === "closed") noteVendorLeftCire(weddingId, directoryVendorId);
+      }
+      if (focusAsReadEnds) focusIfLost(focusAsReadEnds);
+    }
     return outcome;
   };
   const sayIfEmptied = () => {
@@ -270,14 +277,22 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
       throw err;
     }
     const sent = reply.message;
-    landAnswer(
-      id,
-      (held) => reply.enquiry ?? { lastMessageAt: Math.max(held.lastMessageAt, sent.createdAt) },
-    );
+    const closed = reply.enquiry?.status === "closed";
+    if (closed && reply.enquiry) vendorLeft(row, reply.enquiry);
+    else {
+      landAnswer(
+        id,
+        (held) => reply.enquiry ?? { lastMessageAt: Math.max(held.lastMessageAt, sent.createdAt) },
+      );
+    }
     const items = heldItems(id);
     if (items) {
       const withSent = [sent, ...items.filter((m) => m.id !== sent.id)];
-      setMessages({ enquiryId: id, items: withSent, ended: endedFor(id) });
+      setMessages({
+        enquiryId: id,
+        items: withSent,
+        ended: closed ? { justNow: true } : endedFor(id),
+      });
     }
     if ((!items || messagesLoading()) && selectedId() === id) await readThread(id, "again");
   };
