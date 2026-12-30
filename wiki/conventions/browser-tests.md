@@ -10,6 +10,7 @@ packages:
   - "@cire/host"
   - "@cire/vendor"
   - "@cire/ui"
+  - "@cire/waves"
   - "@musubi/social"
   - "@pulse/web"
   - "@shared/ui"
@@ -19,7 +20,7 @@ last-reviewed: 2026-12-30
 # Browser Tests
 
 A second Vitest project — in `@cire/invites`, `@cire/host`, `@cire/vendor`,
-`@cire/ui`, `@shared/ui`, `@musubi/social` and `@pulse/web` — that runs a handful of tests
+`@cire/ui`, `@cire/waves`, `@shared/ui`, `@musubi/social` and `@pulse/web` — that runs a handful of tests
 in a **real Chromium** instead of jsdom/happy-dom. Files are named
 `*.browser.test.ts(x)`.
 
@@ -873,16 +874,16 @@ paths, whichever project each is in, and cuts the list into parts of equal
 count, so every file runs in one leg and a new file can land in any of them.
 Count says nothing of time: when one leg grows much longer than the others, look
 first for a file that waits on real time. When none does and a leg's passing run
-on `main` nears six minutes, split the package over more legs: a slow runner
+on `main` nears five minutes, split the package over more legs: a slow runner
 takes about a fifth longer, and a leg cut at the limit below fails with every
 test passing. `deploy-workflows.test.ts` also checks that
 the legs hold every shard once.
 
-On CI `cire-host-1` and `cire-host-3` should take about 220 s each, and
-`cire-host-2` and `cire-host-4` about 150 s; the whole suite in one leg would
-take about 650 s, past the limit below.
+On CI `cire-host-3` should take about 220 s, `cire-host-1` and `cire-host-2`
+about 185 s each, and `cire-host-4` about 150 s; the whole suite in one leg
+would take about 650 s, past the limit below.
 
-*Worked out 2026-12-30 — each file's time in CI run 52644508312 (`1/2`) and in the first attempt of 52644723889 (`2/2`), summed over the shard Vitest's hash puts it in (510, 354, 524 and 347 s) and divided by 2.5, the pages that ran at once in the slower of the two, plus 10 s to start; the whole suite is the two runs' durations added, 345 s and 306 s*
+*Worked out 2026-12-30 — each file's time in CI jobs 162923134562 (`1/2`) and 162915217931 (`2/2`), summed over the shard `vitest list --filesOnly --shard` puts it in (441, 424, 525 and 352 s) and divided by 2.5, the pages that ran at once in the slower of the two, plus 10 s to start; the whole suite is the two runs' durations added, 345 s and 306 s*
 
 Each leg runs the tier once. When that run fails,
 [`test-with-retry.sh`](../../scripts/test-with-retry.sh) runs the leg's turbo

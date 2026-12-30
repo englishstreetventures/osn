@@ -1209,7 +1209,7 @@ jobs:
       # cire-host legs should take between two and a half and four minutes on a
       # four-CPU runner, worked out from the times each file took in CI runs
       # 52644508312 and 52644723889. A slow runner takes about a fifth longer,
-      # and each run is cut at seven, so a leg that nears six minutes on main
+      # and each run is cut at seven, so a leg that nears five minutes on main
       # needs the package split over more legs.
       #
       # turbo streams its output as it comes (`--log-order=stream`), and
