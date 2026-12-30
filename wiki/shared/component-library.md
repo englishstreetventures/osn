@@ -45,7 +45,7 @@ product layer, and which one a component belongs in is decided by
 | -------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `@shared/ui`   | `shared/ui/src/ui/`, `shared/ui/src/lib/` | The primitives — `Button`, `Card`, `Modal`, `Field`, `Table`, `Input`, `Select`, the rest — plus `clsx()`                                                                       | `@ui-sdk/solid`, `@ui-sdk/core`, `clsx`, CVA                           |
 | `@osn/auth-ui` | `osn/auth-ui/src/`                        | The auth views — `SignIn`, `Register`, `AuthHeader` (the title row of the sign-in views and of every dialog, the host's own included), `DialogActions` (every dialog's footer), `PasskeysView`, `StepUpDialog`, `TotpView`, `SessionsView`, `RecoveryCodesView`, `ChangeEmailForm`, `CheckEmailView`, `ConfirmLinkPage`, the profile forms, `TurnstileWidget` | `@shared/ui`, `@osn/client`, `@shared/toast`, `@simplewebauthn/browser` |
-| `@cire/ui`     | `cire/ui/src/`                            | cire's house style — `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Combobox`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `LateIn`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `SignInCard`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover`, `Reveal` — and the guest-facing content both cire sites publish: the guest privacy notice (`guest-privacy-notice.astro`) and the consent registry it is built from, the footer (`site-footer.astro`) and the legal pages' document (`legal-layout.astro`) | `@cire/dietary`, `@shared/ui`, `@shared/design-tokens`, `@shared/legal`, `@ui-sdk/solid` |
+| `@cire/ui`     | `cire/ui/src/`                            | cire's house style — `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Combobox`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `LateIn`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `PhotoBox`, `ReorderControls`, `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `SignInCard`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover`, `Reveal` — and the guest-facing content both cire sites publish: the guest privacy notice (`guest-privacy-notice.astro`) and the consent registry it is built from, the footer (`site-footer.astro`) and the legal pages' document (`legal-layout.astro`) | `@cire/dietary`, `@shared/ui`, `@shared/design-tokens`, `@shared/legal`, `@ui-sdk/solid` |
 
 [[osn-and-musubi]] §Where the UI packages landed is the canonical statement of
 _why_ the line falls there, and is not re-argued here. The short version is that
@@ -165,6 +165,8 @@ cire/ui/src/
 ├── file-input.tsx          ← a file input whose button is the quiet pill (FILE_BUTTON)
 ├── combobox.tsx            ← Combobox: one choice from a list that narrows as you type
 ├── dietary-presets.tsx     dietary-presets-popover.tsx
+├── photo-box.tsx           ← PhotoBox, StillPhotoBox: a vendor's photo in a 4:3 box that holds its room
+├── reorder-controls.tsx    ← ReorderControls, StillGrip, reorderRowClass: the grip of a sortable row, and the row's look
 ├── plans.ts                ← PLANS: each plan's name, guest limit and what it adds, with no price
 ├── reveal.tsx              ← opens a block to its own height; the wrapper outlives the content
 ├── enquiry-details.tsx     ← EnquiryDetails, EnquiryDetailsBox: what a couple sent with an enquiry, as labelled rows
@@ -1287,11 +1289,11 @@ RSVP table ([[cire-rsvp-table]]) and household tables, in page mode.
 
 Each layer has its own specifier shape, and they do not agree on default versus
 named. `@shared/ui` exports a **named** binding per component. `@osn/auth-ui`
-exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-four
+exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-six
 components — `availability-calendar`, `availability-mark`, `button`, `card`, `combobox`, `dietary-presets`, `dietary-presets-popover`,
-`disclosure`, `enquiry-details`, `eyebrow`, `file-input`, `late-in`, `loading`, `message-thread`, `note`, `person-avatar`, `require-auth`, `reveal`, `segmented-tabs`, `session-outage`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
+`disclosure`, `enquiry-details`, `eyebrow`, `file-input`, `late-in`, `loading`, `message-thread`, `note`, `person-avatar`, `photo-box`, `reorder-controls`, `require-auth`, `reveal`, `segmented-tabs`, `session-outage`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
 `card` carries named `cardClass` / `cardBoxClass` / `CardCta` / `CardCtaButton` beside its
-default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `combobox` the `ComboboxOption` type, `enquiry-details` a named `EnquiryDetailsBox`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `session-outage` a named `RetryAction`, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`, `lib/status-mark` named `TICK_PATH`, `QUESTION_PATH` and `MARK_EDGE`,
+default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `combobox` the `ComboboxOption` type, `enquiry-details` a named `EnquiryDetailsBox`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `session-outage` a named `RetryAction`, `eyebrow` a named `eyebrowClass`, `photo-box` a named `StillPhotoBox`, `reorder-controls` named `StillGrip` and `reorderRowClass`, `lib/glass` a named `GLASS_FILL`, `lib/status-mark` named `TICK_PATH`, `QUESTION_PATH` and `MARK_EDGE`,
 `sign-in-panel` the `SignInAuth` type, `skeleton` the `SkeletonStandIn` type, `skeleton-outline` the `SkeletonOutlineProps` type, `sign-in-press` `createSignInPress` and `SIGN_IN_PENDING_RESET_MS`, and
 `wordmark` a named `WordmarkPlaceholder`. `sign-in-card.astro`, `site-footer.astro` and `legal-layout.astro` are Astro components, imported by default. So a named `Button` import from `@cire/ui/button` resolves to nothing:
 
@@ -2686,6 +2688,37 @@ trigger's ring; `person-avatar-source.test.ts` that neither file imports a menu
 library; `person-avatar.browser.test.tsx` the initial at 4.5:1 on its disc in
 both ramps, the letter's size and weight, the ring outside the photo, the
 opaque blank disc, the trigger's edge and ring, and the edge's fade.
+
+### cire's `PhotoBox` — a vendor's photo, in its room
+
+`PhotoBox` (`cire/ui/src/photo-box.tsx`) draws one photo of a vendor's listing
+in a 4:3 box, on the card and in the opened listing in the host portal and in
+the vendor portal's Photos. The box holds its room before the photo is in and
+stays plain, or draws its `children`, if it never is, so no broken picture
+shows. The caller gives the width in `class`. `altText` is what the vendor wrote
+of the photo; with none, the photo is named "Photo from" and `business`, and
+those words stay for a screen reader when the photo fails. `StillPhotoBox` is
+the box alone, for a loading outline.
+
+`cire/ui/tests/photo-box.browser.test.tsx` holds the shape, the names and the
+room; `photo-box.failed.browser.test.tsx` a photo that never loads and the edge
+in a contrast theme.
+
+### cire's `ReorderControls` — the start of a row that can be moved
+
+`ReorderControls` (`cire/ui/src/reorder-controls.tsx`) is the grip and the two
+hidden move buttons at the start of a sortable row, over `@shared/sortable`
+([[drag-and-drop]]). Seating's "Arrange tables", the gift list, the invite FAQ,
+the couple's questions and a vendor's packages and photos all draw it.
+`reorderRowClass({ lifted, dragging })` is the look of the row round it: at
+rest, lifted while it is dragged, and gliding aside while another is. It sets
+the corner, border and ground and never the room inside, and a `bg-*` or
+`border-*` of the caller's wins. `StillGrip` is the grip alone, for a loading
+outline. The guest and marketing sites draw neither this nor `PhotoBox`, and
+leave both files out of their Tailwind scan.
+
+`cire/ui/tests/reorder-controls.browser.test.tsx` holds the 24px target, and
+`reorder-row.browser.test.tsx` each look of the row.
 
 ### cire's `SkeletonOutline` — the real row, drawn hollow
 

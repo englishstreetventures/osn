@@ -425,7 +425,7 @@ size), and three tests pin it. A bench would have caught it in a second.
 
 ## Scope + open follow-ups
 
-Current adopters, all in `@cire/host`:
+Current adopters, in `@cire/host` but for the last two, which are in `@cire/vendor`:
 
 - **Seating** (`SeatingView`) — guests dragged onto tables (drop zones), and the
   plan's tables re-ordered in a uniform "Arrange tables" list, via
@@ -444,11 +444,19 @@ Current adopters, all in `@cire/host`:
 - **Guests → Questions** (`QuestionsView`) — one list per event of the couple's
   questions, at most six, via `PUT rsvp-questions/order`. Moves made while one
   is being saved go out together in the next request. See [[cire-rsvp-questions]].
+- **A listing's packages** (`ListingPackages`) — one list of up to six, in the
+  listing's form. A move changes the form alone, and Save listing sends it.
+- **A listing's photos** (`ListingPhotos`) — one list of up to 12, via `PUT listing/photos`.
+  The first is the cover. See [[cire-vendors#Photos and packages]].
 
-Seating's "Arrange tables", the gift list, the invite FAQ and the Questions tab of Guests draw their grip and screen-reader move buttons through
-`cire/host/src/components/ReorderControls.tsx`; `ReorderControls.browser.test.tsx`
-mounts it in a narrow flex row beside a greedy sibling and measures the 24 px
-floor.
+Seating's "Arrange tables", the gift list, the invite FAQ, the Questions tab of
+Guests, and the vendor portal's packages and photos draw their grip and
+screen-reader move buttons through `@cire/ui/reorder-controls`, and all but Seating their
+rows' look with its `reorderRowClass`: at rest, lifted while dragged, and gliding
+aside while another row is
+([[component-library#cire's `ReorderControls` — the start of a row that can be moved]]).
+`cire/ui/tests/reorder-controls.browser.test.tsx` mounts the controls in a narrow
+flex row beside a greedy sibling and measures the 24 px floor.
 
 Two rules every consumer follows, both found converting those three:
 
