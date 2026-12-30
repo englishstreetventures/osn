@@ -1,5 +1,14 @@
 # @tools/lab
 
+## 0.5.5
+
+### Patch Changes
+
+- Updated dependencies [803c518]
+  - @shared/ui@0.31.9
+  - @cire/ui@0.21.4
+  - @osn/auth-ui@7.8.32
+
 ## 0.5.4
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # @cire/invites
 
+## 0.48.1
+
+### Patch Changes
+
+- Updated dependencies [803c518]
+  - @shared/ui@0.31.9
+  - @cire/ui@0.21.4
+
 ## 0.48.0
 
 ### Minor Changes

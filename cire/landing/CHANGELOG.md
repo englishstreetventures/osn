@@ -1,5 +1,13 @@
 # @cire/landing
 
+## 0.8.5
+
+### Patch Changes
+
+- Updated dependencies [803c518]
+  - @shared/ui@0.31.9
+  - @cire/ui@0.21.4
+
 ## 0.8.4
 
 ### Patch Changes

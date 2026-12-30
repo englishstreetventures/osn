@@ -1,5 +1,11 @@
 # @shared/ui
 
+## 0.31.9
+
+### Patch Changes
+
+- 803c518: `Checkbox`, `Switch`, `RadioGroup`, `Button`, `OtpInput` and `Orb` no longer throw in Solid's development build, which the dev server and tests use, when a value prop is written as a condition, such as `checked={isOpen() && isMine()}`. The production build has no such check.
+
 ## 0.31.8
 
 ### Patch Changes
