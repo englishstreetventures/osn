@@ -190,7 +190,11 @@ const loadEnquiryInWedding = (
  * `{ ok: true }` and removes the enquiry with everything sent in it; the
  * vendor, its budget lines and the record that holds the next enquiry back
  * stay. A thread answers `{ messages, ended }`; a co-host new to the chat joins
- * it with their first reply.
+ * it with their first reply. A reply answers 201 with `{ message, enquiry }`, a
+ * `SentReply`: the message, and the enquiry as the reply left it, at the
+ * server's time and without `vendorName` or `category`. When the enquiry was
+ * deleted while the reply was on its way it answers 404, though the vendor chat
+ * holds the message.
  */
 export const createOrganiserEnquiriesRoutes = (
   db: Db,

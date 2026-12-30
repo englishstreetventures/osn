@@ -300,10 +300,10 @@ export interface MessageDto {
   createdAt: number;
 }
 
-/** A couple's reply once sent. `enquiry`: its row as the reply left it, or null when it was deleted meanwhile. */
-export interface CoupleReply {
+/** A couple's reply once sent. `enquiry`: its row as the reply left it. */
+export interface SentReply {
   message: MessageDto;
-  enquiry: CoupleEnquiryDto | null;
+  enquiry: CoupleEnquiryDto;
 }
 
 /** An enquiry's messages. `ended`: Zap no longer has the chat, so there are none to show and none can be sent. */
@@ -1607,7 +1607,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
 
   const sendReply = (
     input: ReplyEnquiryInput,
-  ): Effect.Effect<{ message: MessageDto; row: EnquiryRow | null }, SendError, DbService> =>
+  ): Effect.Effect<{ message: MessageDto; row: EnquiryRow }, SendError, DbService> =>
     Effect.gen(function* () {
       const db = yield* DbService;
       const { enquiry } = input;
@@ -1647,6 +1647,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           .returning()
           .all(),
       );
+      if (!row) return yield* Effect.fail(new EnquiryNotFound());
 
       if (input.recipientEmail) {
         yield* sendEmail({
@@ -1663,7 +1664,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
 
       return {
         message: sentMessage(sent, input.side, input.message),
-        row: (row as EnquiryRow | undefined) ?? null,
+        row: row as EnquiryRow,
       };
     }).pipe(Effect.withSpan("cire.enquiries.reply"));
 
@@ -2046,11 +2047,11 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
 
     replyFromCouple(
       input: Omit<ReplyEnquiryInput, "side">,
-    ): Effect.Effect<CoupleReply, SendError, DbService> {
+    ): Effect.Effect<SentReply, SendError, DbService> {
       return sendReply({ ...input, side: "couple" }).pipe(
         Effect.map(({ message, row }) => ({
           message,
-          enquiry: row && Object.assign(toDto(row), { senderLeft: false, emailedUnclaimed: false }),
+          enquiry: Object.assign(toDto(row), { senderLeft: false, emailedUnclaimed: false }),
         })),
       );
     },

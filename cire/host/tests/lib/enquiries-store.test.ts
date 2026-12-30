@@ -13,6 +13,7 @@ import {
   enquiriesNextCursor,
   loadMoreEnquiries,
   refreshEnquiries,
+  removeCachedEnquiry,
   type EnquiryListItem,
   type EnquiryPage,
 } from "../../src/lib/enquiries-store";
@@ -110,6 +111,39 @@ describe("enquiries-store", () => {
     upsertCachedEnquiry("wed_1", item({ id: "enq_2" }));
     expect(hasCachedEnquiries("wed_1")).toBe(false);
     expect(enquiriesAccessor("wed_1")()).toBeNull();
+  });
+
+  it("upsertCachedEnquiry keeps a row the server wrote later than the one given", () => {
+    setCachedEnquiries("wed_1", [
+      item({ status: "quoted", quotedMinor: 480_000, lastMessageAt: 500, updatedAt: 500 }),
+    ]);
+    upsertCachedEnquiry("wed_1", item({ lastMessageAt: 400, updatedAt: 400 }));
+    expect(peekCachedEnquiries("wed_1")).toMatchObject([
+      { status: "quoted", quotedMinor: 480_000, lastMessageAt: 500, updatedAt: 500 },
+    ]);
+    expect(hasCachedEnquiries("wed_1")).toBe(true);
+  });
+
+  it("upsertCachedEnquiry takes a row written in the same second, and has the inbox read again", () => {
+    setCachedEnquiries("wed_1", [item({ status: "quoted", updatedAt: 500 })]);
+    upsertCachedEnquiry("wed_1", item({ status: "open", updatedAt: 500 }));
+    expect(peekCachedEnquiries("wed_1")![0]!.status).toBe("open");
+    expect(hasCachedEnquiries("wed_1")).toBe(false);
+  });
+
+  it("removeCachedEnquiry takes one row out, and drops a read that may still hold it", async () => {
+    setCachedEnquiries("wed_1", [item({ id: "a" }), item({ id: "b" })]);
+    removeCachedEnquiry("wed_1", "a");
+    expect(peekCachedEnquiries("wed_1")!.map((e) => e.id)).toEqual(["b"]);
+    expect(hasCachedEnquiries("wed_1")).toBe(true);
+
+    invalidateEnquiries("wed_1");
+    const answer = held<EnquiryPage>();
+    const loading = ensureEnquiriesLoaded("wed_1", () => answer.promise);
+    removeCachedEnquiry("wed_1", "b");
+    answer.resolve(page([item({ id: "b" })]));
+    await expect(loading).resolves.toBe(false);
+    expect(peekCachedEnquiries("wed_1")).toEqual([]);
   });
 
   it("invalidateEnquiries clears the cache so a reload refetches", async () => {
@@ -466,8 +500,13 @@ describe("enquiries-store refresh", () => {
   const ids = () => peekCachedEnquiries("wed_1")?.map((e) => e.id);
   const refresh = (
     fetcher: () => Promise<EnquiryPage>,
-    clearsOnError: (err: unknown) => boolean = () => false,
-  ) => refreshEnquiries("wed_1", fetcher, FRESH_MS, clearsOnError);
+    over: { clearsOnError?: (err: unknown) => boolean; keep?: () => string | null } = {},
+  ) =>
+    refreshEnquiries("wed_1", fetcher, {
+      olderThanMs: FRESH_MS,
+      clearsOnError: () => false,
+      ...over,
+    });
 
   async function loadTwoPages(end: string | null = "100.enq_a") {
     await ensureEnquiriesLoaded("wed_1", async () =>
@@ -487,10 +526,10 @@ describe("enquiries-store refresh", () => {
     const fetcher = vi.fn(async () => page([at("enq_a", 100)]));
     await ensureEnquiriesLoaded("wed_1", fetcher);
     vi.advanceTimersByTime(FRESH_MS - 1);
-    await expect(refresh(fetcher)).resolves.toBe(true);
+    await expect(refresh(fetcher)).resolves.toBe("fresh");
     expect(fetcher).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(1);
-    await expect(refresh(fetcher)).resolves.toBe(true);
+    await expect(refresh(fetcher)).resolves.toBe("read");
     expect(fetcher).toHaveBeenCalledTimes(2);
     await refresh(fetcher);
     expect(fetcher).toHaveBeenCalledTimes(2);
@@ -510,7 +549,7 @@ describe("enquiries-store refresh", () => {
     const second = vi.fn(async () => page([]));
     const refreshing = refresh(second);
     first.resolve(page([at("enq_a", 100)]));
-    await expect(Promise.all([loading, refreshing])).resolves.toEqual([true, true]);
+    await expect(Promise.all([loading, refreshing])).resolves.toEqual([true, "read"]);
     expect(second).not.toHaveBeenCalled();
   });
 
@@ -564,6 +603,21 @@ describe("enquiries-store refresh", () => {
     expect(enquiriesNextCursor("wed_1")()).toBeNull();
   });
 
+  it.each([
+    { what: "and another page follows", next: "200.enq_b" },
+    { what: "and it is the last page", next: null },
+  ])("keeps the row it is told to when page one does not hold it, $what", async ({ next }) => {
+    await loadTwoPages(null);
+    vi.advanceTimersByTime(FRESH_MS);
+    const answer = held<EnquiryPage>();
+    let open = "enq_c";
+    const refreshing = refresh(() => answer.promise, { keep: () => open });
+    open = "enq_d";
+    answer.resolve(page([at("enq_e", 500), at("enq_b", 200)], next));
+    await refreshing;
+    expect(ids()).toEqual(["enq_e", "enq_d", "enq_b", ...(next ? ["enq_a"] : [])]);
+  });
+
   it("goes on from page one's cursor when every row on it is new, keeping the rows loaded", async () => {
     await loadTwoPages();
     vi.advanceTimersByTime(FRESH_MS);
@@ -592,10 +646,9 @@ describe("enquiries-store refresh", () => {
   it("empties the list on a failure the caller says must", async () => {
     await loadTwoPages();
     vi.advanceTimersByTime(FRESH_MS);
-    const refused = refresh(
-      () => Promise.reject(new Error("forbidden")),
-      (err) => err instanceof Error && err.message === "forbidden",
-    );
+    const refused = refresh(() => Promise.reject(new Error("forbidden")), {
+      clearsOnError: (err) => err instanceof Error && err.message === "forbidden",
+    });
     await expect(refused).rejects.toThrow("forbidden");
     expect(peekCachedEnquiries("wed_1")).toBeNull();
     expect(enquiriesNextCursor("wed_1")()).toBeNull();
@@ -608,9 +661,20 @@ describe("enquiries-store refresh", () => {
     const refreshing = refresh(() => answer.promise);
     upsertCachedEnquiry("wed_1", at("enq_b", 900));
     answer.resolve(page([at("enq_d", 400), at("enq_c", 300)], "300.enq_c"));
-    await expect(refreshing).resolves.toBe(false);
+    await expect(refreshing).resolves.toBe("dropped");
     expect(ids()).toEqual(["enq_b", "enq_d", "enq_c", "enq_a"]);
     expect(hasCachedEnquiries("wed_1")).toBe(false);
+  });
+
+  it("leaves the rows alone when a read that a write overtook is refused", async () => {
+    await loadTwoPages();
+    vi.advanceTimersByTime(FRESH_MS);
+    const answer = held<EnquiryPage>();
+    const refreshing = refresh(() => answer.promise, { clearsOnError: () => true });
+    upsertCachedEnquiry("wed_1", at("enq_b", 900));
+    answer.reject(new Error("forbidden"));
+    await expect(refreshing).rejects.toThrow("forbidden");
+    expect(ids()).toEqual(["enq_b", "enq_d", "enq_c", "enq_a"]);
   });
 
   it("reads nothing for a wedding that is closed", async () => {
@@ -618,7 +682,7 @@ describe("enquiries-store refresh", () => {
     vi.advanceTimersByTime(FRESH_MS);
     closeWeddingScope("wed_1");
     const fetcher = vi.fn(async () => page([]));
-    await expect(refresh(fetcher)).resolves.toBe(false);
+    await expect(refresh(fetcher)).resolves.toBe("dropped");
     expect(fetcher).not.toHaveBeenCalled();
   });
 

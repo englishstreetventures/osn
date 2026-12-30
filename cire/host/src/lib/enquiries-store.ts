@@ -162,16 +162,35 @@ function landPageOne(weddingId: string, page: EnquiryPage): void {
 
 /**
  * Fold one row the server just returned into the rows loaded, if any are. A
- * read of page one that is out may have gone before the write, so it is
- * dropped, and whoever waits for it reads again.
+ * held row that the server wrote later stays. Times are whole seconds, so of
+ * two rows with one `updatedAt` either may be the later: `next` is taken, and
+ * the inbox is stale. A read of page one that is out may have gone before the
+ * write, so it is dropped, and whoever waits for it reads again.
  */
 export function upsertCachedEnquiry(weddingId: string, next: EnquiryListItem): void {
   const cur = peekCachedEnquiries(weddingId);
+  const held = cur?.find((e) => e.id === next.id);
+  if (held && held.updatedAt > next.updatedAt) return;
   if (cur != null) {
-    const without = cur.filter((e) => e.id !== next.id);
+    const without = cur.filter((e) => e !== held);
     setCachedEnquiries(weddingId, [next, ...without].toSorted(byNewestFirst));
   }
-  if (inflight.has(weddingId)) invalidateEnquiries(weddingId);
+  if (inflight.has(weddingId) || held?.updatedAt === next.updatedAt) invalidateEnquiries(weddingId);
+}
+
+/**
+ * Take out a row the server says the wedding does not have. A read that is out
+ * may still hold it, so it is dropped, and whoever waits for it reads again.
+ */
+export function removeCachedEnquiry(weddingId: string, enquiryId: string): void {
+  const cur = peekCachedEnquiries(weddingId);
+  if (cur?.some((e) => e.id === enquiryId)) {
+    setCachedEnquiries(
+      weddingId,
+      cur.filter((e) => e.id !== enquiryId),
+    );
+  }
+  if (inflight.has(weddingId) || moreInflight.has(weddingId)) invalidateEnquiries(weddingId);
 }
 
 /**
@@ -245,23 +264,21 @@ function blank(weddingId: string): void {
   lastRead.delete(weddingId);
 }
 
-function mergePageOne(weddingId: string, page: EnquiryPage): void {
+function mergePageOne(weddingId: string, page: EnquiryPage, keptId: string | null): void {
   const entry = entryFor(weddingId);
   const current = entry.enquiries() ?? [];
   const currentById = new Map(current.map((e) => [e.id, e]));
   const arrived = new Set(page.enquiries.map((e) => e.id));
   const last = page.enquiries.at(-1);
-  const older =
-    page.nextCursor === null || last === undefined
-      ? []
-      : current.filter((e) => !arrived.has(e.id) && byNewestFirst(last, e) < 0);
+  const isOnLaterPage = (e: EnquiryListItem) =>
+    page.nextCursor !== null && last !== undefined && byNewestFirst(last, e) < 0;
   const rows = [
     ...page.enquiries.map((next) => {
       const held = currentById.get(next.id);
       return held && JSON.stringify(held) === JSON.stringify(next) ? held : next;
     }),
-    ...older,
-  ];
+    ...current.filter((e) => !arrived.has(e.id) && (e.id === keptId || isOnLaterPage(e))),
+  ].toSorted(byNewestFirst);
   const same = rows.length === current.length && rows.every((e, i) => e === current[i]);
   if (!same || entry.enquiries() === null) setCachedEnquiries(weddingId, rows);
 
@@ -270,39 +287,61 @@ function mergePageOne(weddingId: string, page: EnquiryPage): void {
   if (page.nextCursor === null || !meetsLastRead) entry.setNextCursor(page.nextCursor);
 }
 
+/** What came of {@link refreshEnquiries}: a read that landed, none needed yet, or one that was dropped. */
+export type InboxRefresh = "read" | "fresh" | "dropped";
+
+interface InboxRefreshOptions {
+  /** A last read younger than this answers for a new one. */
+  olderThanMs: number;
+  /** The failed read must blank the rows; any other keeps them. */
+  clearsOnError: (err: unknown) => boolean;
+  /** The one row to keep though page one does not hold it, asked as the read lands. */
+  keep?: () => string | null;
+}
+
 /**
  * Page one read again over the rows already loaded, unless the last read of it
  * is younger than `olderThanMs`. A read already out is joined, and with no rows
  * yet it is {@link ensureEnquiriesLoaded}.
  *
  * The rows of later pages stay, and so does the cursor after them. A row that
- * page one would hold and does not has been deleted, so it goes. When page one
- * does not reach back to the newest row of the last read, rows between the two
- * may be missing, so the next page is the one after page one. An unchanged row
- * keeps its object, and an unchanged list keeps its array.
+ * page one would hold and does not goes, unless it is the one `keep` names.
+ * When page one does not reach back to the newest row of the last read, rows
+ * between the two may be missing, so the next page is the one after page one.
+ * An unchanged row keeps its object, and an unchanged list keeps its array.
  *
  * A failed read keeps the rows and rethrows, unless `clearsOnError` says the
- * failure must blank them. Resolves `false` when the read was dropped, as
- * {@link ensureEnquiriesLoaded} does.
+ * failure must blank them. After `"dropped"` a view that waits for the rows
+ * asks again, unless the wedding is closed.
  */
-export function refreshEnquiries(
+export async function refreshEnquiries(
   weddingId: string,
   fetcher: () => Promise<EnquiryPage>,
-  olderThanMs: number,
-  clearsOnError: (err: unknown) => boolean,
-): Promise<boolean> {
-  if (isWeddingClosed(weddingId)) return Promise.resolve(false);
-  const pending = inflight.get(weddingId);
-  if (pending) return pending;
-  if (peekCachedEnquiries(weddingId) === null) return ensureEnquiriesLoaded(weddingId, fetcher);
+  { olderThanMs, clearsOnError, keep }: InboxRefreshOptions,
+): Promise<InboxRefresh> {
+  if (isWeddingClosed(weddingId)) return "dropped";
   const age = epochMilliseconds() - (lastRead.get(weddingId)?.at ?? 0);
-  if (!stale.has(weddingId) && age < olderThanMs) return Promise.resolve(true);
+  const pending = inflight.get(weddingId);
+  if (!pending && hasCachedEnquiries(weddingId) && age < olderThanMs) return "fresh";
+  const landed = await (pending ??
+    (peekCachedEnquiries(weddingId) === null
+      ? ensureEnquiriesLoaded(weddingId, fetcher)
+      : readPageOneAgain(weddingId, fetcher, clearsOnError, keep)));
+  return landed ? "read" : "dropped";
+}
+
+function readPageOneAgain(
+  weddingId: string,
+  fetcher: () => Promise<EnquiryPage>,
+  clearsOnError: InboxRefreshOptions["clearsOnError"],
+  keep: InboxRefreshOptions["keep"],
+): Promise<boolean> {
   const startedAt = generationOf(weddingId);
   const load = fetcher()
     .then(
       (page) => {
         if (generationOf(weddingId) !== startedAt || isWeddingClosed(weddingId)) return false;
-        mergePageOne(weddingId, page);
+        mergePageOne(weddingId, page, keep?.() ?? null);
         landPageOne(weddingId, page);
         return true;
       },

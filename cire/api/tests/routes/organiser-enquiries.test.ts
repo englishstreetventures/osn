@@ -896,6 +896,24 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries/:id/messages (reply)
     expect(enquiry as unknown).toEqual(listed);
   });
 
+  it("is 404 when a co-host deletes the enquiry while the reply is on its way", async () => {
+    const { app, db, fakeZap } = buildApp();
+    const { id } = await openClaimed(app);
+    const { sendC2bMessage } = fakeZap.client;
+    fakeZap.client.sendC2bMessage = async (chatId, input) => {
+      db.delete(vendorEnquiries).where(eq(vendorEnquiries.id, id)).run();
+      return sendC2bMessage(chatId, input);
+    };
+    const res = await req(app, `${enquiriesPath}/${id}/messages`, {
+      method: "POST",
+      profileId: BOOTSTRAP_OWNER,
+      body: JSON.stringify({ message: "Following up!" }),
+    });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "enquiry_not_found" });
+    expect(fakeZap.posted.at(-1)).toMatchObject({ body: "Following up!" });
+  });
+
   it("is 400 for a message past 8,000 characters, sending and storing nothing, and takes one at the limit", async () => {
     const { app, db, fakeZap } = buildApp();
     const { id } = await openClaimed(app);

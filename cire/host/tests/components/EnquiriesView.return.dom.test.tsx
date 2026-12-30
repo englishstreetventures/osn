@@ -85,9 +85,22 @@ const awayFor = (ms: number) => {
   vi.setSystemTime(epochMilliseconds() + ms);
   setVisibility("visible");
 };
-const settled = async () => {
-  await Promise.all(authFetch.mock.results.map(({ value }) => value));
+const settledBut = async (method: string | null) => {
+  const { calls, results } = authFetch.mock;
+  await Promise.all(
+    results.flatMap(({ value }, i) => (calls[i]![1]?.method === method ? [] : [value])),
+  );
   for (let i = 0; i < 20; i += 1) await Promise.resolve();
+};
+const settled = () => settledBut(null);
+const gone = () => Response.json({ error: "enquiry_not_found" }, { status: 404 });
+const ROSES_GONE = "Your enquiry with Blue Roses is no longer in this wedding.";
+const NARROW_LIST_HIDDEN = "@max-3xl/enquiries:hidden";
+const holdList = () => {
+  let land: (res: Response) => void = () => {};
+  list = () => new Promise<Response>((resolve) => (land = resolve));
+  return (enquiries: EnquiryListItem[], nextCursor: string | null = null) =>
+    land(Response.json({ enquiries, nextCursor }));
 };
 const show = () => render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
 const row = (name: RegExp) => screen.findByRole("button", { name });
@@ -157,6 +170,27 @@ describe("EnquiriesView: a reply's time", () => {
     await waitFor(() => expect(cached("enq_roses")?.lastMessageAt).toBe(sentReply.createdAt));
   });
 
+  it.each([
+    { shape: "with the enquiry", enquiry: { lastMessageAt: NOW + 1_000, updatedAt: 2 } },
+    { shape: "with the message alone", enquiry: null },
+  ])("keeps a quote the list brought while the reply was out, answered $shape", async (answer) => {
+    let land: (res: Response) => void = () => {};
+    reply = () => new Promise<Response>((resolve) => (land = resolve));
+    show();
+    fireEvent.click(await row(/^Blue Roses/));
+    await send("Lovely!");
+    const quoted = { quotedMinor: 480_000, lastMessageAt: NOW + 5_000, updatedAt: 3 };
+    rows = [{ ...roses, status: "quoted", ...quoted }, strings];
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    await waitFor(() => expect(cached("enq_roses")?.quotedMinor).toBe(480_000));
+    await settledBut("POST");
+    const { vendorName: _name, category: _category, ...stored } = roses;
+    const enquiry = answer.enquiry && { ...stored, ...answer.enquiry };
+    land(Response.json({ message: sentReply, ...(enquiry && { enquiry }) }, { status: 201 }));
+    expect(await screen.findByText("Lovely!")).toBeInTheDocument();
+    expect(cached("enq_roses")).toMatchObject({ status: "quoted", ...quoted });
+  });
+
   it("changes the row that was replied to when another is open by the time it lands", async () => {
     let land: (res: Response) => void = () => {};
     reply = () => new Promise<Response>((resolve) => (land = resolve));
@@ -213,29 +247,83 @@ describe("EnquiriesView: coming back to the tab", () => {
     expect(threadReads()).toBe(2);
   });
 
-  it("leaves the open thread unread when its enquiry has nothing new", async () => {
+  it("shows a message sent in the same second as the last one read", async () => {
     show();
     fireEvent.click(await row(/^Blue Roses/));
     await screen.findByText("We are free that day.");
-    rows = [{ ...strings, lastMessageAt: NOW + 5_000 }, roses];
+    messages = [message({ id: "msg_2", body: "Shall we call?" }), message()];
     awayFor(REPLIES_FOCUS_FRESH_MS);
-    await waitFor(() => expect(cached("enq_strings")?.lastMessageAt).toBe(NOW + 5_000));
+    expect(await screen.findByText("Shall we call?")).toBeInTheDocument();
+    expect(listReads()).toBe(2);
+    expect(threadReads()).toBe(2);
+  });
+
+  it("reads a thread opened during the list read once", async () => {
+    show();
+    await row(/^Blue Roses/);
+    const land = holdList();
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    fireEvent.click(await row(/^Blue Roses/));
+    await screen.findByText("We are free that day.");
+    land(rows);
     await settled();
     expect(threadReads()).toBe(1);
   });
 
-  it("reads nothing while hidden, nor when the list was read moments ago, nor once it has gone", async () => {
-    const { unmount } = show();
+  it("keeps an open enquiry that page one does not hold while its thread still answers", async () => {
+    show();
+    fireEvent.click(await row(/^Blue Roses/));
+    await screen.findByText("We are free that day.");
+    rows = [strings];
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    await waitFor(() => expect(threadReads()).toBe(2));
+    await settled();
+    expect(screen.getByText("We are free that day.")).toBeInTheDocument();
+    expect(await row(/^Blue Roses/)).toHaveAttribute("aria-current", "true");
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("reads nothing when the list was read moments ago", async () => {
+    show();
     await row(/^Blue Roses/);
     awayFor(REPLIES_FOCUS_FRESH_MS - 1);
+    await settled();
+    expect(listReads()).toBe(1);
+  });
+
+  it("reads nothing while the tab is hidden", async () => {
+    show();
+    await row(/^Blue Roses/);
     vi.setSystemTime(NOW + DAY);
     setVisibility("hidden");
     await settled();
     expect(listReads()).toBe(1);
+  });
+
+  it("reads nothing once the view has gone", async () => {
+    const { unmount } = show();
+    await row(/^Blue Roses/);
     unmount();
-    setVisibility("visible");
+    awayFor(DAY);
     await settled();
     expect(listReads()).toBe(1);
+  });
+
+  it("sends no other read of the thread on returns made while one is out", async () => {
+    show();
+    fireEvent.click(await row(/^Blue Roses/));
+    await screen.findByText("We are free that day.");
+    let land: (res: Response) => void = () => {};
+    thread = () => new Promise<Response>((resolve) => (land = resolve));
+    for (const reads of [2, 3, 4]) {
+      awayFor(REPLIES_FOCUS_FRESH_MS);
+      await waitFor(() => expect(listReads()).toBe(reads));
+      await waitFor(() => expect(threadReads()).toBe(2));
+      for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    }
+    expect(threadReads()).toBe(2);
+    land(Response.json({ messages: [message({ body: "Here is our quote." })], ended: false }));
+    expect(await screen.findByText("Here is our quote.")).toBeInTheDocument();
   });
 
   it("keeps the messages when their read fails, and asks again on the next return", async () => {
@@ -259,20 +347,69 @@ describe("EnquiriesView: coming back to the tab", () => {
     expect(await screen.findByText("Here is our quote.")).toBeInTheDocument();
   });
 
+  it("keeps a reply sent during the read of its thread, though the read after it fails", async () => {
+    show();
+    fireEvent.click(await row(/^Blue Roses/));
+    await screen.findByText("We are free that day.");
+    thread = () => new Promise<Response>(() => {});
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    await waitFor(() => expect(threadReads()).toBe(2));
+    thread = () => Response.json({ error: "vendor_chat_unavailable" }, { status: 503 });
+    await send("Lovely!");
+    await waitFor(() => expect(threadReads()).toBe(3));
+    expect(await screen.findByText("Lovely!")).toBeInTheDocument();
+    expect(screen.getByText("We are free that day.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("closes an open enquiry that a co-host has deleted, and says so", async () => {
     show();
     fireEvent.click(await row(/^Blue Roses/));
     (await screen.findByPlaceholderText(/write a reply/i)).focus();
     rows = [strings];
+    thread = gone;
     awayFor(REPLIES_FOCUS_FRESH_MS);
     expect(await screen.findByText(/pick an enquiry/i)).toBeInTheDocument();
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        "Your enquiry with Blue Roses is no longer in this wedding.",
-      ),
-    );
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(ROSES_GONE);
+    expect(screen.queryByRole("button", { name: /^Blue Roses/ })).not.toBeInTheDocument();
     expect(document.activeElement).not.toBe(document.body);
+    await settled();
     expect(listReads()).toBe(2);
+    expect(threadReads()).toBe(2);
+  });
+
+  it("closes a deleted enquiry opened during the list read, and shows the list again", async () => {
+    show();
+    await row(/^Blue Roses/);
+    const land = holdList();
+    let landThread: (res: Response) => void = () => {};
+    thread = () => new Promise<Response>((resolve) => (landThread = resolve));
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    fireEvent.click(await row(/^Blue Roses/));
+    await waitFor(() => expect(threadReads()).toBe(1));
+    land([strings]);
+    await waitFor(() => expect(listReads()).toBe(2));
+    await Promise.resolve();
+    expect(document.querySelector("[data-enquiry-thread]")).not.toBeNull();
+    landThread(gone());
+    await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith(ROSES_GONE));
+    expect(document.querySelector("[data-enquiry-thread]")).toBeNull();
+    expect((await row(/^Southbank Strings/)).closest("[tabindex]")).not.toHaveClass(
+      NARROW_LIST_HIDDEN,
+    );
+  });
+
+  it.each([
+    { status: 403, code: "forbidden" },
+    { status: 404, code: "wedding_not_found" },
+  ])("takes the messages away when their read answers $status $code", async ({ status, code }) => {
+    show();
+    fireEvent.click(await row(/^Blue Roses/));
+    await screen.findByText("We are free that day.");
+    thread = () => Response.json({ error: code }, { status });
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText("We are free that day.")).not.toBeInTheDocument();
   });
 
   it("keeps the list, and says nothing, when the read fails", async () => {
@@ -325,5 +462,75 @@ describe("EnquiriesView: coming back to the tab", () => {
     await waitFor(() => expect(cached("enq_roses")?.lastMessageAt).toBe(NOW + 9_000));
     expect(listReads()).toBe(3);
     expect(screen.getByText("Lovely!")).toBeInTheDocument();
+  });
+});
+
+describe("EnquiriesView: Load more", () => {
+  const nextPage = { ...roses, id: "enq_older", vendorName: "Old Oak Films", lastMessageAt: 1 };
+  let later: () => Response;
+  const laterReads = () =>
+    authFetch.mock.calls.filter(([url]) => String(url).includes("cursor=")).length;
+  const pressMore = async () =>
+    fireEvent.click(await screen.findByRole("button", { name: "Load more enquiries" }));
+
+  beforeEach(() => {
+    later = () => Response.json({ enquiries: [nextPage], nextCursor: null });
+    list = () => Response.json({ enquiries: rows, nextCursor: "1.enq_roses" });
+    const rest = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation(async (url: string, init?: RequestInit) =>
+      url.includes("cursor=") ? later() : rest(url, init),
+    );
+  });
+
+  async function leaveInboxStale() {
+    show();
+    fireEvent.click(await row(/^Blue Roses/));
+    await screen.findByText("We are free that day.");
+    const land = holdList();
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    await waitFor(() => expect(listReads()).toBe(2));
+    await send("Lovely!");
+    await waitFor(() => expect(cached("enq_roses")?.lastMessageAt).toBe(sentReply.createdAt));
+    list = () => Response.json({ error: "internal" }, { status: 503 });
+    land(rows, "1.enq_roses");
+    await waitFor(() => expect(listReads()).toBe(3));
+    await settled();
+  }
+
+  it("reads the list again first when a read of it was dropped and the next one failed", async () => {
+    await leaveInboxStale();
+    list = () => Response.json({ enquiries: rows, nextCursor: "1.enq_roses" });
+    await pressMore();
+    expect(await row(/^Old Oak Films/)).toBeInTheDocument();
+    expect(laterReads()).toBe(1);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("says so when that read fails too, and keeps the list", async () => {
+    await leaveInboxStale();
+    await pressMore();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(laterReads()).toBe(0);
+    expect(await row(/^Blue Roses/)).toBeInTheDocument();
+  });
+
+  it("closes the open thread when the next page is refused, so the list's notice shows", async () => {
+    let refuse: (res: Response) => void = () => {};
+    show();
+    await row(/^Blue Roses/);
+    const rest = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation((url: string, init?: RequestInit) =>
+      url.includes("cursor=")
+        ? new Promise<Response>((resolve) => (refuse = resolve))
+        : rest(url, init),
+    );
+    await pressMore();
+    fireEvent.click(await row(/^Blue Roses/));
+    await screen.findByText("We are free that day.");
+    refuse(Response.json({ error: "forbidden" }, { status: 403 }));
+    const notice = await screen.findByRole("alert");
+    expect(notice).toHaveTextContent("Couldn't load your enquiries.");
+    expect(notice.closest("[tabindex]")).not.toHaveClass(NARROW_LIST_HIDDEN);
+    expect(document.querySelector("[data-enquiry-thread]")).toBeNull();
   });
 });

@@ -24,6 +24,7 @@ import {
   __resetEnquiriesCache,
   type EnquiryListItem,
   invalidateEnquiries,
+  peekCachedEnquiries,
 } from "../../src/lib/enquiries-store";
 import {
   __resetVendorsCache,
@@ -145,6 +146,38 @@ describe("deleting an enquiry from its thread", () => {
     await settle();
     expect(document.querySelector("[data-enquiry-thread]")).toBeNull();
     expect(deletes()).toHaveLength(0);
+  });
+
+  it("gives a row waiting on Undo the time of a reply that was out", async () => {
+    rows = [{ ...ROSES, zapChatId: "chat_1", status: "open" }, BAND];
+    let land: (res: Response) => void = () => {};
+    const rest = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation((url: string, init?: RequestInit) =>
+      init?.method === "POST" && url.endsWith("/messages")
+        ? new Promise((resolve) => (land = resolve))
+        : rest(url, init),
+    );
+    show();
+    fireEvent.click(await row());
+    fireEvent.input(await screen.findByPlaceholderText(/write a reply/i), {
+      target: { value: "Lovely!" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    fireEvent.click(await deleteButton(), { detail: 1 });
+    expect(gone()).toBeNull();
+    const message = {
+      id: "msg_1",
+      side: "couple",
+      mine: true,
+      senderName: null,
+      body: "Lovely!",
+      createdAt: 9_000,
+    };
+    const { vendorName: _name, category: _category, ...stored } = rows[0]!;
+    land(json({ message, enquiry: { ...stored, lastMessageAt: 9_000, updatedAt: 9_000 } }, 201));
+    await settle();
+    expect(gone()).toBeNull();
+    expect(peekCachedEnquiries("wed_1")!.find((e) => e.id === ROSES.id)?.lastMessageAt).toBe(9_000);
   });
 
   it("leaves the way to older enquiries when every one shown was deleted", async () => {

@@ -819,6 +819,19 @@ describe("POST /api/vendor/enquiries/:id/messages (reply)", () => {
     expect(Object.keys((await res.json()) as object)).toEqual(["message"]);
   });
 
+  it("is 404 when the couple delete the enquiry while the reply is on its way", async () => {
+    const { app, db } = buildApp();
+    const { enquiryId } = seedProvisionedEnquiry(db);
+    beforeStatement(db, /^update "vendor_enquiries" set .*"last_message_at"/, () => {
+      db.delete(vendorEnquiries).where(eq(vendorEnquiries.id, enquiryId)).run();
+    });
+    const res = await req(app, "POST", `/api/vendor/enquiries/${enquiryId}/messages`, VENDOR, {
+      message: "Thanks for reaching out!",
+    });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "enquiry_not_found" });
+  });
+
   it("is 404 for a cross-tenant enquiry", async () => {
     const { app, db } = buildApp();
     const foreign = seedProvisionedEnquiry(db, {
