@@ -923,96 +923,46 @@ describe("POST /api/rsvp — RSVP deadline", () => {
   );
 });
 
-describe("POST /api/rsvp — a plus-one's reply", () => {
-  const setUp = async () => {
-    const plusDb = createDb(":memory:");
-    seedDb(plusDb);
-    const plusApp = createApp(plusDb, {
-      claimLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
-      claimSessionLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
-      rsvpLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
-    });
-    const bo = guestNamed(plusDb, "Bo");
-    const samId = seedPlusOne(plusDb, bo.id, { firstName: "Sam" });
-    const claimRes = await plusApp.fetch(
-      new Request("http://localhost/api/claim", {
+const householdWithPlusOne = async () => {
+  const plusDb = createDb(":memory:");
+  seedDb(plusDb);
+  const plusApp = createApp(plusDb, {
+    claimLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
+    claimSessionLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
+    rsvpLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
+  });
+  const bo = guestNamed(plusDb, "Bo");
+  const samId = seedPlusOne(plusDb, bo.id, { firstName: "Sam" });
+  const claimRes = await plusApp.fetch(
+    new Request("http://localhost/api/claim", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "cf-connecting-ip": "203.0.113.7",
+        Origin: "http://localhost:4321",
+      },
+      body: JSON.stringify({ publicId: "TESTTWO-OAK-BB22" }),
+    }),
+  );
+  const cookie = `cire_session=${parseSessionToken(claimRes.headers.get("Set-Cookie"), false)}`;
+  await chooseMember(plusApp, cookie, bo.id);
+  const send = (rsvpBody: unknown) =>
+    plusApp.fetch(
+      new Request("http://localhost/api/rsvp", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "cf-connecting-ip": "203.0.113.7",
           Origin: "http://localhost:4321",
+          "cf-connecting-ip": "203.0.113.7",
+          Cookie: cookie,
         },
-        body: JSON.stringify({ publicId: "TESTTWO-OAK-BB22" }),
+        body: JSON.stringify(rsvpBody),
       }),
     );
-    const cookie = `cire_session=${parseSessionToken(claimRes.headers.get("Set-Cookie"), false)}`;
-    await chooseMember(plusApp, cookie, bo.id);
-    const send = (rsvpBody: unknown) =>
-      plusApp.fetch(
-        new Request("http://localhost/api/rsvp", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Origin: "http://localhost:4321",
-            "cf-connecting-ip": "203.0.113.7",
-            Cookie: cookie,
-          },
-          body: JSON.stringify(rsvpBody),
-        }),
-      );
-    return { plusDb, bo, samId, send };
-  };
+  return { plusDb, bo, samId, send };
+};
 
-  it("stamps inviter_attested on the plus-one's row and guest on the member's", async () => {
-    const { plusDb, bo, samId, send } = await setUp();
-    const guestWrites = await counterValue(CIRE_METRICS.rsvpUpserted, {
-      status: "attending",
-      source: "guest",
-      result: "ok",
-    });
-    const res = await send({
-      rsvps: [
-        { guestId: samId, eventId: HINDU_ID, status: "attending" },
-        { guestId: bo.id, eventId: HINDU_ID, status: "attending" },
-      ],
-    });
-    expect(res.status).toBe(200);
-    const sources = plusDb
-      .select({ guestId: rsvps.guestId, source: rsvps.consentSource })
-      .from(rsvps)
-      .all();
-    expect(sources.find((r) => r.guestId === samId)?.source).toBe("inviter_attested");
-    expect(sources.find((r) => r.guestId === bo.id)?.source).toBe("guest");
-    expect(
-      await counterValue(CIRE_METRICS.rsvpUpserted, {
-        status: "attending",
-        source: "guest",
-        result: "ok",
-      }),
-    ).toBe(guestWrites + 2);
-  });
-
-  it("refuses dietary data on the plus-one's reply without the attestation, and writes nothing", async () => {
-    const { plusDb, samId, send } = await setUp();
-    for (const reply of [
-      { dietary: "Vegetarian", dietaryConsent: true },
-      { dietaryPresets: ["halal"], dietaryConsent: true },
-      { dietaryPresets: ["halal"], dietaryConsent: true, dietaryAttestation: "inviter-2000-01-01" },
-      {
-        dietaryPresets: ["halal"],
-        dietaryConsent: true,
-        dietaryAttestation: OLD_CONSENT.guest,
-      },
-    ]) {
-      const res = await send({
-        rsvps: [{ guestId: samId, eventId: HINDU_ID, status: "attending", ...reply }],
-      });
-      expect(res.status).toBe(422);
-      expect((await res.json()) as unknown).toEqual({ error: "plus_one_dietary_unavailable" });
-    }
-    expect(plusDb.select().from(rsvps).where(eq(rsvps.guestId, samId)).all()).toEqual([]);
-  });
-
+describe("POST /api/rsvp — the consent wording a save names", () => {
   const seedOldReply = (plusDb: TestDb, guestId: string, plusOne: boolean) =>
     plusDb
       .insert(rsvps)
@@ -1030,12 +980,16 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
       })
       .run();
   const repliesIn = (plusDb: TestDb) => plusDb.select().from(rsvps).orderBy(rsvps.id).all();
+  const savedIn = (plusDb: TestDb) => ({
+    replies: repliesIn(plusDb),
+    changes: plusDb.select().from(rsvpChanges).orderBy(rsvpChanges.seq).all(),
+  });
 
   it("refuses a member's dietary needs under any wording but the current one, and writes nothing", async () => {
     for (const held of [false, true]) {
-      const { plusDb, bo, samId, send } = await setUp();
+      const { plusDb, bo, samId, send } = await householdWithPlusOne();
       if (held) seedOldReply(plusDb, bo.id, false);
-      const before = repliesIn(plusDb);
+      const before = savedIn(plusDb);
       const blocked = await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "consent_required" });
       const versions = [
         undefined,
@@ -1069,7 +1023,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
           },
         ]);
       }
-      expect(repliesIn(plusDb)).toEqual(before);
+      expect(savedIn(plusDb)).toEqual(before);
       expect(
         (await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "consent_required" })) - blocked,
       ).toBe(versions.length);
@@ -1078,9 +1032,9 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
 
   it("refuses a plus-one's dietary needs under any wording but the household's current one, and writes nothing", async () => {
     for (const held of [false, true]) {
-      const { plusDb, bo, samId, send } = await setUp();
+      const { plusDb, bo, samId, send } = await householdWithPlusOne();
       if (held) seedOldReply(plusDb, samId, true);
-      const before = repliesIn(plusDb);
+      const before = savedIn(plusDb);
       const blocked = await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "plus_one_dietary" });
       const versions = [
         undefined,
@@ -1111,7 +1065,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
           { error: "plus_one_dietary_unavailable" },
         ]);
       }
-      expect(repliesIn(plusDb)).toEqual(before);
+      expect(savedIn(plusDb)).toEqual(before);
       expect(
         (await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "plus_one_dietary" })) - blocked,
       ).toBe(versions.length);
@@ -1120,7 +1074,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
 
   it("takes a yes, a maybe or a no that holds no dietary needs under no wording or an old one, and drops the needs a no carries", async () => {
     for (const consentVersion of [undefined, OLD_CONSENT.guest]) {
-      const { plusDb, bo, samId, send } = await setUp();
+      const { plusDb, bo, samId, send } = await householdWithPlusOne();
       for (const status of ["attending", "maybe", "declined"]) {
         const needs = status === "declined" ? { dietary: "Halal", dietaryPresets: ["halal"] } : {};
         const res = await send({
@@ -1155,7 +1109,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
   });
 
   it("records dietary needs ticked in the current wording over a reply stored under an old one, and leaves the others stored so", async () => {
-    const { plusDb, bo, samId, send } = await setUp();
+    const { plusDb, bo, samId, send } = await householdWithPlusOne();
     seedOldReply(plusDb, bo.id, false);
     seedOldReply(plusDb, samId, true);
     const rowOf = (guestId: string) => repliesIn(plusDb).find((row) => row.guestId === guestId);
@@ -1199,9 +1153,40 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
     });
     expect(rowOf(bo.id)).toEqual(boRow);
   });
+});
+
+describe("POST /api/rsvp — a plus-one's reply", () => {
+  it("stamps inviter_attested on the plus-one's row and guest on the member's", async () => {
+    const { plusDb, bo, samId, send } = await householdWithPlusOne();
+    const guestWrites = await counterValue(CIRE_METRICS.rsvpUpserted, {
+      status: "attending",
+      source: "guest",
+      result: "ok",
+    });
+    const res = await send({
+      rsvps: [
+        { guestId: samId, eventId: HINDU_ID, status: "attending" },
+        { guestId: bo.id, eventId: HINDU_ID, status: "attending" },
+      ],
+    });
+    expect(res.status).toBe(200);
+    const sources = plusDb
+      .select({ guestId: rsvps.guestId, source: rsvps.consentSource })
+      .from(rsvps)
+      .all();
+    expect(sources.find((r) => r.guestId === samId)?.source).toBe("inviter_attested");
+    expect(sources.find((r) => r.guestId === bo.id)?.source).toBe("guest");
+    expect(
+      await counterValue(CIRE_METRICS.rsvpUpserted, {
+        status: "attending",
+        source: "guest",
+        result: "ok",
+      }),
+    ).toBe(guestWrites + 2);
+  });
 
   it("refuses the whole batch when a member's consented reply rides beside it", async () => {
-    const { plusDb, bo, samId, send } = await setUp();
+    const { plusDb, bo, samId, send } = await householdWithPlusOne();
     const blocked = await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "plus_one_dietary" });
     const res = await send({
       rsvps: [
@@ -1231,7 +1216,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
   });
 
   it("stores dietary data on the plus-one's reply with the attestation, stamped as the household's", async () => {
-    const { plusDb, bo, samId, send } = await setUp();
+    const { plusDb, bo, samId, send } = await householdWithPlusOne();
     const res = await send({
       rsvps: [
         {
@@ -1297,7 +1282,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
   });
 
   it("refuses dietary data attested for a name the plus-one no longer has", async () => {
-    const { plusDb, samId, send } = await setUp();
+    const { plusDb, samId, send } = await householdWithPlusOne();
     const blocked = await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "plus_one_dietary" });
     for (const dietaryAttestedName of ["Alex", "", undefined]) {
       const res = await send({
@@ -1323,7 +1308,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
   });
 
   const raceWrite = async (change: "rename" | "remove") => {
-    const { plusDb, bo, samId, send } = await setUp();
+    const { plusDb, bo, samId, send } = await householdWithPlusOne();
     const blocked = await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "plus_one_dietary" });
     const upserted = await counterValue(CIRE_METRICS.rsvpUpserted, {
       status: "attending",
@@ -1390,7 +1375,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
   });
 
   it("matches the attested name to the plus-one's full name, trimmed", async () => {
-    const { plusDb, samId, send } = await setUp();
+    const { plusDb, samId, send } = await householdWithPlusOne();
     plusDb.update(guests).set({ lastName: "Park" }).where(eq(guests.id, samId)).run();
     const reply = (dietaryAttestedName: string) =>
       send({
@@ -1411,7 +1396,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
   });
 
   it("400s an attestation that is not a short string, and writes nothing", async () => {
-    const { plusDb, samId, send } = await setUp();
+    const { plusDb, samId, send } = await householdWithPlusOne();
     for (const dietaryAttestation of ["x".repeat(65), 7, null]) {
       const res = await send({
         rsvps: [
@@ -1431,7 +1416,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
   });
 
   it("answers the missing-consent refusal first when both apply", async () => {
-    const { plusDb, samId, send } = await setUp();
+    const { plusDb, samId, send } = await householdWithPlusOne();
     const res = await send({
       rsvps: [
         { guestId: samId, eventId: HINDU_ID, status: "attending", dietaryPresets: ["halal"] },
@@ -1896,18 +1881,22 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
       answers: [meal(bo.id), meal(samId)],
     });
     expect(saved.status).toBe(200);
-    qDb
-      .update(rsvps)
-      .set({
-        consentSource: "organiser_attested",
-        dietaryConsentVersion: ORGANISER_RSVP_ATTESTATION.version,
-      })
-      .run();
-    const organisers = {
-      version: ORGANISER_RSVP_ATTESTATION.version,
+    const byHost = [
+      [bo.id, ORGANISER_RSVP_ATTESTATION.version],
+      [samId, ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version],
+    ] as const;
+    for (const [guestId, dietaryConsentVersion] of byHost) {
+      qDb
+        .update(rsvps)
+        .set({ consentSource: "organiser_attested", dietaryConsentVersion })
+        .where(eq(rsvps.guestId, guestId))
+        .run();
+    }
+    const [bos, sams] = byHost.map(([, version]) => ({
+      version,
       source: "organiser_attested",
       at: true,
-    };
+    }));
     const keeping: unknown[] = [
       {
         rsvps: [
@@ -1928,14 +1917,14 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     ];
     for (const body of keeping) {
       expect((await send(body)).status).toBe(200);
-      expect([recordOf(bo.id), recordOf(samId)]).toEqual([organisers, organisers]);
+      expect([recordOf(bo.id), recordOf(samId)]).toEqual([bos, sams]);
     }
     await expectRefused(
       await send({ rsvps: [reply(samId, "attending", attestedAs("Alex"))] }),
       409,
       "plus_one_changed",
     );
-    expect(recordOf(samId)).toEqual(organisers);
+    expect(recordOf(samId)).toEqual(sams);
     const ticked = await send({
       rsvps: [reply(bo.id), reply(samId, "attending", attestedAs("Sam"))],
       consentVersion: GUEST_RSVP_CONSENT.version,
@@ -2788,7 +2777,12 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
 
   it("refuses with 409 reply_changed, writing nothing, a reply a part of which the page left alone and somebody has changed", async () => {
     const { qDb, bo, send, stored } = await setUp();
-    const onFile = { ...covering, dietary: "No garlic", dietaryPresets: "nuts,other" };
+    const onFile = {
+      ...covering,
+      dietary: "No garlic",
+      dietaryPresets: "nuts,other",
+      dietaryConsentVersion: OLD_CONSENT.guest,
+    };
     const left = {
       status: "attending",
       dietary: "No garlic",
@@ -2926,7 +2920,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
 
     const { qDb, bo, cleo, send, recordOf } = await setUp();
     storeReply(qDb, bo.id, "declined", {
-      dietaryConsentVersion: "organiser-2026-10-01",
+      dietaryConsentVersion: OLD_CONSENT.organiser,
       dietaryConsentAt: Temporal.Now.instant(),
       consentSource: "organiser_attested",
     });

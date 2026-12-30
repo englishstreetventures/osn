@@ -1406,7 +1406,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
     "makes a host's tick that brings %s the reply's first record where it holds none, or another host's",
     async (_what, save) => {
       for (const who of [0, 1] as const) {
-        for (const held of ["none", "a host's"] as const) {
+        for (const held of ["none", "a host's", "a host's of an older wording"] as const) {
           const { db, app, stored } = setUp();
           const { guestId, path, tick } = people(db)[who];
           heldFor(
@@ -1415,7 +1415,10 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
             held === "none"
               ? { dietaryConsentVersion: null, dietaryConsentAt: null }
               : {
-                  dietaryConsentVersion: tick.dietaryAttestation,
+                  dietaryConsentVersion:
+                    held === "a host's"
+                      ? tick.dietaryAttestation
+                      : [OLD_CONSENT.organiser, OLD_CONSENT.organiserPlusOne][who],
                   consentSource: "organiser_attested",
                   dietaryAttestedByOsnProfileId: OWNER,
                 },
@@ -1481,6 +1484,36 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
       }
       expect((await put(app, path, EDITOR, { ...clear(MEAL), ...dietaryEdit })).status).toBe(200);
       expect(stored().replies[0]).toMatchObject({ ...NOTHING_LEFT, status: "attending" });
+    }
+  });
+
+  it("drops a guest's record on a host's save that clears the last thing it covers, and keeps one that covers the household's answer or stands over dietary needs", async () => {
+    const cleared = { status: "attending", answers: [{ questionId: SONG, clear: true }] };
+    for (const [version, dietary, body, kept] of [
+      [OLD_CONSENT.guest, "", cleared, false],
+      [OLD_CONSENT.guest, "", { ...cleared, dietary: "" }, false],
+      [OLD_CONSENT.guest, "Halal", { status: "attending", dietary: "" }, false],
+      [OLD_CONSENT.guest, "Halal", cleared, true],
+      [GUEST_RSVP_CONSENT.version, "", cleared, true],
+      [GUEST_RSVP_CONSENT.version, "", { ...cleared, dietary: "" }, true],
+    ] as const) {
+      const { db, app, path, stored } = setUp();
+      const [bo, cleo] = [guestByName(db, "Bo"), guestByName(db, "Cleo")];
+      heldFor(db, bo, { dietary, dietaryConsentVersion: version });
+      heldFor(db, cleo);
+      songFor(db, bo);
+      busFor(db, bo);
+      const replyOf = (id: string) => stored().replies.find((r) => r.guestId === id);
+      const [bos, cleos, household] = [replyOf(bo), replyOf(cleo), stored().household];
+      expect((await put(app, path, EDITOR, body)).status).toBe(200);
+      expect([version, body, firstOf(replyOf(bo))]).toEqual([
+        version,
+        body,
+        kept ? firstOf(bos) : { source: "organiser_attested", ...NO_RECORD },
+      ]);
+      expect(replyOf(cleo)).toEqual(cleos);
+      expect(stored().household).toEqual(household);
+      expect(household).toHaveLength(1);
     }
   });
 

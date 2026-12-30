@@ -2646,12 +2646,19 @@ describe("a change's warnings are read for its preview only", () => {
         { ...question, id: "rq_dance", eventId: mehndi },
       ])
       .run();
+    const current = GUEST_RSVP_CONSENT.version;
     const answered = [
-      { who: ada, at: reception, questionId: "rq_bus", dietary: "" },
-      { who: bo, at: reception, questionId: "rq_bus", dietary: "Halal" },
-      { who: bo, at: mehndi, questionId: "rq_dance", dietary: "" },
+      { who: ada, at: reception, questionId: "rq_bus", dietary: "", version: current },
+      {
+        who: bo,
+        at: reception,
+        questionId: "rq_bus",
+        dietary: "Halal",
+        version: OLD_CONSENT.guest,
+      },
+      { who: bo, at: mehndi, questionId: "rq_dance", dietary: "", version: current },
     ];
-    for (const { who, at, questionId, dietary } of answered) {
+    for (const { who, at, questionId, dietary, version } of answered) {
       db.insert(rsvps)
         .values({
           id: `rsvp_${who.id}_${at}`,
@@ -2660,7 +2667,7 @@ describe("a change's warnings are read for its preview only", () => {
           status: "attending",
           dietary,
           dietaryConsentAt: now,
-          dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
+          dietaryConsentVersion: version,
           consentSource: "guest",
           createdAt: now,
         })
@@ -2695,8 +2702,8 @@ describe("a change's warnings are read for its preview only", () => {
       Object.fromEntries(records.map((r) => [r.id, [r.dietaryConsentVersion, r.status]])),
     ).toEqual({
       [`rsvp_${ada.id}_${reception}`]: [null, "attending"],
-      [`rsvp_${bo.id}_${reception}`]: [GUEST_RSVP_CONSENT.version, "attending"],
-      [`rsvp_${bo.id}_${mehndi}`]: [GUEST_RSVP_CONSENT.version, "attending"],
+      [`rsvp_${bo.id}_${reception}`]: [OLD_CONSENT.guest, "attending"],
+      [`rsvp_${bo.id}_${mehndi}`]: [current, "attending"],
     });
   });
 

@@ -1089,6 +1089,7 @@ describe("a save that is refused", () => {
     "The questions have changed since you opened this. Please check your answers and save again.";
   const reload = "The questions have changed since you opened this. Please reload the page.";
   const notSaved = "Your answers couldn't be saved. Please reload the page and try again.";
+  const notSavedReply = "Your reply couldn't be saved. Please reload the page and try again.";
   const tooMuch = "There is too much here to save at once. Please contact the couple.";
 
   it.each([
@@ -1104,7 +1105,7 @@ describe("a save that is refused", () => {
     [422, "something_new", true, "Something went wrong. Please try again."],
     [422, "answer_invalid", false, notSaved],
     [422, "answer_invalid", true, notSaved],
-    [422, "consent_required", true, notSaved],
+    [422, "consent_required", true, notSavedReply],
     [400, "too_many_answers", true, tooMuch],
     [413, "payload_too_large", true, tooMuch],
   ])("%i %s, with the invite read again: %s", async (status, code, read, words) => {

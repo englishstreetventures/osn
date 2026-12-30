@@ -2546,8 +2546,11 @@ describe("RsvpPanel", () => {
     });
 
     it.each([
-      { error: "consent_required", says: /answers couldn't be saved. Please reload the page/ },
-      { error: "plus_one_dietary_unavailable", says: /couldn't be saved. Please reload the page/ },
+      { error: "consent_required", says: /Your reply couldn't be saved\. Please reload the page/ },
+      {
+        error: "plus_one_dietary_unavailable",
+        says: /Your guest's dietary requirements couldn't be saved\. Please reload the page/,
+      },
     ])("on a 422 $error keeps what was typed on screen", async ({ error, says }) => {
       vi.stubGlobal(
         "fetch",

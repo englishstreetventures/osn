@@ -633,6 +633,24 @@ describe("the consent record of a reply that holds answers", () => {
     expect(recordOf(bo.id)).toMatchObject({ version: null, at: null, ...noHost });
   });
 
+  it("drops a record on a yes or a maybe that empties the needs it covers, though the household's answer stays on another member's", async () => {
+    for (const status of ["attending", "maybe"] as const) {
+      const { db, bo, reply, submit, hold, recordOf, storeOld } = setUp("household");
+      const cleo = guestNamed(db, "Cleo");
+      storeOld();
+      await submit(reply(cleo.id, rsvpTick));
+      hold();
+      const cleos = recordOf(cleo.id);
+      const answers = db.select().from(rsvpHouseholdAnswers).all();
+      await submit(reply(bo.id, { status }));
+      expect(recordOf(bo.id)).toEqual({ version: null, at: null, source: "guest", ...noHost });
+      expect(recordOf(cleo.id)).toEqual(cleos);
+      expect(cleos?.version).toBe(GUEST_RSVP_CONSENT.version);
+      expect(db.select().from(rsvpHouseholdAnswers).all()).toEqual(answers);
+      expect(answers).toHaveLength(1);
+    }
+  });
+
   it("does not keep a plus-one's record for the household's answer", async () => {
     const { db, bo, reply, submit, hold, recordOf } = setUp("household");
     const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
@@ -806,7 +824,7 @@ describe("an answer whose checks fail inside the write", () => {
     }
   }
 
-  it("refuses an answer under a stored consent in an older wording or in another writer's, which another answer keeps", async () => {
+  it("refuses an answer under a stored consent in an older wording or in another writer's, the guest's own or another member's", async () => {
     for (const [scope, dietaryConsentVersion] of [
       ["person", OLD_CONSENT.guest],
       ["household", OLD_CONSENT.guest],
@@ -819,7 +837,7 @@ describe("an answer whose checks fail inside the write", () => {
       db.insert(rsvpsTable)
         .values({
           id: "rsvp_old",
-          guestId: bo.id,
+          guestId: scope === "household" ? guestNamed(db, "Cleo").id : bo.id,
           eventId: RECEPTION_ID,
           status: "attending",
           dietaryConsentAt: at,

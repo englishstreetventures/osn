@@ -553,7 +553,8 @@ type RsvpUpsertedAttrs = { status: RsvpStatus; source: RsvpWriter; result: "ok" 
  *  or a question the couple has changed or retired since the page loaded, or
  *  an answer given while the wedding is below gold; `consent_required` = answers,
  *  or a member's dietary needs, without a tick on the current RSVP consent
- *  wording;
+ *  wording (the response says `plus_one_dietary_unavailable` when those needs
+ *  come from a page that names no wording);
  *  `reply_changed` = a reply a part of which the page left alone, when that
  *  part is no longer what is stored, found by the route's read or inside the
  *  write;

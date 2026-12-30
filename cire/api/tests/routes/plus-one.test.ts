@@ -17,6 +17,7 @@ import { PLUS_ONE_NAME_MAX } from "../../src/schemas/plus-one";
 import { hostCodeService } from "../../src/services/host-code";
 import { appRequest, jsonBody } from "../test-helpers";
 import { counterValue } from "../test-helpers/metrics-harness";
+import { OLD_CONSENT } from "../test-helpers/old-consent";
 import {
   allowPlusOne,
   eventIdsOf,
@@ -159,7 +160,7 @@ describe("PUT /api/plus-one/:guestId", () => {
         dietary: "",
         dietaryPresets: "halal",
         dietaryConsentAt: Temporal.Now.instant(),
-        dietaryConsentVersion: "inviter-2026-09-27",
+        dietaryConsentVersion: OLD_CONSENT.plusOne,
         consentSource: "inviter_attested",
         createdAt: Temporal.Now.instant(),
       })

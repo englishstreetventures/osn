@@ -107,7 +107,7 @@ const DIETARY_ONLY = [
   "inviter-2026-09-27",
   "organiser-2026-10-01",
   "organiser-plus-one-2026-10-01",
-];
+] as const;
 const MEMBERS_RSVP = [GUEST_RSVP_CONSENT.version, ORGANISER_RSVP_ATTESTATION.version];
 const PLUS_ONES_RSVP = [
   PLUS_ONE_RSVP_ATTESTATION.version,
@@ -197,16 +197,16 @@ describe("migration 20261224001411_clear_declined_dietary", () => {
         { version: ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version, plusOne: true, writer: null },
         "inviter_attested",
       ],
-      [{ version: "2026-09-17", source: "guest" }, "guest"],
+      [{ version: DIETARY_ONLY[0], source: "guest" }, "guest"],
       [
         {
-          version: "inviter-2026-09-27",
+          version: DIETARY_ONLY[1],
           source: "inviter_attested",
           plusOne: true,
         },
         "inviter_attested",
       ],
-      [{ version: "organiser-2026-10-01", writer: null }, "organiser_attested"],
+      [{ version: DIETARY_ONLY[2], writer: null }, "organiser_attested"],
     ];
     const { before, after } = migrated(cases.map(([reply]) => ({ ...NEEDS, ...reply })));
     expect(after).toEqual(

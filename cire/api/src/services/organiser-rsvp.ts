@@ -381,14 +381,18 @@ export const organiserRsvpService = {
       const asRead = replyAsRead(facts, saved, input.basis !== undefined);
 
       if (hasDietaryData && status === "declined") return yield* Effect.fail(new AnswerInvalid());
-      const namesPerson = consentCoversAnswers(input.dietaryAttestation, consentSource, isPlusOne);
-      if (hasDietaryData && !namesPerson) {
+      const attestationCurrent = consentCoversAnswers(
+        input.dietaryAttestation,
+        consentSource,
+        isPlusOne,
+      );
+      if (hasDietaryData && !attestationCurrent) {
         return yield* Effect.fail(
           isPlusOne ? new PlusOneDietaryUnavailable() : new DietaryAttestationMismatch(),
         );
       }
 
-      const covered = input.dietaryConsent && namesPerson;
+      const covered = input.dietaryConsent && attestationCurrent;
       let plan: AnswerPlan | null = null;
       if (requests.length > 0) {
         if (givesAnswer(requests) && !tierAtLeast(guestRow.tier, "gold")) {

@@ -11,9 +11,9 @@ import {
 } from "@cire/db";
 import {
   GUEST_RSVP_CONSENT,
-  PLUS_ONE_RSVP_ATTESTATION,
-  ORGANISER_RSVP_ATTESTATION,
   ORGANISER_PLUS_ONE_RSVP_ATTESTATION,
+  ORGANISER_RSVP_ATTESTATION,
+  PLUS_ONE_RSVP_ATTESTATION,
 } from "@cire/dietary";
 import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
@@ -500,6 +500,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
 
   it("a dietary edit under the guest wording is refused for a plus-one, and the household's answer stays", async () => {
     const { samId, hindu } = seedHouseholdReply();
+    const before = db.select().from(rsvps).all();
 
     const err = await run(
       organiserRsvpService
@@ -518,8 +519,8 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
     );
 
     expect(err._tag).toBe("PlusOneDietaryUnavailable");
-    expect(storedRow(samId, hindu)[0]?.presets).toBe("halal,other");
-    expect(storedRow(samId, hindu)[0]?.source).toBe("inviter_attested");
+    expect(before).toHaveLength(1);
+    expect(db.select().from(rsvps).all()).toEqual(before);
   });
 
   it("a status-only recording for a member keeps their own answer, its consent record and its source", async () => {
@@ -652,6 +653,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
 
   it("a plus-one's dietary edit attested for a name the row no longer carries is refused", async () => {
     const { samId, hindu } = seedHouseholdReply();
+    const before = db.select().from(rsvps).all();
 
     const err = await run(
       organiserRsvpService
@@ -670,8 +672,8 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
     );
 
     expect(err._tag).toBe("PlusOneChanged");
-    expect(storedRow(samId, hindu)[0]?.presets).toBe("halal,other");
-    expect(storedRow(samId, hindu)[0]?.source).toBe("inviter_attested");
+    expect(before).toHaveLength(1);
+    expect(db.select().from(rsvps).all()).toEqual(before);
   });
 
   it("a member's dietary edit under the plus-one wording is refused", async () => {

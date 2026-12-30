@@ -251,13 +251,12 @@ export interface RsvpInput {
   attestedName?: string;
   /**
    * Without `dietaryConsent`: what a reply that holds answers does with its
-   * consent record — keep it as stored (the default), or stamp it afresh
-   * (`"stamp"`, a box ticked over a reply that brings no new data). A reply
-   * holding no answers clears it either way, and a no keeps one only where it
-   * covers the answers held. A host's attestation beside the record is kept and
-   * cleared with it. An organiser's tick follows {@link hostTickSet}. Decided
-   * inside the write, so an answer written by another save since the caller's
-   * read still counts.
+   * consent record — keep it as stored while it covers them (the default), or
+   * stamp it afresh (`"stamp"`, a box ticked over a reply that brings no new
+   * data). A reply holding no answers clears it either way. A host's
+   * attestation beside the record is kept and cleared with it. An organiser's
+   * tick follows {@link hostTickSet}. Decided inside the write, so an answer
+   * written by another save since the caller's read still counts.
    */
   answersConsent?: "keep" | "stamp";
   /**
@@ -359,8 +358,7 @@ function consentSet(input: RsvpInput, now: Temporal.Instant): Partial<ConsentSet
       dietaryConsentVersion: sql`CASE WHEN ${heldAnswers} THEN ${version} END`,
     };
   }
-  const stands = input.status === "declined" ? answersOnConsent[person] : heldAnswers;
-  return whileHeld(stands, AS_STORED, writer);
+  return whileHeld(answersOnConsent[person], AS_STORED, writer);
 }
 
 function stillOnFile({ guestId, eventId, onFile = {} }: RsvpInput): SQL | undefined {
@@ -572,8 +570,8 @@ export const rsvpService = {
    * answer, `consentVersion` names the organiser's attestation, made now by this
    * organiser and stored by {@link hostTickSet}. When they only clear, the
    * reply's consent record goes with the last thing it stood for: on a yes or a
-   * maybe it stays while the reply holds dietary data or another answer
-   * ({@link heldAnswers}). `attestedName` guards a plus-one's write as
+   * maybe it stays while the reply holds dietary data or an answer it covers
+   * ({@link answersOnConsent}). `attestedName` guards a plus-one's write as
    * `RsvpInput.attestedName` does, refusing the batch with
    * {@link PlusOneChanged}.
    */
@@ -618,7 +616,7 @@ export const rsvpService = {
         : sql`${rsvps.dietary} <> '' OR ${rsvps.dietaryPresets} <> '' OR ${
             input.answers === undefined
               ? sql`${rsvps.dietaryConsentVersion} IS NOT NULL`
-              : heldAnswers
+              : answersOnConsent[person]
           }`;
       const attest = input.answers?.consentVersion ?? null;
       const consentRecord =

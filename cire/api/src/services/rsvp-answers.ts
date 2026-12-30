@@ -575,8 +575,8 @@ function ofPlusOne(): SQL {
 /**
  * Whether that row holds answers on a record that covers them, either of its
  * two, for a guest, for a plus-one, or for whichever of the two each row is
- * about. A no keeps its records only while this holds. Rendered once, as
- * {@link heldAnswers} is.
+ * about. A save that brings no dietary need and no tick keeps the records only
+ * while this holds. Rendered once, as {@link heldAnswers} is.
  */
 export const answersOnConsent = {
   guest: fixedText(sql`(${consentCovers(rsvps, false)} AND ${holdsAnswers()})`),
@@ -616,16 +616,16 @@ export function hostTickSet(tick: {
   const at = consentTime(tick.at);
   const first = (column: AnySQLiteColumn, ticked: string | number | null) =>
     sql`CASE WHEN ${guestMadeRecord} THEN ${column} ELSE ${ticked} END`;
-  const beside = (column: AnySQLiteColumn, ticked: string | number | null) =>
+  const beside = (ticked: string | number | null) =>
     sql`CASE WHEN ${guestMadeRecord} THEN ${ticked} END`;
   return {
     consentSource: sql`CASE WHEN ${guestMadeRecord} THEN ${rsvps.consentSource} ELSE 'organiser_attested' END`,
     dietaryConsentAt: first(rsvps.dietaryConsentAt, at),
     dietaryConsentVersion: first(rsvps.dietaryConsentVersion, version),
     dietaryAttestedByOsnProfileId: first(rsvps.dietaryAttestedByOsnProfileId, by),
-    hostAttestedAt: beside(rsvps.hostAttestedAt, at),
-    hostAttestedVersion: beside(rsvps.hostAttestedVersion, version),
-    hostAttestedByOsnProfileId: beside(rsvps.hostAttestedByOsnProfileId, by),
+    hostAttestedAt: beside(at),
+    hostAttestedVersion: beside(version),
+    hostAttestedByOsnProfileId: beside(by),
   };
 }
 

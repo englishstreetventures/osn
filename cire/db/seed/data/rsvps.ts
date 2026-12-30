@@ -1,6 +1,6 @@
-export const DIETARY_CONSENT_VERSION = "2026-12-15";
+export const GUEST_RSVP_CONSENT_VERSION = "2026-12-15";
 
-export const ORGANISER_DIETARY_CONSENT_VERSION = "organiser-2026-12-15";
+export const ORGANISER_RSVP_ATTESTATION_VERSION = "organiser-2026-12-15";
 
 export type SeedRsvp = {
   readonly id: string;

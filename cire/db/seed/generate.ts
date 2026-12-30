@@ -3,13 +3,13 @@ import {
   budgetItems,
   customisation,
   DEV_OWNER_PROFILE_ID,
-  DIETARY_CONSENT_VERSION,
+  GUEST_RSVP_CONSENT_VERSION,
   entitlements,
   events,
   faqs,
   guests,
   hosts,
-  ORGANISER_DIETARY_CONSENT_VERSION,
+  ORGANISER_RSVP_ATTESTATION_VERSION,
   previousDate,
   PREVIOUS_HERO_SUBTITLE,
   registryClaims,
@@ -398,8 +398,8 @@ function rsvpRow(rsvp: SeedRsvp): string {
   const consentAt = hasDietaryData ? daysAgo(rsvp.daysAgo) : "NULL";
   const version =
     rsvp.consentSource === "organiser_attested"
-      ? ORGANISER_DIETARY_CONSENT_VERSION
-      : DIETARY_CONSENT_VERSION;
+      ? ORGANISER_RSVP_ATTESTATION_VERSION
+      : GUEST_RSVP_CONSENT_VERSION;
   const consentVersion = hasDietaryData ? sql(version) : "NULL";
   return `  (${sql(rsvp.id)}, ${sql(rsvp.guestId)}, ${sql(rsvp.eventId)}, ${sql(rsvp.status)}, ${sql(rsvp.dietary)}, ${sql(rsvp.dietaryPresets)}, ${consentAt}, ${consentVersion}, ${sql(rsvp.consentSource)}, ${daysAgo(rsvp.daysAgo)})`;
 }

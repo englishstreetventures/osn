@@ -231,13 +231,14 @@ const CLEAR_OF_BAR =
 const CARD = "border-border m-0 min-w-0 rounded-sm border px-5 pt-0 pb-5 max-[20rem]:px-3";
 
 const NOT_SAVED_ANSWERS = "Your answers couldn't be saved. Please reload the page and try again.";
+const NOT_SAVED_REPLY = "Your reply couldn't be saved. Please reload the page and try again.";
 const UNPROCESSABLE = new Map([
   [
     "plus_one_dietary_unavailable",
     "Your guest's dietary requirements couldn't be saved. Please reload the page and try again.",
   ],
   ["answer_invalid", NOT_SAVED_ANSWERS],
-  ["consent_required", NOT_SAVED_ANSWERS],
+  ["consent_required", NOT_SAVED_REPLY],
 ]);
 
 function answeredBy(

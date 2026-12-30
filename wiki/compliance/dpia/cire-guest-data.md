@@ -115,8 +115,10 @@ final sign-off now turns only on the residual retention gaps below.
   a choice question, how many are hidden; where few are, they can work out
   whose, with the kinds the read of one reply names. The mark is there because
   the words of a choice somebody chose are locked, and the lock shows as much.
-  A tick on any other wording is refused (422), so the record always names
-  what its own writer agreed to. **Withdrawing is as
+  Dietary needs or an answer sent under any other wording are refused (422), a
+  tick with neither is ignored and stamps nothing, and a guest's no stores no
+  dietary need whatever it sends, so the record always names what its own
+  writer agreed to. **Withdrawing is as
   easy as giving** (Art. 7(3)): the household gets its own answers whatever
   the reply's status and whether or not the question is still asked, and clears
   them at any plan tier until the RSVP deadline. **A no withdraws them too**:
