@@ -25,7 +25,6 @@ import type { Db } from "./index";
 
 export { DEV_OWNER_PROFILE_ID, DEV_OWNER_SEAT_ID };
 
-// DEFER: DDL keeps email_confirmations and guests.email_confirm_after until englishstreetventures/osn#2872 lands.
 export const DDL = `
 CREATE TABLE IF NOT EXISTS weddings (
   id TEXT PRIMARY KEY,
@@ -119,8 +118,7 @@ CREATE TABLE IF NOT EXISTS guests (
   email_consent_at INTEGER,
   email_consent_version TEXT,
   email_attested_by_osn_profile_id TEXT,
-  email_hash TEXT,
-  email_confirm_after INTEGER
+  email_hash TEXT
 );
 CREATE INDEX IF NOT EXISTS guests_family_id_sort_idx ON guests(family_id, sort_order);
 CREATE UNIQUE INDEX IF NOT EXISTS guests_plus_one_of_uniq ON guests(plus_one_of_guest_id) WHERE plus_one_of_guest_id IS NOT NULL;
@@ -164,13 +162,6 @@ CREATE TABLE IF NOT EXISTS guest_mail_waiting (
   CONSTRAINT guest_mail_waiting_kind_ck CHECK (kind in ('address_confirmation','address_saved','save_the_date','invite_live','rsvp_chaser','rsvp_reminder','event_update'))
 );
 CREATE INDEX IF NOT EXISTS guest_mail_waiting_next_idx ON guest_mail_waiting(next_at);
-
-CREATE TABLE IF NOT EXISTS email_confirmations (
-  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
-  email_hash TEXT NOT NULL,
-  confirmed_at INTEGER NOT NULL,
-  PRIMARY KEY (wedding_id, email_hash)
-);
 
 CREATE TABLE IF NOT EXISTS email_confirmation_asks (
   wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,

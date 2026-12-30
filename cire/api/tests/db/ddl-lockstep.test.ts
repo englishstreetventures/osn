@@ -387,11 +387,9 @@ describe("lockstep: setup.ts test DDL ↔ migrated D1 shape", () => {
   }
 });
 
-const UNDECLARED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
-  guests: ["email_confirm_after"],
-};
+const UNDECLARED_COLUMNS: Readonly<Record<string, readonly string[]>> = {};
 
-const UNDECLARED_TABLES: readonly string[] = ["email_confirmations"];
+const UNDECLARED_TABLES: readonly string[] = [];
 
 function withoutUndeclared(table: string, shape: TableShape): TableShape {
   const gone = new Set(UNDECLARED_COLUMNS[table] ?? []);
