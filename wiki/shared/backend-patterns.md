@@ -127,7 +127,7 @@ Services use Effect Schema to validate AND transform data into domain types. Thi
 ```typescript
 const InsertEventSchema = Schema.Struct({
   title: Schema.NonEmptyString,
-  // string → Temporal.Instant; text that is no time fails the decode
+  // a string, decoded to Temporal.Instant; text that is no time fails the decode
   startTime: MomentFromString,
   status: Schema.optional(
     Schema.Literals(["upcoming", "ongoing", "finished", "cancelled"])

@@ -92,7 +92,7 @@ The separation exists for practical reasons:
 // In services/events.ts
 const InsertEventSchema = Schema.Struct({
   title: Schema.NonEmptyString,
-  startTime: MomentFromString,  // string → Temporal.Instant (validated)
+  startTime: MomentFromString,  // a string, decoded to Temporal.Instant (validated)
   status: Schema.optional(
     Schema.Literals(["upcoming", "ongoing", "finished", "cancelled"])
   ),
