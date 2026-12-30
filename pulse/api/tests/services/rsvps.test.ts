@@ -2,7 +2,7 @@ import { it, expect } from "@effect/vitest";
 import { eventRsvps, events, pulseUsers } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { eq } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { afterEach, beforeEach, describe, vi } from "vitest";
 
 import * as metrics from "../../src/metrics";
@@ -18,10 +18,12 @@ import {
 import {
   createCapturingTestLayer,
   createTestLayer,
+  createTestLayerWithDb,
   seedCloseFriend,
   seedEvent,
   statementKinds,
 } from "../helpers/db";
+import { holdQueries } from "../helpers/held-query";
 import { nowMs } from "../helpers/time";
 
 vi.mock("../../src/services/graphBridge", () => ({
@@ -890,4 +892,55 @@ describe("the first share source is counted once", () => {
       expect(row!.shareSourceFirstSeenAt!.epochMilliseconds).toBe(1_900_000_000_000);
     }).pipe(Effect.provide(createTestLayer())),
   );
+});
+
+describe("the guest list reads the guests' own settings", () => {
+  const held = async (guestListVisibility: "public" | "connections") => {
+    const { db } = createTestLayerWithDb();
+    const h = holdQueries(db);
+    const run = <A, E>(effect: Effect.Effect<A, E, Db>) =>
+      Effect.runPromise(effect.pipe(Effect.provide(Layer.succeed(Db, { db: h.db }))));
+    const event = await run(
+      seedEvent({
+        title: "Party",
+        startTime: FUTURE,
+        createdByProfileId: "usr_alice",
+        guestListVisibility,
+      }),
+    );
+    await run(upsertRsvp(event.id, "usr_bob", { status: "going" }));
+    await run(upsertRsvp(event.id, "usr_carol", { status: "going" }));
+    await run(updateSettings("usr_carol", { attendanceVisibility: "no_one" }));
+    return { h, run, event };
+  };
+
+  it("beside the close friends, not after them", async () => {
+    vi.mocked(bridge.getConnectionIds).mockReturnValue(
+      Effect.succeed(new Set(["usr_viewer", "usr_bob", "usr_carol"])),
+    );
+    const { h, run, event } = await held("connections");
+    const friends = h.hold(/from "pulse_close_friends"/);
+    const settings = h.hold(/from "pulse_users"/);
+    const listed = run(listRsvps(event.id, "usr_viewer"));
+    await Promise.all([friends.reached, settings.reached]);
+    friends.release();
+    settings.release();
+    expect((await listed).map((r) => r.profileId)).toEqual(["usr_bob"]);
+  });
+
+  for (const [name, viewer, guestListVisibility] of [
+    ["the host", "usr_alice", "connections"],
+    ["anyone on a public list", "usr_viewer", "public"],
+  ] as const) {
+    it(`and not at all for ${name}`, async () => {
+      const { h, run, event } = await held(guestListVisibility);
+      let read = false;
+      void h.hold(/from "pulse_users"/).reached.then(() => {
+        read = true;
+        return read;
+      });
+      expect(await run(listRsvps(event.id, viewer))).toHaveLength(2);
+      expect(read).toBe(false);
+    });
+  }
 });

@@ -5,7 +5,7 @@ import {
   type PulseAccountOnboarding,
 } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
-import { commitBatch, commitBatchResults, rowsChanged } from "@shared/db-utils";
+import { commitBatchResults, rowsChanged } from "@shared/db-utils";
 import { epochSecondsToInstant, toEpochSeconds } from "@shared/db-utils/instant";
 import type { Temporal } from "@shared/temporal";
 import { and, eq, exists, sql } from "drizzle-orm";
@@ -251,9 +251,9 @@ export const completeOnboarding = (
 
     const now = epochSecondsToInstant(toEpochSeconds(currentTime()));
     const interestsJson = JSON.stringify(validated.interests);
-    yield* Effect.tryPromise({
+    const results = yield* Effect.tryPromise({
       try: () =>
-        commitBatch(db, [
+        commitBatchResults(db, [
           db
             .insert(pulseAccountOnboarding)
             .values({
@@ -278,20 +278,15 @@ export const completeOnboarding = (
               ),
             ),
           ),
+          db
+            .select()
+            .from(pulseAccountOnboarding)
+            .where(eq(pulseAccountOnboarding.accountId, accountId))
+            .limit(1),
         ]),
       catch: (cause) => new DatabaseError({ cause }),
     });
-
-    const finalRows = yield* Effect.tryPromise({
-      try: () =>
-        db
-          .select()
-          .from(pulseAccountOnboarding)
-          .where(eq(pulseAccountOnboarding.accountId, accountId))
-          .limit(1),
-      catch: (cause) => new DatabaseError({ cause }),
-    });
-    const finalRow = finalRows[0];
+    const [finalRow] = results.at(-1) as PulseAccountOnboarding[];
     if (!finalRow) return yield* Effect.fail(new ProfileNotFoundError({ profileId }));
     const finalStatus = rowToStatus(finalRow);
 

@@ -3,7 +3,12 @@ import { Effect } from "effect";
 import { describe, it as vitestIt } from "vitest";
 
 import { listBlasts, parseCommsChannels, sendBlast } from "../../src/services/comms";
-import { createTestLayer, seedEvent } from "../helpers/db";
+import {
+  createCapturingTestLayer,
+  createTestLayer,
+  seedEvent,
+  statementKinds,
+} from "../helpers/db";
 
 it.effect("sendBlast writes one row per channel", () =>
   Effect.gen(function* () {
@@ -58,6 +63,18 @@ it.effect("listBlasts returns all blasts for the event", () =>
     expect(bodies).toEqual(["first", "second"]);
   }).pipe(Effect.provide(createTestLayer())),
 );
+
+it.effect("listBlasts reads no event when the caller passes the one it loaded", () => {
+  const { layer, captured } = createCapturingTestLayer();
+  return Effect.gen(function* () {
+    const event = yield* seedEvent({ title: "Party", startTime: "2030-06-01T10:00:00.000Z" });
+    yield* sendBlast(event.id, "usr_alice", { channels: ["email"], body: "Doors at eight" });
+    captured.length = 0;
+    expect(yield* listBlasts(event.id, { event })).toHaveLength(1);
+    expect(captured.map((c) => c.sql).join()).not.toContain('from "events"');
+    expect(statementKinds(captured)).toEqual(["select"]);
+  }).pipe(Effect.provide(layer));
+});
 
 it.effect("listBlasts returns EventNotFound when event missing", () =>
   Effect.gen(function* () {

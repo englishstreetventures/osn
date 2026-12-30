@@ -28,6 +28,7 @@ import {
   seedEvent,
   statementKinds,
 } from "../helpers/db";
+import { holdQueries } from "../helpers/held-query";
 import { iso, moment, nowMs } from "../helpers/time";
 
 const noSchemaLayer = () =>
@@ -1305,4 +1306,29 @@ it.effect("updateEvent refuses an event the leave scheduled after it was read", 
     expect(row.title).toBe("Mine");
     expect(row.cancellationReason).toBe("host_left");
   }).pipe(Effect.provide(layer));
+});
+
+it("listEvents asks for the viewer's close friends while the events are still being read", async () => {
+  const { db } = createTestLayerWithDb();
+  const h = holdQueries(db);
+  const layer = Layer.succeed(Db, { db: h.db });
+  const run = <A, E>(effect: Effect.Effect<A, E, Db>) =>
+    Effect.runPromise(effect.pipe(Effect.provide(layer)));
+  await run(seedEvent({ title: "First", startTime: FUTURE, createdByProfileId: "usr_zed" }));
+  await run(
+    seedEvent({
+      title: "Friend's",
+      startTime: "2030-07-01T10:00:00.000Z",
+      createdByProfileId: "usr_bob",
+    }),
+  );
+  await run(seedCloseFriend("usr_alice", "usr_bob"));
+
+  const page = h.hold(/^select .* from "events"/);
+  const friends = h.hold(/from "pulse_close_friends"/);
+  const listed = run(listEvents({ viewerId: "usr_alice" }));
+  await Promise.all([page.reached, friends.reached]);
+  page.release();
+  friends.release();
+  expect((await listed).map((e) => e.title)).toEqual(["Friend's", "First"]);
 });

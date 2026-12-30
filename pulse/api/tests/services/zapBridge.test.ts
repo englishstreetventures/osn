@@ -4,7 +4,7 @@ import { it } from "@effect/vitest";
 import { events } from "@pulse/db/schema";
 import { Db as PulseDb } from "@pulse/db/service";
 import { applySchema as applyPulseSchema } from "@pulse/db/testing";
-import { chatMembers } from "@zap/db/schema";
+import { chatMembers, chats } from "@zap/db/schema";
 import { Db as ZapDb } from "@zap/db/service";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
@@ -12,6 +12,7 @@ import { Effect, Layer } from "effect";
 import { describe, expect } from "vitest";
 
 import { provisionEventChat, addEventChatMember } from "../../src/services/zapBridge";
+import { holdQueries } from "../helpers/held-query";
 import { moment } from "../helpers/time";
 
 function createDualTestLayer() {
@@ -106,7 +107,77 @@ describe("zapBridge", () => {
     });
   });
 
+  describe("provisionEventChat, called twice", () => {
+    it("overlapping calls answer one chat, and leave one", async () => {
+      const { layer, pulseDb, zapDb } = createDualTestLayer();
+      const h = holdQueries(pulseDb);
+      const run = <A, E>(effect: Effect.Effect<A, E, PulseDb | ZapDb>) =>
+        Effect.runPromise(
+          effect.pipe(Effect.provide(Layer.succeed(PulseDb, { db: h.db })), Effect.provide(layer)),
+        );
+      await Effect.runPromise(seedEvent(pulseDb, "evt_two", "usr_alice"));
+
+      const link = h.hold(/^update "events"/);
+      const slow = run(provisionEventChat("evt_two", "usr_alice", "Event Chat"));
+      await link.reached;
+      const quick = await run(provisionEventChat("evt_two", "usr_alice", "Event Chat"));
+      link.release();
+
+      expect((await slow).id).toBe(quick.id);
+      expect((await pulseDb.select().from(events))[0]!.chatId).toBe(quick.id);
+      expect((await zapDb.select().from(chats)).map((c) => c.id)).toEqual([quick.id]);
+      const members = await zapDb.select().from(chatMembers);
+      expect(members.map((m) => [m.chatId, m.profileId, m.role])).toEqual([
+        [quick.id, "usr_alice", "admin"],
+      ]);
+    });
+
+    it.effect("a repeat makes the chat an earlier call linked and never wrote", () => {
+      const { layer, pulseDb, zapDb } = createDualTestLayer();
+      return Effect.gen(function* () {
+        yield* seedEvent(pulseDb, "evt_half", "usr_alice");
+        yield* Effect.promise(async () => pulseDb.update(events).set({ chatId: "chat_half" }));
+        const chat = yield* provisionEventChat("evt_half", "usr_alice", "Event Chat");
+        expect(chat.id).toBe("chat_half");
+        const members = yield* Effect.promise(async () => zapDb.select().from(chatMembers));
+        expect(members.map((m) => [m.chatId, m.profileId])).toEqual([["chat_half", "usr_alice"]]);
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("a repeat does not put back an admin who left", () => {
+      const { layer, pulseDb, zapDb } = createDualTestLayer();
+      return Effect.gen(function* () {
+        yield* seedEvent(pulseDb, "evt_quit", "usr_alice");
+        yield* provisionEventChat("evt_quit", "usr_alice", "Event Chat");
+        yield* Effect.promise(async () => zapDb.delete(chatMembers));
+        yield* provisionEventChat("evt_quit", "usr_alice", "Event Chat");
+        expect(yield* Effect.promise(async () => zapDb.select().from(chatMembers))).toEqual([]);
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("makes no chat for an event that is not there", () => {
+      const { layer, zapDb } = createDualTestLayer();
+      return Effect.gen(function* () {
+        const err = yield* Effect.flip(provisionEventChat("evt_none", "usr_alice", "Event Chat"));
+        expect(err._tag).toBe("ZapBridgeError");
+        expect(yield* Effect.promise(async () => zapDb.select().from(chats))).toEqual([]);
+      }).pipe(Effect.provide(layer));
+    });
+  });
+
   describe("addEventChatMember", () => {
+    it.effect("overlapping calls for one person leave one row", () => {
+      const { layer, pulseDb, zapDb } = createDualTestLayer();
+      return Effect.gen(function* () {
+        yield* seedEvent(pulseDb, "evt_twice", "usr_alice");
+        const chat = yield* provisionEventChat("evt_twice", "usr_alice", "Event Chat");
+        const add = addEventChatMember(chat.id, "usr_bob");
+        yield* Effect.all([add, add], { concurrency: "unbounded" });
+        const members = yield* Effect.promise(async () => zapDb.select().from(chatMembers));
+        expect(members.map((m) => m.profileId).toSorted()).toEqual(["usr_alice", "usr_bob"]);
+      }).pipe(Effect.provide(layer));
+    });
+
     it.effect("adds a new member to the event chat", () => {
       const { layer, pulseDb, zapDb } = createDualTestLayer();
       return Effect.gen(function* () {

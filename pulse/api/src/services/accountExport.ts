@@ -123,12 +123,12 @@ export const collectExport = (
   profileIds: string[],
 ): Effect.Effect<ExportLine[], PulseExportDbError, Db> =>
   Effect.gen(function* () {
-    const enrolment = yield* enrolmentLines(accountId);
-    if (profileIds.length === 0) return enrolment;
+    if (profileIds.length === 0) return yield* enrolmentLines(accountId);
     const { db } = yield* Db;
 
-    const [rsvps, hosted, closeFriends] = yield* Effect.all(
+    const [enrolment, rsvps, hosted, closeFriends] = yield* Effect.all(
       [
+        enrolmentLines(accountId),
         Effect.tryPromise({
           try: () =>
             db

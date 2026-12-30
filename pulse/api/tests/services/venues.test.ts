@@ -3,9 +3,11 @@ import { eventLineup, events, venues } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import type { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
+import { vi } from "vitest";
 
+import * as metrics from "../../src/metrics";
 import { listAllVenues, listEventLineup, listVenueEvents } from "../../src/services/venues";
-import { createTestLayer } from "../helpers/db";
+import { createCapturingTestLayer, createTestLayer, statementKinds } from "../helpers/db";
 import { moment, nowMs } from "../helpers/time";
 
 const provide = <A, E>(effect: Effect.Effect<A, E, Db>) =>
@@ -301,8 +303,54 @@ it.effect("listEventLineup orders slots by slotStart asc", () =>
         1,
       );
 
-      const list = yield* listEventLineup("evt_lineup");
+      const list = yield* listEventLineup("the-org", "the-club", "evt_lineup");
       expect(list.map((s) => s.artistName)).toEqual(["Opener", "Mid", "Late"]);
     }),
   ),
 );
+
+it.effect("listEventLineup reads the gate and the slots, and nothing else", () => {
+  const { layer, captured } = createCapturingTestLayer();
+  return Effect.gen(function* () {
+    yield* seedVenue;
+    yield* seedEvent("evt_lineup", { startTime: future(1), venueId: "the-club" });
+    captured.length = 0;
+    const listed = vi.spyOn(metrics, "metricVenueLineupListed");
+    expect(yield* listEventLineup("the-org", "the-club", "evt_lineup")).toEqual([]);
+    expect(listed.mock.calls).toEqual([[0]]);
+    listed.mockRestore();
+    expect(statementKinds(captured)).toEqual(["select", "select"]);
+  }).pipe(Effect.provide(layer));
+});
+
+for (const [name, venue, eventId, tag, denied] of [
+  ["an unknown venue", "nope", "evt_here", "VenueNotFound", []],
+  ["an unknown event", "the-club", "evt_none", "EventNotFound", [["lineup", "private_anonymous"]]],
+  ["a private event", "the-club", "evt_priv", "EventNotFound", [["lineup", "private_anonymous"]]],
+  ["an event with no venue", "the-club", "evt_else", "EventNotFound", [["lineup", "other"]]],
+] as const) {
+  it.effect(`listEventLineup refuses ${name}, and lists nothing`, () =>
+    provide(
+      Effect.gen(function* () {
+        yield* seedVenue;
+        yield* seedEvent("evt_here", { startTime: future(1), venueId: "the-club" });
+        yield* seedEvent("evt_priv", {
+          startTime: future(1),
+          venueId: "the-club",
+          visibility: "private",
+        });
+        yield* seedEvent("evt_else", { startTime: future(1), venueId: null });
+        const at = moment("2030-06-08T01:00:00.000Z");
+        yield* seedSlot("evt_priv", "Secret guest", at, at, 0);
+        const listed = vi.spyOn(metrics, "metricVenueLineupListed");
+        const refused = vi.spyOn(metrics, "metricEventAccessDenied");
+        const err = yield* Effect.flip(listEventLineup("the-org", venue, eventId));
+        expect(err._tag).toBe(tag);
+        expect(refused.mock.calls).toEqual(denied);
+        expect(listed).not.toHaveBeenCalled();
+        listed.mockRestore();
+        refused.mockRestore();
+      }),
+    ),
+  );
+}

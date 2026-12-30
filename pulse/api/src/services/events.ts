@@ -394,7 +394,7 @@ export const listEvents = (
 
     filters.push(buildVisibilityFilter(params.viewerId ?? null));
 
-    const results = yield* Effect.tryPromise({
+    const page = Effect.tryPromise({
       try: (): Promise<Event[]> =>
         db
           .select()
@@ -409,7 +409,7 @@ export const listEvents = (
 
     const [transitioned, closeFriendIds] = yield* Effect.all(
       [
-        applyTransitions(results),
+        Effect.flatMap(page, applyTransitions),
         params.viewerId
           ? getCloseFriendIdsForViewer(params.viewerId)
           : Effect.succeed(new Set<string>()),

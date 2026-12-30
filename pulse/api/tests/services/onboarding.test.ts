@@ -17,7 +17,7 @@ import {
   getOnboardingStatus,
   resolveAccountId,
 } from "../../src/services/onboarding";
-import { createTestLayer, createTestLayerWithDb } from "../helpers/db";
+import { createCapturingTestLayer, createTestLayer, createTestLayerWithDb } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
 import { moment, nowMs } from "../helpers/time";
 
@@ -241,7 +241,9 @@ describe("getOnboardingStatus", () => {
         locationPerm: "denied",
       });
       const status = yield* getOnboardingStatus("usr_alice");
-      expect(nowMs() - status.completedAt!.epochMilliseconds).toBeLessThan(60_000);
+      const age = nowMs() - status.completedAt!.epochMilliseconds;
+      expect(age).toBeGreaterThanOrEqual(0);
+      expect(age).toBeLessThan(60_000);
       expect(status.interests).toEqual(["music", "food"]);
       expect(status.notificationsOptIn).toBe(true);
       expect(status.eventRemindersOptIn).toBe(false);
@@ -399,22 +401,47 @@ describe("completeOnboarding", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  it.effect("race-loser receives the persisted (winner's) state, not their own input", () =>
-    Effect.gen(function* () {
-      const { db } = yield* Db;
-      yield* Effect.tryPromise({
-        try: () =>
-          db.insert(pulseAccountOnboarding).values({
-            accountId: "acc_alice",
-            completedAt: moment(Math.floor(nowMs() / 1000) * 1000),
-            interests: '["music"]',
-            notificationsOptIn: true,
-            eventRemindersOptIn: true,
-            notificationsPerm: "granted",
-            locationPerm: "granted",
-          }),
-        catch: () => new Error("seed failed"),
-      });
+  it("a first completion reads the row it stored in the batch that stored it", async () => {
+    const { db } = createTestLayerWithDb();
+    const batches: unknown[][] = [];
+    const inBatches = new Proxy(db, {
+      get: (target, prop, receiver) =>
+        prop === "batch"
+          ? async (statements: PromiseLike<unknown>[]) => {
+              const results: unknown[] = [];
+              for (const statement of statements) {
+                // eslint-disable-next-line no-await-in-loop -- a batch runs in order
+                results.push(await statement);
+              }
+              batches.push(results);
+              return results;
+            }
+          : Reflect.get(target, prop, receiver),
+      has: (target, prop) => prop === "batch" || prop in target,
+    });
+    await db
+      .insert(pulseProfileAccounts)
+      .values({ profileId: "usr_alice", accountId: "acc_alice" });
+    const status = await Effect.runPromise(
+      completeOnboarding("usr_alice", { ...NO_PREFERENCES, interests: ["music"] }).pipe(
+        Effect.provide(Layer.succeed(Db, { db: inBatches })),
+      ),
+    );
+    expect(status.interests).toEqual(["music"]);
+    expect(batches[0]!.at(-1)).toMatchObject([{ accountId: "acc_alice", interests: '["music"]' }]);
+  });
+
+  it.effect("a completion that loses the race to store answers the row that won", () => {
+    let landed = false;
+    const { layer, captured } = createCapturingTestLayer((statement, sqlite) => {
+      if (landed || !statement.startsWith('insert into "pulse_account_onboarding"')) return;
+      landed = true;
+      sqlite.run(
+        `INSERT INTO pulse_account_onboarding (account_id, completed_at, interests, notifications_opt_in, event_reminders_opt_in, notifications_perm, location_perm)
+         VALUES ('acc_alice', 1900000000, '["music"]', 1, 1, 'granted', 'granted')`,
+      );
+    });
+    return Effect.gen(function* () {
       const result = yield* completeOnboarding("usr_alice", {
         interests: ["food", "arts"],
         notificationsOptIn: false,
@@ -422,12 +449,20 @@ describe("completeOnboarding", () => {
         notificationsPerm: "denied",
         locationPerm: "denied",
       });
-      expect(result.interests).toEqual(["music"]);
-      expect(result.notificationsOptIn).toBe(true);
-      expect(result.notificationsPerm).toBe("granted");
-      expect(result.locationPerm).toBe("granted");
-    }).pipe(Effect.provide(createTestLayer())),
-  );
+      expect(landed).toBe(true);
+      expect(result.completedAt!.epochMilliseconds).toBe(1_900_000_000_000);
+      expect(result).toMatchObject({
+        interests: ["music"],
+        notificationsOptIn: true,
+        eventRemindersOptIn: true,
+        notificationsPerm: "granted",
+        locationPerm: "granted",
+      });
+      expect(captured.some((c) => c.sql.startsWith('delete from "pulse_account_onboarding"'))).toBe(
+        true,
+      );
+    }).pipe(Effect.provide(layer));
+  });
 
   it.effect("two profiles on the same account share onboarding state", () =>
     Effect.gen(function* () {
@@ -442,7 +477,9 @@ describe("completeOnboarding", () => {
       });
 
       const status = yield* getOnboardingStatus("usr_second_profile");
-      expect(nowMs() - status.completedAt!.epochMilliseconds).toBeLessThan(60_000);
+      const age = nowMs() - status.completedAt!.epochMilliseconds;
+      expect(age).toBeGreaterThanOrEqual(0);
+      expect(age).toBeLessThan(60_000);
       expect(status.interests).toEqual(["music"]);
     }).pipe(Effect.provide(createTestLayer())),
   );

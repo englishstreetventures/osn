@@ -5,8 +5,14 @@ import { and, asc, desc, eq, gte, lt, lte, type SQL } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { currentTime } from "../lib/clock";
-import { metricVenueDetail, metricVenueEventsListed, metricVenueLineupListed } from "../metrics";
-import { applyTransitions, DatabaseError } from "./events";
+import {
+  metricEventAccessDenied,
+  metricVenueDetail,
+  metricVenueEventsListed,
+  metricVenueLineupListed,
+} from "../metrics";
+import { canViewEvent } from "./eventAccess";
+import { applyTransitions, DatabaseError, EventNotFound } from "./events";
 
 class VenueNotFound extends Data.TaggedError("VenueNotFound")<{
   readonly orgHandle: string;
@@ -175,26 +181,65 @@ export const listVenueEvents = (
   }).pipe(Effect.withSpan("pulse.venue.list_events"));
 
 /**
- * List the programmed lineup for a single event, ordered by slot start
- * time. No venue-existence check here — the caller already loaded the
- * event when it knew which slots to ask for.
+ * The programmed lineup of one of a venue's events, ordered by slot start.
+ *
+ * Fails `VenueNotFound` for a pair of handles no venue has, and
+ * `EventNotFound` for an event an anonymous viewer may not see or one at
+ * another venue. The gate and the slots are read together, and the slots are
+ * dropped when the gate refuses.
  */
 export const listEventLineup = (
+  orgHandle: string,
+  venueHandle: string,
   eventId: string,
-): Effect.Effect<EventLineupSlot[], DatabaseError, Db> =>
+): Effect.Effect<EventLineupSlot[], VenueNotFound | EventNotFound | DatabaseError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    const rows = yield* Effect.tryPromise({
-      try: (): Promise<EventLineupSlot[]> =>
-        db
-          .select()
-          .from(eventLineup)
-          .where(eq(eventLineup.eventId, eventId))
-          .orderBy(asc(eventLineup.slotStart), asc(eventLineup.orderIndex)) as Promise<
-          EventLineupSlot[]
-        >,
-      catch: (cause) => new DatabaseError({ cause }),
-    }).pipe(Effect.tapError((e) => Effect.logError("venue.lineup.list failed", e)));
-    metricVenueLineupListed(rows.length);
-    return rows;
+    const [gate, slots] = yield* Effect.all(
+      [
+        Effect.tryPromise({
+          try: () =>
+            db
+              .select({
+                venueId: venues.id,
+                event: {
+                  id: events.id,
+                  venueId: events.venueId,
+                  visibility: events.visibility,
+                  createdByProfileId: events.createdByProfileId,
+                },
+              })
+              .from(venues)
+              .leftJoin(events, eq(events.id, eventId))
+              .where(and(eq(venues.orgHandle, orgHandle), eq(venues.handle, venueHandle)))
+              .limit(1),
+          catch: (cause) => new DatabaseError({ cause }),
+        }),
+        Effect.tryPromise({
+          try: (): Promise<EventLineupSlot[]> =>
+            db
+              .select()
+              .from(eventLineup)
+              .where(eq(eventLineup.eventId, eventId))
+              .orderBy(asc(eventLineup.slotStart), asc(eventLineup.orderIndex)) as Promise<
+              EventLineupSlot[]
+            >,
+          catch: (cause) => new DatabaseError({ cause }),
+        }),
+      ],
+      { concurrency: "unbounded" },
+    ).pipe(Effect.tapError((e) => Effect.logError("venue.lineup.list failed", e)));
+
+    const venue = gate[0];
+    if (!venue) return yield* Effect.fail(new VenueNotFound({ orgHandle, venueHandle }));
+    if (!venue.event || !(yield* canViewEvent(venue.event, null))) {
+      metricEventAccessDenied("lineup", "private_anonymous");
+      return yield* Effect.fail(new EventNotFound({ id: eventId }));
+    }
+    if (venue.event.venueId !== venue.venueId) {
+      metricEventAccessDenied("lineup", "other");
+      return yield* Effect.fail(new EventNotFound({ id: eventId }));
+    }
+    metricVenueLineupListed(slots.length);
+    return slots;
   }).pipe(Effect.withSpan("pulse.venue.lineup.list"));

@@ -1116,7 +1116,7 @@ export const createEventsRoutes = (
           return { message: "Event not found" } as const;
         }
         const blasts = await runtime.runPromise(
-          listBlasts(params.id, 10).pipe(
+          listBlasts(params.id, { event }).pipe(
             Effect.catchTag("EventNotFound", () => Effect.succeed([])),
           ),
         );
@@ -1127,7 +1127,7 @@ export const createEventsRoutes = (
             channel: b.channel,
             body: b.body,
             sentByProfileId: b.sentByProfileId,
-            sentAt: b.sentAt && toIso(b.sentAt),
+            sentAt: b.sentAt ? toIso(b.sentAt) : null,
             createdAt: toIso(b.createdAt),
           })),
         };
@@ -1202,7 +1202,7 @@ export const createEventsRoutes = (
             id: b.id,
             channel: b.channel,
             body: b.body,
-            sentAt: b.sentAt && toIso(b.sentAt),
+            sentAt: b.sentAt ? toIso(b.sentAt) : null,
           })),
         };
       },

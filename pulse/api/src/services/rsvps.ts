@@ -180,19 +180,21 @@ const filterByAttendeePrivacy = (
   Effect.gen(function* () {
     const attendeeIds = Array.from(new Set(rows.map((r) => r.profileId)));
 
-    const needsConnections =
-      viewerId !== null &&
-      viewerId !== event.createdByProfileId &&
-      event.guestListVisibility !== "public";
+    const showsEveryGuest =
+      event.guestListVisibility === "public" ||
+      (viewerId !== null && viewerId === event.createdByProfileId);
 
-    const [closeFriendsOfViewer, viewerConnections] = yield* Effect.all(
+    const [closeFriendsOfViewer, viewerConnections, visibilityMap] = yield* Effect.all(
       [
         viewerId
           ? getCloseFriendsOfBatch(viewerId, attendeeIds)
           : Effect.succeed(new Set<string>()),
-        needsConnections && viewerId
+        viewerId && !showsEveryGuest
           ? getConnectionIds(viewerId)
           : Effect.succeed(new Set<string>()),
+        showsEveryGuest
+          ? Effect.succeed(new Map<string, "connections" | "no_one">())
+          : getAttendanceVisibilityBatch(attendeeIds),
       ] as const,
       { concurrency: "unbounded" },
     );
@@ -202,15 +204,7 @@ const filterByAttendeePrivacy = (
       isCloseFriend: closeFriendsOfViewer.has(row.profileId),
     });
 
-    if (viewerId && viewerId === event.createdByProfileId) {
-      return rows.map(stampCloseFriend);
-    }
-
-    if (event.guestListVisibility === "public") {
-      return rows.map(stampCloseFriend);
-    }
-
-    const visibilityMap = yield* getAttendanceVisibilityBatch(attendeeIds);
+    if (showsEveryGuest) return rows.map(stampCloseFriend);
 
     return rows
       .filter((row) => {

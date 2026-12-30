@@ -130,12 +130,19 @@ export const sendBlast = (
  */
 export const listBlasts = (
   eventId: string,
-  limit = 10,
+  options: {
+    limit?: number;
+    /**
+     * The event row, when the caller has read it: the read here, and its 404,
+     * are skipped.
+     */
+    event?: Event;
+  } = {},
 ): Effect.Effect<EventComm[], EventNotFound | DatabaseError, Db> =>
   Effect.gen(function* () {
-    yield* loadEvent(eventId);
+    if (options.event?.id !== eventId) yield* loadEvent(eventId);
     const { db } = yield* Db;
-    const clamped = Math.min(Math.max(1, limit), 50);
+    const clamped = Math.min(Math.max(1, options.limit ?? 10), 50);
     return yield* Effect.tryPromise({
       try: (): Promise<EventComm[]> =>
         db

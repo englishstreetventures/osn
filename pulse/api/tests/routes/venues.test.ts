@@ -466,12 +466,14 @@ describe("venue routes", () => {
       await seedLineupFixtures();
       const res = await get(app, "/venues/org-one/the-spot/events/evt_private/lineup");
       expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ message: "Event not found" });
     });
 
     it("returns 404 when the event belongs to a different venue", async () => {
       await seedLineupFixtures();
       const res = await get(app, "/venues/org-one/the-spot/events/evt_elsewhere/lineup");
       expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ message: "Event not found" });
     });
 
     it("returns 200 + [] for a public event with no programmed slots", async () => {
@@ -486,6 +488,7 @@ describe("venue routes", () => {
       await seedLineupFixtures();
       const res = await get(app, "/venues/org-one/nope/events/evt_bare/lineup");
       expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ message: "Venue not found" });
     });
   });
 
