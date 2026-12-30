@@ -1,5 +1,12 @@
 # @cire/ui
 
+## 0.21.7
+
+### Patch Changes
+
+- Updated dependencies [e4a2fc0]
+  - @cire/dietary@0.3.2
+
 ## 0.21.6
 
 ### Patch Changes

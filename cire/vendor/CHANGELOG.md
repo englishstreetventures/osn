@@ -1,5 +1,14 @@
 # @cire/vendor
 
+## 0.12.10
+
+### Patch Changes
+
+- Updated dependencies [e4a2fc0]
+  - @cire/dietary@0.3.2
+  - @cire/places@0.3.0
+  - @cire/ui@0.21.7
+
 ## 0.12.9
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # @cire/landing
 
+## 0.8.8
+
+### Patch Changes
+
+- Updated dependencies [e4a2fc0]
+  - @cire/dietary@0.3.2
+  - @cire/ui@0.21.7
+
 ## 0.8.7
 
 ### Patch Changes
