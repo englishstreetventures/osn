@@ -990,7 +990,7 @@ jobs:
   # Chromium, and several at once on one four-core runner took down a
   # different one on three of six runs (turbo.json's comment on
   # `test:browser`), so within a leg they still run one at a time.
-  # `@cire/invites` gets a leg, `@cire/host`, the longest, two, and the rest
+  # `@cire/invites` gets a leg, `@cire/host`, the longest, four, and the rest
   # share one. A leg's `shard` is passed to Vitest as `--shard`, which sorts the
   # files by a hash of their paths, whichever of the config's projects they are
   # in, and cuts the list in equal parts, so each file runs in one leg.
@@ -1019,11 +1019,19 @@ jobs:
           - leg: cire-host-1
             filters: --filter=@cire/host
             expect: 1
-            shard: 1/2
+            shard: 1/4
           - leg: cire-host-2
             filters: --filter=@cire/host
             expect: 1
-            shard: 2/2
+            shard: 2/4
+          - leg: cire-host-3
+            filters: --filter=@cire/host
+            expect: 1
+            shard: 3/4
+          - leg: cire-host-4
+            filters: --filter=@cire/host
+            expect: 1
+            shard: 4/4
           - leg: rest
             filters: --filter=@musubi/social --filter=@pulse/web --filter=@shared/ui --filter=@cire/vendor --filter=@cire/ui --filter=@cire/waves
             expect: 6
@@ -1153,7 +1161,7 @@ jobs:
       # On a push to main no E2E job runs, so one leg saves main's copy of each
       # Chromium cache, which every pull request and queue group restores;
       # without it each pull request's E2E job would save a browser of its own.
-      # Only the first leg saves, so four legs do not race for one key: when
+      # Only the first leg saves, so six legs do not race for one key: when
       # it fails before its install, that push saves nothing and the next one
       # does, and it saves its own image build's system packages, the prefix
       # fallback above serving the other builds. Each save follows its install,
@@ -1197,11 +1205,12 @@ jobs:
       # a failed package runs again, in a new Chromium page: never the failed
       # test again inside the page it failed in, which starts from what the
       # first run left there. A pass on the second run is a flake: the step
-      # passes with a warning and a summary naming what failed. The two
-      # cire-host legs should take about four minutes and three and a half on a
-      # four-CPU runner, worked out from the times each file took in CI run
-      # 51576464176, whose one leg for the whole suite was cut; each run is cut
-      # at seven.
+      # passes with a warning and a summary naming what failed. The four
+      # cire-host legs should take between two and a half and four minutes on a
+      # four-CPU runner, worked out from the times each file took in CI runs
+      # 52644508312 and 52644723889. A slow runner takes about a fifth longer,
+      # and each run is cut at seven, so a leg that nears six minutes on main
+      # needs the package split over more legs.
       #
       # turbo streams its output as it comes (`--log-order=stream`), and
       # Vitest's verbose reporter prints each test as it finishes. In GitHub
@@ -1211,8 +1220,8 @@ jobs:
       # pages log about 110,000 Solid dev warnings a run of the whole suite.
       # Vitest sizes its browser pages from the runner's CPUs, one page fewer
       # than the count: on a two-CPU runner (a private repository's) that suite
-      # runs one file at a time, about 13 minutes in all, so even half of it is
-      # close to the cut (CI run 50768394555, #2956).
+      # runs one file at a time, about 13 minutes in all in CI run 50768394555
+      # (#2956), so a leg there takes far longer than on four CPUs.
       - name: Browser tests
         shell: bash
         timeout-minutes: 15
