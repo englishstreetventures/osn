@@ -254,6 +254,32 @@ describe("what a write to a listing's photos answers and counts", () => {
     }
   });
 
+  it.each([
+    ["a line break", "A long\ntable"],
+    ["a tab", "A long\ttable"],
+    ["a zero-width space", "A long\u200Btable"],
+    ["a right-to-left override", "A long \u202Eelbat"],
+    ["a letter that draws as blank", "\u3164"],
+  ])("refuses a description that holds %s, and keeps the one it had", async (_what, words) => {
+    const built = setup();
+    addListing(built.db, LISTING);
+    const photo = addPhoto(built);
+    const asked = () => ask(built, "PATCH", `${PHOTOS}/${photo}`, describing(words));
+    expect(await answerOf(asked())).toEqual({ status: 400, error: "Missing or invalid fields" });
+    const [kept] = built.db.select().from(directoryVendorPhotos).all();
+    expect(kept!.altText).toBe("");
+  });
+
+  it("takes a description with an emoji built from joiners, and letters of any script", async () => {
+    const built = setup();
+    addListing(built.db, LISTING);
+    const photo = addPhoto(built);
+    const words = "Family 👨\u200D👩\u200D👧, می\u200Cخواهم, crème brûlée";
+    expect((await ask(built, "PATCH", `${PHOTOS}/${photo}`, describing(words))).status).toBe(200);
+    const [kept] = built.db.select().from(directoryVendorPhotos).all();
+    expect(kept!.altText).toBe(words);
+  });
+
   it("answers 404 to an organisation with no listing, and makes it no picture", async () => {
     const images = imagesStub();
     const built = setup({ images });

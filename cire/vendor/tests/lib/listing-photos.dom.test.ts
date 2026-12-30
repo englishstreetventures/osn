@@ -8,6 +8,8 @@ const MB = 1024 * 1024;
 const CHANGED = "Someone else at your organisation changed the photos.";
 const FULL = "You can have 12 photos. Remove one to add another.";
 const NOT_ORDERED = "Couldn't save the new order. It has been put back.";
+const NOT_STORABLE =
+  "That description has characters we can't store, so it has been put back. Please type it again.";
 const NOT_DESCRIBED = "Couldn't save that description. It has been put back.";
 
 interface Asked {
@@ -353,6 +355,34 @@ describe("a description", () => {
     await newer.answer(200, { photos: [photo("a", "The barn at noon"), photo("b"), photo("c")] });
     expect(await Promise.all([once, twice])).toEqual([true, true]);
     expect(asked).toEqual([]);
+  });
+
+  it("with a character that cannot be seen is not sent, and says so until the next change", async () => {
+    const { store, asked, next } = setup();
+    type(store, "a", "The\u200B barn");
+    expect(await store.describe(photo("a", "The table"))).toBe(false);
+    flush();
+    expect(asked).toEqual([]);
+    expect(store.problems()).toEqual([NOT_STORABLE]);
+    expect(store.words(photo("a", "The table"))).toBe("The table");
+
+    type(store, "a", "The barn");
+    void store.describe(photo("a", "The table"));
+    flush();
+    expect(store.problems()).toEqual([]);
+    expect((await next("PATCH /photos/a")).body).toEqual({ altText: "The barn" });
+  });
+
+  it("with a character that cannot be seen stays said when the one before it is saved", async () => {
+    const { store, next } = setup();
+    type(store, "a", "The barn");
+    void store.describe(photo("a"));
+    const saving = await next("PATCH /photos/a");
+    type(store, "a", "The\tbarn");
+    expect(await store.describe(photo("a"))).toBe(false);
+    await saving.answer(200, { photos: [photo("a", "The barn"), photo("b"), photo("c")] });
+    expect(store.problems()).toEqual([NOT_STORABLE]);
+    expect(store.words(store.photos()[0]!)).toBe("The barn");
   });
 
   it("that failed stays said when another photo's is saved behind it", async () => {

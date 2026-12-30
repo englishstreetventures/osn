@@ -105,6 +105,30 @@ describe("the packages a save answers with", () => {
   });
 });
 
+describe("a package's name", () => {
+  it.each([
+    ["is missing", "  ", "Give this package a name."],
+    [
+      "has a character that cannot be seen",
+      "Barn\u200B hire",
+      "This has characters we can't store. Please type it again.",
+    ],
+  ])("that %s keeps the save back, and says why beside its field", (_, name, words) => {
+    const drafts = open([pack(), pack({ name })]);
+    expect(screen.queryByText(words)).toBeNull();
+    let sent: unknown;
+    change(() => {
+      sent = drafts.read();
+    });
+    expect(sent).toBeNull();
+    expect(screen.getByText(words)).toBeInTheDocument();
+    expect(nameFields()[1]).toHaveAttribute("aria-invalid", "true");
+    expect(nameFields()[0]).not.toHaveAttribute("aria-invalid", "true");
+    change(() => drafts.rows()[1]!.setName("Barn hire"));
+    expect(screen.queryByText(words)).toBeNull();
+  });
+});
+
 describe("the currency of a first package", () => {
   it.each([
     ["en-NZ", "NZD"],
