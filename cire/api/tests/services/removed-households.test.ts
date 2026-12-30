@@ -754,4 +754,13 @@ describe("a household an upload makes", () => {
       await said([{ familyName: "Hall Two", publicId: codeOf("Hall"), settled: true, guests: [] }]),
     ).toEqual([]);
   });
+
+  it("says so for a caller that leaves warnings unset, as the preview does", async () => {
+    const p = portal({ Hall: ["Di"] });
+    const smith = { familyName: "Smith", publicId: codeOf("Smith"), settled: true, guests: [] };
+    const plan = await p.run(diffAgainstDb([], [...p.current(), smith], W, { scope: "guests" }));
+    expect(plan.warnings).toContain(
+      "1 household will use the invite code in this file. A code you have since deactivated or replaced will work again.",
+    );
+  });
 });
