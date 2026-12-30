@@ -21,6 +21,7 @@ import {
   createSignal,
   flush,
   omit,
+  onCleanup,
   onSettled,
   Show,
   untrack,
@@ -76,7 +77,10 @@ type DialogProps = {
    * host that leaves `open` alone refuses.
    */
   onOpenChange?: (open: boolean, details: DialogOpenChangeDetails) => void;
-  /** Runs once the dialog has finished opening or closing, after its animation. */
+  /**
+   * Runs once the dialog has finished opening or closing, after its animation.
+   * A dialog removed while it closes runs nothing.
+   */
   onOpenChangeComplete?: (open: boolean) => void;
   /**
    * False while the host refuses to be dismissed: Escape, a press outside and
@@ -127,9 +131,21 @@ function Dialog(props: DialogProps) {
     setHeld(value);
     props.onOpenChange?.(value, details);
   };
+  let removed = false;
+  onCleanup(() => {
+    removed = true;
+  });
   const complete = (value: boolean) => {
-    if (!value) setPresent(false);
-    props.onOpenChangeComplete?.(value);
+    if (value) {
+      props.onOpenChangeComplete?.(true);
+      return;
+    }
+    // WARNING: UI SDK also calls this from a Solid cleanup, where Solid refuses a state write.
+    queueMicrotask(() => {
+      if (removed || untrack(open)) return;
+      setPresent(false);
+      props.onOpenChangeComplete?.(false);
+    });
   };
   const state: DialogState = {
     open,

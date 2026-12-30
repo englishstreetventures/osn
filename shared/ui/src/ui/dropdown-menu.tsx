@@ -23,6 +23,7 @@ import {
   createSignal,
   createUniqueId,
   omit,
+  onCleanup,
   onSettled,
   Show,
   untrack,
@@ -107,7 +108,8 @@ type DropdownMenuProps = {
    * on every close that finishes, whatever closed the menu, a press outside
    * it included. A close that an open cuts short, before its panel has left,
    * never finishes and runs nothing, so a caller that keys work to the close
-   * drops that work when the menu opens (`onOpenChange(true)`). A close runs
+   * drops that work when the menu opens (`onOpenChange(true)`), and a menu
+   * removed while it closes runs nothing. A close runs
    * it once focus has gone back where `DropdownMenuContent` says (unless
    * `finalFocus` is `"none"`), so focus moved here stays where it is put. It
    * runs before the next frame or event, so a caller that waits a frame for
@@ -174,6 +176,10 @@ function DropdownMenu(props: DropdownMenuProps) {
     trigger: {},
     content: {},
   };
+  let removed = false;
+  onCleanup(() => {
+    removed = true;
+  });
   const complete = (open: boolean) => {
     if (open) {
       props.onOpenChangeComplete?.(true);
@@ -183,6 +189,7 @@ function DropdownMenu(props: DropdownMenuProps) {
     // WARNING: two microtasks, so this runs after the focus return UI SDK queues once this returns.
     queueMicrotask(() =>
       queueMicrotask(() => {
+        if (removed) return;
         if (!isOpen()) giveFocusBack(state, from);
         props.onOpenChangeComplete?.(false);
       }),

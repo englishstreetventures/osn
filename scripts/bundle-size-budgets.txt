@@ -412,7 +412,9 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # cire/host is then lowered by 127 B (englishstreetventures/osn#2893, 2026-12-30): its calendar days are counted in one
 # place, src/lib/days.ts, and time is read through @shared/temporal/now and /iso. No Temporal polyfill ships, which
 # scripts/guard-no-temporal-polyfill.sh now checks at the end of its build. The threshold is the measured total.
-cire/host      static  844989   # measured 844989
+# cire/host is then lowered by 411 B (englishstreetventures/osn#3275, 2026-12-30): setup's styles are one sheet again,
+# with the dependency sweep's releases. The threshold is the measured total with main at 81c398077a merged in.
+cire/host      static  844578   # measured 844578
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -490,7 +492,9 @@ cire/host      static  844989   # measured 844989
 # cire/vendor is then raised by 97 B for the snug step of @cire/ui's Card (englishstreetventures/osn#3125, 2026-12-29),
 # which its stylesheet scans and no page of its draws. The threshold is the measured total with main at 5d77b915c merged
 # in.
-cire/vendor    static  222965   # measured 222965
+# cire/vendor is then raised by 19 B (englishstreetventures/osn#3275, 2026-12-30): @shared/ui's Dialog and DropdownMenu
+# drop a close that finishes after they are removed. The threshold is the measured total with main at 81c398077a.
+cire/vendor    static  222984   # measured 222984
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.

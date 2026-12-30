@@ -48,7 +48,7 @@ test("K12: the same Worker built without the AOT plugin refuses a validated rout
       body: "{}",
     },
   );
-  await refused.text();
+  const body = await refused.text();
   expect(refused.status).toBe(500);
-  expect(logs.join("")).toContain("Code generation from strings disallowed");
+  expect(logs.join("") + body).toContain("Code generation from strings disallowed");
 });

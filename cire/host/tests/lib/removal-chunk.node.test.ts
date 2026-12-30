@@ -9,7 +9,7 @@ const STATIC_FROM = /^(?:import|export)\s+(?!type\b)[^;]*?\bfrom\s+"(\.[^"]+)"/g
 const DYNAMIC = /\bimport\("(\.[^"]+)"\)/g;
 
 const resolve = (from: string, target: string): string => {
-  const base = join(dirname(from), target);
+  const base = join(dirname(from), target.replace(/\?url$/, ""));
   const found = [base, `${base}.ts`, `${base}.tsx`].find(
     (path) => /\.\w+$/.test(path) && existsSync(path),
   );
