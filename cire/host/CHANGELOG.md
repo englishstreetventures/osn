@@ -1,5 +1,11 @@
 # @cire/host
 
+## 0.106.16
+
+### Patch Changes
+
+- 4790f2a: Drop `tasks.assigned_host_id` and its index, which nothing has used since a task could have several holders. The organiser portal no longer reads the old one-assignee task shape.
+
 ## 0.106.15
 
 ### Patch Changes

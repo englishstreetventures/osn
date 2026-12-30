@@ -1,5 +1,12 @@
 # @cire/db
 
+## 0.63.4
+
+### Patch Changes
+
+- 4790f2a: Drop the `email_confirmations` table and the `guests.email_confirm_after` column, which nothing has read or written since guest emails stopped waiting for a confirmation.
+- 4790f2a: Drop `tasks.assigned_host_id` and its index, which nothing has used since a task could have several holders. The organiser portal no longer reads the old one-assignee task shape.
+
 ## 0.63.3
 
 ### Patch Changes
