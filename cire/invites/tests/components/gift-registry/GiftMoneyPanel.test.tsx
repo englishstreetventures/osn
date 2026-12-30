@@ -246,7 +246,36 @@ describe("the amount a guest types", () => {
     expect(type("")).toMatch(range);
     expect(type("50")).toBe("The least you can give is HUF 500.00.");
     expect(type("1000000.01")).toBe("The most you can give is HUF 1,000,000.00.");
-    expect(type("5,000")).toBe("Write it in digits, with a point for decimals and no commas.");
+    expect(type("5,000")).toBe("Write it in digits, with no commas, like 5000.");
+  });
+
+  it("shows an example the field takes, in every size of currency", () => {
+    for (const currency of ["AUD", "HUF", "JPY", "KWD", "IRR"]) {
+      const { type } = another(renderPanel({ currency }).container);
+      const example = /like (\S+)\.$/.exec(type("1,0") ?? "")?.[1] ?? "";
+      expect(type(example), `${currency} ${example}`).toMatch(/^You’ll give /);
+      cleanup();
+    }
+  });
+
+  it("marks a refused amount only once the guest has left the field", () => {
+    const { field, type } = another(renderPanel().container);
+    const marked = () => field.getAttribute("aria-invalid");
+    fireEvent.blur(field);
+    expect(marked()).toBeNull();
+    type("2");
+    expect(marked()).toBeNull();
+    fireEvent.blur(field);
+    expect(marked()).toBe("true");
+    type("2,");
+    expect(marked()).toBe("true");
+    type("20");
+    expect(marked()).toBeNull();
+    type("2");
+    expect(marked()).toBeNull();
+    fireEvent.blur(field);
+    type("");
+    expect(marked()).toBeNull();
   });
 });
 

@@ -138,7 +138,6 @@ const FIRST_OFFER = 0;
 
 export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
   const [preset, setPreset] = createSignal<number | null>(FIRST_OFFER);
-  const amountHelpId = createUniqueId();
   const [fundId, setFundId] = createSignal<string | null>(null);
   const funds = createMemo(() => props.funds ?? []);
   createEffect(
@@ -150,7 +149,9 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
       if (gone) setFundId(null);
     },
   );
+  const amountHelpId = createUniqueId();
   const [customText, setCustomText] = createSignal("");
+  const [customLeft, setCustomLeft] = createSignal(false);
   const [displayName, setDisplayName] = createSignal("");
   const [message, setMessage] = createSignal("");
   const [status, setStatus] = createSignal("");
@@ -163,18 +164,23 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
     return chosen === null ? customText() : inWholeUnits(amounts().offered[chosen] ?? 0);
   });
   const gift = createMemo(() => readGift(amountText(), props.currency));
+  const typedWrong = (text: string) => {
+    const read = readGift(text, props.currency);
+    return !read.ok && read.refused !== "missing";
+  };
+  const showRefused = () => customLeft() && typedWrong(customText());
 
   const priceLabel = (minor: number) => formatGiftPrice(minor, props.currency) ?? String(minor);
 
   const amountHelp = () => {
     const read = gift();
-    const { least, most } = amounts();
+    const { offered, least, most } = amounts();
     if (read.ok) return `You’ll give ${priceLabel(read.minor)}.`;
     switch (read.refused) {
       case "missing":
         return `From ${priceLabel(least)} to ${priceLabel(most)}.`;
       case "not_plain":
-        return "Write it in digits, with a point for decimals and no commas.";
+        return `Write it in digits, with no commas, like ${inWholeUnits(offered[FIRST_OFFER])}.`;
       case "too_low":
         return `The least you can give is ${priceLabel(least)}.`;
       case "too_high":
@@ -326,10 +332,10 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
               {(minor, place) => (
                 <label
                   class={[
-                    "font-body text-ui-sm rounded-ui-control focus-within:outline-ui-focus transition-ui-colors cursor-pointer border px-4 py-2 duration-(--dur-fast) ease-(--ease-out) focus-within:outline-2 focus-within:outline-offset-2",
+                    "font-body text-ui-sm rounded-ui-control focus-within:outline-ui-focus transition-ui-colors max-w-full cursor-pointer border py-2 wrap-anywhere duration-(--dur-fast) ease-(--ease-out) focus-within:outline-2 focus-within:outline-offset-2",
                     {
-                      "border-gold text-gold-ink": preset() === place(),
-                      "border-border text-text-muted": preset() !== place(),
+                      "border-gold text-gold-ink px-4": preset() === place(),
+                      "border-border text-text-muted px-6.25": preset() !== place(),
                     },
                   ]}
                 >
@@ -341,7 +347,11 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
                     onChange={() => setPreset(place())}
                   />
                   <Show when={preset() === place()}>
-                    <span data-gift-choice-mark aria-hidden="true" class="mr-1.5">
+                    <span
+                      data-gift-choice-mark
+                      aria-hidden="true"
+                      class="mr-1.5 inline-block w-3 text-center"
+                    >
                       ✓
                     </span>
                   </Show>
@@ -351,10 +361,10 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
             </For>
             <label
               class={[
-                "font-body text-ui-sm rounded-ui-control focus-within:outline-ui-focus transition-ui-colors cursor-pointer border px-4 py-2 duration-(--dur-fast) ease-(--ease-out) focus-within:outline-2 focus-within:outline-offset-2",
+                "font-body text-ui-sm rounded-ui-control focus-within:outline-ui-focus transition-ui-colors max-w-full cursor-pointer border py-2 wrap-anywhere duration-(--dur-fast) ease-(--ease-out) focus-within:outline-2 focus-within:outline-offset-2",
                 {
-                  "border-gold text-gold-ink": preset() === null,
-                  "border-border text-text-muted": preset() !== null,
+                  "border-gold text-gold-ink px-4": preset() === null,
+                  "border-border text-text-muted px-6.25": preset() !== null,
                 },
               ]}
             >
@@ -366,7 +376,11 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
                 onChange={() => setPreset(null)}
               />
               <Show when={preset() === null}>
-                <span data-gift-choice-mark aria-hidden="true" class="mr-1.5">
+                <span
+                  data-gift-choice-mark
+                  aria-hidden="true"
+                  class="mr-1.5 inline-block w-3 text-center"
+                >
                   ✓
                 </span>
               </Show>
@@ -383,21 +397,30 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
                 fill="ink"
                 size="touch"
                 face="amount"
-                class="mx-auto w-40"
+                class="mx-auto w-40 max-w-full"
                 data-gift-money-amount
                 aria-describedby={amountHelpId}
+                aria-invalid={showRefused() ? "true" : undefined}
                 type="text"
                 inputmode="decimal"
                 maxlength={MAX_GIFT_TEXT_CHARS}
                 value={customText()}
-                onInput={(event) => setCustomText(event.currentTarget.value)}
+                onInput={(event) => {
+                  const text = event.currentTarget.value;
+                  setCustomText(text);
+                  if (!typedWrong(text)) setCustomLeft(false);
+                }}
+                onBlur={() => setCustomLeft(typedWrong(customText()))}
               />
             </label>
             <p
               id={amountHelpId}
               data-gift-money-amount-help
               aria-live="polite"
-              class="font-body text-text-muted text-ui-sm leading-ui-normal mt-2 min-h-5"
+              class={[
+                "font-body text-ui-sm leading-ui-normal mt-2 min-h-10.5 sm:min-h-0",
+                { "text-error": showRefused(), "text-text-muted": !showRefused() },
+              ]}
             >
               {amountHelp()}
             </p>
