@@ -1,5 +1,13 @@
 # @cire/api
 
+## 0.103.1
+
+### Patch Changes
+
+- 71f074f: Marking a household's code as sent is one database write, with a read only to name a
+  refusal. Once the host preview household is set up, "Preview invite" reads it
+  and the wedding's events in two queries.
+
 ## 0.103.0
 
 ### Minor Changes
