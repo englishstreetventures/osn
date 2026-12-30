@@ -1,11 +1,12 @@
 import { toast } from "@shared/toast";
+import { Chip } from "@shared/ui/ui/chip";
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import ListingEditor from "../../src/components/ListingEditor";
 import { haptic } from "../../src/lib/touch-feedback";
-import { refuseNext, resetHeld } from "../test-support/held-listing-api";
+import { holdNext, refuseNext, resetHeld } from "../test-support/held-listing-api";
 import { api, photo, resetApi, sentTo, stored } from "../test-support/listing-api";
 
 vi.mock("@shared/rp-auth/solid", async () => {
@@ -55,9 +56,12 @@ describe("deleting the listing", () => {
   it("moves focus to the organisation's name", async () => {
     api.listing = stored();
     open();
+    await nameField();
+    const focus = vi.spyOn(heading(), "focus");
     await remove();
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Listing deleted"));
     expect(heading()).toHaveFocus();
+    expect(focus).toHaveBeenCalledExactlyOnceWith();
     expect(haptic).toHaveBeenCalledExactlyOnceWith("commit");
   });
 
@@ -84,9 +88,73 @@ describe("deleting the listing", () => {
     expect(toast.success).not.toHaveBeenCalled();
     expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
   });
+
+  it("is not followed by word of a save from before it", async () => {
+    api.listing = stored();
+    open();
+    await nameField();
+    const answer = holdNext("PUT /listing");
+    await save(1);
+    await remove();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Listing deleted"));
+    await answer();
+    fireEvent.input(await nameField(), { target: { value: "Rosewood Garden" } });
+    fireEvent.click(screen.getByLabelText("Venue"));
+    await save(2);
+    await screen.findByLabelText("Add photos");
+    expect(vi.mocked(toast.success).mock.calls).toEqual([["Listing deleted"], ["Listing saved"]]);
+  });
+});
+
+describe("a listing's mark beside the organisation's name", () => {
+  it.each([
+    ["live", { listed: "live" }, "live", "success"],
+    ["hidden", { listed: "hidden" }, "hidden", "neutral"],
+    ["awaiting", { awaitingConfirmation: true }, "awaiting confirmation", "pending"],
+  ] as const)("is drawn for one that is %s", async (_, over, words, tone) => {
+    api.listing = stored({ ...over });
+    open();
+    const drawn = (await screen.findByText(words)).className;
+    cleanup();
+    render(() => <Chip tone={tone}>{words}</Chip>);
+    expect(drawn).toBe(screen.getByText(words).className);
+  });
 });
 
 describe("a save of the listing", () => {
+  it("sends the packages the last one answered with, none of them included", async () => {
+    open();
+    fireEvent.input(await nameField(), { target: { value: "Rosewood Barn" } });
+    fireEvent.click(screen.getByLabelText("Venue"));
+    await save(1);
+    expect(lastSaved()).not.toHaveProperty("packages");
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Listing saved"));
+    await save(2);
+    expect(lastSaved()).toMatchObject({ packages: [] });
+  });
+
+  it("takes down what a photo had found, that the listing was gone", async () => {
+    api.listing = stored({ photos: [photo("a")] });
+    open();
+    await button("Remove photo 1");
+    api.listing = null;
+    fireEvent.click(await button("Remove photo 1"));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(GONE));
+    await save(1);
+    await screen.findByLabelText("Add photos");
+    expect(screen.queryAllByRole("alert")).toEqual([]);
+  });
+
+  it("is a save still when the API's answer says nothing of photos", async () => {
+    api.listing = stored({ photos: [photo("a")] });
+    open();
+    await button("Remove photo 1");
+    api.older = true;
+    await save(1);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Listing saved"));
+    expect(screen.queryAllByRole("alert")).toEqual([]);
+  });
+
   it("found gone leaves focus where it is, tells the page once, and is made anew by the next", async () => {
     api.listing = stored({ photos: [photo("a")] });
     const { onGone } = open();
