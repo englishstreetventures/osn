@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { createEffect, onSettled } from "solid-js";
+import { createEffect, createMemo, onSettled } from "solid-js";
 
 import type * as Api from "./orb-api";
 import type { OrbProps, OrbState } from "./orb-api";
@@ -277,6 +277,8 @@ function detach(orb: Mounted) {
 export const Orb: typeof Api.Orb = (props) => {
   let canvas!: HTMLCanvasElement;
   let mountedOrb: Mounted | undefined;
+  const wantedSize = createMemo(() => props.size);
+  const wantedState = createMemo(() => props.state ?? "working");
 
   const show = (orb: Mounted, state: Mounted["state"], size: Mounted["size"]) => {
     if (size !== orb.size) orb.box = 0;
@@ -295,8 +297,8 @@ export const Orb: typeof Api.Orb = (props) => {
       context: canvas.getContext("2d"),
       style: typeof getComputedStyle === "function" ? getComputedStyle(canvas) : undefined,
       state: "working",
-      size: props.size,
-      preset: resolvePreset("working", props.size),
+      size: wantedSize(),
+      preset: resolvePreset("working", wantedSize()),
       color: undefined,
       tint: undefined,
       dark: false,
@@ -308,7 +310,7 @@ export const Orb: typeof Api.Orb = (props) => {
     };
     attach(orb);
     mountedOrb = orb;
-    show(orb, props.state ?? "working", props.size);
+    show(orb, wantedState(), wantedSize());
     return () => {
       if (mountedOrb === orb) mountedOrb = undefined;
       detach(orb);
@@ -316,7 +318,7 @@ export const Orb: typeof Api.Orb = (props) => {
   });
 
   createEffect(
-    () => [props.state ?? "working", props.size] as const,
+    () => [wantedState(), wantedSize()] as const,
     ([state, size]) => {
       if (mountedOrb) show(mountedOrb, state, size);
     },
@@ -328,7 +330,7 @@ export const Orb: typeof Api.Orb = (props) => {
       aria-hidden="true"
       class={clsx(
         "base:inline-block base:shrink-0 base:align-middle",
-        BOX[props.size],
+        BOX[wantedSize()],
         props.class,
       )}
     />

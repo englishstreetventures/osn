@@ -27,7 +27,7 @@ packages:
   - "@shared/ui"
   - "@musubi/social"
   - "@osn/auth-ui"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # Frontend Patterns
@@ -127,6 +127,10 @@ The body of a `<Show>`, `<Match>` or `<For>` callback, like a component's body, 
 An effect's apply gets its values from the compute. A load that asks once whether to read again is not a view: the `hasCached*` checks of `cire/host`'s stale-while-revalidate stores read the last write through `createSharedSignal`'s third function, which tracks nothing. Never draw from it.
 
 To find where a report comes from, run the browser test file with `--reporter=verbose --printConsoleTrace`: the first `src/` line of the trace is the read, and the report's own `at` line is only the nearest component or control-flow tag above it.
+
+### A prop read inside `onSettled` goes through a memo
+
+The compiler turns a prop written as a condition, such as `checked={open() && mine()}`, into a getter that makes a memo each time it is read, wherever the reader has an owner. `onSettled` has one and forbids new memos, so the read throws `[PRIMITIVE_IN_FORBIDDEN_SCOPE]` and the page stops updating. A component cannot tell how a caller wrote a prop. So a component makes one `createMemo` of each value prop its `onSettled` needs, in its body, and reads that memo there: `@shared/ui`'s `Checkbox` does. A ref callback refuses a new memo too (`[PRIMITIVE_IN_EFFECT_CALLBACK]`). An event handler and an effect's apply have no owner, so a read there makes no memo and is safe. [value-prop-conditions.browser.test.tsx](../../shared/ui/tests/value-prop-conditions.browser.test.tsx) renders each `@shared/ui` part that does this with such a condition.
 
 ### A press that shows a pending state flushes before it hands off
 
