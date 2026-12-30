@@ -230,6 +230,14 @@ describe("raising the plan", () => {
     await waitFor(() => expect(onTierRaised).toHaveBeenCalledWith("gold"));
   });
 
+  it("leaves the focus alone when the page opens on a wedding already on Crimson", async () => {
+    show("crimson");
+    flush();
+    await Promise.resolve();
+    expect(within(plan()).getByRole("heading", { name: "Plan" })).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+  });
+
   it("takes the focus once a code leaves nothing to offer, and at no other rise", async () => {
     const heading = () => within(plan()).getByRole("heading", { name: "Plan" });
     const useCode = async (gives: Tier) => {
