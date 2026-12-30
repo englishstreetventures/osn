@@ -1,4 +1,6 @@
 import { AuthExpiredError } from "@shared/rp-auth";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { resetToasts, toast, toasts } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
@@ -84,7 +86,7 @@ const server = {
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 
 function refusal(listingId: string) {
-  const nextAt = new Date(Date.now() + 3 * 3_600_000).toISOString();
+  const nextAt = epochMillisecondsToIso(epochMilliseconds() + 3 * 3_600_000);
   if (server.sentToday.has(listingId)) return { error: "enquired_recently", nextAt };
   const { limit } = server;
   return server.sentToday.size >= limit ? { error: "enquiry_limit", limit, nextAt } : null;

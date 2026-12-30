@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, fireEvent, render, screen, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { createSignal, flush } from "solid-js";
@@ -44,7 +45,7 @@ function draw(
 describe("MonthField", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-    vi.setSystemTime(new Date(2026, 11, 22, 9));
+    vi.setSystemTime(isoToEpochMilliseconds("2026-12-22T09:00:00"));
   });
   afterEach(() => {
     cleanup();
@@ -139,7 +140,7 @@ describe("MonthField", () => {
   });
 
   it("moves to the next month on offer when the year chosen puts the month in the past", () => {
-    vi.setSystemTime(new Date(2026, 8, 5, 9));
+    vi.setSystemTime(isoToEpochMilliseconds("2026-09-05T09:00:00"));
     const { reported } = draw("2027-06");
     pick(year(), "2026");
     expect(reported.mock.calls).toEqual([["2026-09"]]);

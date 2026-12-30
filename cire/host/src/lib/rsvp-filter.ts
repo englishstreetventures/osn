@@ -52,6 +52,9 @@ export interface RsvpFilterGuest extends PlusOneLink {
    * know. `presetLabels` labels such a key from its own words.
    */
   dietaryPresets: readonly string[];
+  /** Whether the caterer may be told these needs, as the API decides it. Absent
+   *  reads as "no". */
+  toldToCaterer?: boolean;
   consentSource: ConsentSource;
   /** Whether a host made the reply's latest write. Absent from an API that
    *  predates it, which reads as "no". */

@@ -43,6 +43,13 @@ export function isPinItHost(host: string): boolean {
   return PIN_IT_HOSTS.has(host.toLowerCase());
 }
 
+/** Is `url` a short link {@link resolvePinUrl} would look up? */
+export function isPinItLink(url: string): boolean {
+  if (!URL.canParse(url)) return false;
+  const { protocol, hostname } = new URL(url);
+  return protocol === "https:" && isPinItHost(hostname);
+}
+
 /**
  * Pure canonicalisation: given a resolved location string, return the canonical
  * embeddable board URL or `null`.
@@ -115,14 +122,7 @@ export async function resolvePinUrl(
     fetchImpl = fetch,
   } = options;
 
-  let input: URL;
-  try {
-    input = new URL(url);
-  } catch {
-    return url;
-  }
-
-  if (input.protocol !== "https:" || !isPinItHost(input.hostname)) return url;
+  if (!isPinItLink(url)) return url;
 
   try {
     let current = url;

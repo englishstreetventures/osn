@@ -4,6 +4,7 @@ import Disclosure from "@cire/ui/disclosure";
 import Skeleton from "@cire/ui/skeleton";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { useAuth } from "@shared/rp-auth/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Field } from "@shared/ui/ui/field";
@@ -351,7 +352,9 @@ export default function AnswersView(props: AnswersViewProps) {
       if (!overtaken() && !got.sections.agrees) got = await readBoth(id);
       if (overtaken()) return;
       setLost(false);
-      setHeld((was) => new Map(was).set(id, { ...got, readAt: Date.now(), failure: null }));
+      setHeld((was) =>
+        new Map(was).set(id, { ...got, readAt: epochMilliseconds(), failure: null }),
+      );
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
       if (overtaken() || (err instanceof QuestionRefused && err.status === 401)) return;
@@ -388,7 +391,8 @@ export default function AnswersView(props: AnswersViewProps) {
       const id = eventId();
       if (document.visibilityState !== "visible" || id === undefined) return;
       const last = held().get(id);
-      if (last?.sections && Date.now() - last.readAt >= REPLIES_FOCUS_FRESH_MS) void read(id);
+      if (last?.sections && epochMilliseconds() - last.readAt >= REPLIES_FOCUS_FRESH_MS)
+        void read(id);
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
@@ -400,7 +404,7 @@ export default function AnswersView(props: AnswersViewProps) {
       last !== undefined &&
       last.failure === null &&
       last.sections?.agrees === true &&
-      Date.now() - last.readAt < REPLIES_FOCUS_FRESH_MS
+      epochMilliseconds() - last.readAt < REPLIES_FOCUS_FRESH_MS
     );
   };
   createEffect(eventId, (id) => {
@@ -422,7 +426,8 @@ export default function AnswersView(props: AnswersViewProps) {
     (may) => {
       const open = untrack(edit);
       if (may || !open) return;
-      toast.error(lostWords(untrack(open.editor.view).form, NOT_ALLOWED));
+      const { form, saving } = untrack(open.editor.view);
+      if (!saving) toast.error(lostWords(form, NOT_ALLOWED));
       closeForm();
       if (document.activeElement === document.body) {
         root?.querySelector<HTMLElement>("[data-meal-heading]")?.focus();

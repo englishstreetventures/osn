@@ -8,13 +8,13 @@ import {
 import { Temporal } from "@shared/temporal";
 import { Effect, Logger } from "effect";
 
-import { type PurgeStopOptions, purgeUnlessStopped } from "../../src/services/purge-stop";
+import { type PurgeStopOptions, sweepUnlessStopped } from "../../src/services/purge-stop";
 import { r2Uploaded } from "../test-helpers/library-dates";
 
 const NOW_MS = Temporal.Instant.from("2026-12-08T04:00:00.000Z").epochMilliseconds;
 const DAY_MS = 86_400_000;
 
-const UNREADABLE = "deletion sweep stop unreadable; the wedding purge waits";
+const UNREADABLE = "deletion sweep stop unreadable; the sweep waits";
 const STOPPED = "deletion sweeps stopped";
 
 const stoppedSince = (uploaded: number): Pick<DeletionRecordBucket, "head"> => ({
@@ -30,7 +30,7 @@ async function runStop(options: Partial<PurgeStopOptions>) {
     }),
   ]);
   await Effect.runPromise(
-    purgeUnlessStopped(
+    sweepUnlessStopped(
       Effect.sync(() => {
         ran += 1;
       }),
@@ -40,7 +40,7 @@ async function runStop(options: Partial<PurgeStopOptions>) {
   return { ran, logs };
 }
 
-describe("purgeUnlessStopped", () => {
+describe("sweepUnlessStopped", () => {
   it("runs the purge, and logs nothing, while the bucket holds no stop", async () => {
     const { ran, logs } = await runStop({ bucket: memoryDeletionRecordBucket() });
     expect(ran).toBe(1);

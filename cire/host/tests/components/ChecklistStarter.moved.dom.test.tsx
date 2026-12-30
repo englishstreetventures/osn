@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,7 +18,6 @@ vi.mock("../../src/lib/api", async () => {
   return organiserApiMock();
 });
 
-import ChecklistStarter from "../../src/components/ChecklistStarter";
 import {
   ensureSettingsLoaded,
   setFreshSettings,
@@ -32,12 +32,13 @@ import {
   toastError,
   toastSuccess,
 } from "../test-support/mocks";
+import { STARTER, StarterList } from "../test-support/starter-list";
 
 const MOVED = "The wedding date has changed, so these dates are new. Check them, then add.";
 const UNDATED =
   "The wedding date has been removed, so these tasks have no due dates. Check them, then add.";
 const CLOSED =
-  "The wedding date changed, so nothing was added. Open the starter checklist to see the new dates.";
+  "The wedding date changed, so nothing was added. Open the list again to see the new dates.";
 const GONE = "Those tasks were removed while this was open, so nothing was added.";
 const FAILED = "Couldn't add those tasks. Try again in a moment.";
 
@@ -96,13 +97,13 @@ const applied = () => json({ added: 1, tasks: [{ templateItem: "book-venues" }] 
 
 async function open(...answers: Response[]) {
   for (const answer of answers) authFetchMock.mockResolvedValueOnce(answer);
-  render(() => <ChecklistStarter weddingId="wed_1" canManage taskCount={0} />);
+  render(() => <StarterList weddingId="wed_1" canManage />);
   return reopen();
 }
 
 async function reopen() {
-  fireEvent.click(screen.getByRole("button", { name: "Preview the starter checklist" }));
-  const dialog = within(await screen.findByRole("dialog", { name: "Starter checklist" }));
+  fireEvent.click(screen.getByRole("button", { name: STARTER }));
+  const dialog = within(await screen.findByRole("dialog", { name: STARTER }));
   await dialog.findAllByRole("checkbox");
   return dialog;
 }
@@ -130,7 +131,7 @@ function held() {
 
 async function escape(dialog: Dialog) {
   await dialog.findByRole("button", { name: "Adding…" });
-  const element = screen.getByRole<HTMLDialogElement>("dialog", { name: "Starter checklist" });
+  const element = screen.getByRole<HTMLDialogElement>("dialog", { name: STARTER });
   fireEvent.keyDown(element, { key: "Escape" });
   await waitFor(() => expect(element.open).toBe(false));
 }
@@ -139,7 +140,7 @@ beforeEach(() => {
   __resetTasksCache();
   __resetStarterPreview();
   vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-  vi.setSystemTime(new Date(2026, 9, 1, 12));
+  vi.setSystemTime(isoToEpochMilliseconds("2026-10-01T12:00:00"));
 });
 
 afterEach(() => {
@@ -278,7 +279,7 @@ describe("pressing Add once the day the dates count from has moved", () => {
     const dialog = await open(far(), near(), near(), applied());
     fireEvent.click(add(dialog));
     await dialog.findByRole("alert");
-    const element = screen.getByRole<HTMLDialogElement>("dialog", { name: "Starter checklist" });
+    const element = screen.getByRole<HTMLDialogElement>("dialog", { name: STARTER });
     const exit = {
       timeline: document.timeline,
       currentTime: 0,
@@ -400,7 +401,7 @@ describe("pressing Add", () => {
     const answer = held();
     fireEvent.click(add(dialog));
     await escape(dialog);
-    vi.setSystemTime(new Date(2026, 9, 1, 12, 2));
+    vi.setSystemTime(isoToEpochMilliseconds("2026-10-01T12:02:00"));
     authFetchMock.mockResolvedValueOnce(near());
     dialog = await reopen();
     expect(dialog.getByRole("heading", { name: "Check these first" })).toBeInTheDocument();

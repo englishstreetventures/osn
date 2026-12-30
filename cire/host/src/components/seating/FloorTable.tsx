@@ -66,23 +66,26 @@ const GLYPH_OF = {
   preview: "plus",
 } as const satisfies Record<ChairState, ChairGlyphName | null>;
 
-/** Each chair state's paint. Strokes are drawn at screen width, whatever the scale. */
+const MARK_RING = "stroke-[color-mix(in_oklab,var(--mark)_55%,var(--text))]";
+
+/** Each chair state's paint. Strokes are drawn at screen width, whatever the scale. A chair
+ *  with a mark is ringed in the edge of its reply's circle (`MARK_EDGE`). */
 export const CHAIR_PAINT = {
   empty: { class: "fill-transparent stroke-brand-ink", stroke: 1.5, dash: "3 2.5" },
   attending: { class: "fill-brand stroke-brand-ink", stroke: 1, dash: undefined },
   none: { class: "fill-transparent stroke-text", stroke: 1.5, dash: undefined },
   maybe: {
-    class: "fill-status-maybe stroke-status-maybe-ink text-status-maybe-ink",
+    class: `fill-status-maybe text-status-maybe-ink [--mark:var(--status-maybe)] ${MARK_RING}`,
     stroke: 1,
     dash: undefined,
   },
   declined: {
-    class: "fill-status-no stroke-status-no-ink text-status-no-ink",
+    class: `fill-status-no text-status-no-ink [--mark:var(--status-no)] ${MARK_RING}`,
     stroke: 1,
     dash: undefined,
   },
   withdrawn: {
-    class: "fill-status-no stroke-status-no-ink text-status-no-ink",
+    class: `fill-status-no text-status-no-ink [--mark:var(--status-no)] ${MARK_RING}`,
     stroke: 1,
     dash: undefined,
   },
@@ -104,28 +107,18 @@ const pieces = (node: IconNode) =>
 export type ChairGlyphName = ReplyGlyph | "plus";
 
 const GLYPH_PIECES = {
-  check: pieces(REPLY_GLYPHS.check),
   x: pieces(REPLY_GLYPHS.x),
   ban: pieces(REPLY_GLYPHS.ban),
   question: pieces(REPLY_GLYPHS.question),
   plus: pieces(Plus),
 } satisfies Record<ChairGlyphName, ReturnType<typeof pieces>>;
 
-const INK_CENTRE = {
-  check: [12, 12],
-  x: [12, 12],
-  ban: [12, 12],
-  question: [12.4, 11.4],
-  plus: [12, 12],
-} as const satisfies Record<ChairGlyphName, readonly [number, number]>;
-
 /** A chair's glyph, upright whatever the table's turn: 24 units drawn 36 cm
- *  across, its ink centred on the chair, in the chair's ink. */
+ *  across, its box centred on the chair, in the chair's ink. */
 export function ChairGlyph(props: { glyph: ChairGlyphName; turn: number }): JSX.Element {
-  const [cx, cy] = INK_CENTRE[props.glyph];
   return (
     <g
-      transform={`rotate(${-props.turn}) scale(1.5) translate(${-cx} ${-cy})`}
+      transform={`rotate(${-props.turn}) scale(1.5) translate(-12 -12)`}
       fill="none"
       stroke="currentColor"
       stroke-width="3"

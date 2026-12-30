@@ -1,4 +1,5 @@
-function frames(n: number): Promise<void> {
+/** Wait for `n` animation frames. */
+export function frames(n = 2): Promise<void> {
   return new Promise((resolve) => {
     const step = (left: number) =>
       requestAnimationFrame(() => (left <= 1 ? resolve() : step(left - 1)));
@@ -22,8 +23,8 @@ export async function revealWhere(
   window.scrollTo(0, 0);
   await frames(2);
   const step = Math.max(1, Math.floor(innerHeight / 2));
-  const steps = Math.ceil(document.documentElement.scrollHeight / step) + 1;
-  for (let i = 0; i <= steps; i += 1) {
+  const atEnd = () => scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
+  for (let still = 0; still < 2; still = atEnd() ? still + 1 : 0) {
     const hit = find();
     if (hit) return hit;
     window.scrollBy(0, step);

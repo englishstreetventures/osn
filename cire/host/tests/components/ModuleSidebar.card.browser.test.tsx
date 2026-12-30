@@ -1,4 +1,6 @@
 import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { createSignal, flush } from "solid-js";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,6 +28,7 @@ import ModuleShell from "../../src/components/ModuleShell";
 import { PAGE_MAIN } from "../../src/components/shell-layout";
 import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { defaultSub, type Module } from "../../src/lib/dashboard-route";
+import { addDays, localDay } from "../../src/lib/days";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
 import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
@@ -50,10 +53,8 @@ const UNBROKEN_NAME = "Eheschließungszeremoniegartengesellschaftsnachmittagsvor
 const ARABIC_NAME = "حفل الزفاف والعشاء في البيت القديم على ضفة النهر مع العائلة والأصدقاء!";
 const ARABIC_FIRST_WORD = "حفل";
 
-const dayOf = (days: number) => {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 15);
-};
+const dayOf = (days: number) =>
+  isoToEpochMilliseconds(`${addDays(localDay(epochMilliseconds()), days)}T15:00:00`);
 
 const inFull = (days: number) =>
   new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "long", year: "numeric" }).format(
@@ -61,7 +62,7 @@ const inFull = (days: number) =>
   );
 
 const todayIn = (parts: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat("en-AU", parts).format(new Date());
+  new Intl.DateTimeFormat("en-AU", parts).format(epochMilliseconds());
 const TODAY = () => todayIn({ weekday: "long", day: "numeric", month: "long" });
 
 const json = (body: unknown) =>
@@ -108,6 +109,7 @@ function answer({
         },
       });
     }
+    if (path.endsWith("/changes/head")) return json({ revision: "rev-1" });
     if (path.endsWith("/events")) {
       if (days === null) return json([]);
       const start = dayOf(days);
@@ -117,8 +119,8 @@ function answer({
           name,
           slug: "ceremony",
           sortOrder: 0,
-          startAt: start.toISOString(),
-          endAt: new Date(start.getTime() + 3_600_000).toISOString(),
+          startAt: epochMillisecondsToIso(start),
+          endAt: epochMillisecondsToIso(start + 3_600_000),
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           address: null,
           description: "",
@@ -465,7 +467,7 @@ describe("the rail's wedding card", () => {
   for (const width of [1280, 1440, 1920, 2560]) {
     it(`draws the toggle's rule level with the rule under the sub-tabs, ${width}px`, async () => {
       await page.viewport(width, 800);
-      mount();
+      mount({ module: "guests" });
       await drawn();
       await still();
       const underToggle = box(document.querySelector("[data-rail] > div")!).bottom;
@@ -595,9 +597,9 @@ describe("the rail's wedding card", () => {
       await expect.poll(() => box(rail()).width).toBe(state === "open" ? COLLAPSED : 224);
     });
 
-    it(`holds the pointer on its tooltip, with both tabs free beside it, ${state}`, async () => {
+    it(`holds the pointer on its tooltip, with every tab free beside it, ${state}`, async () => {
       await page.viewport(1280, 800);
-      mount({ name: LONG_NAME });
+      mount({ name: LONG_NAME, module: "guests" });
       await drawn();
       await still();
       if (state === "collapsed") await collapse();
@@ -609,7 +611,13 @@ describe("the rail's wedding card", () => {
       expect(tip()).toBe(panel);
       expect(panel.matches(":hover")).toBe(true);
       const tabs = screen.getAllByRole("tab");
-      expect(tabs.map((tab) => tab.textContent)).toEqual(["List", "Edit"]);
+      expect(tabs.map((tab) => tab.textContent)).toEqual([
+        "Households",
+        "Edit",
+        "RSVPs",
+        "Questions",
+        "Answers",
+      ]);
       for (const tab of tabs) {
         const { left, top, right, bottom } = box(tab);
         const { x: across, y: down } = centre(tab);
@@ -641,7 +649,7 @@ describe("the rail's wedding card", () => {
           ["replies", { invited: 120, responded: 84 }],
           ["no-replies", { invited: 0, responded: 0 }],
         ] as const) {
-          mount({ name: LONG_NAME, replies });
+          mount({ name: LONG_NAME, module: "guests", replies });
           await drawn();
           await still();
           if (state === "collapsed") await collapse();
@@ -669,7 +677,7 @@ describe("the rail's wedding card", () => {
 
     it(`keeps its tooltip under the tabs with the rail scrolled, ${state}`, async () => {
       await page.viewport(1280, 600);
-      mount({ name: LONG_NAME });
+      mount({ name: LONG_NAME, module: "guests" });
       await drawn();
       await still();
       if (state === "collapsed") await collapse();

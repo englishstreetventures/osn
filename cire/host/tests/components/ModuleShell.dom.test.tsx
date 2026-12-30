@@ -1,3 +1,5 @@
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import type { JSX } from "@solidjs/web";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createEffect, createSignal, flush, onSettled } from "solid-js";
@@ -11,6 +13,7 @@ import {
   invalidateEvents,
   setCachedEvents,
 } from "../../src/lib/events-store";
+import type { InAppLink } from "../../src/lib/link-click";
 import { MODULE_NAV } from "../../src/lib/module-nav";
 import { __resetRsvpsCache, ensureRsvpsLoaded } from "../../src/lib/rsvps-store";
 import {
@@ -25,11 +28,7 @@ import type { Tier } from "../../src/lib/tiers";
 import { __resetVendorsCache, setCachedVendors, type VendorRow } from "../../src/lib/vendors-store";
 import type { WeddingRole } from "../../src/lib/wedding-roles";
 
-const soon = () => {
-  const d = new Date();
-  d.setDate(d.getDate() + 3);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+const soon = () => addDays(localDay(epochMilliseconds()), 3);
 
 const TASK: Omit<TaskRow, "dueAt"> = {
   id: "tsk_1",
@@ -75,10 +74,8 @@ const REPLY_EVENT = {
 };
 
 const startsIn = (days: number, name = "Ceremony") => {
-  const start = new Date();
-  start.setDate(start.getDate() + days);
-  start.setHours(15, 0, 0, 0);
-  return { id: `evt_${name}`, name, startAt: start.toISOString() } as never;
+  const start = isoToEpochMilliseconds(`${addDays(localDay(epochMilliseconds()), days)}T15:00:00`);
+  return { id: `evt_${name}`, name, startAt: epochMillisecondsToIso(start) } as never;
 };
 
 const SETTINGS: WeddingSettings = {
@@ -164,16 +161,34 @@ vi.mock("../../src/components/Overview", () => ({
     </div>
   ),
 }));
-vi.mock("../../src/components/EventTable", () => ({
-  default: (p: { weddingId: string }) => <div data-testid="events">{p.weddingId}</div>,
-}));
-vi.mock("../../src/components/EventsEditor", () => ({
-  default: (p: { weddingId: string }) => (
-    <div data-testid="events-editor">
-      {p.weddingId}
-      <PageRead weddingId={p.weddingId} />
-    </div>
-  ),
+vi.mock("../../src/components/EventsView", () => ({
+  default: (p: {
+    weddingId: string;
+    canEdit: boolean;
+    replies?: (eventId: string) => InAppLink;
+    runSheet?: InAppLink;
+    seating?: InAppLink;
+    justRead?: () => boolean;
+  }) => {
+    const [justRead, setJustRead] = createSignal<boolean | undefined>(undefined);
+    onSettled(() => void setJustRead(p.justRead?.()));
+    return (
+      <div
+        data-testid="events"
+        data-can-edit={String(p.canEdit)}
+        data-just-read={String(justRead())}
+      >
+        {p.weddingId}
+        <PageRead weddingId={p.weddingId} />
+        <button type="button" onClick={() => p.replies?.("evt_1").onOpen()}>
+          events-to-replies
+        </button>
+        <span data-testid="event-links">
+          {[p.replies?.("evt_1"), p.runSheet, p.seating].flatMap((to) => to?.href ?? []).join(" ")}
+        </span>
+      </div>
+    );
+  },
 }));
 vi.mock("../../src/components/GuestsEditor", () => ({
   default: (p: { weddingId: string }) => (
@@ -441,6 +456,7 @@ vi.mock("../../src/components/EnquiriesView", () => ({
 }));
 
 import ModuleShell, { PANEL_LOADER_KEYS } from "../../src/components/ModuleShell";
+import { addDays, localDay } from "../../src/lib/days";
 import { lineRow, NO_BUDGET } from "../test-support/vendor-budget-server";
 
 function renderShell(opts: {
@@ -669,7 +685,7 @@ describe("ModuleShell", () => {
     };
 
     it("reads the settings and the events once on a deep link to a module, and never on a move after it", async () => {
-      const { setModule } = renderShell({ module: "events", sub: "list" });
+      const { setModule } = renderShell({ module: "guests", sub: "list" });
       await waitFor(() => expect(card()).toContain("12 days to go"));
       expect(card()).toContain("Ceremony");
       expect(card()).toContain("1 of 4 replied");
@@ -683,7 +699,7 @@ describe("ModuleShell", () => {
 
     it("greets the host on the Overview, and turns its date over at midnight", async () => {
       vi.useFakeTimers({
-        now: new Date(2026, 11, 24, 23, 59),
+        now: isoToEpochMilliseconds("2026-12-24T23:59:00"),
         toFake: ["Date", "Temporal", "setTimeout", "clearTimeout"],
         shouldAdvanceTime: true,
       });
@@ -699,18 +715,22 @@ describe("ModuleShell", () => {
     });
 
     it("sends nothing on a move once the settings are a minute old", async () => {
-      const { setModule } = renderShell({ module: "events", sub: "list" });
+      const { setModule } = renderShell({ module: "guests", sub: "list" });
       await waitFor(() => expect(card()).toContain("12 days to go"));
-      const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2 * 60_000);
+      const read = epochMilliseconds();
+      vi.setSystemTime(read + 2 * 60_000);
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       setModule("invite");
       await settle();
-      clock.mockRestore();
+      expect(epochMilliseconds()).toBe(read + 2 * 60_000);
       expect([readsOf("/settings"), readsOf("/events")]).toEqual([1, 1]);
     });
 
     it("moves to the next event when the day turns, with no new read", async () => {
       vi.useFakeTimers({
-        now: new Date(2026, 9, 14, 23, 59),
+        now: isoToEpochMilliseconds("2026-10-14T23:59:00"),
         toFake: ["Date", "Temporal", "setTimeout", "clearTimeout"],
         shouldAdvanceTime: true,
       });
@@ -719,7 +739,7 @@ describe("ModuleShell", () => {
       });
       const events = [startsIn(0, "Mehndi"), startsIn(5)];
       answer("/events", () => json(events));
-      renderShell({ module: "events", sub: "list" });
+      renderShell({ module: "guests", sub: "list" });
       await waitFor(() => expect(card()).toContain("Today"));
       expect(card()).toContain("Mehndi");
       vi.advanceTimersByTime(66_000);
@@ -732,7 +752,7 @@ describe("ModuleShell", () => {
 
     it("keeps the replies when a later settings read fails, with no month made up", async () => {
       noEvents();
-      renderShell({ module: "events", sub: "list" });
+      renderShell({ module: "guests", sub: "list" });
       await waitFor(() => expect(card()).toContain("June 2099"));
       invalidateSettings("wed_1");
       await expect(
@@ -777,16 +797,13 @@ describe("ModuleShell", () => {
       expect(auth.redirect).not.toHaveBeenCalled();
     });
 
-    it.each(["events", "guests"] as const)(
-      "shows the month and the replies when the %s editor's own events read fails",
-      async (module) => {
-        pageRead = (id) => ensureEventsLoaded(id, readFails);
-        renderShell({ module, sub: "edit" });
-        await waitFor(() => expect(card()).toBe("June 20991 of 4 replied"));
-        expect(readsOf("/events")).toBe(0);
-        expect(auth.redirect).not.toHaveBeenCalled();
-      },
-    );
+    it("shows the month and the replies when the guests editor's own events read fails", async () => {
+      pageRead = (id) => ensureEventsLoaded(id, readFails);
+      renderShell({ module: "guests", sub: "edit" });
+      await waitFor(() => expect(card()).toBe("June 20991 of 4 replied"));
+      expect(readsOf("/events")).toBe(0);
+      expect(auth.redirect).not.toHaveBeenCalled();
+    });
 
     it("leaves the settings to the Profile page when the wedding opens there", async () => {
       const { setSub } = renderShell({ module: "settings", sub: "wedding" });
@@ -820,7 +837,7 @@ describe("ModuleShell", () => {
     ])("draws nothing until %s has answered too, so nothing in it shifts", async (path, body) => {
       const last = held();
       answer(path, () => last.answered);
-      renderShell({ module: "events", sub: "list" });
+      renderShell({ module: "guests", sub: "list" });
       await waitFor(() => expect(readsOf(path)).toBe(1));
       await settle();
       expect(card()).toBeUndefined();
@@ -836,7 +853,7 @@ describe("ModuleShell", () => {
       answer("/settings", () =>
         status === 200 ? json({ wedding: SETTINGS }) : new Response("{}", { status }),
       );
-      const { setModule } = renderShell({ module: "events", sub: "list" });
+      const { setModule } = renderShell({ module: "guests", sub: "list" });
       await waitFor(() => expect(card()).toContain("1 of 4 replied"));
       expect(card()).toBe("1 of 4 replied");
       expect(auth.redirect).not.toHaveBeenCalled();
@@ -848,7 +865,7 @@ describe("ModuleShell", () => {
 
     it("still counts to the event when the settings read fails", async () => {
       answer("/settings", () => new Response("{}", { status: 500 }));
-      renderShell({ module: "events", sub: "list" });
+      renderShell({ module: "guests", sub: "list" });
       await waitFor(() => expect(card()).toContain("12 days to go"));
       expect(card()).toContain("Ceremony");
     });
@@ -858,7 +875,7 @@ describe("ModuleShell", () => {
       answer("/events", () =>
         failing ? new Response("{}", { status: 500 }) : json([startsIn(12)]),
       );
-      const { setModule } = renderShell({ module: "events", sub: "list" });
+      const { setModule } = renderShell({ module: "guests", sub: "list" });
       await waitFor(() => expect(card()).toBe("June 20991 of 4 replied"));
       expect(auth.redirect).not.toHaveBeenCalled();
       failing = false;
@@ -870,7 +887,7 @@ describe("ModuleShell", () => {
     });
 
     it("follows the events another page reads or changes, and reads none for rows left stale", async () => {
-      const { setModule } = renderShell({ module: "events", sub: "list" });
+      const { setModule } = renderShell({ module: "guests", sub: "list" });
       await waitFor(() => expect(card()).toContain("12 days to go"));
       invalidateEvents("wed_1");
       setModule("invite");
@@ -887,23 +904,38 @@ describe("ModuleShell", () => {
       expect(readsOf("/events")).toBe(1);
     });
 
-    it.each(["events", "guests"] as const)(
-      "asks for no events on the %s editor, and reads them on a move off it",
-      async (module) => {
-        const { setSub } = renderShell({ module, sub: "edit" });
-        await waitFor(() => expect(readsOf("/settings")).toBe(1));
-        await settle();
-        expect(readsOf("/events")).toBe(0);
-        expect(card()).toBeUndefined();
-        setSub("list");
-        await waitFor(() => expect(card()).toContain("12 days to go"));
-        expect(readsOf("/events")).toBe(1);
-      },
-    );
+    it("asks for no events on the guests editor, and reads them on a move off it", async () => {
+      const { setModule } = renderShell({ module: "guests", sub: "edit" });
+      await waitFor(() => expect(readsOf("/settings")).toBe(1));
+      await settle();
+      expect(readsOf("/events")).toBe(0);
+      expect(card()).toBeUndefined();
+      setModule("invite");
+      await waitFor(() => expect(card()).toContain("12 days to go"));
+      expect(readsOf("/events")).toBe(1);
+    });
+
+    it("reads the events for the Events page's editor, and tells the page of that visit alone", async () => {
+      const { setModule } = renderShell({ module: "events", sub: "index" });
+      await waitFor(() => expect(card()).toContain("12 days to go"));
+      expect(readsOf("/events")).toBe(1);
+      setModule("overview");
+      flush();
+      setModule("events");
+      const page = await screen.findByTestId("events");
+      await waitFor(() => expect(page.dataset.justRead).toBe("false"));
+      expect(readsOf("/events")).toBe(1);
+    });
+
+    it("reads the events for a viewer on the Events page, whose page asks for nothing else", async () => {
+      renderShell({ module: "events", sub: "index", canManage: false, canEdit: false });
+      await waitFor(() => expect(card()).toContain("12 days to go"));
+      expect(readsOf("/events")).toBe(1);
+    });
 
     it("shows the countdown alone when the replies read fails", async () => {
       answer("/rsvps", () => new Response("{}", { status: 500 }));
-      renderShell({ module: "events", sub: "list" });
+      renderShell({ module: "guests", sub: "list" });
       await waitFor(() => expect(card()).toContain("12 days to go"));
       expect(card()).not.toContain("replied");
     });
@@ -912,7 +944,7 @@ describe("ModuleShell", () => {
       "sends a signed-out organiser to sign in from the %s read",
       async (path) => {
         answer(path, () => new Response("{}", { status: 401 }));
-        renderShell({ module: "events", sub: "list" });
+        renderShell({ module: "guests", sub: "list" });
         await waitFor(() => expect(auth.redirect).toHaveBeenCalled());
       },
     );
@@ -923,7 +955,7 @@ describe("ModuleShell", () => {
         answer(path, () => {
           throw auth.expired;
         });
-        renderShell({ module: "events", sub: "list" });
+        renderShell({ module: "guests", sub: "list" });
         await waitFor(() => expect(auth.redirect).toHaveBeenCalledTimes(1));
       },
     );
@@ -931,7 +963,7 @@ describe("ModuleShell", () => {
     it("links an owner with no month to Settings, Profile", async () => {
       noEvents();
       answer("/settings", () => json({ wedding: UNDECIDED }));
-      const { onModule } = renderShell({ module: "events", sub: "list" });
+      const { onModule } = renderShell({ module: "guests", sub: "list" });
       await waitFor(() => expect(setMonth()).toBeTruthy());
       expect(setMonth()!.getAttribute("href")).toBe("#/w/wed_1/settings");
       fireEvent.click(setMonth()!);
@@ -941,13 +973,13 @@ describe("ModuleShell", () => {
     it("tells a co-host there is no month, and offers no link", async () => {
       noEvents();
       answer("/settings", () => json({ wedding: UNDECIDED }));
-      renderShell({ module: "events", sub: "list", canManage: false, canEdit: true });
+      renderShell({ module: "guests", sub: "list", canManage: false, canEdit: true });
       await waitFor(() => expect(card()).toContain("No month yet"));
       expect(setMonth()).toBeNull();
     });
 
     it("counts down on every module but the Overview", async () => {
-      const { setModule } = renderShell({ tier: "crimson", module: "events", sub: "list" });
+      const { setModule } = renderShell({ tier: "crimson", module: "guests", sub: "list" });
       await waitFor(() => expect(card()).toContain("12 days to go"));
       const without = MODULE_NAV.map(({ id }) => id).filter((id) => {
         setModule(id);
@@ -1003,23 +1035,33 @@ describe("ModuleShell", () => {
     expect(screen.getByTestId("rsvps")).toBeTruthy();
   });
 
-  it("shows the Events sub-tabs (List + Edit) and switches to the events editor", async () => {
-    const { onSub } = renderShell({ module: "events", sub: "list" });
-    expect(screen.getByRole("tab", { name: /List/ })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /Edit/ })).toBeTruthy();
-    expect(screen.getByTestId("events")).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("tab", { name: /Edit/ }));
-    expect(onSub).toHaveBeenCalledWith("edit");
-    expect(await screen.findByTestId("events-editor")).toBeTruthy();
-    expect(screen.queryByTestId("events")).toBeNull();
+  it("shows one Events page, with no sub-tabs, to an editor and to a viewer", async () => {
+    renderShell({ module: "events", sub: "index" });
+    expect((await screen.findByTestId("events")).dataset.canEdit).toBe("true");
+    expect(screen.queryByRole("tab")).toBeNull();
+    cleanup();
+    renderShell({ canManage: false, canEdit: false, module: "events", sub: "index" });
+    expect((await screen.findByTestId("events")).dataset.canEdit).toBe("false");
   });
 
-  it("hides the Events Edit sub from a read-only viewer", () => {
-    renderShell({ canManage: false, canEdit: false, module: "events", sub: "edit" });
-    expect(screen.queryByRole("tab", { name: /Edit/ })).toBeNull();
-    expect(screen.queryByTestId("events-editor")).toBeNull();
-    expect(screen.getByTestId("events")).toBeTruthy();
+  it("links an event to its replies, and to the run sheet and seating its plan includes", async () => {
+    renderShell({ module: "events", sub: "index", tier: "crimson" });
+    expect((await screen.findByTestId("event-links")).textContent).toBe(
+      "#/w/wed_1/guests/rsvps/evt_1 #/w/wed_1/run-sheet #/w/wed_1/seating",
+    );
+    cleanup();
+    renderShell({ module: "events", sub: "index", tier: "ivory" });
+    expect((await screen.findByTestId("event-links")).textContent).toBe(
+      "#/w/wed_1/guests/rsvps/evt_1",
+    );
+  });
+
+  it("opens the RSVPs page on the event a card's Replies names", async () => {
+    const onPageEvent = vi.fn();
+    const { onModule } = renderShell({ module: "events", sub: "index", onPageEvent });
+    fireEvent.click(await screen.findByRole("button", { name: "events-to-replies" }));
+    expect(onModule.mock.calls).toEqual([["guests", "rsvps"]]);
+    expect(onPageEvent).toHaveBeenCalledWith("evt_1");
   });
 
   it("shows the Guests sub-tabs (Households + RSVPs) and switches between them", () => {
@@ -1282,16 +1324,8 @@ describe("ModuleShell", () => {
       expect(screen.queryByTestId("guests-editor")).toBeNull();
     });
 
-    it("swaps the events editor for an EVENTS import", async () => {
-      renderShell({ module: "events", sub: "edit" });
-      await screen.findByTestId("events-editor");
-      fireEvent.click(importMode());
-      expect((await screen.findByTestId("import")).getAttribute("data-kind")).toBe("events");
-      expect(screen.queryByTestId("events-editor")).toBeNull();
-    });
-
     it("keeps the import out of a viewer's reach entirely", () => {
-      renderShell({ canManage: false, canEdit: false, module: "events", sub: "edit" });
+      renderShell({ canManage: false, canEdit: false, module: "guests", sub: "edit" });
       expect(screen.queryByRole("radiogroup")).toBeNull();
       expect(screen.queryByTestId("import")).toBeNull();
     });
@@ -1364,6 +1398,7 @@ describe("ModuleShell", () => {
     afterEach(() => {
       __resetBudgetCache();
       vi.restoreAllMocks();
+      vi.useRealTimers();
     });
 
     it.each([
@@ -1400,14 +1435,13 @@ describe("ModuleShell", () => {
       const { setSub, setTier } = renderShell({ module: "vendors", sub: "browse", tier: "gold" });
       await waitFor(() => expect(readsOf("/settings")).toBe(1));
       await settle();
-      const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2 * 60_000);
+      vi.setSystemTime(epochMilliseconds() + 2 * 60_000);
       setSub("index");
       expect(screen.getByText("Included with Crimson")).toBeTruthy();
       await settle();
       expect(readsOf("/settings")).toBe(1);
       setTier("crimson");
       await waitFor(() => expect(readsOf("/settings")).toBe(2));
-      clock.mockRestore();
     });
 
     it("is read again on a vendors view once it is a minute old, and a failed read keeps it", async () => {
@@ -1419,8 +1453,8 @@ describe("ModuleShell", () => {
       await waitFor(() => expect(currencyOf("enquiries-view")).toBe("AUD"));
       expect(readsOf("/settings")).toBe(1);
 
-      const start = Date.now();
-      const clock = vi.spyOn(Date, "now").mockReturnValue(start + 2 * 60_000);
+      const start = epochMilliseconds();
+      vi.setSystemTime(start + 2 * 60_000);
       setSub("browse");
       expect(await screen.findByTestId("directory-browse")).toBeTruthy();
       expect(readsOf("/settings")).toBe(1);
@@ -1432,7 +1466,7 @@ describe("ModuleShell", () => {
       expect(screen.queryByText(UNAVAILABLE)).toBeNull();
 
       respond = () => inCurrency("JPY");
-      clock.mockReturnValue(start + 3 * 60_000);
+      vi.setSystemTime(start + 3 * 60_000);
       setSub("enquiries");
       await waitFor(() => expect(currencyOf("enquiries-view")).toBe("JPY"));
     });

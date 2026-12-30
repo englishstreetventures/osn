@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import { Context, Effect } from "effect";
+import { Context, Effect, Schedule } from "effect";
 
 /**
  * Where a request's background work is collected so the Worker entry can hand
@@ -55,6 +55,18 @@ const storage = new AsyncLocalStorage<BackgroundSink>();
 export function currentBackgroundSink(): BackgroundSink | undefined {
   return storage.getStore();
 }
+
+/**
+ * How a request's background work asks an app for something the person does not
+ * wait for: `timeoutMs` a call, `retry` for two calls more after half a second
+ * and then two, and `limit` for all of them, inside the 30 seconds `waitUntil`
+ * allows once the answer is sent.
+ */
+export const BACKGROUND_SEND = {
+  timeoutMs: 5_000,
+  retry: { times: 2, schedule: Schedule.exponential("500 millis", 4) },
+  limit: "25 seconds",
+} as const;
 
 /** The one method of `ExecutionContext` this module needs. */
 interface WaitUntilCtx {

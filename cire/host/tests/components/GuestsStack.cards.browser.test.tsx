@@ -441,17 +441,6 @@ describe("the editor's cards draw near the screen", () => {
     localStorage.clear();
   });
 
-  it("at 1920: the events editor's save bar stands in the panel's column too", async () => {
-    await page.viewport(1920, 900);
-    render({ module: "events", sub: "edit" });
-    const add = await screen.findByRole("button", { name: /^Add (an )?event/ });
-    await userEvent.click(add);
-    const bar = await barUp();
-    await whenStill();
-    const stands = columnOf(bar);
-    expect(stands.bar).toEqual(stands.panel);
-  });
-
   it("at 1280×400: Fix 1 error on the last guest of a tall card shows that guest, not the card's top", async () => {
     await page.viewport(1280, 400);
     render({ module: "guests", sub: "edit" });

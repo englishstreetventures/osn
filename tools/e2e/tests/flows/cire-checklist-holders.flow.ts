@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 
 import { CIRE_ORGANISER, CLOCK_T0, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
-import { closeTask, openTask, taskDetails, taskRow } from "../support/cire-checklist";
+import { closeTask, openTask, peoplePicker, taskDetails, taskRow } from "../support/cire-checklist";
 import { importFromWithJoy } from "../support/cire-withjoy-import";
 import {
   expect,
@@ -35,10 +35,12 @@ function envelopeInDb(): string {
   return row ? (row.envelope_id ?? "none") : "no row";
 }
 
+const STACKED = '[data-face]:not([role="combobox"] [data-face])';
+
 async function holdersOnStack(page: Page): Promise<string> {
   const ids = await taskRow(page, taskTitle)
-    .locator("[data-holder]")
-    .evaluateAll((faces) => faces.map((face) => face.getAttribute("data-holder")));
+    .locator(STACKED)
+    .evaluateAll((faces) => faces.map((face) => face.getAttribute("data-face")));
   return ids.join(",");
 }
 
@@ -56,10 +58,10 @@ async function toggle(
           r.request().method() === method &&
           r.url() === `${WEDDING_API}/tasks/${taskId}/assignees/${person.hostId}`,
       );
-      const name = taskDetails(page).getByRole("button", { name: person.profileId, exact: true });
+      const name = page.getByRole("option", { name: person.profileId, exact: true });
       await name.click();
       const status = (await response).status();
-      await expect(name).toHaveAttribute("aria-pressed", method === "PUT" ? "true" : "false");
+      await expect(name).toHaveAttribute("aria-selected", method === "PUT" ? "true" : "false");
       return status;
     },
   );
@@ -76,11 +78,14 @@ test("cire-checklist-holders", async ({ page, flow }) => {
   });
   flow.check("nobody holds the task at first", "", await holdersOnStack(page));
 
-  await flow.step("open the task's details", async () => {
-    const people = (await openTask(page, taskTitle)).getByRole("group", { name: "Who" });
-    await expect(people.getByRole("button")).toHaveCount(3);
-    await expect(people.getByRole("button", { name: editor.profileId })).toBeVisible();
-    await expect(people.getByRole("button", { name: viewer.profileId })).toBeVisible();
+  const people = peoplePicker(taskDetails(page), "Who");
+  await flow.step("open the task's details, and who has it", async () => {
+    await openTask(page, taskTitle);
+    await expect(people).toHaveAttribute("aria-label", "Who: Nobody yet");
+    await people.click();
+    await expect(page.getByRole("option")).toHaveCount(3);
+    await expect(page.getByRole("option", { name: editor.profileId })).toBeVisible();
+    await expect(page.getByRole("option", { name: viewer.profileId })).toBeVisible();
   });
 
   flow.check("editor put on", 200, await toggle(flow, page, editor, "PUT"));
@@ -90,12 +95,22 @@ test("cire-checklist-holders", async ({ page, flow }) => {
     `${editor.hostId},${viewer.hostId}`,
     holdersInDb(),
   );
+  await flow.step("picture the picker with two people on", () =>
+    page.screenshot({
+      path: resolve(SCREENSHOT_DIR, "cire-checklist-holders--who-1280.png"),
+      animations: "disabled",
+    }),
+  );
 
   flow.check("viewer taken off", 200, await toggle(flow, page, viewer, "DELETE"));
 
-  await flow.step("close the details", async () => {
+  await flow.step("close the picker with Escape, then the details", async () => {
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("option")).toHaveCount(0);
+    await expect(people).toBeFocused();
+    await expect(people).toHaveAttribute("aria-label", `Who: ${editor.profileId}`);
     await closeTask(page);
-    await expect(row.locator("[data-holder]")).toHaveCount(1);
+    await expect(row.locator(STACKED)).toHaveCount(1);
   });
   flow.check("the stack shows the one person left", editor.hostId, await holdersOnStack(page));
   flow.check("task_assignees rows with one taken off", editor.hostId, holdersInDb());
@@ -144,7 +159,7 @@ test("cire-checklist-holders", async ({ page, flow }) => {
   await flow.step("see the task with nobody on it", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/checklist`);
     await expect(row).toBeVisible();
-    await expect(row.locator("[data-holder]")).toHaveCount(0);
+    await expect(row.locator(STACKED)).toHaveCount(0);
   });
   flow.check("the stack shows nobody", "", await holdersOnStack(page));
 

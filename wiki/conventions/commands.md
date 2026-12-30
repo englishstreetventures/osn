@@ -19,7 +19,7 @@ bun run build            # Build all packages (turbo)
 bun run typecheck        # Type-check all packages (turbo: bun check, with the .astro mapper in Astro sites)
 ```
 
-Dev servers answer on named HTTPS hosts, not ports — `https://id.musubi.localhost`, `https://host.cire.localhost` — and each worktree gets its own stack. The names, the one-time `portless proxy start`, and the `PORTLESS=0` fallback are in [[devloop-urls]].
+Dev servers answer on named HTTPS hosts, not ports — `https://id.musubi.localhost`, `https://host.cire.localhost` — and each worktree gets its own stack. `bun run --cwd tools/local-ai start` runs the Musubi AI Worker alone, with a stand-in for the model, on port 8791 ([[ai-worker#Running it locally]]). The names, the one-time `portless proxy start`, and the `PORTLESS=0` fallback are in [[devloop-urls]].
 
 ## Testing
 

@@ -1,3 +1,5 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+
 import type { GuestDataBound } from "./wedding-summary";
 
 /** What `GuestDataBoundNotice` draws: the tone, a first line, the rest, and the
@@ -68,9 +70,9 @@ function reasonWords(bound: GuestDataBound): ReasonWords | null {
  * that year may already be over.
  */
 export function guestDataBoundWords(bound: GuestDataBound): GuestDataBoundWords | null {
-  const from = new Date(bound.from);
+  const from = isoToEpochMilliseconds(bound.from);
   const reason = reasonWords(bound);
-  if (Number.isNaN(from.getTime()) || reason === null) return null;
+  if (Number.isNaN(from) || reason === null) return null;
   switch (bound.state) {
     case "near": {
       const day = new Intl.DateTimeFormat("en-AU", {

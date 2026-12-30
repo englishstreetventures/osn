@@ -214,7 +214,10 @@ describe("DELETE /account sends the scheduled notice", () => {
         step_up_token: await h.stepUp("account_delete"),
         choices: [{ action: "cire:wedding:wed_1", choice: "delete" }],
       });
-      expect(res.status).toBe(202);
+      expect({ status: res.status, body: await res.json() }).toEqual({
+        status: 202,
+        body: { scheduled_for: expect.any(Number), already_pending: false },
+      });
 
       const [mail] = h.sent("account-deletion-scheduled");
       expect(mail!.text).toContain(
@@ -379,7 +382,10 @@ describe("GET /account/deletion-preview offers successors", () => {
     const orgs = createOrganisationService({ heldHandleDigest: h.auth.heldHandleDigest });
     const own = await runOn(
       h.layer,
-      createProfileService(h.auth).createProfile(h.profile.accountId, "erasertwo"),
+      createProfileService(h.auth, { aiExpected: false }).createProfile(
+        h.profile.accountId,
+        "erasertwo",
+      ),
     );
     const bob = await runOn(h.layer, h.auth.registerProfile("bob@example.com", "bob"));
     const acme = await runOn(h.layer, orgs.createOrganisation(h.profile.id, "acme", "Acme"));

@@ -16,7 +16,15 @@ import {
 
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 
-const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations");
+const MIGRATIONS_DIR = join(
+  import.meta.dir,
+  "..",
+  "..",
+  "..",
+  "db",
+  "migrations-archive",
+  "long-lived",
+);
 const MIG = "20261224001411_clear_declined_dietary.sql";
 
 function apply(db: Database, file: string): void {

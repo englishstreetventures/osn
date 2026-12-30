@@ -40,14 +40,14 @@ export type InviteView = (typeof INVITE_VIEWS)[number];
  * The valid sub-views per module. The FIRST entry is the module's default sub
  * (left implicit in the canonical URL). A module with a single implicit view
  * uses the sentinel `"index"`. Sub-routes that are role-gated (the invite
- * views and the `edit` subs are editor-only) still parse here — the parser
- * can't see the caller's role; the shell resolves the visible sub when it
- * renders. (There is no `guests/import` sub: the CSV import lives INSIDE each
- * module's `edit` sub, not on a route of its own.)
+ * views and `guests/edit` are editor-only) still parse here — the parser can't
+ * see the caller's role; the shell resolves the visible sub when it renders.
+ * (There is no import sub: a spreadsheet is brought in from inside `guests/edit`
+ * and the Events page, not on a route of its own.)
  */
 export const MODULE_SUBS = {
   overview: ["index"],
-  events: ["list", "edit"],
+  events: ["index"],
   checklist: ["index"],
   "run-sheet": ["index"],
   budget: ["index"],
@@ -144,7 +144,7 @@ interface LegacyTabAliases {
 }
 
 const LEGACY_TAB_ALIAS: LegacyTabAliases = {
-  events: { module: "events", sub: "list" },
+  events: { module: "events", sub: "index" },
   guests: { module: "guests", sub: "list" },
   rsvps: { module: "guests", sub: "rsvps" },
   invite: { module: "invite", sub: "template" },

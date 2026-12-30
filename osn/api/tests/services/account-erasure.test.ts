@@ -962,6 +962,7 @@ describe("account-erasure: hard-delete sweeper", () => {
       );
 
       const result = yield* accountErasure.runHardDeleteSweep({
+        aiExpected: false,
         now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
       });
       expect(result.purged).toBe(1);
@@ -998,6 +999,7 @@ describe("account-erasure: hard-delete sweeper", () => {
         }),
       );
       const result = yield* accountErasure.runHardDeleteSweep({
+        aiExpected: false,
         now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
       });
       expect(result.purged).toBe(0);
@@ -1034,6 +1036,7 @@ describe("account-erasure: hard-delete sweeper", () => {
         }),
       );
       yield* accountErasure.runHardDeleteSweep({
+        aiExpected: false,
         now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
       });
       const acct = yield* Effect.promise(() =>
@@ -1069,6 +1072,7 @@ describe("account-erasure: hard-delete sweeper", () => {
       );
 
       const result = yield* accountErasure.runHardDeleteSweep({
+        aiExpected: false,
         now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
       });
 
@@ -1125,6 +1129,7 @@ describe("account-erasure: hard-delete sweeper", () => {
         }),
       );
       yield* accountErasure.runHardDeleteSweep({
+        aiExpected: false,
         now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
       });
 
@@ -1170,6 +1175,7 @@ describe("account-erasure: hard-delete sweeper", () => {
         }),
       );
       yield* accountErasure.runHardDeleteSweep({
+        aiExpected: false,
         now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
       });
 
@@ -1211,6 +1217,7 @@ describe("account-erasure: hard-delete sweeper", () => {
         }),
       );
       yield* accountErasure.runHardDeleteSweep({
+        aiExpected: false,
         now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
       });
 
@@ -1315,6 +1322,7 @@ describe("account-erasure: owned organisations at hard delete", () => {
       const result = yield* accountErasure.hardDeleteAccount(
         job!,
         fromEpochSeconds(job!.hardDeleteAt),
+        { aiExpected: false },
       );
       expect(yield* credentialCounts(accountId)).toEqual({
         passkeys: 0,
@@ -1512,6 +1520,7 @@ describe("account-erasure: owned organisations at hard delete", () => {
       const result = yield* accountErasure.hardDeleteAccount(
         job!,
         fromEpochSeconds(job!.hardDeleteAt),
+        { aiExpected: false },
       );
 
       expect(result.transfers).toEqual([{ orgId, ownerProfileId: bob.profileId }]);
@@ -1590,6 +1599,7 @@ describe("account-erasure: owned organisations at hard delete", () => {
       );
 
       yield* accountErasure.runHardDeleteSweep({
+        aiExpected: false,
         now: Temporal.Instant.fromEpochMilliseconds((job!.hardDeleteAt + 1) * 1_000),
       });
 
@@ -1652,6 +1662,7 @@ describe("account-erasure: hard-delete sweep isolation", () => {
 
         expect(
           yield* accountErasure.runHardDeleteSweep({
+            aiExpected: false,
             now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
           }),
         ).toEqual({
@@ -1685,6 +1696,7 @@ describe("account-erasure: hard-delete sweep isolation", () => {
 
         expect(
           yield* accountErasure.runHardDeleteSweep({
+            aiExpected: false,
             now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
             batchSize: 1,
           }),
@@ -1712,6 +1724,7 @@ describe("account-erasure: hard-delete sweep isolation", () => {
 
         expect(
           yield* accountErasure.runHardDeleteSweep({
+            aiExpected: false,
             now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
           }),
         ).toEqual({
@@ -1752,6 +1765,7 @@ describe("account-erasure: hard-delete sweep isolation", () => {
 
       expect(
         yield* accountErasure.runHardDeleteSweep({
+          aiExpected: false,
           now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
         }),
       ).toEqual({
@@ -1975,6 +1989,7 @@ describe("account-erasure: a cancel and a purge", () => {
       yield* Effect.promise(() => remove.reached);
       expect(
         yield* accountErasure.runHardDeleteSweep({
+          aiExpected: false,
           now: Temporal.Instant.fromEpochMilliseconds(pastWindowMs),
         }),
       ).toEqual({
@@ -2001,6 +2016,7 @@ describe("account-erasure: a cancel and a purge", () => {
         const claim = h.hold(/^update "deletion_jobs" set "purge_started_at"/);
         const sweep = yield* Effect.forkChild(
           accountErasure.runHardDeleteSweep({
+            aiExpected: false,
             now: Temporal.Instant.fromEpochMilliseconds(pastWindowMs),
           }),
         );

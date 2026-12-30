@@ -1,10 +1,11 @@
-import { proseLinkClass } from "@cire/ui/button";
+import { cardClass } from "@cire/ui/card";
 import { createUniqueId, Show } from "solid-js";
 
 import { CODE_STYLES } from "../lib/code-styles";
+import { hintClass } from "../lib/form-field";
 import { followInApp, type InAppLink } from "../lib/link-click";
 import type { CodeStyle } from "../lib/wedding-summary";
-import { hintClass } from "./MonthField";
+import { sideHeadingClass, sideLinkClass } from "./Bench";
 
 /**
  * The style the wedding's new household codes are made in, in Settings, and an owner's way
@@ -22,30 +23,24 @@ export default function HouseholdCodes(props: {
   return (
     <Show when={words()}>
       {(style) => (
-        <section
-          aria-labelledby={headingId}
-          class="border-border flex flex-col gap-2 border-t pt-5"
-        >
-          <h3 id={headingId} class="font-display text-text text-ui-md leading-ui-tight font-light">
+        <section aria-labelledby={headingId} class={cardClass()}>
+          <h3 id={headingId} class={sideHeadingClass}>
             Household codes
           </h3>
           <p class={hintClass}>
             Style for new codes: {style().label}. {style().hint}
-            <Show when={props.codesPage}>
-              {(page) => (
-                <>
-                  {" "}
-                  <a
-                    href={page().href}
-                    class={proseLinkClass()}
-                    onClick={(event) => followInApp(page())(event)}
-                  >
-                    Change the codes&apos; style
-                  </a>
-                </>
-              )}
-            </Show>
           </p>
+          <Show when={props.codesPage}>
+            {(page) => (
+              <a
+                href={page().href}
+                class={sideLinkClass}
+                onClick={(event) => followInApp(page())(event)}
+              >
+                Change the codes&apos; style
+              </a>
+            )}
+          </Show>
         </section>
       )}
     </Show>

@@ -15,7 +15,6 @@ import {
   Copy as CopyNode,
   Download as DownloadNode,
   Ellipsis as EllipsisNode,
-  Eye as EyeNode,
   EyeOff as EyeOffNode,
   FileSpreadsheet as FileSpreadsheetNode,
   FolderDown as FolderDownNode,
@@ -55,7 +54,6 @@ import {
   RotateCw as RotateCwNode,
   Rows3 as Rows3Node,
   Search as SearchNode,
-  Send as SendNode,
   Settings as SettingsNode,
   Settings2 as Settings2Node,
   Store as StoreNode,
@@ -97,7 +95,6 @@ export const Compass = /* @__PURE__ */ lucideIcon("compass", CompassNode);
 export const Copy = /* @__PURE__ */ lucideIcon("copy", CopyNode);
 export const Download = /* @__PURE__ */ lucideIcon("download", DownloadNode);
 export const Ellipsis = /* @__PURE__ */ lucideIcon("ellipsis", EllipsisNode, ["more-horizontal"]);
-export const Eye = /* @__PURE__ */ lucideIcon("eye", EyeNode);
 export const EyeOff = /* @__PURE__ */ lucideIcon("eye-off", EyeOffNode);
 export const FileSpreadsheet = /* @__PURE__ */ lucideIcon("file-spreadsheet", FileSpreadsheetNode);
 export const FolderDown = /* @__PURE__ */ lucideIcon("folder-down", FolderDownNode);
@@ -151,7 +148,6 @@ export const RotateCcw = /* @__PURE__ */ lucideIcon("rotate-ccw", RotateCcwNode)
 export const RotateCw = /* @__PURE__ */ lucideIcon("rotate-cw", RotateCwNode);
 export const Rows3 = /* @__PURE__ */ lucideIcon("rows-3", Rows3Node, ["panels-top-bottom"]);
 export const Search = /* @__PURE__ */ lucideIcon("search", SearchNode);
-export const Send = /* @__PURE__ */ lucideIcon("send", SendNode);
 export const Settings = /* @__PURE__ */ lucideIcon("settings", SettingsNode);
 export const Settings2 = /* @__PURE__ */ lucideIcon("settings-2", Settings2Node);
 export const Store = /* @__PURE__ */ lucideIcon("store", StoreNode);

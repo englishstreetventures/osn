@@ -1,3 +1,6 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+
+import { addDays, countedDay, DAY_MS, dayText, localDay } from "./days";
 import { formatMinor } from "./money";
 
 export type AgendaKind = "event" | "payment" | "task";
@@ -41,34 +44,21 @@ export interface AgendaInput {
 
 const KIND_ORDER = { event: 0, payment: 1, task: 2 } satisfies Record<AgendaKind, number>;
 
+const FURTHEST_MOMENT = 8.64e15 - DAY_MS;
+
 /** Normalise an ISO datetime, a `YYYY-MM-DD` string, or an ms-epoch number to a
- *  local `YYYY-MM-DD` key (or null if unparseable). A bare date string is read
- *  as local midnight (not UTC) so it lands on the organiser's calendar day. */
+ *  local `YYYY-MM-DD` key (or null if unparseable). A bare date string is
+ *  that day wherever the reader is. */
 export function toLocalDateKey(value: string | number): string | null {
-  let d: Date;
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) return null;
-    d = new Date(value);
-  } else {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-    d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(value);
-  }
-  if (Number.isNaN(d.getTime())) return null;
-  const y = d.getFullYear();
-  const mo = String(d.getMonth() + 1).padStart(2, "0");
-  const da = String(d.getDate()).padStart(2, "0");
-  return `${y}-${mo}-${da}`;
+  const day = typeof value === "string" ? countedDay(value) : null;
+  if (day !== null) return dayText(day);
+  const at = typeof value === "string" ? isoToEpochMilliseconds(value) : value;
+  return Math.abs(at) <= FURTHEST_MOMENT ? localDay(at) : null;
 }
 
 export function buildAgenda(input: AgendaInput): AgendaItem[] {
-  const todayKey = toLocalDateKey(input.now)!;
-  const nowDate = new Date(input.now);
-  const horizonDate = new Date(
-    nowDate.getFullYear(),
-    nowDate.getMonth(),
-    nowDate.getDate() + input.horizonDays,
-  );
-  const horizonKey = toLocalDateKey(horizonDate.getTime())!;
+  const todayKey = localDay(input.now);
+  const horizonKey = addDays(todayKey, input.horizonDays);
 
   const items: AgendaItem[] = [];
 
@@ -140,9 +130,7 @@ export interface AgendaGroup {
 /** The agenda in the order it asks for attention: what is late, the seven days
  *  from today, then the rest. A group with nothing in it is left out. */
 export function groupAgenda(items: readonly AgendaItem[], now: number): AgendaGroup[] {
-  const today = new Date(now);
-  const weekEnd = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 6);
-  const weekEndKey = toLocalDateKey(weekEnd.getTime())!;
+  const weekEndKey = addDays(localDay(now), 6);
   const groups: AgendaGroup[] = [
     { key: "overdue", heading: "Overdue", items: items.filter((i) => i.overdue) },
     {

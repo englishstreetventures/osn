@@ -16,6 +16,8 @@ export interface SavedReply {
   dietary: string;
   dietaryPresets: readonly string[];
   consentSource: ConsentSource;
+  /** As on `RsvpFilterGuest`. */
+  toldToCaterer?: boolean;
 }
 
 const STATUSES: ReadonlySet<unknown> = new Set(["attending", "declined", "maybe"]);
@@ -63,6 +65,7 @@ export function applySavedReply<E extends RsvpFilterEvent & RsvpTallies>(
     dietary: saved.dietary,
     dietaryPresets: saved.dietaryPresets,
     consentSource: saved.consentSource,
+    toldToCaterer: saved.toldToCaterer === true,
     statusRecordedByHost: true,
     submittedBy: null,
   };

@@ -1,5 +1,60 @@
 # @cire/invites
 
+## 0.45.23
+
+### Patch Changes
+
+- Updated dependencies [278f799]
+  - @shared/temporal@0.4.0
+  - @cire/ui@0.19.1
+  - @shared/rp-auth@0.3.7
+  - @shared/ui@0.31.7
+
+## 0.45.22
+
+### Patch Changes
+
+- Updated dependencies [3be4a10]
+  - @cire/ui@0.19.0
+
+## 0.45.21
+
+### Patch Changes
+
+- Updated dependencies [5d77b91]
+  - @cire/ui@0.18.3
+
+## 0.45.20
+
+### Patch Changes
+
+- Updated dependencies [c209887]
+  - @cire/ui@0.18.2
+
+## 0.45.19
+
+### Patch Changes
+
+- 0742c8e: The guest site, the vendor portal and `@cire/ui` read time through `@shared/temporal/now` and `@shared/temporal/iso` instead of `Date`, and neither site ships the Temporal polyfill. An event whose end time cannot be read keeps its "Add to calendar" menu, with the end on the start, and a vendor's billing screen leaves out a date it cannot read. With no end date to show, a trial or a cancelled subscription words its next step without one.
+- Updated dependencies [0742c8e]
+  - @cire/ui@0.18.1
+
+## 0.45.18
+
+### Patch Changes
+
+- 9e00f84: The envelope a guest opens before a wedding invite is now drawn as real paper under one light, and it floats. It sails in and hangs in the air until the guest taps. Then the wax snaps, the flap springs open, and the invite comes straight out of the pocket and sticks to the screen from the top down, like a peel run backwards, while the empty envelope sinks away. The envelope is an ordinary one, wider than it is tall, on every screen. Shadows follow every part, and the wax is domed and breaks to a rough edge. The three breaks, the taps that speed the opening up and the hand-over to the invite are the same. On a device too slow to draw the float, the envelope hangs still. Replaying the envelope twice within three seconds no longer cuts the second replay short.
+- Updated dependencies [9e00f84]
+  - @cire/envelope@0.2.0
+
+## 0.45.17
+
+### Patch Changes
+
+- 03bae99: Reply circles: Maybe, Sent and Tentative are a bronze that reads at a glance, and every filled circle has the same thin edge. The tick and the question mark sit in the middle of their circles. Sent and Opened are a closed and an open envelope. On the seating chart the Maybe, Declined and withdrawn chairs have a ring that shows on both floors, and a Tentative day on a vendor's calendar has a bronze tint.
+- Updated dependencies [03bae99]
+  - @cire/ui@0.18.0
+
 ## 0.45.16
 
 ### Patch Changes

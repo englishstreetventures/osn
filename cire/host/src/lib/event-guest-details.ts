@@ -1,3 +1,5 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+
 import { isDateOnly } from "./event-datetime";
 
 /** Mirror of `MAX_RUN_OF_SHOW_ITEMS`: the most items one event's run of show holds. */
@@ -90,8 +92,8 @@ function clockIn(timezone: string): Intl.DateTimeFormat {
  */
 export function startMinutes(startAt: string, timezone: string): number | null {
   if (isDateOnly(startAt)) return null;
-  const instant = new Date(startAt);
-  if (!Number.isNaN(instant.getTime())) {
+  const instant = isoToEpochMilliseconds(startAt);
+  if (!Number.isNaN(instant)) {
     try {
       const parts = clockIn(timezone).formatToParts(instant);
       const hour = parts.find((p) => p.type === "hour")?.value;

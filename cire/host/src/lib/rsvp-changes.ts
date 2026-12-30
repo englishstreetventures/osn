@@ -1,3 +1,5 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { createSignal } from "solid-js";
 
 import { apiUrl, weddingPath } from "./api";
@@ -68,8 +70,8 @@ export function newRowCheck(
 }
 
 /** "just now", "15 min ago", "3 h ago", "2 days ago"; "" for a time it cannot read. */
-export function formatChangeTime(iso: string, nowMs: number = Date.now()): string {
-  const at = Date.parse(iso);
+export function formatChangeTime(iso: string, nowMs: number = epochMilliseconds()): string {
+  const at = isoToEpochMilliseconds(iso);
   if (Number.isNaN(at)) return "";
   const minutes = Math.floor((nowMs - at) / 60_000);
   if (minutes < 1) return "just now";

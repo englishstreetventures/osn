@@ -46,10 +46,13 @@ function Downloads(props: { weddingId: string; weddingSlug: string; specs: Locke
 
   return (
     <Show when={offered().length > 0}>
-      <section aria-labelledby={headingId} class="border-border flex flex-col gap-2 border-t pt-5">
-        <h3 id={headingId} class="font-display text-text text-ui-md leading-ui-tight font-light">
+      <section
+        aria-labelledby={headingId}
+        class="border-border flex flex-col gap-2 border-t pt-4 [&_button]:self-start"
+      >
+        <h4 id={headingId} class="font-body text-text text-ui-base font-medium">
           Download what you entered
-        </h3>
+        </h4>
         <p class="font-body text-text-muted text-ui-sm leading-ui-snug">
           Your plan no longer opens these modules. Nothing you entered in them has been deleted.
         </p>

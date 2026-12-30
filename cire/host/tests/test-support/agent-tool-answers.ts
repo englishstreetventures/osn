@@ -94,6 +94,7 @@ const replied = {
   plusOneOf: null as string | null,
   plusOneOfName: null as string | null,
   submittedBy: null as { guestId: string; firstName: string; viaLink: boolean } | null,
+  toldToCaterer: true,
 };
 
 const ada = { guestId: "gst_ada", firstName: "Ada", lastName: "Smith" };

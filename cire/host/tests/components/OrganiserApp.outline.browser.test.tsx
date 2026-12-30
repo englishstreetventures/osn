@@ -189,6 +189,15 @@ describe("the portal's outline", () => {
     expect(lateNow().textContent).not.toContain("What’s next");
   });
 
+  it.each([
+    ["guests/rsvps", true],
+    ["guests", false],
+  ] as const)("on %s, keeps the page's middle on the fold: %s", async (path, kept) => {
+    await page.viewport(951, 585);
+    open(`#/w/wed_1/${path}`);
+    expect(lateNow().querySelector("[data-splits-at-fold]") !== null).toBe(kept);
+  });
+
   it("draws plain blocks alone for setup, which covers whatever page is beneath", () => {
     open("#/w/wed_1/setup/size");
     expect(lateNow().querySelector("[data-rail-sample], .overview-agenda")).toBeNull();

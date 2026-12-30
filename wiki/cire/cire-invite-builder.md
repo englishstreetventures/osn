@@ -444,8 +444,8 @@ set (`REQUIRED_EVENT_COLUMNS` in `cire/api/src/services/spreadsheet.ts`,
   a real IANA zone** — the two together are the whole of an event's time. Any
   offset left in a Start/End cell is discarded, and the offset the stored
   timestamp carries is derived from the zone for that event's own date
-  (`cire/api/src/lib/event-time.ts`). That is the same thing the events editor's
-  drawer asks for, so a sheet and the editor describe an event identically; see
+  (`cire/api/src/lib/event-time.ts`). That is the same thing an event's form on
+  the Events page asks for, so a sheet and the editor describe an event identically; see
   `[[cire-guest-event-editor]]` E9 for why asking for both was a bug factory.
 
 **End, Location and Description are optional:**
@@ -453,7 +453,7 @@ set (`REQUIRED_EVENT_COLUMNS` in `cire/api/src/services/spreadsheet.ts`,
 - A blank/absent **End** stores the `""` no-stated-end sentinel in
   `events.end_at` (column stays `NOT NULL`, no rebuild). Consumers handle it:
   the invite's time range shows just the start (`formatTimeRange`), the
-  organiser `EventTable` drops the "– end" suffix, calendar links fall back to
+  portal's Events page shows the start alone, calendar links fall back to
   a zero-duration entry (`calendar.ts` `effectiveEnd`), and the **retention
   sweep** compares `max(max(end_at, start_at))` so an all-open-ended wedding
   is aged by its start dates, never by `max("")`.
@@ -472,7 +472,7 @@ set (`REQUIRED_EVENT_COLUMNS` in `cire/api/src/services/spreadsheet.ts`,
   refused with the row named. It fills `run_of_show_items`, a table of its own,
   not a column on `events`.
 - **Getting There** fills `events.getting_there`; **Children** and
-  **Plus-Ones** take the preset words the drawer shows (`Adults only`,
+  **Plus-Ones** take the preset words the event's form shows (`Adults only`,
   `Children welcome`; `By invitation`, `Welcome`; blank or `Not stated` for
   none), and **Guest Policy Note** fills `events.guest_policy_note`.
 - A sheet **without** one of these columns leaves what each event already has;
@@ -1408,7 +1408,7 @@ endpoints; `@shared/toast` for feedback, `isAuthExpired` / `redirectToLogin` for
 | `invite/model.ts` | Wire types, closed option sets, `COPY_CAPS` (client mirror of `InviteTextBody`), the `InviteDraft` shape + pure `textPayload`/`themePayload` builders |
 | `invite/fields.tsx` | `TextField` / `TextAreaField` (live counters) / `ChoiceField` / `SliderField` (`aria-valuetext`) / `SectionCard` (`hidden` prop; `visibility` prop renders the "Show on the invite" switch, the reason line and a visually hidden `<output>` live region, and sets the fieldset's `data-state`) / `Disclosure` / `InstantBadge` |
 | `invite/previews.tsx` | `HeroSample`+`HeroPreview` (crop-aware, desktop/phone toggle), `SectionSample`+`SectionPreview`, `DeviceToggle` |
-| `invite/PreviewPane.tsx` | The composed whole-invite preview markup (exports `PreviewPaneProps`) — sticky side pane at wide widths |
+| `invite/PreviewPane.tsx` | The composed whole-invite preview markup (exports `PreviewPaneProps`), and `PreviewColumn`, the sticky side pane that draws it at wide widths and measures its own room |
 | `invite/NarrowPreview.tsx` | The SAME composed preview below the wide breakpoint, opened by the "Preview" button in the module's view bar with a wave from `@cire/waves`: the Gilded frame (`PreviewFrame`), or Distortion's second view (`?preview-wave=distortion`); the open and close states, focus and Escape. The Gilded wave loads through `lib/gilded-loader.ts`, one cached import for every screen that runs it; Distortion's import is here |
 | `invite/DesignPicker.tsx` | Design radiogroup, roving tabindex, `aria-disabled` locked cards, thumbnails |
 | `invite/EnvelopePicker.tsx` | Envelope radiogroup ("None", then the `@cire/envelope` catalog) under the design cards: the same card layout and roving tabindex, the premium lock, a stored choice shown switched off, and the notes on why guests would not see it |
@@ -1438,7 +1438,7 @@ while the module is Invite and hands it `view`; a move between views is a
 route change the builder's unsaved guard keeps, so the draft survives with no
 prompt. All four views are an editor's (owners and editors); only the re-mint
 is the owner's. Settings › Profile says which style new codes are made in, to every
-role, and links an owner to Codes to change it (`HouseholdCodes.tsx`); the two
+role, on a card beside its form, and links an owner to Codes to change it (`HouseholdCodes.tsx`); the two
 styles' words are in `lib/code-styles.ts`, for both. The E2E flow
 `cire-checklist-holders` follows that link and re-mints a seeded wedding's two
 households onto the simple style from Codes, after the warning that one household's code was sent, and checks in cire's database that both
@@ -1556,7 +1556,13 @@ render under each card on narrow layouts; at the builder's wide container
 breakpoint they hide and a **sticky composed `PreviewPane`** takes over — the
 whole guest page as one continuous column (hero → story → welcome → events →
 closing) on its tone surfaces, with a desktop/phone frame toggle, so the tone
-rhythm down the page is visible while editing. Both layers share
+rhythm down the page is visible while editing. From 680px of its own width the
+pane draws both devices side by side and hides the toggle; under that it draws
+the one last chosen. CSS `zoom` sizes the miniature to its room, so its spacing
+grows with its type. `PreviewColumn` reads that width outside the box the pane
+scrolls in: read inside, a scrollbar could cross the line, change what is drawn
+and go again. One preview is named "Invite preview"; a pair is "Invite preview,
+desktop" and "Invite preview, phone". Both layers share
 `HeroSample`/`SectionSample` and are styled with the SAME derived tokens the
 guest consumes (`derivePalette` + `typographyVars` from `@cire/theme`,
 resolved once in the `previewTokens` memo — and shared into `PaletteField`

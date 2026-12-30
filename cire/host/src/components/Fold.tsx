@@ -3,6 +3,18 @@ import { dynamic, type JSX } from "@solidjs/web";
 
 import { ChevronDown } from "./icons";
 
+/** The arrow of a line that opens: down while it is open, along the line while it is shut. */
+export function FoldArrow(props: { open: boolean }) {
+  return (
+    <span class="text-text-muted flex shrink-0">
+      <ChevronDown
+        aria-hidden="true"
+        class={`size-4 transition-transform duration-(--dur-base) ease-(--ease-in-out) ${props.open ? "" : "-rotate-90"}`}
+      />
+    </span>
+  );
+}
+
 /**
  * Rows folded away behind their heading, which says who is in there and how
  * many. A page that keeps a row open in place holds its fold open with it.
@@ -33,10 +45,7 @@ export default function Fold(props: {
           onClick={() => props.onToggle()}
           class="hover:bg-surface/60 focus-visible:outline-focus transition-ui-colors flex min-h-12 w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left duration-(--dur-fast) focus-visible:outline-2 focus-visible:-outline-offset-2"
         >
-          <ChevronDown
-            aria-hidden="true"
-            class={`text-text-muted size-4 shrink-0 transition-transform duration-(--dur-base) ease-(--ease-in-out) ${props.open ? "" : "-rotate-90"}`}
-          />
+          <FoldArrow open={props.open} />
           <span class="text-text text-ui-base min-w-20 shrink-0 max-[20rem]:min-w-0">
             {props.name}
           </span>{" "}

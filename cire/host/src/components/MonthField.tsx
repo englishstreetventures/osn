@@ -4,25 +4,23 @@ import { Select } from "@shared/ui/ui/select";
 import type { JSX } from "@solidjs/web";
 import { createMemo, createUniqueId, For, Show } from "solid-js";
 
+import { countedDay } from "../lib/days";
+import { fieldHintClass } from "../lib/form-field";
 import { formatMonth, thisMonth } from "../lib/wedding-month";
 
 const NOT_DECIDED = "Not decided";
 const YEARS_AHEAD = 10;
 
-const monthName = new Intl.DateTimeFormat("en-AU", { month: "long" });
+const monthName = new Intl.DateTimeFormat("en-AU", { month: "long", timeZone: "UTC" });
 
-const MONTHS = Array.from({ length: 12 }, (_, i) => ({
-  value: String(i + 1).padStart(2, "0"),
-  name: monthName.format(new Date(2000, i, 1)),
-}));
-
-/** A field's hint on Settings › Profile, one step above `Field`'s own. */
-export const hintClass = "font-body text-text-muted text-ui-sm leading-ui-snug";
+const MONTHS = Array.from({ length: 12 }, (_, i) => {
+  const value = String(i + 1).padStart(2, "0");
+  return { value, name: monthName.format(countedDay(`2000-${value}-01`)!) };
+});
 
 function nextYearWith(month: string): string {
-  const now = new Date();
-  const passed = Number(month) < now.getMonth() + 1;
-  return String(now.getFullYear() + (passed ? 1 : 0));
+  const [thisYear, monthNow] = thisMonth().split("-").map(Number) as [number, number];
+  return String(thisYear + (Number(month) < monthNow ? 1 : 0));
 }
 
 interface MonthFieldProps {
@@ -62,7 +60,7 @@ export default function MonthField(props: MonthFieldProps) {
 
   const lastYear = createMemo<string>((shown) => year() || (shown ?? ""));
 
-  const thisYear = new Date().getFullYear();
+  const thisYear = Number(thisMonth().slice(0, 4));
   const years = createMemo<string[]>((offered) => {
     const known =
       offered ?? Array.from({ length: YEARS_AHEAD + 1 }, (_, i) => String(thisYear + i));
@@ -147,7 +145,7 @@ export default function MonthField(props: MonthFieldProps) {
           </Select>
         </div>
         <Show when={props.hint}>
-          <span id={hintId} class={hintClass}>
+          <span id={hintId} class={fieldHintClass}>
             {props.hint}
           </span>
         </Show>

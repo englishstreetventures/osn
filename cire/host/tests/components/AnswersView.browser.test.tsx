@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, screen, within } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -322,10 +323,9 @@ describe("the Answers page, laid out", () => {
     await settled();
     const deep = scrollY;
     expect(deep).toBeGreaterThan(200);
-    const later = Date.now() + 60_000;
-    vi.spyOn(Date, "now").mockReturnValue(later);
+    vi.setSystemTime(epochMilliseconds() + 60_000);
     onTestFinished(() => {
-      vi.restoreAllMocks();
+      vi.useRealTimers();
     });
     document.dispatchEvent(new Event("visibilitychange"));
     await vi.waitFor(() => expect(reads(EVENT)).toBe(2));

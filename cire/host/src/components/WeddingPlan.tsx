@@ -1,14 +1,16 @@
 import Button from "@cire/ui/button";
+import { cardClass } from "@cire/ui/card";
 import { type Plan, PLANS } from "@cire/ui/plans";
 import { Notice } from "@shared/ui/ui/notice";
 import { createEffect, createSignal, createUniqueId, For, Show } from "solid-js";
 
+import { hintClass } from "../lib/form-field";
 import { grouped } from "../lib/grouped";
 import { peopleCountLabel } from "../lib/people-limit";
 import { overLimitMessage, type PlanLimits, type PlanUse } from "../lib/plan-use";
 import { isPaidTier, type PaidTier, type Tier, TIER_LABEL, tierAtLeast } from "../lib/tiers";
+import { sideHeadingClass } from "./Bench";
 import { Gem } from "./icons";
-import { hintClass } from "./MonthField";
 import UnlockCodeDialog from "./UnlockCodeDialog";
 import UpgradeDialog from "./UpgradeDialog";
 
@@ -53,16 +55,13 @@ export default function WeddingPlan(props: WeddingPlanProps) {
   );
 
   return (
-    <section
-      aria-labelledby={headingId}
-      class="border-border @container/plan flex flex-col gap-5 border-t pt-5"
-    >
+    <section aria-labelledby={headingId} class={`${cardClass()} @container/plan gap-5`}>
       <div class="flex flex-col gap-2">
         <h3
           ref={(el) => (headingEl = el)}
           id={headingId}
           tabindex="-1"
-          class="font-display text-text text-ui-md leading-ui-tight rounded-ui-sm self-start font-light"
+          class={`${sideHeadingClass} rounded-ui-sm mb-1 self-start`}
         >
           Plan
         </h3>

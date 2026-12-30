@@ -95,8 +95,10 @@ const pictures = (name: string) =>
     dir: "../../../../test-artifacts/wedding-plan",
     setTheme: (theme) => {
       document.documentElement.dataset.theme = theme;
-      const { top } = rect(screen.getByRole("region", { name: "Household codes" }));
-      window.scrollBy({ top: top - 120, behavior: "instant" });
+      const codes = screen.getByRole("region", { name: "Household codes" });
+      const column = screen.getByRole("complementary", { name: /^What guests see/ });
+      column.scrollTop += rect(codes).top - rect(column).top;
+      if (innerWidth < 600) window.scrollBy({ top: rect(codes).top - 120, behavior: "instant" });
     },
   });
 
@@ -241,14 +243,15 @@ describe("Settings, the plan", () => {
   );
 
   it.each(["light", "dark"])(
-    "stands its plans one above another below 28rem and side by side from there, inside its width, in %s",
+    "stands its plans one above another below 28rem of room and side by side from there, inside its card, in %s",
     async (theme) => {
       document.documentElement.dataset.theme = theme;
       await page.viewport(1280, 900);
       for (const [width, beside] of [
         ["18rem", false],
-        ["27.9rem", false],
-        ["28rem", true],
+        ["22rem", false],
+        ["30.5rem", false],
+        ["30.7rem", true],
         ["44rem", true],
       ] as const) {
         const { container, unmount } = render(() => (

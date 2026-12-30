@@ -21,6 +21,7 @@ import type { EventRow } from "../../src/lib/events-store";
 import { zonedTime } from "../../src/lib/run-sheet-display";
 import { __resetTasksCache, setCachedTasks, type TaskRow } from "../../src/lib/tasks-store";
 import { __resetWeddingScope } from "../../src/lib/wedding-scope";
+import { chosenDay, dateButton, pickDay } from "../test-support/date-picker";
 import { authFetchMock, redirectSpy, resetOrganiserMocks } from "../test-support/mocks";
 
 const task = (over: Partial<TaskRow> = {}): TaskRow => ({
@@ -148,7 +149,7 @@ describe("RunTimeEditor", () => {
     fireEvent.click(offset);
     expect([offset.checked, clock.checked]).toEqual([true, false]);
     fireEvent.click(screen.getByRole("radio", { name: "At a clock time" }));
-    fireEvent.input(screen.getByLabelText("Date"), { target: { value: "2099-06-20" } });
+    pickDay(dateButton("Date"), "2099-06-20");
     fireEvent.input(screen.getByLabelText("Time"), { target: { value: "14:30" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
@@ -186,7 +187,7 @@ describe("RunTimeEditor", () => {
     expect(((await screen.findByLabelText("Time zone")) as HTMLSelectElement).value).toBe(
       "Australia/Sydney",
     );
-    fireEvent.input(screen.getByLabelText("Date"), { target: { value: "2099-06-20" } });
+    pickDay(dateButton("Date"), "2099-06-20");
     fireEvent.input(screen.getByLabelText("Time"), { target: { value: "12:00" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
@@ -225,7 +226,7 @@ describe("RunTimeEditor", () => {
     authFetchMock.mockResolvedValue(json({ task: { id: "tsk_1", title: "Bring the rings" } }));
     editor();
     fireEvent.click(trigger());
-    fireEvent.input(await screen.findByLabelText("Date"), { target: { value: "2099-06-20" } });
+    pickDay(await waitFor(() => dateButton("Date")), "2099-06-20");
     fireEvent.input(screen.getByLabelText("Time"), { target: { value: "12:00" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
@@ -242,7 +243,7 @@ describe("RunTimeEditor", () => {
     fireEvent.click(trigger());
     fireEvent.change(await screen.findByLabelText("Event"), { target: { value: "evt_ceremony" } });
     fireEvent.click(screen.getByRole("radio", { name: "At a clock time" }));
-    fireEvent.input(screen.getByLabelText("Date"), { target: { value: "2099-06-22" } });
+    pickDay(dateButton("Date"), "2099-06-22");
     fireEvent.input(screen.getByLabelText("Time"), { target: { value: "14:30" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.getByText(words)).toBeTruthy());
@@ -252,7 +253,7 @@ describe("RunTimeEditor", () => {
     authFetchMock.mockResolvedValue(saved({ runAt: "2099-06-20T12:00:00+10:00" }));
     editor();
     fireEvent.click(trigger());
-    fireEvent.input(await screen.findByLabelText("Date"), { target: { value: "2099-06-20" } });
+    pickDay(await waitFor(() => dateButton("Date")), "2099-06-20");
     fireEvent.input(screen.getByLabelText("Time"), { target: { value: "12:00" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(document.activeElement).toBe(trigger()));
@@ -262,7 +263,7 @@ describe("RunTimeEditor", () => {
     authFetchMock.mockResolvedValue(json({}, 401));
     editor();
     fireEvent.click(trigger());
-    fireEvent.input(await screen.findByLabelText("Date"), { target: { value: "2099-06-20" } });
+    pickDay(await waitFor(() => dateButton("Date")), "2099-06-20");
     expect(screen.queryByRole("button", { name: "Clear time" })).toBeNull();
     fireEvent.input(screen.getByLabelText("Time"), { target: { value: "12:00" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -327,7 +328,7 @@ describe("RunTimeEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Pick a date and a time.")).toBeTruthy();
     fireEvent.input(screen.getByLabelText("Time"), { target: { value: "14:00" } });
-    fireEvent.input(screen.getByLabelText("Date"), { target: { value: "" } });
+    pickDay(dateButton("Date"), null);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(screen.getByText("Pick a date and a time.")).toBeTruthy();
 
@@ -344,13 +345,19 @@ describe("RunTimeEditor", () => {
     expect(authFetchMock.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
   });
 
-  it("offers the events in the order they start, each with its day and time", async () => {
+  it("offers the events in the order the API gives, each with its day and time", async () => {
     editor({
       events: [
+        event({ id: "a", name: "Rehearsal", startAt: "2099-06-19T18:00:00+10:00" }),
+        event({ id: "d", name: "Ceremony", startAt: "2099-06-20T15:00:00", sortOrder: 3 }),
+        event({
+          id: "e",
+          name: "Livestream",
+          startAt: "2099-06-20T16:00:00-07:00",
+          timezone: "America/Los_Angeles",
+        }),
         event({ id: "c", name: "Reception", startAt: "2099-06-20T18:00:00+10:00", sortOrder: 1 }),
         event({ id: "b", name: "Speeches", startAt: "2099-06-20T18:00:00+10:00", sortOrder: 0 }),
-        event({ id: "a", name: "Rehearsal", startAt: "2099-06-19T18:00:00+10:00" }),
-        event({ id: "d", name: "Ceremony", startAt: "2099-06-20T15:00:00+10:00" }),
       ],
     });
     fireEvent.click(trigger());
@@ -359,26 +366,27 @@ describe("RunTimeEditor", () => {
       "No event — a fixed time",
       "Rehearsal · Fri 19 Jun, 6:00 pm",
       "Ceremony · Sat 20 Jun, 3:00 pm",
-      "Speeches · Sat 20 Jun, 6:00 pm",
+      "Livestream · Sat 20 Jun, 4:00 pm",
       "Reception · Sat 20 Jun, 6:00 pm",
+      "Speeches · Sat 20 Jun, 6:00 pm",
     ]);
   });
 
   it("starts a new time on the first event's day, and follows a picked event's until a date is typed", async () => {
     editor({
       events: [
-        event({ id: "evt_ceremony", name: "Ceremony" }),
         event({ id: "evt_rehearsal", name: "Rehearsal", startAt: "2099-06-19T18:00:00+10:00" }),
+        event({ id: "evt_ceremony", name: "Ceremony" }),
       ],
     });
     fireEvent.click(trigger());
-    const date = () => (screen.getByLabelText("Date") as HTMLInputElement).value;
+    const date = () => chosenDay(dateButton("Date"));
     await screen.findByLabelText("Event");
     expect(date()).toBe("2099-06-19");
     fireEvent.change(screen.getByLabelText("Event"), { target: { value: "evt_ceremony" } });
     fireEvent.click(screen.getByRole("radio", { name: "At a clock time" }));
     expect(date()).toBe("2099-06-20");
-    fireEvent.input(screen.getByLabelText("Date"), { target: { value: "2099-06-25" } });
+    pickDay(dateButton("Date"), "2099-06-25");
     fireEvent.change(screen.getByLabelText("Event"), { target: { value: "evt_rehearsal" } });
     expect(date()).toBe("2099-06-25");
   });
@@ -445,7 +453,7 @@ describe("RunTimeEditor", () => {
     authFetchMock.mockReturnValue(new Promise<Response>((resolve) => (answer = resolve)));
     editor();
     fireEvent.click(trigger());
-    fireEvent.input(await screen.findByLabelText("Date"), { target: { value: "2099-06-20" } });
+    pickDay(await waitFor(() => dateButton("Date")), "2099-06-20");
     fireEvent.input(screen.getByLabelText("Time"), { target: { value: "12:00" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Saving…" })).toBeTruthy());
@@ -503,7 +511,7 @@ describe("RunTimeEditor", () => {
     fireEvent.change(await screen.findByLabelText("Time zone"), {
       target: { value: "Europe/London" },
     });
-    fireEvent.input(screen.getByLabelText("Date"), { target: { value: "2099-06-20" } });
+    pickDay(dateButton("Date"), "2099-06-20");
     fireEvent.input(screen.getByLabelText("Time"), { target: { value: "12:00" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>

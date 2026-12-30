@@ -12,7 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
 import type { SafeProps } from "@shared/ui/ui/props";
 import { Table, Td, Th } from "@shared/ui/ui/table";
 import { Tooltip } from "@shared/ui/ui/tooltip";
-import type { JSX } from "@solidjs/web";
+import { type JSX, Portal } from "@solidjs/web";
 import {
   type Accessor,
   createEffect,
@@ -34,7 +34,14 @@ import {
 import { afterPaint } from "../lib/after-paint";
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { claimFocus, type FocusClaim } from "../lib/focus-claim";
-import { goneWords, lostWords, type RemovalKind, unheardWords } from "../lib/record-reply";
+import {
+  goneWords,
+  guestName,
+  lostWords,
+  NOT_ALLOWED,
+  type RemovalKind,
+  unheardWords,
+} from "../lib/record-reply";
 import { createReplyEditor, type Landed, type ReplyEditor } from "../lib/reply-editor";
 import { isNarrowFrame, rootScale, scaledGuess } from "../lib/root-font";
 import {
@@ -75,8 +82,18 @@ import {
 } from "../lib/rsvps-store";
 import { chromeFoot, scrollDelta, scrollToResults } from "../lib/scroll-to-results";
 import { haptic } from "../lib/touch-feedback";
-import { createWindowList, type WindowList } from "../lib/window-list";
+import { createWindowList, type ListPlace, type WindowList } from "../lib/window-list";
 import { flowSpacing, RangeLine } from "../lib/windowed-rows";
+import {
+  Bench,
+  BENCH_SIDE_REM,
+  createSplit,
+  type Crossing,
+  fieldInHand,
+  focusPickHeading,
+  PickedHere,
+} from "./Bench";
+import ConfirmRemoval from "./ConfirmRemoval";
 import { CsvExportButton } from "./CsvExportButton";
 import EventStrip from "./EventStrip";
 import { FilterSearch, FilterSelect } from "./FilterField";
@@ -92,8 +109,9 @@ import {
   Utensils,
 } from "./icons";
 import RecordReplyForm from "./RecordReplyForm";
+import { RsvpGlance, RsvpGlanceLine } from "./RsvpGlance";
 import { type MarkTone, StatusDot, StatusMark } from "./StatusMark";
-import { createCompact, holdUntilReady, useViewBar, ViewBar } from "./ViewBar";
+import { createCompact, createPane, holdUntilReady, useViewBar, ViewBar } from "./ViewBar";
 
 interface RsvpViewProps {
   weddingId: string;
@@ -115,7 +133,10 @@ interface RsvpViewProps {
   compact?: boolean;
 }
 
-const TABLE_MIN_REM = { editor: 45, viewer: 37 } as const;
+const TABLE_MIN_REM = { editor: 42, viewer: 35.5 } as const;
+const ONE_LINE_BAR_REM = { editor: 45, viewer: 37 } as const;
+
+const REPLY_WORDS_REM = 58.5;
 
 type RsvpViewEvent = RsvpEvent;
 
@@ -291,16 +312,36 @@ const TABLE_STACK = "calc(var(--chrome-h) + var(--bar-h, 0px) + var(--rsvp-head-
 const BLOCK_STACK = "calc(var(--chrome-h) + var(--bar-h, 0px))";
 
 const REPLY_GUESS = {
-  table: { fixed: 39, perPart: 14 },
+  table: { fixed: 31, perPart: 21.6 },
   blocks: { fixed: 18, perPart: 24 },
   narrowBlocks: { fixed: 67, perPart: 24 },
 } as const;
+const besideColumn = (panel: number, scale: number) =>
+  panel < 56 * 16 * scale ? panel * 0.44 : panel - BENCH_SIDE_REM * 16 * scale;
+const TABLE_BUTTON_PARTS = 1;
+const TABLE_MARKS_PARTS = 1.6;
+const TABLE_LINE_PARTS = 0.7;
+const TABLE_CHAR_PX = 7.4;
+const DIETARY_CHAR_PX = 6.5;
 const blockDietaryChars = (width: number, scale: number) =>
-  Math.max(20, (width / scale - 150) / 6.5);
-const EDITOR_GUESS = 395;
+  Math.max(20, (width / scale - 150) / DIETARY_CHAR_PX);
+const tableDietaryChars = (width: number, scale: number, canEdit: boolean) =>
+  Math.max(1, (width / scale - 16 * (canEdit ? 35.5 : 29) - 34) / TABLE_CHAR_PX);
+
+function wrappedLines(text: string, chars: number): number {
+  let lines = 0;
+  let used = Infinity;
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    if (used + 1 + word.length <= chars) used += 1 + word.length;
+    else {
+      lines += Math.max(1, Math.ceil(word.length / chars));
+      used = word.length % chars || chars;
+    }
+  }
+  return lines;
+}
 
 interface ReplyItem {
-  kind: "guest" | "editor";
   key: string;
   row: RsvpRow;
   from: RsvpRow;
@@ -314,6 +355,10 @@ function copyReply(row: RsvpRow): RsvpRow {
     submittedBy: row.submittedBy ? { ...row.submittedBy } : null,
   };
 }
+
+const FIELD_AIR_PX = 8;
+const LANDING_FRAMES = 60;
+const SETTLING_FRAMES = 12;
 
 const BLOCK_SCROLL_MARGIN =
   "[&_:is(button,input,select,textarea,a)]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)]";
@@ -374,19 +419,25 @@ function ReplyKey() {
  * In-dashboard RSVP summary, one event at a time. A tab list picks the event,
  * and a search box and a reply filter act on that event; all three sit in the
  * module's view bar, which sticks under the top bar (`ViewBar.tsx`). The
- * event's panel holds its status tally and every guest invited to it — those
- * who replied, with status + dietary + a provenance badge (organiser-entered,
- * or household-entered for a plus-one, vs guest-submitted), and those who have
+ * event's panel holds every guest invited to it — those who replied, with
+ * status + dietary + a provenance badge (organiser-entered, or
+ * household-entered for a plus-one, vs guest-submitted), and those who have
  * not, as "No reply" rows in the same list. A plus-one's row names the guest
- * who brought them. The Guest and Household heads sort the list. The table
- * scrolls with the page and its head row sticks under the view bar; on a panel
- * too narrow for its columns the rows stack instead, and the sort and reply
- * filter become selects.
+ * who brought them.
+ *
+ * Beside the guests stands a column (`Bench`) with the event's counts and what
+ * the caterer needs, and it is where a reply opens. A panel with no room for it
+ * folds both to lines above the list, and a reply opens under its guest.
+ *
+ * The list is a table where it has the width for one: its Guest and Household
+ * heads sort it, and its head row sticks under the view bar. Elsewhere the rows
+ * stack and the sort is a select. An editor has the table only beside the
+ * column: a form that opens in the list needs a stacked row to stand in.
  *
  * Editors get a "Record / Edit" button in each row, which opens
- * `RecordReplyForm` under it to enter a phone or paper reply on the guest's
- * behalf. The open form is held here, not in the row, so it outlives the row
- * being redrawn. Viewers see the same list, read-only.
+ * `RecordReplyForm` to enter a phone or paper reply on the guest's behalf. The
+ * open form is held here, not in the row, so it outlives the row being redrawn.
+ * Viewers see the same list, read-only.
  */
 export default function RsvpView(props: RsvpViewProps) {
   const { authFetch } = useAuth();
@@ -475,11 +526,52 @@ export default function RsvpView(props: RsvpViewProps) {
   }>({ isNew: () => false });
 
   const viewBar = useViewBar();
+  const seat = () => (props.canEdit ? "editor" : "viewer");
+  const split = createSplit({
+    roomy: viewBar ? createPane() : () => !(props.compact ?? false),
+    landed: (crossing) => landed(crossing),
+  });
+  const { pane } = split;
   const layout = createCompact(
-    () => (props.canEdit ? TABLE_MIN_REM.editor : TABLE_MIN_REM.viewer),
+    () => {
+      if (pane()) return TABLE_MIN_REM[seat()] + BENCH_SIDE_REM;
+      return props.canEdit ? Infinity : TABLE_MIN_REM.viewer;
+    },
     () => props.compact ?? false,
   );
   const compact = layout.compact;
+  const { compact: stackedBar } = createCompact(
+    () => ONE_LINE_BAR_REM[seat()],
+    () => props.compact ?? false,
+  );
+  const { compact: marksAlone } = createCompact(
+    () => REPLY_WORDS_REM,
+    () => props.compact ?? false,
+  );
+
+  let carried: { place: ListPlace | null; focus: string | null } | null = null;
+  const drawnAs = createMemo<"table" | "blocks">((was) => {
+    const next = compact() ? "blocks" : "table";
+    if (was !== undefined && was !== next) carried = leaveList();
+    return next;
+  });
+  createEffect(
+    () => {
+      pane();
+      const list = untrack(() => replies?.list);
+      return { list, place: list?.where() ?? null };
+    },
+    ({ list, place }) => {
+      if (place && list === replies?.list) list?.stand(place);
+    },
+    { defer: true },
+  );
+  function leaveList() {
+    const at = document.activeElement;
+    const row = at?.matches("[data-reply]") ? at.closest("[data-row-key]") : null;
+    const held = row && replies?.box()?.contains(row) ? row.getAttribute("data-row-key") : null;
+    return { place: replies?.list.where() ?? null, focus: held };
+  }
 
   const ready = holdUntilReady();
 
@@ -583,8 +675,12 @@ export default function RsvpView(props: RsvpViewProps) {
     props.onEvent?.(eventId);
   };
 
-  const openRow = (event: RsvpViewEvent, row: RsvpRow) => {
-    if (isEditing(event.id, row.guestId)) return;
+  const openRow = (event: RsvpViewEvent, row: RsvpRow, click: MouseEvent) => {
+    const byKey = click.detail === 0;
+    if (isEditing(event.id, row.guestId)) {
+      if (byKey) focusPickHeading();
+      return;
+    }
     openEditor?.close();
     const editor: ReplyEditor = createReplyEditor({
       weddingId: props.weddingId,
@@ -619,6 +715,8 @@ export default function RsvpView(props: RsvpViewProps) {
     });
     openEditor = editor;
     setEdit(editor);
+    flush();
+    if (byKey) focusPickHeading();
   };
 
   const reload = async () => {
@@ -641,7 +739,7 @@ export default function RsvpView(props: RsvpViewProps) {
       return settle?.();
     }
     const { opened } = editor;
-    const key = `${opened.eventId}/${opened.guestId}`;
+    const key = keyOf(opened);
     const position =
       selected()
         ?.visible()
@@ -666,14 +764,10 @@ export default function RsvpView(props: RsvpViewProps) {
     }
     const items = list.items();
     let index = items.findIndex((item) => item.key === key);
+    if (index < 0) index = Math.min(position, items.length - 1);
     if (index < 0) {
-      const guests = items.filter((item) => item.kind === "guest");
-      const now = guests[Math.min(position, guests.length - 1)];
-      if (!now) {
-        searchField?.focus({ preventScroll: true });
-        return;
-      }
-      index = items.indexOf(now);
+      searchField?.focus({ preventScroll: true });
+      return;
     }
     const at = items[index]!.key;
     const button = (row: Element | null | undefined) =>
@@ -689,6 +783,65 @@ export default function RsvpView(props: RsvpViewProps) {
     const shown = await list.list.reveal(index, 0, { settle: true, signal: claim.signal });
     if (!claim.signal.aborted) button(shown)?.focus({ preventScroll: true });
   }
+
+  const keyOf = ({ eventId, guestId }: { eventId: string; guestId: string }) =>
+    `${eventId}/${guestId}`;
+
+  const openHere = createMemo(() => {
+    const opened = edit()?.opened;
+    return opened && opened.eventId === selected()?.event.id ? keyOf(opened) : null;
+  });
+
+  const editButton = (key: string) =>
+    replies?.box()?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(key)}"] [data-reply]`);
+
+  const footOfPage = () =>
+    document.querySelector("nav[data-tab-bar]")?.getBoundingClientRect().height ?? 0;
+
+  function showInList(el: Element) {
+    const list = replies;
+    if (!list) return;
+    const { top, bottom } = el.getBoundingClientRect();
+    const from = list.foot() + FIELD_AIR_PX;
+    const to = window.innerHeight - footOfPage() - FIELD_AIR_PX;
+    const move = top < from ? top - from : Math.max(0, Math.min(bottom - to, top - from));
+    if (move !== 0) list.list.scrollBy(move);
+  }
+
+  const showHeld = () => {
+    const at = document.activeElement;
+    if (!at || at === document.body) return;
+    if (pane()) at.scrollIntoView({ block: "nearest" });
+    else showInList(at);
+  };
+
+  function landed({ restore, beside }: Crossing) {
+    const editor = edit();
+    const key = openHere();
+    if (key === null || !(restore || beside)) return restore?.();
+    const claim = claimFocus();
+    const step = (left: number) => {
+      if (claim.signal.aborted || edit() !== editor || left === 0) return claim.end();
+      if (!split.details.isConnected) return void requestAnimationFrame(() => step(left - 1));
+      if (restore) restore();
+      else editButton(key)?.focus({ preventScroll: true });
+      settle(SETTLING_FRAMES);
+    };
+    const settle = (left: number) => {
+      if (claim.signal.aborted || edit() !== editor || left === 0) return claim.end();
+      showHeld();
+      requestAnimationFrame(() => settle(left - 1));
+    };
+    step(LANDING_FRAMES);
+  }
+
+  const askedAndKept = (editor: ReplyEditor) => {
+    if (edit() !== editor || editor.view().confirming !== null || openHere() === null) return;
+    if (!split.details.contains(document.activeElement)) {
+      split.details.querySelector<HTMLElement>("[type=submit]")?.focus({ preventScroll: true });
+    }
+    showHeld();
+  };
 
   const cancelEditor = () => {
     const editor = edit();
@@ -712,6 +865,21 @@ export default function RsvpView(props: RsvpViewProps) {
     (hidden) => {
       if (hidden) closeEditor();
     },
+  );
+
+  createEffect(
+    () => props.canEdit,
+    (may) => {
+      const editor = untrack(edit);
+      if (may || !editor) return;
+      const { form, saving } = untrack(editor.view);
+      if (!saving) toast.error(lostWords(form, NOT_ALLOWED));
+      closeEditor();
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) searchField?.focus({ preventScroll: true });
+      });
+    },
+    { defer: true },
   );
 
   const [announcement, setAnnouncement] = createSignal("");
@@ -849,7 +1017,7 @@ export default function RsvpView(props: RsvpViewProps) {
         return `${reply.label}, ${n} ${n === 1 ? "guest" : "guests"}`;
       },
       get iconOnly() {
-        return compact() && reply.key !== "all";
+        return marksAlone() && reply.key !== "all";
       },
       after: (isChosen: boolean) => (
         <span data-count class={countClass(isChosen)}>
@@ -876,7 +1044,11 @@ export default function RsvpView(props: RsvpViewProps) {
     <Field
       label={`Search ${section().event.name} guests`}
       labelHidden
-      class={compact() ? "min-w-0 flex-1 @max-[20rem]/frame:basis-full" : "w-72 shrink-0"}
+      class={
+        stackedBar()
+          ? "min-w-0 flex-1 @max-[20rem]/frame:basis-full"
+          : "max-w-72 min-w-0 grow basis-36"
+      }
     >
       {(field) => (
         <FilterSearch
@@ -898,18 +1070,35 @@ export default function RsvpView(props: RsvpViewProps) {
         weddingId={props.weddingId}
         weddingSlug={props.weddingSlug}
         kind="rsvps"
-        compact={compact()}
-        class={compact() ? "size-(--strip-h) shrink-0" : "shrink-0"}
+        compact={stackedBar()}
+        class={stackedBar() ? "size-(--strip-h) shrink-0" : "shrink-0"}
       />
     </Show>
   );
 
+  const sortSelect = () => (
+    <FilterSelect
+      class="w-auto shrink-0 @max-[20rem]/frame:max-w-full @max-[20rem]/frame:grow"
+      aria-label="Sort guests"
+      value={`${sort().key}:${sort().direction}`}
+      onChange={(e) => {
+        const choice = SORT_CHOICES.find((c) => c.value === e.currentTarget.value);
+        if (choice) setSort(choice.sort);
+      }}
+    >
+      <For each={SORT_CHOICES}>
+        {(choice) => <option value={choice.value}>{choice.label}</option>}
+      </For>
+    </FilterSelect>
+  );
+
   const controls = (section: () => RsvpSection) => (
     <Show
-      when={compact()}
+      when={stackedBar()}
       fallback={
         <>
           {searchBox(section)}
+          <Show when={compact()}>{sortSelect()}</Show>
           {replyFilter(section)}
           <ReplyKey />
         </>
@@ -918,19 +1107,7 @@ export default function RsvpView(props: RsvpViewProps) {
       <div class="flex w-full min-w-0 flex-col gap-2">
         <div class="flex min-w-0 items-center gap-2 @max-[20rem]/frame:flex-wrap">
           {searchBox(section)}
-          <FilterSelect
-            class="w-auto shrink-0 @max-[20rem]/frame:max-w-full @max-[20rem]/frame:grow"
-            aria-label="Sort guests"
-            value={`${sort().key}:${sort().direction}`}
-            onChange={(e) => {
-              const choice = SORT_CHOICES.find((c) => c.value === e.currentTarget.value);
-              if (choice) setSort(choice.sort);
-            }}
-          >
-            <For each={SORT_CHOICES}>
-              {(choice) => <option value={choice.value}>{choice.label}</option>}
-            </For>
-          </FilterSelect>
+          {sortSelect()}
           <ReplyKey />
           {download()}
         </div>
@@ -1003,9 +1180,6 @@ export default function RsvpView(props: RsvpViewProps) {
     />
   );
 
-  const dietaryCell = (row: RsvpRow) =>
-    formatDietaryCell(row.dietaryPresets, row.dietary) ?? <span class="text-text-muted">--</span>;
-
   const replyButton = (event: RsvpViewEvent, row: RsvpRow) => (
     <Button
       variant="quiet"
@@ -1013,7 +1187,8 @@ export default function RsvpView(props: RsvpViewProps) {
       type="button"
       data-reply
       aria-label={`${row.responded ? "Edit" : "Record"} reply for ${row.firstName} ${row.lastName}`}
-      onClick={() => openRow(event, row)}
+      aria-current={isEditing(event.id, row.guestId) ? "true" : undefined}
+      onClick={(e) => openRow(event, row, e)}
     >
       {row.responded ? "Edit" : "Record"}
     </Button>
@@ -1039,7 +1214,7 @@ export default function RsvpView(props: RsvpViewProps) {
             </ViewBar>
             <ViewBar slot="row2">
               <Show
-                when={compact()}
+                when={stackedBar()}
                 fallback={<Skeleton standsFor="field" class="h-(--strip-h) w-full" />}
               >
                 <div class="flex w-full min-w-0 flex-col gap-2">
@@ -1062,7 +1237,7 @@ export default function RsvpView(props: RsvpViewProps) {
                   tabId={tabId}
                   panelId={panelId}
                 />
-                <Show when={!compact()}>{download()}</Show>
+                <Show when={!stackedBar()}>{download()}</Show>
               </ViewBar>
               <ViewBar slot="row2">{controls(section)}</ViewBar>
             </>
@@ -1071,12 +1246,9 @@ export default function RsvpView(props: RsvpViewProps) {
       </Show>
 
       <div class="flex flex-col gap-8 empty:hidden" aria-busy={loading() ? "true" : undefined}>
-        <Show when={loading()}>
-          <Show
-            when={compact()}
-            fallback={<SkeletonOutline>{hollowReplies(false)}</SkeletonOutline>}
-          >
-            <SkeletonOutline>{hollowReplies(true)}</SkeletonOutline>
+        <Show when={loading() && layout.known()}>
+          <Show when={`${drawnAs()} ${pane()}`} keyed>
+            {(_drawn) => <SkeletonOutline>{hollowReplies()}</SkeletonOutline>}
           </Show>
         </Show>
 
@@ -1100,96 +1272,115 @@ export default function RsvpView(props: RsvpViewProps) {
                 aria-labelledby={tabId(selected()?.event.id ?? "")}
                 class="flex flex-col gap-4"
               >
-                {tallies(section().event)}
-
-                <Show when={filtering()}>
-                  <p class="font-body text-text-muted text-ui-sm">{showing()}</p>
-                </Show>
-                {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result */}
-                <p role="status" class="sr-only">
-                  {announcement()}
-                </p>
-
-                <div ref={results}>
-                  <Show
-                    when={section().rows().length > 0}
-                    fallback={
-                      <p class="font-body text-text-muted text-ui-sm italic">
-                        No guests to show for this event.
-                      </p>
-                    }
-                  >
-                    <Show
-                      when={section().visible().length > 0}
-                      fallback={
-                        <p class="font-body text-text-muted text-ui-sm italic">
-                          No guests match this filter.
-                        </p>
-                      }
-                    >
-                      <Show
-                        when={compact()}
-                        fallback={<WindowedReplies section={section} layout="table" />}
-                      >
-                        <WindowedReplies section={section} layout="blocks" />
-                      </Show>
+                <Bench
+                  pick={{ ...split, id: openHere, close: cancelEditor }}
+                  label="Reply counts and details"
+                  title={openName()}
+                  sub={section().event.name}
+                >
+                  <div class="flex flex-col gap-4">
+                    <Show when={filtering()}>
+                      <p class="font-body text-text-muted text-ui-sm">{showing()}</p>
                     </Show>
+                    {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result */}
+                    <p role="status" class="sr-only">
+                      {announcement()}
+                    </p>
+
+                    <div ref={results}>
+                      <Show
+                        when={section().rows().length > 0}
+                        fallback={
+                          <p class="font-body text-text-muted text-ui-sm italic">
+                            No guests to show for this event.
+                          </p>
+                        }
+                      >
+                        <Show
+                          when={section().visible().length > 0}
+                          fallback={
+                            <p class="font-body text-text-muted text-ui-sm italic">
+                              No guests match this filter.
+                            </p>
+                          }
+                        >
+                          <Show when={drawnAs()} keyed>
+                            {(drawn) => <WindowedReplies section={section} layout={drawn} />}
+                          </Show>
+                        </Show>
+                      </Show>
+                    </div>
+                  </div>
+                </Bench>
+                <Portal mount={split.resting}>
+                  <Show
+                    when={pane()}
+                    fallback={<RsvpGlanceLine event={section().event} filtered={filtering()} />}
+                  >
+                    <RsvpGlance event={section().event} filtered={filtering()} />
                   </Show>
-                </div>
+                </Portal>
               </div>
             )}
           </Show>
         </Show>
       </div>
+
+      <Show when={edit()} keyed>
+        {(editor) => (
+          <>
+            <Portal mount={split.details}>{editorForm(editor)}</Portal>
+            <ConfirmRemoval
+              editor={editor}
+              shown={openHere() !== null}
+              onSave={(confirmed) => void save(confirmed)}
+              afterClose={() => askedAndKept(editor)}
+            />
+          </>
+        )}
+      </Show>
     </div>
   );
 
-  function tallies(event: RsvpViewEvent) {
-    return (
-      <dl class="font-body text-text-muted text-ui-sm flex flex-wrap gap-x-4 gap-y-1">
-        <div class="flex items-center gap-1.5">
-          <dt class="text-gold-ink tracking-ui-wider uppercase">Attending</dt>
-          <dd class="text-text font-ui-mono">{event.attending}</dd>
-        </div>
-        <div class="flex items-center gap-1.5">
-          <dt class="tracking-ui-wider uppercase">Declined</dt>
-          <dd class="text-text font-ui-mono">{event.declined}</dd>
-        </div>
-        <div class="flex items-center gap-1.5">
-          <dt class="tracking-ui-wider uppercase">Maybe</dt>
-          <dd class="text-text font-ui-mono">{event.maybe}</dd>
-        </div>
-        <div class="flex items-center gap-1.5">
-          <dt class="tracking-ui-wider uppercase">No reply</dt>
-          <dd class="text-text font-ui-mono">{event.noResponse}</dd>
-        </div>
-        <div class="flex items-center gap-1.5">
-          <dt class="tracking-ui-wider uppercase">Invited</dt>
-          <dd class="text-text font-ui-mono">{event.invited}</dd>
-        </div>
-      </dl>
-    );
+  function openName() {
+    const editor = edit();
+    return editor ? guestName(editor.view().form) : "";
   }
 
-  function hollowReplies(stacked: boolean) {
+  function hollowReplies() {
     return (
-      <div class="flex flex-col gap-4">
-        {tallies(SAMPLE_EVENT)}
-        <div>{stacked ? renderBlocks(() => sampleSection) : renderTable(() => sampleSection)}</div>
+      <div class="bench" data-pane={pane() ? "" : undefined}>
+        <Show when={!pane()}>
+          <RsvpGlanceLine event={SAMPLE_EVENT} />
+        </Show>
+        <div class="min-w-0">
+          <Show when={compact()} fallback={renderTable(() => sampleSection)}>
+            {renderBlocks(() => sampleSection)}
+          </Show>
+        </div>
+        <Show when={pane()}>
+          <RsvpGlance event={SAMPLE_EVENT} />
+        </Show>
       </div>
     );
   }
 
   function WindowedReplies(p: { section: () => RsvpSection; layout: "table" | "blocks" }) {
     const table = p.layout === "table";
-    const panel = untrack(() => viewBar?.panelWidth()) ?? window.innerWidth;
+    const arrival = carried;
+    carried = null;
     const scale = rootScale();
+    const panel = untrack(() => viewBar?.panelWidth()) ?? window.innerWidth;
+    const width = untrack(pane) ? besideColumn(panel, scale) : panel;
     const blocks = isNarrowFrame() ? REPLY_GUESS.narrowBlocks : REPLY_GUESS.blocks;
-    const dietaryChars = blockDietaryChars(panel, scale);
+    const canEdit = untrack(() => props.canEdit ?? false);
+    const dietaryChars = table
+      ? tableDietaryChars(width, scale, canEdit)
+      : blockDietaryChars(width, scale);
+    let inHand: (() => void) | null = null;
     let kept = new Map<string, ReplyItem>();
     const items = createMemo((): readonly ReplyItem[] => {
       const eventId = p.section().event.id;
-      const target = edit()?.opened;
       const next = new Map<string, ReplyItem>();
       const out: ReplyItem[] = [];
       for (const row of p.section().visible()) {
@@ -1203,45 +1394,34 @@ export default function RsvpView(props: RsvpViewProps) {
           if (was?.text === text) {
             was.from = row;
             item = was;
-          } else item = { kind: "guest", key, row: copy, from: row, text };
+          } else {
+            item = { key, row: copy, from: row, text };
+            if (was && untrack(openHere) === key && !untrack(pane)) {
+              inHand ??= fieldInHand(split.details);
+            }
+          }
         }
         next.set(key, item);
         out.push(item);
-        if (table && target?.eventId === eventId && target.guestId === row.guestId) {
-          const editorKey = `${key}/editor`;
-          const editor = kept.get(editorKey) ?? { ...item, kind: "editor", key: editorKey };
-          next.set(editorKey, editor);
-          out.push(editor);
-        }
       }
       kept = next;
       return out;
     });
     const guests = () => p.section().visible().length;
-    const editorAt = () => items().findIndex((item) => item.kind === "editor");
 
+    const [refocus, setRefocus] = createSignal(arrival?.focus ?? null);
     const list = createWindowList<ReplyItem>({
+      start: arrival?.place,
       items,
       key: (item) => item.key,
-      parts: (item) =>
-        item.kind === "editor" ? 0 : replyParts(item.row, table ? null : dietaryChars),
+      parts: (item) => replyParts(item.row, { table, canEdit, dietaryChars }),
       layout: () => p.layout,
       guess: (name) => scaledGuess(name === "blocks" ? blocks : REPLY_GUESS.table, scale),
-      guessItem: (item) => (item.kind === "editor" ? EDITOR_GUESS * scale : undefined),
       pins: () => {
-        const keys: string[] = [];
-        const target = edit()?.opened;
-        if (target && target.eventId === p.section().event.id) {
-          const key = `${target.eventId}/${target.guestId}`;
-          keys.push(key);
-          if (table) keys.push(`${key}/editor`);
-        }
-        const back = returnTo();
-        if (back) keys.push(back);
-        return keys;
+        return [openHere(), returnTo(), refocus()].filter((key) => key !== null);
       },
       stack: table ? TABLE_STACK : BLOCK_STACK,
-      fitFrom: 12,
+      fitFrom: table ? Infinity : 12,
     });
     const spacing = flowSpacing(list, (item) => item.key);
 
@@ -1264,7 +1444,7 @@ export default function RsvpView(props: RsvpViewProps) {
       if (boxEl.getBoundingClientRect().top >= line) return;
       for (const child of boxEl.children) {
         const key = child.getAttribute("data-row-key");
-        if (key === null || key.endsWith("/editor")) continue;
+        if (key === null) continue;
         const { top, bottom } = child.getBoundingClientRect();
         if (bottom > line + 0.5) {
           hold = { key, top };
@@ -1279,9 +1459,12 @@ export default function RsvpView(props: RsvpViewProps) {
         return now;
       },
       () => {
+        inHand?.();
+        inHand = null;
         const held = hold;
         hold = null;
         if (!held || !boxEl) return;
+        list.remeasure();
         const el = boxEl.querySelector(`[data-row-key="${CSS.escape(held.key)}"]`);
         if (!el) return;
         const moved = el.getBoundingClientRect().top - held.top;
@@ -1299,11 +1482,21 @@ export default function RsvpView(props: RsvpViewProps) {
       onCleanup(() => boxEl?.closest("table")?.removeAttribute("aria-rowcount"));
     }
 
-    const toGuest = (index: number) => {
-      const editor = editorAt();
-      return editor >= 0 && index >= editor ? index - 1 : index;
-    };
-    const line = <RangeLine range={list.range} noun="guests" toRow={toGuest} count={guests} />;
+    createEffect(
+      () => {
+        const key = refocus();
+        return key !== null && list.rows().some((item) => item.key === key) ? key : null;
+      },
+      (key) => {
+        if (key === null) return;
+        if (document.activeElement === document.body) {
+          editButton(key)?.focus({ preventScroll: true });
+        }
+        setRefocus(null);
+      },
+    );
+
+    const line = <RangeLine range={list.range} noun="guests" />;
 
     const ref = (el: HTMLElement) => {
       boxEl = el;
@@ -1336,9 +1529,7 @@ export default function RsvpView(props: RsvpViewProps) {
                 {(item) => (
                   <>
                     <Show when={spacing.before(item)}>{(px) => spacer(px)}</Show>
-                    {item.kind === "editor"
-                      ? editorRow(at(item))
-                      : guestRow(p.section().event, item.row, at(item))}
+                    {guestRow(p.section().event, item.row, at(item))}
                   </>
                 )}
               </For>
@@ -1375,16 +1566,23 @@ export default function RsvpView(props: RsvpViewProps) {
     );
   }
 
-  function replyParts(row: RsvpRow, dietaryChars: number | null): number {
+  function replyParts(
+    row: RsvpRow,
+    { table, canEdit, dietaryChars }: { table: boolean; canEdit: boolean; dietaryChars: number },
+  ): number {
     const meta =
       row.plusOneOf !== null ||
       row.consentSource === "organiser_attested" ||
       row.consentSource === "inviter_attested" ||
       row.statusRecordedByHost ||
       row.submittedBy !== null;
-    if (dietaryChars === null) return 1 + (meta ? 1 : 0);
-    const dietary = formatDietaryCell(row.dietaryPresets, row.dietary);
-    return 2 + (meta ? 1 : 0) + Math.ceil(dietary.length / dietaryChars);
+    const text = formatDietaryCell(row.dietaryPresets, row.dietary);
+    if (!table) return 2 + (meta ? 1 : 0) + Math.ceil(text.length / dietaryChars);
+    return Math.max(
+      canEdit ? TABLE_BUTTON_PARTS : 0,
+      meta ? TABLE_MARKS_PARTS : 0,
+      Math.max(1, wrappedLines(text, dietaryChars)) - 1 + TABLE_LINE_PARTS,
+    );
   }
 
   interface RowAt {
@@ -1402,11 +1600,11 @@ export default function RsvpView(props: RsvpViewProps) {
         <caption class="sr-only">RSVPs for {section().event.name}</caption>
         <colgroup>
           <col class="w-48" />
-          <col class="w-36" />
-          <col class="w-36" />
+          <col class="w-34" />
+          <col class="w-34" />
           <col />
           <Show when={props.canEdit}>
-            <col class="w-32" />
+            <col class="w-26" />
           </Show>
         </colgroup>
         <thead>
@@ -1448,7 +1646,11 @@ export default function RsvpView(props: RsvpViewProps) {
         data-index={at?.index()}
         data-row-key={at?.key}
         aria-rowindex={at ? (at.index() ?? 0) + 2 : undefined}
-        class="hover:[&>td]:bg-surface"
+        class={
+          isEditing(event.id, row.guestId)
+            ? "[&>td]:bg-brand-wash open-mark"
+            : "hover:[&>td]:bg-surface"
+        }
       >
         <Td valign="middle">
           {nameLine(row)}
@@ -1459,7 +1661,7 @@ export default function RsvpView(props: RsvpViewProps) {
         </Td>
         <Td valign="middle">{statusMark(row)}</Td>
         <Td tone="muted" valign="middle" class="wrap-break-word">
-          {dietaryCell(row)}
+          {formatDietaryCell(row.dietaryPresets, row.dietary)}
         </Td>
         <Show when={props.canEdit}>
           <Td align="end" valign="middle">
@@ -1486,7 +1688,10 @@ export default function RsvpView(props: RsvpViewProps) {
         data-row-key={at?.key}
         aria-setsize={at?.setSize()}
         aria-posinset={at ? (at.index() ?? 0) + 1 : undefined}
-        class="border-border/40 flex flex-col gap-2 border-b px-3 py-3 last:border-b-0"
+        class={[
+          "border-border/40 flex flex-col gap-2 border-b px-3 py-3 last:border-b-0",
+          { "bg-brand-wash open-mark": isEditing(event.id, row.guestId) },
+        ]}
       >
         <div class="flex items-start gap-3 @max-[20rem]/frame:flex-wrap @max-[20rem]/frame:items-center">
           <div class="flex w-17 shrink-0 justify-center pt-0.5 @max-[20rem]/frame:order-1 @max-[20rem]/frame:w-auto">
@@ -1518,16 +1723,16 @@ export default function RsvpView(props: RsvpViewProps) {
             </div>
           </Show>
         </div>
-        <Show when={props.canEdit && isEditing(event.id, row.guestId)}>
-          <div class="pt-2">{editorForm()}</div>
+        <Show when={!pane() && isEditing(event.id, row.guestId)}>
+          <div class="pt-2">
+            <PickedHere pick={split} />
+          </div>
         </Show>
       </li>
     );
   }
 
-  function editorForm() {
-    const editor = edit();
-    if (!editor) return null;
+  function editorForm(editor: ReplyEditor) {
     const { eventId, guestId } = editor.opened;
     const othersComing = createMemo(() => {
       const rows = sections()
@@ -1544,26 +1749,12 @@ export default function RsvpView(props: RsvpViewProps) {
     return (
       <RecordReplyForm
         editor={editor}
-        compact={compact()}
+        compact
+        framed={!pane()}
         othersComing={othersComing()}
         onSave={(confirmed) => void save(confirmed)}
         onCancel={cancelEditor}
       />
-    );
-  }
-
-  function editorRow(at: RowAt) {
-    return (
-      <tr
-        ref={at.ref}
-        data-index={at.index()}
-        data-row-key={at.key}
-        aria-rowindex={(at.index() ?? 0) + 2}
-      >
-        <td colspan={props.canEdit ? 5 : 4} class="border-border border-b px-4 py-3">
-          {editorForm()}
-        </td>
-      </tr>
     );
   }
 }

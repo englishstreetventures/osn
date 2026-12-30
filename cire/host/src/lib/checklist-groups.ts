@@ -1,6 +1,6 @@
 import { TIMEFRAME_BUCKETS, type TimeframeBucket } from "./checklist-buckets";
+import { addDays, countedDay, DAY_MS, localDay, realDay } from "./days";
 import { SOON_DAYS } from "./due-dates";
-import { daysUntil } from "./event-day";
 import { toLocalDateKey } from "./overview-agenda";
 import type { TaskRow } from "./tasks-store";
 
@@ -23,9 +23,7 @@ const isBand = (key: string): key is TimeframeBucket => Object.hasOwn(BAND_DAYS,
  *  wedding day, or a band nobody knows. */
 export function bandStart(band: string, weddingDay: string | null): string | null {
   if (weddingDay === null || !isBand(band)) return null;
-  const at = new Date(`${weddingDay}T00:00:00Z`);
-  at.setUTCDate(at.getUTCDate() - BAND_DAYS[band]);
-  return at.toISOString().slice(0, 10);
+  return addDays(weddingDay, -BAND_DAYS[band]);
 }
 
 /** The band a due date falls in, or `null` with no wedding day. It is never
@@ -53,13 +51,14 @@ export interface ChecklistGroups {
   /** No date, and nothing to place it by that is still ahead. */
   undated: TaskRow[];
   months: MonthGroup[];
+  /** By the month a task was due, the latest first, then by when it was finished. */
   done: TaskRow[];
 }
 
 const monthOfDay = (day: string) => day.slice(0, 7);
 /** `due` is a day the page can place: set, and on the calendar. */
-export const isReadable = (due: string | null, nowMs: number): due is string =>
-  due !== null && daysUntil(due, nowMs) !== null;
+export const isReadable = (due: string | null): due is string =>
+  due !== null && realDay(due) !== null;
 const bandOrder = (task: TaskRow) => {
   const at = BANDS.findIndex((band) => band === task.timeframeBucket);
   return at === -1 ? BANDS.length : at;
@@ -77,8 +76,13 @@ const byDay = (a: Placed, b: Placed) =>
   bandOrder(a.task) - bandOrder(b.task) ||
   a.task.sortOrder - b.task.sortOrder;
 
-function place(task: TaskRow, spot: TaskRow, weddingDay: string | null, nowMs: number): Placed {
-  const dated = isReadable(spot.dueAt, nowMs);
+const byMonthThenFinish = (a: Placed, b: Placed) =>
+  monthOfDay(b.day ?? "").localeCompare(monthOfDay(a.day ?? "")) ||
+  (b.spot.completedAt ?? -Infinity) - (a.spot.completedAt ?? -Infinity) ||
+  0;
+
+function place(task: TaskRow, spot: TaskRow, weddingDay: string | null): Placed {
+  const dated = isReadable(spot.dueAt);
   return {
     task,
     spot,
@@ -101,13 +105,15 @@ export function checklistGroups(
 ): ChecklistGroups {
   const groups: ChecklistGroups = { late: [], soon: [], undated: [], months: [], done: [] };
   const months = new Map<string, TaskRow[]>();
+  const today = countedDay(localDay(when.nowMs))!;
   const placed = tasks.map((task) =>
-    place(task, { ...task, ...when.held?.get(task.id) }, when.weddingDay, when.nowMs),
+    place(task, { ...task, ...when.held?.get(task.id) }, when.weddingDay),
   );
   for (const { task, spot, dated, day } of placed.toSorted(byDay)) {
     if (spot.status === "done") continue;
-    const days = day === null ? null : daysUntil(day, when.nowMs);
-    if (day === null || days === null || (days < 0 && !dated)) groups.undated.push(task);
+    const start = day === null ? null : realDay(day);
+    const days = start === null ? 0 : (start - today) / DAY_MS;
+    if (day === null || start === null || (days < 0 && !dated)) groups.undated.push(task);
     else if (days < 0) groups.late.push(task);
     else if (days <= SOON_DAYS) groups.soon.push(task);
     else {
@@ -120,7 +126,7 @@ export function checklistGroups(
   groups.months = [...months].map(([key, rows]) => ({ key, tasks: rows }));
   groups.done = placed
     .filter(({ spot }) => spot.status === "done")
-    .toSorted((a, b) => (b.spot.completedAt ?? -Infinity) - (a.spot.completedAt ?? -Infinity) || 0)
+    .toSorted(byMonthThenFinish)
     .map(({ task }) => task);
   return groups;
 }
@@ -129,6 +135,9 @@ const GROUPS = ["late", "soon", "undated"] as const;
 
 /** Where a task can be listed: a group above the months, a month (`YYYY-MM`), or `done`. */
 export type Place = (typeof GROUPS)[number] | "done" | (string & {});
+
+/** The place is a line of its own that opens and closes, not a group above them. */
+export const isLine = (at: Place): boolean => !GROUPS.some((group) => group === at);
 
 const holds = (tasks: readonly TaskRow[], id: string) => tasks.some((task) => task.id === id);
 
@@ -171,9 +180,7 @@ export function monthsAhead<Event extends { startAt: string }>(
   monthAt(thisMonth);
   if (when.weddingDay !== null && when.weddingDay >= today) monthAt(monthOfDay(when.weddingDay));
 
-  const placed = tasks
-    .map((task) => place(task, task, when.weddingDay, when.nowMs))
-    .toSorted(byDay);
+  const placed = tasks.map((task) => place(task, task, when.weddingDay)).toSorted(byDay);
   for (const { task, day } of placed) {
     if (day === null) continue;
     const open = task.status === "open";
@@ -184,21 +191,21 @@ export function monthsAhead<Event extends { startAt: string }>(
     if (open) month.open += 1;
   }
   const upcoming = events
-    .filter(({ startAt }) => isReadable(startAt.slice(0, 10), when.nowMs))
-    .filter(({ startAt }) => startAt.slice(0, 10) >= today)
-    .toSorted((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
+    .filter(({ startAt }) => isReadable(startAt.slice(0, 10)))
+    .filter(({ startAt }) => startAt.slice(0, 10) >= today);
   for (const event of upcoming) monthAt(monthOfDay(event.startAt)).events.push(event);
   return [...months.values()].toSorted((a, b) => a.key.localeCompare(b.key));
 }
 
 /** Where the side column's month leads in the list: its own row, or else the
- *  first group that holds one of its tasks; `null` for nowhere. */
+ *  first group that holds one of its tasks, Done last; `null` for nowhere. */
 export function placeOfMonth(
   month: { key: string; tasks: readonly TaskRow[] },
   groups: ChecklistGroups,
 ): Place | null {
   if (groups.months.some(({ key }) => key === month.key)) return month.key;
-  return GROUPS.find((group) => month.tasks.some(({ id }) => holds(groups[group], id))) ?? null;
+  const places = [...GROUPS, "done"] as const;
+  return places.find((group) => month.tasks.some(({ id }) => holds(groups[group], id))) ?? null;
 }
 
 const monthName = new Intl.DateTimeFormat("en-AU", { month: "long", timeZone: "UTC" });
@@ -206,8 +213,8 @@ const monthName = new Intl.DateTimeFormat("en-AU", { month: "long", timeZone: "U
 /** A month's name, with its year from twelve months ahead: "June", "June 2099". */
 export function monthWords(key: string, nowMs: number): string {
   const [year = 0, month = 1] = key.split("-").map(Number);
-  const now = new Date(nowMs);
-  const ahead = (year - now.getFullYear()) * 12 + month - 1 - now.getMonth();
-  const name = monthName.format(new Date(Date.UTC(year, month - 1)));
+  const [thisYear, monthNow] = localDay(nowMs).split("-").map(Number) as [number, number];
+  const ahead = (year - thisYear) * 12 + month - monthNow;
+  const name = monthName.format(countedDay(`${key}-01`)!);
   return ahead < 12 ? name : `${name} ${year}`;
 }

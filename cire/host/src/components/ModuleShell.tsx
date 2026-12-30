@@ -28,6 +28,7 @@ import {
 } from "../lib/dashboard-route";
 import { createDayClock } from "../lib/day-clock";
 import { ensureEvents, eventsAccessor, eventsFailedAccessor } from "../lib/events-store";
+import { keepFieldInView } from "../lib/keep-field-in-view";
 import type { InAppLink } from "../lib/link-click";
 import { isModuleLocked, moduleDef, vendorListOpen } from "../lib/module-nav";
 import { keepFocusThrough } from "../lib/panel-focus";
@@ -51,11 +52,11 @@ import { ensureTasks, tasksAccessor } from "../lib/tasks-store";
 import type { PaidTier, Tier } from "../lib/tiers";
 import { ensureVendors, vendorsAccessor } from "../lib/vendors-store";
 import type { WeddingRole } from "../lib/wedding-roles";
+import { whenIdle } from "../lib/when-idle";
 import { TipLayer } from "./ActionTip";
 import BudgetView from "./BudgetView";
 import ChecklistView from "./ChecklistView";
 import EditWorkspace from "./EditWorkspace";
-import EventTable from "./EventTable";
 import GuestTable from "./GuestTable";
 import HostsPanel from "./HostsPanel";
 import {
@@ -93,7 +94,7 @@ import { ViewBarContext, type ViewBarContextValue, type ViewBarSlot } from "./Vi
 import WeddingExport from "./WeddingExport";
 
 const loadAnswers = () => import("./AnswersView");
-const loadEventsEditor = () => import("./EventsEditor");
+const loadEvents = () => import("./EventsView");
 const loadGuestsEditor = () => import("./GuestsEditor");
 const loadInviteBuilder = () => import("./InviteBuilder");
 
@@ -109,7 +110,7 @@ const loadSeatingFloor = () =>
 const loadRunSheet = () => import("./RunSheetView");
 
 const AnswersView = lazy(loadAnswers);
-const EventsEditor = lazy(loadEventsEditor);
+const EventsView = lazy(loadEvents);
 const GuestsEditor = lazy(loadGuestsEditor);
 const InviteBuilder = lazy(loadInviteBuilder);
 const QuestionsView = lazy(loadQuestions);
@@ -130,7 +131,7 @@ interface PanelLoaders {
 const NO_ITEMS = { items: [] };
 
 const PANEL_LOADERS: PanelLoaders = {
-  "events:edit": loadEventsEditor,
+  "events:index": loadEvents,
   "guests:edit": loadGuestsEditor,
   "guests:questions": loadQuestions,
   "guests:answers": loadAnswers,
@@ -225,10 +226,6 @@ interface SubDef {
 interface ModuleSubTabs extends Partial<Record<Module, SubDef[]>> {}
 
 const MODULE_SUB_TABS: ModuleSubTabs = {
-  events: [
-    { id: "list", label: "List", icon: List },
-    { id: "edit", label: "Edit", icon: PencilLine, edit: true },
-  ],
   vendors: [
     { id: "index", label: "My vendors", icon: BriefcaseBusiness },
     { id: "browse", label: "Browse", icon: Compass },
@@ -265,8 +262,6 @@ const MODULE_SUB_TABS: ModuleSubTabs = {
 
 const ICON_TABS_BELOW_REM = 36;
 const GUESTS_ICON_TABS_BELOW_REM = 50;
-
-const EVENTS_EDITORS: ReadonlySet<string> = new Set(["events:edit", "guests:edit"]);
 
 interface PlaceRoute {
   module: Module;
@@ -330,6 +325,8 @@ export default function ModuleShell(props: ModuleShellProps) {
   const settingsFailed = settingsFailedAccessor(props.weddingId);
   const repliesFailed = rsvpsFailedAccessor(props.weddingId);
   const eventsFailed = eventsFailedAccessor(props.weddingId);
+  onSettled(() => whenIdle(() => warmPanel("events", "index")));
+  let eventsJustRead = false;
   const listLocked = () => !vendorListOpen(props.tier);
   const listLockedOn = (sub: string) => module() === "vendors" && sub === "index" && listLocked();
   createEffect(
@@ -338,7 +335,10 @@ export default function ModuleShell(props: ModuleShellProps) {
       if (view !== "guests:rsvps" && untrack(replies) === null) {
         untrack(() => ensureReplies(props.weddingId, authFetch)).catch(onReadError);
       }
-      if (!EVENTS_EDITORS.has(view) && untrack(events) === null) {
+      const reads =
+        untrack(events) === null && !(view === "guests:edit" && untrack(() => props.canEdit));
+      eventsJustRead = reads && view === "events:index";
+      if (reads) {
         untrack(() => ensureEvents(props.weddingId, authFetch)).catch(onReadError);
       }
       if (view === "settings:wedding") return;
@@ -457,6 +457,25 @@ export default function ModuleShell(props: ModuleShellProps) {
       ? undefined
       : placeLink({ module: "registry", sub: "settings" });
 
+  const eventReplies = (eventId: string): InAppLink => {
+    const to: PlaceRoute = { module: "guests", sub: "rsvps" };
+    return {
+      href: serializeRoute({
+        view: "weddings",
+        weddingId: props.weddingId,
+        ...to,
+        pageEvent: eventId,
+      }),
+      onOpen: () => {
+        openPlace(to);
+        if (module() === to.module && active() === to.sub) props.onPageEvent?.(eventId);
+      },
+    };
+  };
+
+  const openModuleLink = (to: Module): InAppLink | undefined =>
+    isModuleLocked(to, props.tier) ? undefined : placeLink({ module: to, sub: defaultSub(to) });
+
   const inviteMessageLinks = (here: InviteMessagePlace) => (
     <InviteMessageLinks
       here={here}
@@ -477,8 +496,6 @@ export default function ModuleShell(props: ModuleShellProps) {
     });
   }
 
-  const panelSize = createAutoSize();
-
   const [panelWidth, setPanelWidth] = createSignal<number | null>(null);
   onSettled(() => {
     if (!panelEl) return;
@@ -489,6 +506,19 @@ export default function ModuleShell(props: ModuleShellProps) {
     observer.observe(panelEl);
     return () => observer.disconnect();
   });
+  onSettled(() => (panelEl ? keepFieldInView(panelEl) : undefined));
+  const panelSize = createAutoSize();
+  let panelContent: HTMLDivElement | undefined;
+  createEffect(
+    () => panelWidth() !== null,
+    (known) => {
+      if (!known) return;
+      const frame = requestAnimationFrame(() => {
+        if (panelContent) panelSize.content(panelContent);
+      });
+      return () => cancelAnimationFrame(frame);
+    },
+  );
   const iconTabs = createMemo(() => {
     const width = panelWidth();
     const below = module() === "guests" ? GUESTS_ICON_TABS_BELOW_REM : ICON_TABS_BELOW_REM;
@@ -654,7 +684,7 @@ export default function ModuleShell(props: ModuleShellProps) {
     <div ref={shellEl} class="@container/shell">
       <div
         class={BESIDE_RAIL}
-        data-splits-at-fold={splitsAtFold(module()) ? "" : undefined}
+        data-splits-at-fold={splitsAtFold(module(), active()) ? "" : undefined}
         style={{ "--shell-measure": module() === "seating" ? "100%" : undefined }}
       >
         <ModuleSidebar
@@ -702,7 +732,7 @@ export default function ModuleShell(props: ModuleShellProps) {
               style={{ "min-height": holding() ? "100svh" : undefined }}
             >
               <div
-                ref={panelSize.content}
+                ref={(el) => (panelContent = el)}
                 class="view-arrive flow-root"
                 data-swapped={swapped() ? "" : undefined}
               >
@@ -718,25 +748,18 @@ export default function ModuleShell(props: ModuleShellProps) {
                 </Show>
 
                 <Show when={module() === "events"}>
-                  <Show when={active() === "list"}>
-                    <EventTable
+                  <Loading fallback={<PanelLoading />}>
+                    <EventsView
                       weddingId={props.weddingId}
                       weddingSlug={props.weddingSlug}
+                      canEdit={props.canEdit}
                       canManage={props.canManage}
+                      justRead={() => eventsJustRead}
+                      replies={eventReplies}
+                      runSheet={openModuleLink("run-sheet")}
+                      seating={openModuleLink("seating")}
                     />
-                  </Show>
-                  <Show when={active() === "edit" && props.canEdit}>
-                    <EditWorkspace
-                      weddingId={props.weddingId}
-                      kind="events"
-                      canManage={props.canManage}
-                      editor={() => (
-                        <Loading fallback={<PanelLoading />}>
-                          <EventsEditor weddingId={props.weddingId} />
-                        </Loading>
-                      )}
-                    />
-                  </Show>
+                  </Loading>
                 </Show>
 
                 <Show when={module() === "checklist"}>
@@ -866,7 +889,6 @@ export default function ModuleShell(props: ModuleShellProps) {
                   <Show when={active() === "edit" && props.canEdit}>
                     <EditWorkspace
                       weddingId={props.weddingId}
-                      kind="guests"
                       canManage={props.canManage}
                       editor={() => (
                         <Loading fallback={<PanelLoading />}>
@@ -974,6 +996,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                       codesPage={
                         props.canManage ? placeLink(INVITE_MESSAGE_ROUTES.codes) : undefined
                       }
+                      coHosts={settingsLink("hosts")}
                       exportPage={settingsLink("export")}
                     />
                   </Show>

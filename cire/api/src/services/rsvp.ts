@@ -28,6 +28,7 @@ import {
 import { metricRsvpAnswerSaved, metricRsvpUpserted } from "../metrics";
 import type { RsvpWriter } from "../metrics";
 import type { GuestAnswer, RsvpRecord } from "../schemas/rsvp";
+import { savedToldToCaterer } from "./meal-choices";
 import { refuseIfMoved, type ReplyAsRead } from "./reply-basis";
 import {
   type AnswerStatements,
@@ -661,6 +662,7 @@ export const rsvpService = {
       dietary: string;
       dietaryPresets: DietaryPreset[];
       consentSource: ConsentSource;
+      toldToCaterer: boolean;
     },
     RefusedInside,
     DbService
@@ -726,6 +728,7 @@ export const rsvpService = {
           dietary: rsvps.dietary,
           dietaryPresets: rsvps.dietaryPresets,
           consentSource: restsOnWordOf,
+          toldToCaterer: savedToldToCaterer,
         });
       const record = buildHostStatusStatement(
         db,
@@ -744,6 +747,7 @@ export const rsvpService = {
           dietary: string;
           dietaryPresets: string;
           consentSource: ConsentSource;
+          toldToCaterer: boolean;
         }>(db, { before, upsert, after: [...after, record] }, guard),
       );
       if (!row) return yield* Effect.die(new Error("rsvp upsert returned no row"));
@@ -754,6 +758,7 @@ export const rsvpService = {
         dietary: row.dietary,
         dietaryPresets: parsePresets(row.dietaryPresets),
         consentSource: row.consentSource,
+        toldToCaterer: row.toldToCaterer,
       };
     }).pipe(Effect.withSpan("cire.rsvp.recordStatus"));
   },
@@ -775,24 +780,36 @@ export const rsvpService = {
    * of it may come ({@link declineStatements}), in that batch too.
    *
    * The caller has checked that the guest is in the household and invited to
-   * the event; this does not check again. Returns on whose word the row's data
-   * rests after the save ({@link restsOnWordOf}), which the write decides.
+   * the event; this does not check again. Returns what the write decides: on
+   * whose word the row's data rests after the save ({@link restsOnWordOf}), and
+   * whether the caterer may be told its needs ({@link savedToldToCaterer}).
    */
   recordReply(
     input: RsvpInput,
     answers?: AnswerWrites,
     asRead: ReplyAsRead = {},
-  ): Effect.Effect<{ consentSource: ConsentSource }, RefusedInside, DbService> {
+  ): Effect.Effect<
+    { consentSource: ConsentSource; toldToCaterer: boolean },
+    RefusedInside,
+    DbService
+  > {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const now = Temporal.Now.instant();
       const { guestId, eventId } = input;
       const familyId = sql`(SELECT ${guests.familyId} FROM ${guests} WHERE ${guests.id} = ${guestId})`;
       const statements = statementsFor(db, answers, now, declineOf(familyId, input));
-      const upsert = rsvpUpsert(db, input, now).returning({ consentSource: restsOnWordOf });
+      const upsert = rsvpUpsert(db, input, now).returning({
+        consentSource: restsOnWordOf,
+        toldToCaterer: savedToldToCaterer,
+      });
       const guard = refuseIfMoved(db, { guestId, eventId, familyId }, asRead, now);
       const row = yield* commitOrRefuse(() =>
-        commitReply<{ consentSource: ConsentSource }>(db, { ...statements, upsert }, guard),
+        commitReply<{ consentSource: ConsentSource; toldToCaterer: boolean }>(
+          db,
+          { ...statements, upsert },
+          guard,
+        ),
       );
       if (!row) return yield* Effect.die(new Error("rsvp upsert returned no row"));
       const writer = writerOf(input.consentSource ?? "guest");

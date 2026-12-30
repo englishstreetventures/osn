@@ -1,9 +1,10 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { describe, expect, it } from "vitest";
 
 import { COMING_UP_MS, isComingUp, isOwnTask, nextComingUpChange } from "../../src/lib/run-sheet";
 import type { RunSheetItem, RunSheetTaskItem } from "../../src/lib/run-sheet-store";
 
-const START = Date.parse("2099-06-20T15:00:00+10:00");
+const START = isoToEpochMilliseconds("2099-06-20T15:00:00+10:00");
 
 const task = (over: Partial<RunSheetTaskItem> = {}): RunSheetTaskItem => ({
   kind: "task",
@@ -48,7 +49,7 @@ describe("isComingUp", () => {
     expect(isComingUp(task({ status: "done" }), now)).toBe(false);
     expect(isComingUp(task({ runAt: null }), now)).toBe(false);
     expect(isComingUp(task({ runAt: "soon" }), now)).toBe(false);
-    expect(isComingUp(event, Date.parse(event.startAt) - 60_000)).toBe(false);
+    expect(isComingUp(event, isoToEpochMilliseconds(event.startAt) - 60_000)).toBe(false);
   });
 });
 
@@ -58,7 +59,7 @@ describe("nextComingUpChange", () => {
     expect(nextComingUpChange(items, START - 2 * COMING_UP_MS)).toBe(START - COMING_UP_MS);
     expect(nextComingUpChange(items, START - COMING_UP_MS)).toBe(START);
     expect(nextComingUpChange(items, START)).toBe(
-      Date.parse("2099-06-20T17:00:00+10:00") - COMING_UP_MS,
+      isoToEpochMilliseconds("2099-06-20T17:00:00+10:00") - COMING_UP_MS,
     );
   });
 

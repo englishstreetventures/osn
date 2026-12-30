@@ -18,7 +18,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-seating]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 # Plan tiers — what a wedding has paid for
 
@@ -425,7 +425,7 @@ On every surface:
   and show **Download as CSV** when the module holds rows, or when the count
   could not be read. `LOCKED_EXPORTS` in `cire/host/src/lib/locked-exports.ts`
   maps each module to its file. Settings lists the same downloads for an owner
-  in one place (`LockedModuleDownloads.tsx`). See [[cire-host-portal-layout]].
+  in one place, the "Downloads" card after the plan (`LockedModuleDownloads.tsx`). See [[cire-host-portal-layout]].
 - **Setup's plan page** draws a card for Ivory and one for each plan the catalogue
   sells, from the names, limits and lists in `@cire/ui/plans` and the catalogue's
   prices. With nothing for sale setup has no plan page. It buys through the same
@@ -608,7 +608,7 @@ it is purged; `redeemed_count` keeps it spent.
 ### The portal
 
 Settings › Profile shows every role that has Settings the wedding's plan
-(`WeddingPlan.tsx`): "This wedding is on Gold.", "62 of 500 guests" and "4 of 15
+(`WeddingPlan.tsx`), a card in the column beside the form: "This wedding is on Gold.", "62 of 500 guests" and "4 of 15
 people", and a line for each count that is over its limit. The numbers come from
 `GET …/settings?include=plan`, which any member may read. It answers `plan`
 beside the profile:
@@ -624,7 +624,7 @@ The counts and the tier are one statement, so they are of one moment. Without
 the parameter the answer is the profile alone. When `plan.tier` is not the tier
 the portal locks by, `SettingsPanel` calls `onTierOutdated` and `OrganiserApp`
 reads the wedding list again. An answer with any part of `plan` missing leaves
-the numbers out and keeps the rest of the section.
+the numbers out and keeps the rest of the card.
 
 Below Crimson an owner is offered each higher plan, with its limits, what it
 adds and an "Upgrade to Gold" or "Upgrade to Crimson" that opens `UpgradeDialog`

@@ -24,6 +24,8 @@ import {
   setCachedTasks,
   type TaskRow,
 } from "../../src/lib/tasks-store";
+import { chosenDay, dateButton } from "../test-support/date-picker";
+import { pickerButton } from "../test-support/people-picker";
 
 const SYDNEY = "Australia/Sydney";
 
@@ -158,7 +160,7 @@ const titled = (title: string) => new RegExp(`^${title}`);
 const rowOf = (title: string) => screen.getByRole("button", { name: titled(title) }).closest("li")!;
 async function openTask(title: string) {
   (await screen.findByRole("button", { name: titled(title) })).click();
-  await screen.findByRole("group", { name: "Who" });
+  await waitFor(() => expect(pickerButton("Who")).toBeTruthy());
   await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
   return triggerFor(title);
 }
@@ -402,9 +404,7 @@ describe("a task's time in its details, painted", () => {
             SYDNEY,
           ),
         );
-        expect((within(dialog).getByLabelText("Date") as HTMLInputElement).value).toBe(
-          "2099-06-20",
-        );
+        expect(chosenDay(dateButton("Date", dialog))).toBe("2099-06-20");
         expect((within(dialog).getByLabelText("Event") as HTMLSelectElement).value).toBe("");
         expect(within(dialog).queryByRole("button", { name: "Clear time" })).toBeNull();
 
@@ -524,9 +524,7 @@ describe("the popover, from the keyboard", () => {
     (await openTask("Bring the rings")).focus();
     await userEvent.keyboard("{Enter}");
     const dialog = await screen.findByRole("dialog", { name: "Set task time" });
-    await waitFor(() =>
-      expect((within(dialog).getByLabelText("Date") as HTMLInputElement).value).toBe("2099-06-20"),
-    );
+    await waitFor(() => expect(chosenDay(dateButton("Date", dialog))).toBe("2099-06-20"));
     await userEvent.fill(within(dialog).getByLabelText("Time"), "12:00");
     (within(dialog).getByLabelText("Time") as HTMLInputElement).focus();
     await userEvent.keyboard("{Enter}");

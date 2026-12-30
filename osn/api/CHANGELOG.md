@@ -1,5 +1,46 @@
 # @osn/osn
 
+## 3.71.3
+
+### Patch Changes
+
+- Updated dependencies [278f799]
+  - @shared/temporal@0.4.0
+  - @shared/coordination@0.1.14
+  - @shared/crypto@0.20.10
+  - @shared/db-utils@0.16.5
+  - @shared/email@0.28.5
+  - @shared/observability@0.30.9
+  - @shared/rate-limit@0.4.8
+  - @osn/db@0.37.2
+
+## 3.71.2
+
+### Patch Changes
+
+- 1146287: Signing out everywhere else, changing the account's email and disowning a recovery end the account's sessions in each app that keeps its own, through one helper. Pulse's leave sweeps delete expired web sessions.
+
+## 3.71.1
+
+### Patch Changes
+
+- Updated dependencies [7ea04fa]
+  - @shared/db-utils@0.16.4
+  - @osn/db@0.37.1
+  - @shared/crypto@0.20.9
+
+## 3.71.0
+
+### Minor Changes
+
+- 55103a1: osn-api uses the Musubi AI Worker on dev, where its flag is now on. osn-api keeps a random wallet id for each account that opens one, adds the person's Musubi AI data to their export (2,000 calls a page, at most 40,000), and tells the Worker to forget every deleted wallet and profile, from a queue it sends until the Worker answers. An operator's route, on dev and local alone, opens a wallet and approves Cire to spend from it, and `musubi/ai/scripts/dev-ledger.ts` adds credits to it and reads what a call cost. The sweep of rotated sessions deletes at most 8 chunks a run where no limit is set, as on dev.
+
+### Patch Changes
+
+- Updated dependencies [55103a1]
+  - @osn/db@0.37.0
+  - @shared/crypto@0.20.8
+
 ## 3.70.0
 
 ### Minor Changes
