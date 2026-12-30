@@ -71,7 +71,7 @@ Each law holds for any number of decimals and any limit, so for the code's 0, 2 
 
 The agreement test is [`package-price.test.ts`](../../cire/vendor/tests/laws/package-price.test.ts) for the functions and [`package-price-form.dom.test.tsx`](../../cire/vendor/tests/laws/package-price-form.dom.test.tsx) for the form, which it opens on a stored listing and reads back untouched, 1,500 drawn listings among them, and saves whole twice. The amounts it tries ([`package-price-amounts.ts`](../../cire/vendor/tests/laws/package-price-amounts.ts)) are the first thousand, both ends of the range, each side of every power of ten and of two, amounts whose division is not exact in binary, and 6,000 drawn from a fixed seed, a thousand of them just under the limit, for each number of decimals.
 
-**Past the form**, [`cire/api/tests/laws/package-price.test.ts`](../../cire/api/tests/laws/package-price.test.ts) sends amounts to cire-api over HTTP and compares the number sent with the number answered, stored and read again, and checks that an amount over the limit, below zero or not whole is refused. It uses no model: what it checks is that a number comes back as itself.
+**Past the form**, [`cire/api/tests/routes/vendor-package-price.test.ts`](../../cire/api/tests/routes/vendor-package-price.test.ts) sends amounts to cire-api over HTTP and compares the number sent with the number answered, stored and read again, and checks that an amount over the limit, below zero or not whole is refused. It uses no model: what it checks is that a number comes back as itself.
 
 ## Why floating point is safe here
 
@@ -100,7 +100,7 @@ The model divides whole numbers. `amountText` and `priceWords` divide by a power
 bash tools/bend/bend.sh prove cire/vendor/laws/package-price   # ALL PROOFS CHECK
 bun run --cwd tools/bend check                                 # every set, and each model.mjs against a fresh build
 bunx --bun vitest run --project 'unit*' tests/laws             # in cire/vendor
-bun test --preload ./tests/test-helpers/metrics-harness.ts tests/laws/package-price.test.ts   # in cire/api
+bun test --preload ./tests/test-helpers/metrics-harness.ts tests/routes/vendor-package-price.test.ts   # in cire/api
 ```
 
 After any change to `package.bend` or `tools/bend/amount.bend`, rebuild and stage `model.mjs` (`bun run --cwd tools/bend build`); CI's `Bend proofs` job fails when it is not byte for byte what `model.bend` builds. `amount.bend` may be read by other sets, so a change to it is proved in all of them. A law changes only by the owner's decision.

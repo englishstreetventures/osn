@@ -22,8 +22,12 @@ import {
   wedding,
 } from "../test-helpers/deletion-replay";
 
-const listingDeleted = (listingId: string, atMs: number): DeletionRecord =>
-  ({ v: 1, kind: "vendor_listing_deleted", at: atMs, listingId }) as unknown as DeletionRecord;
+const listingDeleted = (listingId: string, atMs: number): DeletionRecord => ({
+  v: 1,
+  kind: "vendor_listing_deleted",
+  at: atMs,
+  listingId,
+});
 
 function listing(db: TestDb, id: string, ownerOrgId: string | null): void {
   const stamped = { createdAt: SEEDED, updatedAt: SEEDED };

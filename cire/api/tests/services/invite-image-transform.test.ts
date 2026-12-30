@@ -200,6 +200,23 @@ describe("transformAsset", () => {
     expect(images.calls[0]!.blur).toBeUndefined();
   });
 
+  it("leaves an animated picture animated unless a still one is asked for", async () => {
+    const asked: unknown[] = [];
+    const handle: ImageTransformHandle = {
+      transform: () => handle,
+      output: (options) => {
+        asked.push(options);
+        return Promise.resolve({
+          response: () => new Response("made"),
+          contentType: () => options.format,
+        });
+      },
+    };
+    const images = { input: () => handle };
+    await Effect.runPromise(transformAsset(images, ORIGINAL, "card", "image/webp"));
+    expect(asked).toEqual([{ format: "image/webp", quality: 82 }]);
+  });
+
   it("fails with ImageTransformError when the binding throws at input", async () => {
     const images = createImagesStub({ throwOn: "input" });
     const exit = await Effect.runPromiseExit(

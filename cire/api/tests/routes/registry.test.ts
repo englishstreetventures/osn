@@ -2295,7 +2295,7 @@ describe("deleting an item reaps its image", () => {
     expect(scrubbed).toBe(1);
   });
 
-  it("finishes a removal whose caller hangs up, on a Worker, its object included", async () => {
+  it("hands a removal to the Worker whole before the item goes, its object included", async () => {
     const assets = createAssetsStub();
     const imageKey = `assets/${BOOTSTRAP_WEDDING_ID}/registry-pan`;
     await assets.put(imageKey, PNG, { httpMetadata: { contentType: "image/png" } });

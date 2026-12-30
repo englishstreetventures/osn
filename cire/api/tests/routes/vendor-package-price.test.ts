@@ -7,10 +7,10 @@ import { asc } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
 import { createDb } from "../../src/db/setup";
+import { seeded } from "../laws/bend";
 import { appRequest } from "../test-helpers";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
-import { seeded } from "./bend";
 
 const ADMIN = "usr_admin";
 const ORG = "org_fern";

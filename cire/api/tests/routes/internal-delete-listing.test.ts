@@ -197,7 +197,7 @@ describe("what an operator's delete of a listing refuses", () => {
     ["no listing", {}],
     ["an id of another kind", { listingId: "org_fern" }],
     ["a character no id has", { listingId: "dv_fern'" }],
-    ["an id over 128 characters", { listingId: `dv_${"a".repeat(126)}` }],
+    ["an id of 128 characters", { listingId: `dv_${"a".repeat(125)}` }],
   ])("%s", async (_label, body) => {
     const { app, untouched } = setup();
     expect(await counted("invalid", () => ask(app, body))).toMatchObject({
@@ -208,11 +208,16 @@ describe("what an operator's delete of a listing refuses", () => {
     untouched();
   });
 
-  it("a listing that is not there", async () => {
+  it.each([
+    ["a short id", "dv_gone"],
+    ["the longest id, 127 characters", `dv_${"a".repeat(124)}`],
+  ])("a listing that is not there, by %s", async (_label, listingId) => {
     const { app, untouched } = setup();
-    expect(
-      await counted("unknown_listing", () => ask(app, { listingId: "dv_gone" })),
-    ).toMatchObject({ status: 404, body: { error: "listing_not_found" }, rose: 1 });
+    expect(await counted("unknown_listing", () => ask(app, { listingId }))).toMatchObject({
+      status: 404,
+      body: { error: "listing_not_found" },
+      rose: 1,
+    });
     untouched();
   });
 
@@ -296,7 +301,7 @@ describe("what an operator's delete of a listing does", () => {
     );
   });
 
-  it("finishes when the operator's call is cut off, on a Worker", async () => {
+  it("is handed to the Worker whole before the listing goes, its objects included", async () => {
     const { db, assets, app } = setup();
     const request = new Request(
       `http://localhost${PATH}`,
