@@ -42,7 +42,13 @@ afterEach(() => {
 
 const PUT = "PUT /budget/total";
 const REASON =
-  "Your wedding's currency is now JPY, so this total wasn't saved. Check it, then save.";
+  "Your wedding's currency is now JPY, so your total wasn't saved. Check the amount in JPY, then save.";
+const FAILED = "Couldn't save the budget total.";
+const PROFILE = {
+  id: WEDDING,
+  currency: "AUD",
+  budgetTotalMinor: 1_000_000,
+} as WeddingSettings;
 
 const show = () => render(() => <BudgetView weddingId={WEDDING} canEdit canManage />);
 const field = (currency: string) =>
@@ -79,11 +85,7 @@ it("keeps what was typed when a co-owner changed the currency, says why, then sa
 });
 
 it("gives the wedding's profile the new currency and total, and reads the gift list again", async () => {
-  setFreshSettings(WEDDING, {
-    id: WEDDING,
-    currency: "AUD",
-    budgetTotalMinor: 1_000_000,
-  } as WeddingSettings);
+  setFreshSettings(WEDDING, PROFILE);
   setCachedRegistry(WEDDING, { currency: "AUD" } as RegistrySnapshot);
   show();
   await type("40000");
@@ -133,10 +135,12 @@ it("brings back the last of two totals saved in a row", async () => {
   press("Save");
   first();
   await waitFor(() => expect(peekCachedBudget(WEDDING)!.currency).toBe("JPY"));
-  expect(screen.queryByText(REASON)).toBeNull();
-  second();
   expect(await screen.findByText(REASON)).toBeVisible();
   expect(await field("JPY")).toHaveValue(50_000);
+  press("Cancel");
+  second();
+  await waitFor(() => expect(server.reads("/budget")).toBe(3));
+  expect(screen.queryByText(REASON)).toBeNull();
 });
 
 it("leaves alone what is being typed in a form opened again meanwhile", async () => {
@@ -175,7 +179,11 @@ it("says so in a toast once the page has gone", async () => {
   press("Save");
   unmount();
   answer();
-  await waitFor(() => expect(toasts().map((t) => t.message)).toEqual([REASON]));
+  await waitFor(() =>
+    expect(toasts().map((t) => t.message)).toEqual([
+      "Your wedding's currency is now JPY, so your budget total wasn't saved.",
+    ]),
+  );
 });
 
 it("takes the reason down on Cancel, and opens next time at the wedding's total", async () => {
@@ -188,4 +196,99 @@ it("takes the reason down on Cancel, and opens next time at the wedding's total"
   expect(screen.queryByText(REASON)).toBeNull();
   press("Change the total");
   expect(await field("JPY")).toHaveValue(900);
+});
+
+it.each([
+  ["before", 0],
+  ["after", 1],
+])(
+  "gives back the last total and says why when it fails %s the one before it is refused",
+  async (_order, failsLast) => {
+    show();
+    await type("40000");
+    coOwnerPicksYen();
+    const first = server.hold(PUT);
+    press("Save");
+    await type("50000");
+    server.refuse(PUT, 500);
+    const second = server.hold(PUT);
+    press("Save");
+    const answers = failsLast ? [first, second] : [second, first];
+    answers[0]!();
+    await screen.findByText(failsLast ? REASON : FAILED);
+    answers[1]!();
+    expect(await screen.findByText(REASON)).toBeVisible();
+    expect(await screen.findByText(FAILED)).toBeVisible();
+    expect(await field("JPY")).toHaveValue(50_000);
+  },
+);
+
+it("keeps a newer total that was saved when an old refusal arrives after it", async () => {
+  setFreshSettings(WEDDING, PROFILE);
+  show();
+  await type("40000");
+  coOwnerPicksYen();
+  const old = server.hold(PUT);
+  press("Save");
+  await rereadBudget(WEDDING, server.authFetch);
+  await type("50000", "JPY");
+  press("Save");
+  await waitFor(() => expect(settingsAccessor(WEDDING)()?.budgetTotalMinor).toBe(50_000));
+  server.refuse("GET /budget", 500);
+  old();
+  expect(await screen.findByText("Couldn't refresh your budget.")).toBeVisible();
+  const saved = { currency: "JPY", budgetTotalMinor: 50_000 };
+  expect(peekCachedBudget(WEDDING)).toMatchObject(saved);
+  expect(settingsAccessor(WEDDING)()).toMatchObject(saved);
+  expect(screen.queryByText(REASON)).toBeNull();
+  expect(screen.queryByLabelText(/^Total budget/)).toBeNull();
+});
+
+it("treats any other 409 as a save that failed", async () => {
+  show();
+  await type("40000");
+  server.refuse(PUT, 409, { error: "something_else" });
+  press("Save");
+  expect(await screen.findByRole("alert")).toHaveTextContent(FAILED);
+  await waitFor(() =>
+    expect(peekCachedBudget(WEDDING)).toMatchObject({
+      currency: "AUD",
+      budgetTotalMinor: 1_000_000,
+    }),
+  );
+});
+
+it("puts the focus in the field when nothing else has it", async () => {
+  show();
+  await type("40000");
+  coOwnerPicksYen();
+  const answer = server.hold(PUT);
+  press("Save");
+  screen.getByRole("button", { name: "Change the total" }).blur();
+  expect(document.body).toHaveFocus();
+  answer();
+  const total = await field("JPY");
+  await waitFor(() => expect(total).toHaveFocus());
+});
+
+it("describes the field by the reason and by its own error, and clears both on a good save", async () => {
+  show();
+  await type("40000");
+  coOwnerPicksYen();
+  press("Save");
+  const total = await field("JPY");
+  expect(total).toHaveAccessibleDescription(`Error: ${REASON}`);
+
+  fireEvent.input(total, { target: { value: "-5" } });
+  press("Save");
+  const wrong = "Enter an amount of zero or more.";
+  await waitFor(() => expect(total).toHaveAccessibleDescription(`${wrong} Error: ${REASON}`));
+  expect(screen.getByText(wrong)).toBeVisible();
+  expect(screen.getByText(REASON)).toBeVisible();
+  expect(sentTotals()).toHaveLength(1);
+
+  fireEvent.input(total, { target: { value: "50000" } });
+  press("Save");
+  await waitFor(() => expect(server.state.budgetTotalMinor).toBe(50_000));
+  expect(screen.queryByRole("alert")).toBeNull();
 });

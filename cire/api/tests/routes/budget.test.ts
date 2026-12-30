@@ -277,6 +277,19 @@ describe("the currency a budget total was typed in", () => {
     expect(held()).toEqual({ currency: "JPY", budgetTotalMinor: 900 });
   });
 
+  it("answers 500 and saves nothing when the currency moves away and back inside one save", async () => {
+    const { db, store, save, held } = holding({ currency: "AUD", budgetTotalMinor: 100 });
+    beforeStatement(db, /^update "weddings"/, () => {
+      store({ currency: "JPY", budgetTotalMinor: 100 });
+      beforeStatement(db, /^select .* from "weddings"/, () =>
+        store({ currency: "AUD", budgetTotalMinor: 100 }),
+      );
+    });
+    const res = await save(TYPED);
+    expect([res.status, await jsonBody(res)]).toEqual([500, { error: "Internal error" }]);
+    expect(held()).toEqual({ currency: "AUD", budgetTotalMinor: 100 });
+  });
+
   it.each([
     ["no currency", { budgetTotalMinor: 4_000_000 }],
     ["a cleared total and no currency", { budgetTotalMinor: null }],
