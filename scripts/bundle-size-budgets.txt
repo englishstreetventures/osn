@@ -412,12 +412,12 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # cire/host is then lowered by 127 B (englishstreetventures/osn#2893, 2026-12-30): its calendar days are counted in one
 # place, src/lib/days.ts, and time is read through @shared/temporal/now and /iso. No Temporal polyfill ships, which
 # scripts/guard-no-temporal-polyfill.sh now checks at the end of its build. The threshold is the measured total.
-# cire/host is then raised by 1280 B for the plan in Settings (englishstreetventures/osn#1310, 2026-12-30): the card for
+# cire/host is then raised by 1263 B for the plan in Settings (englishstreetventures/osn#1310, 2026-12-30): the card for
 # the plan with what is used of it and the plans above it, the card for the style of the household codes, the downloads as
 # a card of their own, and the price dialog that starts clean when it opens again. It adds no dependency. The increase is
 # against the threshold above, with main at 28a27b8f8 merged in; that main was not built. The threshold is the measured
 # total.
-cire/host      static  849469   # measured 849469
+cire/host      static  849452   # measured 849452
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

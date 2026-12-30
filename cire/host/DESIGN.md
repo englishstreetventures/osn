@@ -1800,7 +1800,8 @@ inside themselves, under the button that was pressed. Neither is printed.
 **A page that is a form or a card** (`BenchPage`: Settings › Profile, Co-hosts
 and Export) takes the same column for what is read beside it, and opens nothing
 in it. Narrower, the column stands under the page, since the page is what the
-host came for. From 92rem the two share the panel nearly evenly: a form gains
+host came for, and a control in it that takes focus stops clear of the bars, as
+one in the page does. From 92rem the two share the panel nearly evenly: a form gains
 nothing past its measure.
 
 - **A card's heading** in the column is Cormorant at `text-ui-md` (`sideHeadingClass`),

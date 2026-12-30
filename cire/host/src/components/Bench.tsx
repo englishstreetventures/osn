@@ -324,7 +324,10 @@ function SideColumn(props: { label: string; stuck: boolean; children: JSX.Elemen
       aria-label={props.label}
       // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a box that scrolls and holds no control has no keyboard unless it takes focus (WCAG 2.1.1).
       tabindex={tabStop() ? "0" : undefined}
-      class={["rounded-ui-lg min-w-0", { "bench-pane": props.stuck }]}
+      class={[
+        "rounded-ui-lg min-w-0",
+        props.stuck ? "bench-pane" : `${CLEAR_OF_STUCK_STACK} ${CLEAR_OF_SAVE_BAR}`,
+      ]}
     >
       <div ref={(el) => (inner = el)}>{props.children}</div>
     </aside>
