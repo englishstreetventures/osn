@@ -100,6 +100,8 @@ A hit is a **state** when its value decides what a later request may do: some wr
 
 `createdAt`, `updatedAt` and their actors are not states, and a column only ever displayed is not either. For each state, write down in `## Writers`, as the bold label over its table: the table and column, **both names** (the TypeScript property and the SQL column, `cancelledAt` and `cancelled_at`), the value set and what enforces it (an `enum:` alone, a CHECK, a trigger, nothing), and its **paired columns** — the columns whose meaning depends on it, such as a cancel's time, reason and deletion schedule beside `status`, or a completion time beside `status = 'done'`.
 
+**The grep misses one kind.** Read every `.set(`, upsert and raw `UPDATE` the diff adds or changes, and look for a new value computed in code from an earlier read of the row: `count: row.count + 1`, a total, a JSON value merged in JavaScript. Give that column a table under `## Writers` like a state's, whatever its name, and take it through check 1.
+
 A grep hit that names no state — a response's `set.status = 404`, a UI signal, a local `const isOwner` — gets one line under `## Sections checked` saying what matched and why it is not a state.
 
 ## Step 2 — List every writer of each state
@@ -151,6 +153,8 @@ The Drizzle idioms that carry each property, with the files on `main` that use t
 - **It checks what it matched**: `.returning()` or the changed-row count, and zero rows means the row moved after the read. The request is then refused as a fresh read would refuse it, or returns the stored row; it never reports the transition as done.
 - The defect is a read that checks the state in code, then `UPDATE … WHERE id = ?`. Any writer in the table that commits between the two is overwritten. Name that writer in **Why**: the finding is the pair, and the reader of the diff cannot see the other half.
 - A guard whose zero-row result is ignored is a finding of its own: a metric counts a transition that did not happen, or the caller gets back a status the database does not hold.
+- **A value computed from an earlier read** is computed in the statement (``.set({ count: sql`${t.count} + 1` })``), or the WHERE names the old value it came from and the zero-row result is handled. `count: row.count + 1` with `WHERE id = ?` is the defect: two requests read the same count, and one of the two is lost.
+- Not a finding: the same request inserted the row and nothing else can reach it yet; every writer first takes the same claim; the read only shapes the response; or the user typed the whole value and the last save is meant to win. Name the file and line that shows it.
 
 ### 2. Paired columns move with the state, and only its owner moves it
 

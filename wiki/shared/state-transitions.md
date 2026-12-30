@@ -14,7 +14,8 @@ related:
   - "[[review-findings]]"
   - "[[testing-patterns]]"
   - "[[cire-development]]"
-last-reviewed: 2026-12-25
+  - "[[house-lint-rules]]"
+last-reviewed: 2026-12-30
 ---
 
 # State transitions
@@ -36,6 +37,8 @@ A column is a state when its value decides what a later request may do: some wri
 
 A state's **paired columns** are the ones whose meaning depends on it: an event's `cancelledAt`, `cancellationReason` and `hardDeleteAt` beside `status = 'cancelled'`; a subscription's `pastDueSince` beside `status = 'past_due'`. `createdAt` and `updatedAt` are not states.
 
+A column that is not a state still falls under rule 1 when a write computes its new value from an earlier read: a counter, a running total, a JSON value merged in code.
+
 ## The rules
 
 | Rule | The defect it stops |
@@ -51,6 +54,19 @@ A state's **paired columns** are the ones whose meaning depends on it: an event'
 | **9. Each guard has a test that fails without it** | A guard that a later refactor deletes with every test still green |
 
 Rules 1 and 6 are the D1 forms of shapes 2 and 3 in the "D1 has no interactive transactions" section of [[database-environments]]: D1 has no `db.transaction`, so the condition a read established travels into the write as part of its WHERE.
+
+### Rule 1 in full
+
+- **Subject:** an `UPDATE`, upsert or `DELETE` that relies on what an earlier statement read from the database, either to decide whether to write or to compute the value it writes.
+- **Assertion:** the write itself holds what the read established. A condition goes in its WHERE, and the code checks how many rows matched. A new value is computed in SQL from the stored column, or the WHERE names the old value the code computed from.
+- **Purpose:** another request can commit between the read and the write. Without the guard, one of the two changes is lost and both callers are told theirs was saved.
+- **Exceptions:**
+  - The same request inserted the row, and nothing else can reach it yet.
+  - Every writer of the row first takes the same claim, and the write runs under it.
+  - The read only shapes the response, and the write does not use it.
+  - The user typed the whole new value, and the last save is meant to win.
+
+The shape of a written rule is in [[house-lint-rules#When lint cannot decide it]].
 
 ## The idioms
 
@@ -75,6 +91,16 @@ if (rowsChanged(accepted) === 0) {
 `osn/api/src/services/graph.ts` builds that predicate once as `asRead(row)`, from the row's id, its two profiles and its status, and uses it to accept and to reject a request; `rowsChanged` is in `@shared/db-utils` and reads the change count on both drivers. Where the caller wants the row back, `.returning()` does the same job, and an empty array is the zero. The guard can be the exact state read (`eq(status, previous)`) or "not terminal" (`NOT IN ('cancelled', 'finished')`); the second suits an automatic writer that must never touch a closed row.
 
 A guard whose result is ignored is half a guard: the caller is then told the transition happened, a metric counts it, and the copy it returns holds a status the database does not.
+
+### Compute the new value in the statement
+
+Two requests that both read `4` and both write `5` lose one count. The statement adds to the stored value instead:
+
+```typescript
+.set({ redeemedCount: sql`${unlockCodes.redeemedCount} + 1` })
+```
+
+`cire/api/src/services/unlock-codes.ts` counts a code's redemptions this way. Where the new value cannot be written in SQL, put the old value in the WHERE and treat zero changed rows as a row that moved, as above.
 
 ### Paired columns in the same `.set()`
 
