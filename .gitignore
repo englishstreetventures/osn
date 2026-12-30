@@ -315,6 +315,9 @@ shared/infra/d1-artifacts/
 # The local Musubi AI Worker's D1 (`bun run --cwd tools/local-ai start`)
 .local-ai/
 
+# The local Musubi support Worker's D1 (`bun run --cwd tools/local-support start`)
+.local-support/
+
 # Alchemy's local state and Worker bundles (`.alchemy/` under the directory a CLI run starts in)
 .alchemy/
 
