@@ -37,7 +37,7 @@ Global directory of vendors. One row per vendor business (not per wedding). A ve
 | `email`, `phone` | Contact details (sole-trader PII — see compliance) |
 | `website`, `instagram`, `location_text` | Optional public details |
 | `price_band`, `price_min_minor`, `price_max_minor` | Optional price guide |
-| `listed` | `'draft'` (seeded, not browsable) or `'live'`; defaults to `'draft'` |
+| `listed` | `'draft'` (seeded, not browsable) or `'live'`; defaults to `'draft'`. The triggers `directory_vendors_listed_value` and `directory_vendors_listed_value_update` refuse any other value on insert and update. A row already holding another value can still be read, and written in its other columns |
 | `lead_forward_email` | Where a new enquiry to an unclaimed listing goes when the listing has no `email`. Nothing in cire-api or the portal writes it — `UpsertListingBody` has no such field — so it is null unless set by hand (englishstreetventures/osn#1622) |
 | `claimed_by_profile_id` | The OSN profile that claimed the listing. It records who claimed and decides nothing else: whether an enquiry opens a chat, and who may reply in it, go by `owner_org_id` ([[#Enquiry conversations]]). Null until an operator confirms the claim; only that confirm writes it, so a listing the vendor creates in the portal never has one. Deleting the claimant's Musubi account clears it |
 | `review_org_id`, `review_profile_id`, `review_requested_at` | A redeemed claim waiting for an operator: the org and profile that redeemed it, and when. Null when no claim waits. `review_org_id` is unique (`directory_vendors_review_org_uniq`), so an org holds at most one pending claim |

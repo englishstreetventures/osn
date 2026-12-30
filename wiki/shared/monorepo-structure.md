@@ -171,7 +171,7 @@ shared/
   rate-limit/          # @shared/rate-limit — per-IP / per-user fixed-window limiter primitives, getClientIp trust policy
   realtime/            # @shared/realtime — invalidation signals over WebSocket: the per-topic Durable Object hub, publish/subscribe helpers, the browser client and useTopic
   rp-auth/             # @shared/rp-auth — browser half of an OSN relying party: the redirect sign-in flow and its cookie contract
-  sortable/            # @shared/sortable — drag for SolidJS: re-order lists (pointer sensor, closestCenter, the whole keyboard / screen-reader path) and drop zones for moving an item between containers
+  sortable/            # @shared/sortable — drag for SolidJS: re-order lists (pointer sensor, `closestSlot` or `closestCenter`, the whole keyboard / screen-reader path) and drop zones for moving an item between containers
   temporal/            # @shared/temporal — Temporal on every runtime: the runtime's own, else temporal-polyfill's side-effect-free build; writes no global
   toast/               # @shared/toast — SolidJS toasts themed through --toast-* custom properties
   turnstile/           # @shared/turnstile — key-optional, fail-closed Turnstile verifier
@@ -191,7 +191,7 @@ tools/                 # local-only developer tooling, never shipped
   pr-metrics/          # @tools/pr-metrics — the session-performance cards themselves
   oxlint/house/        # @tools/oxlint-house — this repo's own lint rules (oxlint/anti-slop beside it is a vendored upstream copy)
   stryker/             # @tools/stryker — runs Stryker mutation testing for a cire package (`test:mutation`)
-  bend/                # not a workspace — the Bend toolchain every law set shares: the pins (bend.env for Bend, lean.env for the Lean that builds its BendTT kernel), their installers, the proof kit and bend.sh; the law sets live in <workspace>/laws/<topic>/ (osn/api/laws/account-deletion/, cire/api/laws/account-deletion/)
+  bend/                # not a workspace — the Bend toolchain every law set shares: the pins (bend.env for Bend, lean.env for the Lean that builds its BendTT kernel), their installers, the proof kit and bend.sh; the law sets live in <workspace>/laws/<topic>/, for example cire/vendor/laws/package-price/ (layout: wiki/osn/account-deletion-laws.md)
 ```
 
 ## Where to find things

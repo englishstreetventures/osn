@@ -4747,9 +4747,11 @@ stay. Only the API's `listing_not_found` says this; any other answer is a failed
 read. My vendors marks the vendor at once, and both lists are read again when
 they next open (`noteVendorLeftCire`).
 
-`vendor-photos.browser.test.tsx` holds all of this at 390, 834 and 1440px, and
+`vendor-photos.browser.test.tsx` holds the layout at 390, 834 and 1440px, and
 draws it, the closed threads, "No longer on Cire" and the locked card in both
-ramps to `e2e-artifacts/evidence-host-vendors/`.
+ramps to `e2e-artifacts/evidence-host-vendors/`. `vendor-photos.marks` holds the
+contrast of the arrows and the plate's letter, `vendor-photos.touch` the buttons'
+size, and `listing-photo-size` which copy of a photo is read.
 
 ### A vendor's days
 
