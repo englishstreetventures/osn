@@ -22,7 +22,7 @@
     },
     "cire/api": {
       "name": "@cire/api",
-      "version": "0.102.1",
+      "version": "0.102.3",
       "dependencies": {
         "@cire/db": "workspace:*",
         "@cire/dietary": "workspace:*",
@@ -136,7 +136,7 @@
     },
     "cire/host": {
       "name": "@cire/host",
-      "version": "0.104.2",
+      "version": "0.104.3",
       "dependencies": {
         "@astrojs/solid-js": "8.0.1",
         "@cire/dietary": "workspace:*",
@@ -1171,10 +1171,10 @@
     },
     "tools/merge-desk": {
       "name": "@tools/merge-desk",
-      "version": "0.0.0",
+      "version": "1.0.0",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
-        "typescript": "7.1.0-beta",
+        "typescript": "7.1.2",
       },
     },
     "tools/metrics": {

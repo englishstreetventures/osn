@@ -39,6 +39,7 @@
 "@tools/local-ai": patch
 "@tools/local-billing": patch
 "@tools/local-stripe": patch
+"@tools/merge-desk": patch
 "@tools/metrics": patch
 "@tools/oxlint-house": patch
 "@tools/pr-metrics": patch
