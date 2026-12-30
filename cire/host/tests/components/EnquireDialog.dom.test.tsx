@@ -100,6 +100,18 @@ describe("EnquireDialog", () => {
     },
   );
 
+  it("says before a first message who can read it, and ties that to the box", async () => {
+    const EnquireDialog = await importComponent();
+    authFetch.mockImplementation(() => new Promise(() => {}));
+    render(() => <EnquireDialog {...baseProps} open={true} />);
+    const words =
+      "Enquiries aren't end-to-end encrypted. Cire can read these messages to keep the marketplace safe — please don't share passwords or card details.";
+    expect(screen.getByText(words)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Your message" })).toHaveAccessibleDescription(
+      words,
+    );
+  });
+
   it("takes no longer a message than the API does", async () => {
     const EnquireDialog = await importComponent();
     authFetch.mockImplementation(() => new Promise(() => {}));

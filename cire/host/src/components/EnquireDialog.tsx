@@ -33,6 +33,7 @@ import {
   keepsNames,
   previewDetails,
 } from "../lib/enquiry-draft";
+import { ENQUIRY_PRIVACY_NOTE } from "../lib/enquiry-privacy";
 import { haptic } from "../lib/touch-feedback";
 import {
   type LeavingRows,
@@ -135,6 +136,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
   };
   const canWrite = () => enquired() !== "stands" && (enquired() !== null || canReceive());
   const sharing = () => (enquired() === null && canReceive() ? told() : undefined);
+  const privacyId = createUniqueId();
   const noticeId = createUniqueId();
   const checkId = createUniqueId();
   const waitId = createUniqueId();
@@ -351,21 +353,24 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         </h3>
       </header>
 
+      <p id={privacyId} class="text-text-muted text-ui-sm">
+        {ENQUIRY_PRIVACY_NOTE}
+      </p>
+
       <Field label="Your message">
         {(field) => (
           <Textarea
             {...field}
-            aria-describedby={
-              [
-                standingWait() ? waitId : undefined,
-                vendorLine() ? noticeId : undefined,
-                check() ? checkId : undefined,
-                refusal() ? refusalId : undefined,
-                field["aria-describedby"],
-              ]
-                .filter(Boolean)
-                .join(" ") || undefined
-            }
+            aria-describedby={[
+              privacyId,
+              standingWait() ? waitId : undefined,
+              vendorLine() ? noticeId : undefined,
+              check() ? checkId : undefined,
+              refusal() ? refusalId : undefined,
+              field["aria-describedby"],
+            ]
+              .filter(Boolean)
+              .join(" ")}
             disabled={!canWrite()}
             value={message()}
             onInput={(e) => setMessage(e.currentTarget.value)}

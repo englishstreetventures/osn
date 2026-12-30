@@ -2845,6 +2845,13 @@ choice):
   Send stays on, since the time may pass while they write. A send refused after
   that takes this notice away and says the words above Send instead, once. An
   enquiry that is already stored is never held back by a wait, and shows none.
+- **The composer says who can read a message before it is written.** The
+  thread's standing words, "Enquiries aren't end-to-end encrypted. Cire can read
+  these messages to keep the marketplace safe — please don't share passwords or
+  card details.", stand over the message box as a muted `text-ui-sm` line, not a
+  `Notice`, so the notices about the vendor and the send stay the only boxed
+  ones. It is there from the moment the dialog opens, so nothing moves, and the
+  box names it in its `aria-describedby`.
 - **A vendor the couple has already written to takes no details.** Where
   nothing would change, the box and Send are off and the notice points to
   Enquiries. Where Send can move an emailed enquiry into a conversation, both
