@@ -1790,6 +1790,13 @@ describe.concurrent("flakes", () => {
     await d.tick();
   };
 
+  const ejectedThenMerged = async (d: Desk, n: number, job: Job) => {
+    d.eject(n, [job]);
+    await d.tick();
+    d.change((fix) => (fix.pulls[n].state = "MERGED"));
+    await d.tick();
+  };
+
   test("the second in seven days opens one issue and one session; the third does nothing", async () => {
     const d = await desk();
     await flake(d);
@@ -1882,12 +1889,7 @@ describe.concurrent("flakes", () => {
     d.pull(2);
     const names = Array.from({ length: 36 }, (_, i) => `(fail) queue > case ${i} [1.00ms]`);
     const log = text(...names, failed("cire/api"), LAST);
-    for (const n of [1, 2]) {
-      d.eject(n, [unit(log)]);
-      await d.tick();
-      d.change((fix) => (fix.pulls[n].state = "MERGED"));
-      await d.tick();
-    }
+    for (const n of [1, 2]) await ejectedThenMerged(d, n, unit(log));
     expect(d.issues()).toHaveLength(1);
     expect(d.issues()[0].body).toContain("36 tests");
   });
@@ -2069,10 +2071,7 @@ describe.concurrent("flakes", () => {
     d.pull(1);
     d.pull(2);
     d.session({ opened: 2, account: ".claude-two" });
-    d.eject(1, [host()]);
-    await d.tick();
-    d.eject(2, [host()]);
-    await d.tick();
+    for (const n of [1, 2]) await ejectedThenMerged(d, n, host());
     expect(d.fixes().map((c) => c.account)).toEqual([".claude-two"]);
   });
 });
