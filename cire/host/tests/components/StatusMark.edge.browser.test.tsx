@@ -58,31 +58,36 @@ describe("a reply circle", () => {
     expect(shadowsOf(dot, "white")).toEqual([]);
   });
 
-  it("draws every glyph in the middle of its box, and the box in the middle of the circle", () => {
-    const off: object[] = [];
-    const marks = [
-      ...FILLED.map((tone) => ({ name: tone, tone, glyph: undefined })),
-      { name: "sent", tone: "maybe", glyph: SentGlyph },
-      { name: "opened", tone: "yes", glyph: OpenedGlyph },
-      { name: "no event", tone: "maybe", glyph: Minus },
-      { name: "deactivated", tone: "no", glyph: Ban },
-    ] as const;
-    for (const { name, tone, glyph } of marks) {
-      for (const stacked of [false, true]) {
-        const { container } = render(() => (
-          <StatusMark tone={tone} glyph={glyph} label="" stacked={stacked} />
-        ));
-        const svg = dotIn(container).querySelector("svg")!;
-        const drawn = glyphMiddle(svg);
-        const box = middleOf(svg);
-        const circle = middleOf(dotIn(container));
-        if (Math.abs(drawn.x - 12) > 0.1 || Math.abs(drawn.y - 12) > 0.1) off.push({ name, drawn });
-        if (Math.hypot(box.x - circle.x, box.y - circle.y) > 0.02) off.push({ name, box, circle });
-        cleanup();
+  for (const theme of THEMES) {
+    it(`draws every glyph in the middle of its box, and the box in the middle of the circle, in ${theme}`, () => {
+      document.documentElement.dataset.theme = theme;
+      const off: object[] = [];
+      const marks = [
+        ...FILLED.map((tone) => ({ name: tone, tone, glyph: undefined })),
+        { name: "sent", tone: "maybe", glyph: SentGlyph },
+        { name: "opened", tone: "yes", glyph: OpenedGlyph },
+        { name: "no event", tone: "maybe", glyph: Minus },
+        { name: "deactivated", tone: "no", glyph: Ban },
+      ] as const;
+      for (const { name, tone, glyph } of marks) {
+        for (const stacked of [false, true]) {
+          const { container } = render(() => (
+            <StatusMark tone={tone} glyph={glyph} label="" stacked={stacked} />
+          ));
+          const svg = dotIn(container).querySelector("svg")!;
+          const drawn = glyphMiddle(svg);
+          const box = middleOf(svg);
+          const circle = middleOf(dotIn(container));
+          if (Math.abs(drawn.x - 12) > 0.1 || Math.abs(drawn.y - 12) > 0.1)
+            off.push({ name, drawn });
+          if (Math.hypot(box.x - circle.x, box.y - circle.y) > 0.02)
+            off.push({ name, box, circle });
+          cleanup();
+        }
       }
-    }
-    expect(off).toEqual([]);
-  });
+      expect(off).toEqual([]);
+    });
+  }
 
   it("is one block with no edge while its row loads", () => {
     const { container } = render(() => (

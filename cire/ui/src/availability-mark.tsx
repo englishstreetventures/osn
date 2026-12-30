@@ -21,6 +21,10 @@ import { MARK_EDGE, QUESTION_PATH, TICK_PATH } from "./lib/status-mark";
  * | `booked` | deep red | a bookmark |
  * | `blocked` | none, a ring | a bar |
  *
+ * A day with no mark is an empty ring in `--ui-ink-tertiary`, the host portal's
+ * ring for a guest with no reply. A blocked day's ring and bar take
+ * `--ui-ink-secondary`, since the bar is a glyph.
+ *
  * A filled disc has the reply circles' thin edge (`lib/status-mark`). The discs
  * take the portals' `--status-*` tokens and fall back to the `ui-*` contract
  * where an app sets none, as the lab does.
@@ -43,14 +47,15 @@ const FILLED = `base:bg-[color:var(--mark)] ${MARK_EDGE}`;
 const YES = `base:[--mark:var(--status-yes,var(--ui-accent))] base:text-ui-on-accent ${FILLED}`;
 const NO = `base:[--mark:var(--status-no,var(--ui-danger))] base:text-[color:var(--status-no-ink,var(--ui-on-danger))] ${FILLED}`;
 const MAYBE = `base:[--mark:var(--status-maybe,var(--ui-accent-soft))] base:text-[color:var(--status-maybe-ink,var(--ui-ink))] ${FILLED}`;
-const RING = "base:border-2 base:border-ui-ink-secondary base:text-ui-ink-secondary";
+const EMPTY_RING = "base:border-2 base:border-ui-ink-tertiary";
+const BARRED_RING = "base:border-2 base:border-ui-ink-secondary base:text-ui-ink-secondary";
 
 const DISC = {
   available: YES,
   tentative: MAYBE,
   unavailable: NO,
   booked: NO,
-  blocked: RING,
+  blocked: BARRED_RING,
 } as const satisfies Readonly<Record<AvailabilityStatus, string>>;
 
 const WORD_INK = {
@@ -83,7 +88,7 @@ export function AvailabilityDisc(props: AvailabilityDiscProps): JSX.Element {
       data-skeleton="block"
       aria-hidden="true"
       class={`base:inline-flex base:size-4 base:shrink-0 base:items-center base:justify-center base:rounded-full ${
-        props.status === null ? RING : DISC[props.status]
+        props.status === null ? EMPTY_RING : DISC[props.status]
       }${props.class ? ` ${props.class}` : ""}`}
     >
       <Show when={props.status}>

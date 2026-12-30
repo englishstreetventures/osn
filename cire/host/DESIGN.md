@@ -4695,7 +4695,8 @@ choice). So the tick is Lucide's half a unit lower, and the question mark is
 drawn for the circle: 13.4 units wide and 17.8 tall with its stroke, beside the
 tick's 19 by 14 and the cross's 15 by 15.
 `StatusMark.browser.test.tsx` paints each reply at its three sizes at four
-sub-pixel places and finds the glyph's middle within 0.3px of the circle's.
+sub-pixel places, in both themes, and finds the glyph's middle within 0.3px of the
+circle's.
 
 A household's Sent and Opened are one envelope, closed and then open (the
 owner's choice), drawn solid in `InviteGlyphs.tsx`: an outline with that much
