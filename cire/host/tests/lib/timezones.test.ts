@@ -1,3 +1,4 @@
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -85,6 +86,11 @@ describe("zoneOffset", () => {
     expect(zoneOffset("Australia/Sydney", "1895-02-01", "12:00")).toBe("+10:00");
   });
 
+  it("counts a day past its month's end on, as the server does", () => {
+    expect(zoneOffset("Australia/Sydney", "2027-02-30", "15:00")).toBe("+11:00");
+    expect(zoneOffset("Asia/Kolkata", "2027-02-30", "15:00")).toBe("+05:30");
+  });
+
   it("reads the hours either side of a change on their own offset", () => {
     expect(zoneOffset("America/New_York", "2027-03-14", "01:59")).toBe("-05:00");
     expect(zoneOffset("America/New_York", "2027-03-14", "03:00")).toBe("-04:00");
@@ -94,7 +100,9 @@ describe("zoneOffset", () => {
 
   it("shifts the NON-EXISTENT hour at DST start forward, rather than failing", () => {
     expect(zoneOffset("Australia/Sydney", "2026-10-04", "02:30")).toBe("+10:00");
-    expect(new Date("2026-10-04T02:30:00+10:00").toISOString()).toBe("2026-10-03T16:30:00.000Z");
+    expect(epochMillisecondsToIso(isoToEpochMilliseconds("2026-10-04T02:30:00+10:00"))).toBe(
+      "2026-10-03T16:30:00.000Z",
+    );
   });
 });
 
@@ -172,7 +180,7 @@ describe("timeZoneGroups", () => {
     expect(groups.flatMap((g) => g.zones).filter((z) => z === "Australia/Sydney")).toHaveLength(1);
   });
 
-  it("returns the SAME array identity for every known zone (P-W1)", () => {
+  it("returns the SAME array identity for every known zone", () => {
     const a = timeZoneGroups("Australia/Sydney");
     const b = timeZoneGroups("Europe/London");
     const c = timeZoneGroups();

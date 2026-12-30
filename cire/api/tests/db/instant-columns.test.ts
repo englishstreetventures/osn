@@ -19,12 +19,12 @@ import {
 import { Temporal } from "@shared/temporal";
 import { getTableColumns, sql } from "drizzle-orm";
 import { getTableConfig } from "drizzle-orm/sqlite-core";
-import { Miniflare } from "miniflare";
 
 import { bound, createD1Db, type Db } from "../../src/db";
 import { createDb, DDL } from "../../src/db/setup";
 import { ddlStatements } from "../test-helpers/ddl-statements";
 import { realDate } from "../test-helpers/library-dates";
+import { Miniflare } from "../test-helpers/miniflare";
 
 const WEDDING = "wed_times";
 const FAMILY = "fam_times";
@@ -138,7 +138,7 @@ function contract(open: () => Promise<Db>) {
         columns += 1;
       }
     }
-    expect(columns).toBe(33);
+    expect(columns).toBe(34);
   });
 
   it.each([

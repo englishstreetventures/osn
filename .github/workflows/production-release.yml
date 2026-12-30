@@ -247,9 +247,11 @@ jobs:
       # which run alone in the steps below: on this runner's four cores,
       # shared with every other package's, `@cire/invites`' RsvpPanel tests
       # ran past Vitest's 5000 ms timeout, and `@cire/api`'s cron cases past
-      # bun's. ci.yml gives each a job of its own for the same reason.
+      # bun's. ci.yml gives each a job of its own for the same reason. Nor
+      # `@tools/merge-desk`'s: nothing here ships it, and ci.yml's Scripts job
+      # runs them on every change.
       - name: Test
-        run: bun run test --filter='!@cire/invites' --filter='!@cire/api' --summarize
+        run: bun run test --filter='!@cire/invites' --filter='!@cire/api' --filter='!@tools/merge-desk' --summarize
 
       - name: Test @cire/invites
         run: bun run test --filter=@cire/invites --summarize

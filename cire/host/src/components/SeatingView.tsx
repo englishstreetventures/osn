@@ -47,6 +47,7 @@ import {
 } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { browserHasSwiped } from "../lib/browser-swipe";
 import { ensureEventsLoaded, type EventRow, eventsAccessor } from "../lib/events-store";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
 import { downloadLockedExport, SEATING_VENUE_FILE } from "../lib/locked-exports";
@@ -355,13 +356,19 @@ export default function SeatingView(props: SeatingViewProps) {
   const asked = (): SeatingViewName => props.view ?? "list";
   const [shown, setShown] = createSignal<SeatingViewName>(untrack(asked));
   const floor = () => shown() === "floor";
+  let changing = false;
   async function showView(next: SeatingViewName) {
+    const swiped = browserHasSwiped();
     await (next === "floor" ? FloorView.preload().catch(() => undefined) : undefined);
-    if (asked() !== next || shown() === next) return;
-    swapSeatingView(() => {
+    if (changing || asked() !== next || shown() === next) return;
+    const change = () => {
+      changing = false;
       setShown(asked());
       flush();
-    });
+    };
+    changing = true;
+    if (swiped) change();
+    else swapSeatingView(change);
   }
   createEffect(asked, (next) => void showView(next));
 

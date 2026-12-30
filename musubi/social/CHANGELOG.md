@@ -1,5 +1,15 @@
 # @osn/social
 
+## 0.42.1
+
+### Patch Changes
+
+- Updated dependencies [278f799]
+  - @shared/temporal@0.4.0
+  - @osn/auth-ui@7.8.30
+  - @osn/client@5.7.2
+  - @shared/ui@0.31.7
+
 ## 0.42.0
 
 ### Minor Changes

@@ -455,7 +455,7 @@ describe("Cire HTTPS strict __Host- cookie wiring across routes", () => {
 
     const contributeBody = JSON.stringify({
       itemId: "reg_https_fund",
-      amountMinor: 5000,
+      amount: "50",
       currency: "AUD",
       displayName: "Ada",
     });

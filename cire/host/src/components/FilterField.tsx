@@ -5,7 +5,8 @@ import { omit } from "solid-js";
 
 import { Search } from "./icons";
 
-const EDGE =
+/** A filter's edge and ground, on the field itself: quiet at rest, the strong hairline under the pointer and with focus. */
+export const FILTER_EDGE =
   "border-border bg-[color:var(--pill-ground)] hover:border-border-strong focus-visible:border-border-strong " +
   "transition-ui-colors duration-(--dur-fast) ease-(--ease-out)";
 
@@ -30,7 +31,7 @@ export function FilterSearch(props: Omit<SafeProps<"input">, "size" | "class">) 
       />
       <input
         {...props}
-        class={`flex ${CONTROL_HEIGHT.sm} ${controlClass("sm", `${props.type === "search" ? `${controlSearchClearClass()} ` : ""}ps-7.5 ${EDGE}`)}`}
+        class={`flex ${CONTROL_HEIGHT.sm} ${controlClass("sm", `${props.type === "search" ? `${controlSearchClearClass()} ` : ""}ps-7.5 ${FILTER_EDGE}`)}`}
       />
     </span>
   );

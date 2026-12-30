@@ -8,7 +8,7 @@ import {
   type RateLimiterBackend,
 } from "@shared/rate-limit";
 import type { TurnstileVerifier } from "@shared/turnstile";
-import { type Effect, Layer } from "effect";
+import { Effect, Layer } from "effect";
 
 import { resolveAccessTokenPrincipal, resolveRecoveryTokenPrincipal } from "../../lib/auth-derive";
 import { forkBackground } from "../../lib/background";
@@ -21,15 +21,18 @@ import { deriveUaLabel } from "../../lib/ua-label";
 import {
   metricAuthRateLimited,
   metricAuthTurnstileRejected,
+  type AppSessionRevokeTrigger,
   type AuthTurnstileEndpoint,
   type CireSessionRevokeTrigger,
 } from "../../metrics";
+import { profileIdsOf } from "../../services/account-erasure";
 import { createAuthService, type AuthConfig } from "../../services/auth";
 import { jwtAlgorithmOf } from "../../services/auth/helpers";
 import {
   revokeCireOrganiserSessions,
   type CireOrganiserRevokeConfig,
 } from "../../services/cire-organiser-revoke";
+import { endAppSessions, type DeletionAppsConfig } from "../../services/deletion-apps";
 import type { AuthRateLimiters } from "./limiters";
 
 /**
@@ -57,6 +60,7 @@ export interface AuthRouteDeps {
   runtime?: AppRuntime | undefined;
   turnstileVerifier: TurnstileVerifier | null;
   cireOrganiserRevoke: CireOrganiserRevokeConfig;
+  deletionApps: DeletionAppsConfig;
 }
 
 export function createAuthRouteContext(deps: AuthRouteDeps) {
@@ -70,6 +74,7 @@ export function createAuthRouteContext(deps: AuthRouteDeps) {
     runtime,
     turnstileVerifier,
     cireOrganiserRevoke,
+    deletionApps,
   } = deps;
 
   for (const [key, backend] of Object.entries(rateLimiters)) {
@@ -186,6 +191,20 @@ export function createAuthRouteContext(deps: AuthRouteDeps) {
   ): Effect.Effect<void, never, Db> =>
     forkBackground(revokeCireOrganiserSessions(cireOrganiserRevoke, accountId, trigger));
 
+  const forkAppSignOut = (
+    accountId: string,
+    trigger: Exclude<AppSessionRevokeTrigger, "account_deletion">,
+  ): Effect.Effect<void, never, Db> =>
+    forkBackground(
+      Effect.all(
+        [
+          revokeCireOrganiserSessions(cireOrganiserRevoke, accountId, trigger),
+          endAppSessions(deletionApps, profileIdsOf(accountId), trigger),
+        ],
+        { concurrency: "unbounded", discard: true },
+      ),
+    );
+
   type Principal =
     | { unauthorized: true }
     | {
@@ -235,6 +254,7 @@ export function createAuthRouteContext(deps: AuthRouteDeps) {
     resolvePasskeyEnrollPrincipal,
     cireOrganiserRevoke,
     forkCireOrganiserRevoke,
+    forkAppSignOut,
   };
 }
 

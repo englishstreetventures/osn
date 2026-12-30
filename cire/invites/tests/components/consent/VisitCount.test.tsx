@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, render, within } from "@tools/solid-testing";
 import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -309,7 +310,7 @@ describe("the visit count", () => {
   it.each([
     [
       "the guest refused in another tab",
-      () => writeConsentToDocument(makeConsentRecord(defaultGrants(), new Date())),
+      () => writeConsentToDocument(makeConsentRecord(defaultGrants(), epochMilliseconds())),
     ],
     [
       "a refusal made in another tab has left only its marker",
@@ -343,7 +344,7 @@ describe("the visit count", () => {
       hide(event);
       expect(running()).toBe(true);
 
-      writeConsentToDocument(makeConsentRecord(defaultGrants(), new Date()));
+      writeConsentToDocument(makeConsentRecord(defaultGrants(), epochMilliseconds()));
       hide(event);
       expect(running()).toBe(false);
     },
@@ -354,7 +355,7 @@ describe("the visit count", () => {
     (event) => {
       render(() => <ConsentBanner />);
       Reflect.set(window, "__cfBeacon", { token: TOKEN });
-      writeConsentToDocument(makeConsentRecord(defaultGrants(), new Date()));
+      writeConsentToDocument(makeConsentRecord(defaultGrants(), epochMilliseconds()));
       cleanup();
       hide(event);
       expect(running()).toBe(true);

@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import "@testing-library/jest-dom/vitest";
 import { resetToasts, toasts } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
@@ -46,7 +47,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-  vi.setSystemTime(Date.parse("2026-12-08T09:00:00Z"));
+  vi.setSystemTime(isoToEpochMilliseconds("2026-12-08T09:00:00Z"));
   resetApi();
   api.calendars.set(ORG.id, calendar(MARKED));
   api.calendars.set(OTHER.id, calendar());
@@ -64,6 +65,10 @@ const open = async (at: string, shows: RegExp) => {
   history.replaceState(null, "", at);
   render(() => <VendorApp />);
   await screen.findByText(shows, {}, { timeout: 5_000 });
+};
+const openListing = async () => {
+  await open(`/#/orgs/${ORG.id}`, /Save listing/);
+  await screen.findByRole("button", { name: "Save listing" }, { timeout: 5_000 });
 };
 const openPane = () => open(PANE, /^December 2026$/);
 
@@ -253,7 +258,7 @@ describe("the way in from the listing", () => {
     ["a claim not yet confirmed", calendar({}, { state: "awaiting_confirmation" })],
   ])("does not prompt %s", async (_what, held) => {
     api.calendars.set(ORG.id, held);
-    await open(`/#/orgs/${ORG.id}`, /Save listing/);
+    await openListing();
     await waitFor(() => expect(api.reads).toBe(1));
     expect(screen.queryByText(/which days you're free/)).toBeNull();
   });
@@ -265,7 +270,7 @@ describe("the way in from the listing", () => {
     api.listing = LISTING;
     if (before) api.calendars.set(ORG.id, before);
     else api.calendars.delete(ORG.id);
-    await open(`/#/orgs/${ORG.id}`, /Save listing/);
+    await openListing();
     api.calendars.set(ORG.id, calendar());
     fireEvent.click(screen.getByRole("button", { name: "Save listing" }));
     expect(await screen.findByText(/which days you're free/)).toBeVisible();

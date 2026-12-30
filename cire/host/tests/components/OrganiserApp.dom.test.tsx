@@ -2,6 +2,7 @@ import { proseLinkClass } from "@cire/ui/button";
 import { LEGAL_ENTITY } from "@shared/legal";
 import type { SignalKind } from "@shared/realtime";
 import type { SignalEvent, SubscriptionOptions } from "@shared/realtime/client";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from "vitest";
@@ -215,7 +216,7 @@ import { leaveSpy, redirectSpy, resetOrganiserMocks } from "../test-support/mock
 
 const message = (kind: SignalKind): SignalEvent => ({
   reason: "message",
-  signal: { topic: "cire:wedding:wed_a", kind, at: Date.now() },
+  signal: { topic: "cire:wedding:wed_a", kind, at: epochMilliseconds() },
 });
 
 function listResponse(
@@ -1012,17 +1013,16 @@ describe("OrganiserApp Dashboard", () => {
     expect(window.location.hash).toBe("#/w/wed_a/guests");
   });
 
-  it("aliases a pre-IA bookmark (#/weddings/:id/:tab) forward to the new module route", async () => {
+  it("falls back to the list for a #/weddings/:id/:tab address", async () => {
     history.replaceState(null, "", "#/weddings/wed_a/rsvps");
     authFetchMock.mockResolvedValue(
       listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }]),
     );
     render(() => <OrganiserApp />);
 
-    await waitFor(() => expect(screen.getByTestId("module-shell")).toBeTruthy());
-    expect(screen.getByTestId("module-shell").getAttribute("data-module")).toBe("guests");
-    expect(screen.getByTestId("module-shell").getAttribute("data-sub")).toBe("rsvps");
-    expect(window.location.hash).toBe("#/w/wed_a/guests/rsvps");
+    await waitFor(() => expect(screen.getByTestId("wedding-list")).toBeTruthy());
+    expect(screen.queryByTestId("module-shell")).toBeNull();
+    expect(window.location.hash).toBe("#/weddings");
   });
 
   it("falls back to the list for a hash naming a wedding the organiser can't load", async () => {
@@ -1985,7 +1985,7 @@ describe("OrganiserApp Dashboard", () => {
 
   it("rechecks when the tab comes back into view, at most once a minute", async () => {
     const start = 1_900_000_000_000;
-    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    vi.setSystemTime(start);
     try {
       history.replaceState(null, "", "#/w/wed_a");
       authFetchMock.mockResolvedValue(
@@ -1995,15 +1995,15 @@ describe("OrganiserApp Dashboard", () => {
       await waitFor(() => expect(shell().textContent).toContain("wed_a"));
       expect(listCalls()).toBe(1);
 
-      clock.mockReturnValue(start + 30_000);
+      vi.setSystemTime(start + 30_000);
       document.dispatchEvent(new Event("visibilitychange"));
       expect(listCalls()).toBe(1);
 
-      clock.mockReturnValue(start + 61_000);
+      vi.setSystemTime(start + 61_000);
       document.dispatchEvent(new Event("visibilitychange"));
       await waitFor(() => expect(listCalls()).toBe(2));
     } finally {
-      clock.mockRestore();
+      vi.useRealTimers();
     }
   });
 
@@ -2091,7 +2091,7 @@ describe("OrganiserApp Dashboard", () => {
 
   it("gives up on a recheck left unanswered, and lets the newest answer win", async () => {
     const start = 1_900_000_000_000;
-    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    vi.setSystemTime(start);
     try {
       history.replaceState(null, "", "#/w/wed_a");
       const wedA = [{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }];
@@ -2114,7 +2114,7 @@ describe("OrganiserApp Dashboard", () => {
       fireEvent.click(screen.getByText("read-vendors"));
       await waitFor(() => expect(listReads).toBe(2));
 
-      clock.mockReturnValue(start + 31_000);
+      vi.setSystemTime(start + 31_000);
       fireEvent.click(screen.getByText("read-vendors"));
       await waitFor(() => expect(listReads).toBe(3));
 
@@ -2128,7 +2128,7 @@ describe("OrganiserApp Dashboard", () => {
       expect(screen.queryByTestId("module-shell")).toBeNull();
       expect(peekCachedVendors("wed_a")).toBeNull();
     } finally {
-      clock.mockRestore();
+      vi.useRealTimers();
     }
   });
 
@@ -2150,7 +2150,7 @@ describe("OrganiserApp Dashboard", () => {
 
   it("rechecks when the organiser moves within the dashboard, at most once a minute", async () => {
     const start = 1_900_000_000_000;
-    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    vi.setSystemTime(start);
     try {
       history.replaceState(null, "", "#/w/wed_a");
       authFetchMock.mockResolvedValue(
@@ -2159,21 +2159,21 @@ describe("OrganiserApp Dashboard", () => {
       render(() => <OrganiserApp />);
       await waitFor(() => expect(shell().textContent).toContain("wed_a"));
 
-      clock.mockReturnValue(start + 30_000);
+      vi.setSystemTime(start + 30_000);
       fireEvent.click(screen.getByText("go-guests"));
       expect(listCalls()).toBe(1);
 
-      clock.mockReturnValue(start + 61_000);
+      vi.setSystemTime(start + 61_000);
       fireEvent.click(screen.getByText("go-rsvps"));
       await waitFor(() => expect(listCalls()).toBe(2));
     } finally {
-      clock.mockRestore();
+      vi.useRealTimers();
     }
   });
 
   it("asks again when a refusal comes from a request sent after the check in flight", async () => {
     const start = 1_900_000_000_000;
-    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    vi.setSystemTime(start);
     try {
       history.replaceState(null, "", "#/w/wed_a");
       const wedA = [{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }];
@@ -2193,7 +2193,7 @@ describe("OrganiserApp Dashboard", () => {
       fireEvent.click(screen.getByText("read-vendors"));
       await waitFor(() => expect(listReads).toBe(2));
 
-      clock.mockReturnValue(start + 1_000);
+      vi.setSystemTime(start + 1_000);
       fireEvent.click(screen.getByText("read-vendors"));
 
       await waitFor(() => expect(screen.getByTestId("wedding-list")).toBeTruthy());
@@ -2202,7 +2202,7 @@ describe("OrganiserApp Dashboard", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(screen.queryByTestId("module-shell")).toBeNull();
     } finally {
-      clock.mockRestore();
+      vi.useRealTimers();
     }
   });
 
@@ -2217,7 +2217,7 @@ describe("OrganiserApp Dashboard", () => {
     ] satisfies [string, SignalEvent][])(
       "sends a fresh read for a %s event that arrives after the read started",
       async (_label, event) => {
-        const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+        vi.setSystemTime(start);
         try {
           history.replaceState(null, "", "#/w/wed_a");
           const early = heldList();
@@ -2235,7 +2235,7 @@ describe("OrganiserApp Dashboard", () => {
           topic.onSignal?.(message("members-changed"));
           await waitFor(() => expect(listReads).toBe(2));
 
-          clock.mockReturnValue(start + 1);
+          vi.setSystemTime(start + 1);
           topic.onSignal?.(event);
 
           await waitFor(() => expect(screen.getByTestId("wedding-list")).toBeTruthy());
@@ -2247,13 +2247,13 @@ describe("OrganiserApp Dashboard", () => {
           expect(screen.queryByTestId("module-shell")).toBeNull();
           expect(peekCachedVendors("wed_a")).toBeNull();
         } finally {
-          clock.mockRestore();
+          vi.useRealTimers();
         }
       },
     );
 
     it("lets a dropped socket join the read in flight rather than send another", async () => {
-      const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+      vi.setSystemTime(start);
       try {
         history.replaceState(null, "", "#/w/wed_a");
         const held = heldList();
@@ -2268,7 +2268,7 @@ describe("OrganiserApp Dashboard", () => {
 
         topic.onSignal?.(message("members-changed"));
         await waitFor(() => expect(listReads).toBe(2));
-        clock.mockReturnValue(start + 1);
+        vi.setSystemTime(start + 1);
         topic.onSignal?.({ reason: "dropped" });
         await new Promise((resolve) => setTimeout(resolve, 0));
         expect(listReads).toBe(2);
@@ -2278,7 +2278,7 @@ describe("OrganiserApp Dashboard", () => {
         expect(listReads).toBe(2);
         expect(shell().textContent).toContain("wed_a");
       } finally {
-        clock.mockRestore();
+        vi.useRealTimers();
       }
     });
 
@@ -2297,19 +2297,17 @@ describe("OrganiserApp Dashboard", () => {
   describe("returning to the tab", () => {
     const start = 1_900_000_000_000;
     const RETURN = 70_000;
-    type Clock = { mockReturnValue(value: number): unknown; mockRestore(): void };
-    let wall: Clock;
-    let monotonic: Clock;
+    let monotonic: { mockReturnValue(value: number): unknown; mockRestore(): void };
     const at = (ms: number, real = ms) => {
-      wall.mockReturnValue(start + ms);
+      vi.setSystemTime(start + ms);
       monotonic.mockReturnValue(real);
     };
     beforeEach(() => {
-      wall = vi.spyOn(Date, "now").mockReturnValue(start);
+      vi.setSystemTime(start);
       monotonic = vi.spyOn(performance, "now").mockReturnValue(0);
     });
     afterEach(() => {
-      wall.mockRestore();
+      vi.useRealTimers();
       monotonic.mockRestore();
     });
 
@@ -2462,7 +2460,7 @@ describe("OrganiserApp Dashboard", () => {
     it("reads on a reconnect whose joined read is still unanswered when abandoned", async () => {
       const returned = heldList();
       await openWedding((read) => (read === 2 ? returned.promise : onGold()));
-      vi.useFakeTimers({ toFake: ["setTimeout"] });
+      vi.useFakeTimers({ toFake: ["setTimeout", "Date", "Temporal"] });
       try {
         at(RETURN);
         show();
@@ -2472,10 +2470,11 @@ describe("OrganiserApp Dashboard", () => {
         await vi.advanceTimersByTimeAsync(0);
         expect(listCalls()).toBe(2);
 
-        at(RETURN + 29_999);
+        monotonic.mockReturnValue(RETURN + 29_999);
         await vi.advanceTimersByTimeAsync(29_699);
+        expect(epochMilliseconds()).toBe(start + RETURN + 29_999);
         expect(listCalls()).toBe(2);
-        at(RETURN + 30_000);
+        monotonic.mockReturnValue(RETURN + 30_000);
         await vi.advanceTimersByTimeAsync(1);
         expect(listCalls()).toBe(3);
       } finally {

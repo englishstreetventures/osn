@@ -304,6 +304,7 @@ export async function overviewSurfaces(flow: Flow, page: Page): Promise<void> {
  */
 export async function hostSurfaces(flow: Flow, page: Page): Promise<void> {
   const profile = page.getByRole("heading", { name: "Wedding profile" });
+  const firstPart = page.getByRole("heading", { name: "Name and link" });
   const danger = page.getByRole("region", { name: "Delete this wedding" });
   await flow.step("surfaces: open the sample wedding's settings", async () => {
     await page.goto(`${SAMPLE}/settings/wedding`);
@@ -329,7 +330,7 @@ export async function hostSurfaces(flow: Flow, page: Page): Promise<void> {
   );
   flow.check("settings: no eyebrow over the profile's heading", "", await eyebrowOver(profile));
   await flow.step("surfaces: shoot the settings panel and the danger zone", async () => {
-    await shoot(page, "host-settings", hostTheme(page, profile));
+    await shoot(page, "host-settings", hostTheme(page, firstPart));
     await shoot(page, "host-danger-zone", hostTheme(page, danger));
   });
 

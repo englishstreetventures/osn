@@ -382,7 +382,7 @@ for (const more of [{ turns: "link" }, { failWrites: true }] as const) {
     const ui = await $.ui.mount({ ...BAND, surface: "terminal" });
     await ui.press({ key: "bump" });
     expect(state.files.size).toBe(0);
-    expect(state.toasts.join(" ")).toContain("merge-desk.ts bump 12");
+    expect(state.toasts.join(" ")).toContain("tools/merge-desk/index.ts bump 12");
     expect(await ui.find({ type: "Button", key: "bump" })).toBeDefined();
     await ui.unmount();
   });

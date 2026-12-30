@@ -491,6 +491,7 @@ describe("Button — choice, halfway and locked", () => {
 const EVERY_PADDING = Object.keys({
   sm: true,
   md: true,
+  snug: true,
   lg: true,
   xl: true,
 } satisfies Record<CardPadding, true>) as CardPadding[];
@@ -547,7 +548,7 @@ describe("Card", () => {
   });
 
   it("each padding step is its own, and every card has exactly one", () => {
-    expect(new Set(EVERY_PADDING.map((padding) => cardClass({ padding }))).size).toBe(4);
+    expect(new Set(EVERY_PADDING.map((padding) => cardClass({ padding }))).size).toBe(5);
     expect(EVERY_PADDING.filter((padding) => cardClass({ padding }) === cardClass())).toEqual([
       "md",
     ]);

@@ -5,6 +5,7 @@ import {
   isConsentCategory,
   isRequiredCategory,
 } from "@cire/ui/consent-categories";
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
 
 /**
  * Storage-shape version. Bump ONLY when the record's structure changes in a way
@@ -120,11 +121,11 @@ export function normaliseGrants(input: unknown): ConsentGrants {
 }
 
 /** Build a record stamped with the current versions and `now`. */
-export function makeConsentRecord(grants: ConsentGrants, now: Date): ConsentRecord {
+export function makeConsentRecord(grants: ConsentGrants, now: number): ConsentRecord {
   return {
     v: CONSENT_RECORD_VERSION,
     policy: CONSENT_POLICY_VERSION,
-    decidedAt: now.toISOString(),
+    decidedAt: epochMillisecondsToIso(now),
     grants: normaliseGrants(grants),
   };
 }
@@ -139,7 +140,7 @@ const MAX_TIMESTAMP_LENGTH = 40;
 function isPlausibleTimestamp(value: unknown): value is string {
   if (typeof value !== "string") return false;
   if (value.length === 0 || value.length > MAX_TIMESTAMP_LENGTH) return false;
-  return !Number.isNaN(Date.parse(value));
+  return !Number.isNaN(isoToEpochMilliseconds(value));
 }
 
 /**

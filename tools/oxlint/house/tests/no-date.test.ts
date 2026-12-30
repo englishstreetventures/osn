@@ -197,6 +197,12 @@ describe("house/no-date, as the repository configures it", () => {
     "cire/api/scripts/__house-no-date-probe.ts",
     "cire/api/tests/__house-no-date-probe.ts",
     "cire/db/tests/__house-no-date-probe.ts",
+    "cire/build-tools/__house-no-date-probe.ts",
+    "cire/host/__house-no-date-probe.ts",
+    "cire/infra/__house-no-date-probe.ts",
+    "cire/invites/__house-no-date-probe.ts",
+    "cire/ui/__house-no-date-probe.ts",
+    "cire/vendor/__house-no-date-probe.ts",
   ];
   const listedPath = "pulse/api/src/__house-no-date-probe.ts";
   const probe = "export const ms = Date.now();\n";

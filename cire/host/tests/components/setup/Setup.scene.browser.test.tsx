@@ -1,6 +1,9 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
+
+import { localDay } from "../../../src/lib/days";
 
 import "../../../src/styles/global.css";
 
@@ -18,7 +21,7 @@ import type { WeddingSettings } from "../../../src/lib/settings-store";
 import { BOTH_PLANS, FakeApi, inSetup, json, profile } from "../../test-support/setup-api";
 import { button, openPortal, question, resetPortal } from "../../test-support/setup-portal";
 
-const YEAR = new Date().getFullYear() + 1;
+const YEAR = Number(localDay(epochMilliseconds()).slice(0, 4)) + 1;
 
 beforeAll(async () => {
   await import("../../../src/components/setup/Setup");

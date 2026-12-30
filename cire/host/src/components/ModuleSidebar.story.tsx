@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import type { JSX } from "@solidjs/web";
 import { createSignal } from "solid-js";
 
@@ -238,7 +239,7 @@ export const WeddingCard = {
                   tier="gold"
                   counts={countsOn("gold")}
                   card={state.card}
-                  welcome={{ name: "Priya Raman", now: Date.now() }}
+                  welcome={{ name: "Priya Raman", now: epochMilliseconds() }}
                   setMonthLink={state.owner ? SET_MONTH : undefined}
                   onSelect={setActive}
                 />

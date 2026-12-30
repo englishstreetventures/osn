@@ -8,7 +8,7 @@ import { errorResponse, sessionSummary } from "./response-schemas";
 
 export function createSessionRoutes(ctx: AuthRouteContext) {
   const { auth, run, handleError, rateLimit, socketIpOf, rl, cookieConfig } = ctx;
-  const { forkCireOrganiserRevoke } = ctx;
+  const { forkAppSignOut } = ctx;
   return new Elysia()
     .get(
       "/sessions",
@@ -167,9 +167,7 @@ export function createSessionRoutes(ctx: AuthRouteContext) {
           await run(
             auth
               .revokeAllOtherAccountSessions(profile.accountId, currentHash)
-              .pipe(
-                Effect.andThen(forkCireOrganiserRevoke(profile.accountId, "sign_out_everywhere")),
-              ),
+              .pipe(Effect.andThen(forkAppSignOut(profile.accountId, "sign_out_everywhere"))),
           );
           return { success: true };
         } catch (e) {

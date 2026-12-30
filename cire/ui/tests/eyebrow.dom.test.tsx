@@ -16,6 +16,7 @@ const EVERY_ELEMENT = Object.keys({
   span: true,
   h2: true,
   h3: true,
+  h4: true,
   legend: true,
   dt: true,
 } satisfies Record<EyebrowElement, true>) as EyebrowElement[];

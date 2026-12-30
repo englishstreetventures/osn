@@ -7,7 +7,6 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle as drizzleD1 } from "drizzle-orm/d1";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { Cause, Effect, Exit } from "effect";
-import { Miniflare, type RemoteProxyConnectionString } from "miniflare";
 
 import {
   createSessionRoutedClient,
@@ -20,6 +19,7 @@ import { commitBatch, createD1Db, dbQuery, driverErrorText, type Db } from "../.
 import { withPlainErrors } from "../../src/db/plain-errors";
 import { runCire } from "../../src/observability";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { Miniflare, type RemoteProxyConnectionString } from "../test-helpers/miniflare";
 
 const NAME = "Annabelle Quigley-Smythe";
 

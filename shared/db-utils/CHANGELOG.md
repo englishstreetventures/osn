@@ -1,5 +1,18 @@
 # @utils/db
 
+## 0.16.5
+
+### Patch Changes
+
+- Updated dependencies [278f799]
+  - @shared/temporal@0.4.0
+
+## 0.16.4
+
+### Patch Changes
+
+- 7ea04fa: Test only: the test of how many people the deletion record store remembers fills its memory without a full request for each one, so it stays inside its time limit on a busy machine.
+
 ## 0.16.3
 
 ### Patch Changes

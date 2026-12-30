@@ -54,7 +54,9 @@ const sending = new Map<string, Promise<void>>();
 
 let signingOut = false;
 
-const [returning, setReturning] = createSharedSignal<ReadonlySet<string>>(new Set());
+type Arrival = "fade" | "open";
+
+const [arriving, setArriving] = createSharedSignal<ReadonlyMap<string, Arrival>>(new Map());
 
 /**
  * The row is waiting on its toast: hidden, and not yet deleted on the server.
@@ -71,24 +73,34 @@ export function isDeleting(key: string): boolean {
 }
 
 /**
- * The row came back by Undo, or was just added ({@link arrive}), and has not
- * finished arriving. Reactive: the row carries the `row-return` animation while
- * this holds, and calls {@link returned} when it ends, so a later rebuild of
- * the row does not fade it in a second time.
+ * The row came back by Undo, or was just added ({@link arrive}) to fade in, and
+ * has not finished arriving. Reactive: the row carries the `row-return`
+ * animation while this holds, and calls {@link returned} when it ends, so a
+ * later rebuild of the row does not fade it in a second time.
  */
 export function isReturning(key: string): boolean {
-  return returning().has(key);
+  return arriving().get(key) === "fade";
 }
 
-/** Have a row just added fade in as one that came back does. */
-export function arrive(key: string): void {
-  setReturning((keys) => new Set(keys).add(key));
+/**
+ * The row was just added ({@link arrive}) to open a gap in its list, and has
+ * not finished opening it. Reactive, as {@link isReturning} is.
+ */
+export function isOpening(key: string): boolean {
+  return arriving().get(key) === "open";
 }
 
+/** Have a row just added come in: fade as one that came back does, or open a
+ *  gap in its list and be uncovered in it. Call it before the row is drawn. */
+export function arrive(key: string, how: Arrival = "fade"): void {
+  setArriving((keys) => new Map(keys).set(key, how));
+}
+
+/** The row has finished coming in, either way. */
 export function returned(key: string): void {
-  if (!returning().has(key)) return;
-  setReturning((keys) => {
-    const next = new Set(keys);
+  if (!arriving().has(key)) return;
+  setArriving((keys) => {
+    const next = new Map(keys);
     next.delete(key);
     return next;
   });

@@ -4,7 +4,7 @@
 # <attempts> runs, each cut at <seconds>, through scripts/retry.sh.
 #
 # usage: e2e-with-retry.sh <attempts> <seconds> <command> [args...]
-#   CI:  e2e-with-retry.sh 2 1080 bun run test:e2e
+#   CI:  e2e-with-retry.sh 2 1500 bun run test:e2e
 #
 # The whole run, never one flow: each run boots the stack afresh, on newly
 # seeded databases with empty in-memory rate-limit windows. The flows spend
@@ -24,7 +24,7 @@
 # ::warning:: naming the failed runs, where their artifacts are and the flows
 # that failed (at most 40 and no more than fit in an annotation, from each
 # run's failed-flows.txt, which tools/e2e/src/reporter.ts writes), and adds the
-# same to $GITHUB_STEP_SUMMARY. scripts/merge-desk.ts reads that warning,
+# same to $GITHUB_STEP_SUMMARY. tools/merge-desk/index.ts reads that warning,
 # "passed on run", "after run" and the lines below it, to count the flake. A
 # step whose runs all failed gets a summary too; retry.sh prints its ::error::.
 #

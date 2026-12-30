@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../src/lib/api", async () => {
@@ -59,7 +60,7 @@ describe("newRowCheck", () => {
 });
 
 describe("formatChangeTime", () => {
-  const now = Date.parse("2026-09-27T12:00:00Z");
+  const now = isoToEpochMilliseconds("2026-09-27T12:00:00Z");
 
   it("reads recent changes in minutes and hours", () => {
     expect(formatChangeTime("2026-09-27T11:59:40Z", now)).toBe("just now");

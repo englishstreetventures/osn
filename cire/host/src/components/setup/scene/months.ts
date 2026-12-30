@@ -1,13 +1,15 @@
+import { countedDay } from "../../../lib/days";
+
 const LOCALE = "en-AU";
-const short = new Intl.DateTimeFormat(LOCALE, { month: "short" });
-const long = new Intl.DateTimeFormat(LOCALE, { month: "long" });
+const short = new Intl.DateTimeFormat(LOCALE, { month: "short", timeZone: "UTC" });
+const long = new Intl.DateTimeFormat(LOCALE, { month: "long", timeZone: "UTC" });
 
 /** The twelve months, as a tile prints each and as it is said. */
-export const MONTHS = Array.from({ length: 12 }, (_, i) => ({
-  value: String(i + 1).padStart(2, "0"),
-  short: short.format(new Date(2000, i, 1)).slice(0, 3),
-  long: long.format(new Date(2000, i, 1)),
-}));
+export const MONTHS = Array.from({ length: 12 }, (_, i) => {
+  const value = String(i + 1).padStart(2, "0");
+  const first = countedDay(`2000-${value}-01`)!;
+  return { value, short: short.format(first).slice(0, 3), long: long.format(first) };
+});
 
 const LAST_MONTH_OF_THIS_YEAR = 7;
 

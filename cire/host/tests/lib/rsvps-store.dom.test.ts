@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { createRoot } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -7,12 +8,12 @@ import {
   ensureRsvpsLoaded,
   hasTableRsvps,
   peekCachedRsvps,
-  REPLIES_FOCUS_FRESH_MS,
   REPLIES_REFRESH_MS,
   type RsvpEvent,
   rsvpTotals,
   watchReplies,
 } from "../../src/lib/rsvps-store";
+import { RETURN_FRESH_MS } from "../../src/lib/wedding-cache";
 
 const event = (over: Partial<RsvpEvent>): RsvpEvent => ({
   id: "evt",
@@ -51,7 +52,7 @@ const watch = () =>
 
 beforeEach(async () => {
   vi.useFakeTimers();
-  vi.setSystemTime(Date.parse("2026-10-01T09:00:00Z"));
+  vi.setSystemTime(isoToEpochMilliseconds("2026-10-01T09:00:00Z"));
   __resetRsvpsCache();
   reads.mockClear();
   setVisibility("visible");
@@ -98,7 +99,7 @@ describe("watchReplies", () => {
   it("reads on the tab's return once the replies are ten seconds old, and not before", async () => {
     watch();
     setVisibility("hidden");
-    await vi.advanceTimersByTimeAsync(REPLIES_FOCUS_FRESH_MS - 1_000);
+    await vi.advanceTimersByTimeAsync(RETURN_FRESH_MS - 1_000);
     setVisibility("visible");
     await vi.advanceTimersByTimeAsync(0);
     expect(reads).not.toHaveBeenCalled();
@@ -153,12 +154,12 @@ describe("watchReplies", () => {
 
   it("reads on a tick when the last read was more than half a minute before", async () => {
     watch();
-    await vi.advanceTimersByTimeAsync(REPLIES_FOCUS_FRESH_MS + 10_000);
+    await vi.advanceTimersByTimeAsync(RETURN_FRESH_MS + 10_000);
     setVisibility("hidden");
     setVisibility("visible");
     await vi.advanceTimersByTimeAsync(0);
     expect(reads).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(REPLIES_REFRESH_MS - REPLIES_FOCUS_FRESH_MS - 10_000);
+    await vi.advanceTimersByTimeAsync(REPLIES_REFRESH_MS - RETURN_FRESH_MS - 10_000);
     expect(reads).toHaveBeenCalledTimes(2);
   });
 

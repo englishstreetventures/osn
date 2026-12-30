@@ -60,6 +60,8 @@ const CLEAR = "linear-gradient(transparent, transparent)";
 const WHOLE = "linear-gradient(#000, #000)";
 const HELD_FOR = "600s";
 const DEADLINE_SLACK_MS = 2500;
+/** How long a wave may show no frame after its change before it ends. */
+export const STALL_MS = 500;
 const PRESS_WINDOW_MS = 2000;
 const FADE_FALLBACK_MS = 200;
 const ABOVE_SOURCE_PX = 8;
@@ -435,7 +437,9 @@ export class GildedWave {
     };
     this.run = run;
     const vt = document.startViewTransition(() => {
-      if (!run.ended) this.show(to);
+      if (run.ended) return;
+      this.show(to);
+      if (!run.held) run.deadline = window.setTimeout(() => this.end(run), STALL_MS);
     });
     run.vt = vt;
     run.ready = vt.ready.then(
@@ -448,6 +452,7 @@ export class GildedWave {
   }
 
   private start(run: Run, running: boolean) {
+    clearTimeout(run.deadline);
     if (!running) {
       this.end(run);
       return;

@@ -1,3 +1,5 @@
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import type { APIContext, APIRoute } from "astro";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -48,7 +50,7 @@ function stored(overrides: Record<string, unknown>, grants: Record<string, unkno
     JSON.stringify({
       v: CONSENT_RECORD_VERSION,
       policy: CONSENT_POLICY_VERSION,
-      decidedAt: new Date().toISOString(),
+      decidedAt: epochMillisecondsToIso(epochMilliseconds()),
       grants,
       ...overrides,
     }),
@@ -228,7 +230,7 @@ describe("counting visits, by what the browser holds", () => {
   });
 
   it("is off on https when only a bare cookie is there, whatever it says", () => {
-    const planted = encodeConsentRecord(makeConsentRecord(allGrants(), new Date()));
+    const planted = encodeConsentRecord(makeConsentRecord(allGrants(), epochMilliseconds()));
     onSecureOriginWithJar(`${CONSENT_COOKIE_NAME}=${planted}`, () => {
       hydrateConsent();
       expect(isCategoryGranted("visits")).toBe(false);
@@ -343,7 +345,9 @@ describe("keeping a refusal", () => {
 
 describe("a stale tab", () => {
   const refusedElsewhere = (grants: Partial<ConsentGrants>) =>
-    writeConsentToDocument(makeConsentRecord({ ...defaultGrants(), ...grants }, new Date()));
+    writeConsentToDocument(
+      makeConsentRecord({ ...defaultGrants(), ...grants }, epochMilliseconds()),
+    );
 
   it("does not write a yes over a refusal when it shows the moodboard", () => {
     seedConsentForTest({ visits: true });
@@ -461,7 +465,7 @@ describe("switching counting off with the script in the page", () => {
     hydrateConsent();
     running();
     setReloadPageForTest(reload);
-    writeConsentToDocument(makeConsentRecord(defaultGrants(), new Date()));
+    writeConsentToDocument(makeConsentRecord(defaultGrants(), epochMilliseconds()));
     refreshConsentFromDocument();
     expect(sending()).toBe(false);
     expect(isCategoryGranted("visits")).toBe(false);

@@ -10,7 +10,7 @@ related:
   - "[[cire-rsvp-table]]"
   - "[[cire-rsvp-questions]]"
   - "[[browser-tests]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Host Portal Layout System
@@ -119,19 +119,24 @@ The browser tier pins both rules: `cire/host/tests/styles/scroll-gutter.browser.
   to half of its own panel, since up to 56rem of panel the page ends where the
   shell does. It has to inherit, so it is set only on the pages that read it:
   `splitsAtFold` in `shell-layout.tsx` names them (the Overview, Events, the
-  Checklist, the Budget and Vendors), and `ModuleShell` and `PortalOutline` put `data-splits-at-fold` on the row. **A page
+  Checklist, the Budget, Vendors and the RSVPs tab of Guests), and `ModuleShell` and `PortalOutline` put `data-splits-at-fold` on the row. **A page
   that takes `bench` or finds the middle of the window goes on that list**; off
   it the value is 0px, and its columns part to the right of the fold, so the left
   one crosses it. On a
   collapse the host presses for it changes once the
   slide is over (`data-sliding`), so a side column does not step while the page
   beside it is still growing.
-- **An editor's save bar runs the window's width and lines up with the page by
-  measurement.** It is `position: fixed` in a `<Portal>`, outside every
+- **A bar fixed to the window's foot starts where the rail ends and lines up with
+  the page by measurement.** It is `position: fixed` in a `<Portal>`, outside every
   container, so no container unit can place its contents. `saveBarHeight`
-  (`src/lib/save-bar.ts`) writes how far in the rows it saves start and end, and
-  `save-bar-column` pads by that. Only the guests editor asks for it
-  (`{ column: true }`); the invite builder's bar and an event form's foot stand in
+  (`src/lib/save-bar.ts`) writes the rail's end edge (`--save-bar-edge`), where the
+  bar starts (`FIXED_BAR`), and how far in from the bar's ends the rows it is about
+  start and end, which `save-bar-column` pads by. It writes them again as the rail
+  folds and opens; with no rail on screen the edge is `0px`. The guests editor and a WithJoy file's preview
+  ask for it (`{ column: true }`). The preview's bar takes two such
+  refs: one measures the report for the column, the other writes the height on
+  the whole import panel, since the bar also stands over the counts, Apply and
+  Change history. The invite builder's bar and an event form's foot stand in
   their own forms. The height is measured again as the bar or the window changes
   size, and is `0px` while the bar is in the page's flow.
 
@@ -231,21 +236,34 @@ That guard is the one CSS-layer risk here that _is_ mechanically checkable.
 
 ## A list with a side column
 
-`Bench.tsx` lays out a planning page as a list with one column beside it. The Budget, the Checklist, My vendors and the Events page use it. The column holds what is open, and what the page rests on while nothing is: Payments due on the Budget, the months to the wedding on the Checklist, Coming up on My vendors, Still to fill in on the Events page.
+`Bench.tsx` lays out a page as a list with one column beside it. The Budget, the Checklist, My vendors, the Events page, the RSVPs tab of Guests and the gift list use it. The column holds what is open, and what the page rests on while nothing is: Payments due on the Budget, the months to the wedding on the Checklist, Coming up on My vendors, Still to fill in on the Events page, the replies in figures and "For the caterer" on RSVPs, the form that adds a gift on the gift list.
 
 | Panel width | Layout |
 |---|---|
-| Under 48rem | One column. What is open stands under its row; what rests stands above the list, but for Coming up, which is not drawn |
+| Under 48rem | One column. What is open stands under its row; what rests stands above the list, but for Coming up, which is not drawn, and the form that adds a gift, which waits for "Add a gift" in the view bar |
 | 48rem to 56rem | Two. The side column starts just past the middle of the window, so on a phone unfolded like a book the fold falls in the gap |
 | 56rem and up | The list takes up to 52rem and the column the rest, at least 20rem |
+| 58rem and up | A viewer's guests on RSVPs stand in a table beside the column; an editor's do from 64.5rem. Narrower they are stacked rows |
 | 80rem and up | The Checklist's later months and done tasks stand in a second column of the list |
 | 92rem and up | The Budget's list splits into two halves inside one box; on My vendors the booked services stand beside those still to book; the Events page puts its cards two across and drops the day headings |
 
+Gifts stand as many across as fit at 22rem each (`auto-grid`), so two from about 46rem of list.
+
 - **The script decides, not the stylesheet.** `createPane` in `ViewBar.tsx` reads the panel's width in the reader's own rem and sets `data-pane`; the `bench` utility follows the attribute. A container query beside it would be a second reader of the same line, and the two part company for a reader with larger text.
 - **The middle of the window** is half the panel and half of `--rail-beside` ([[#The page beside the sidebar: `beside-rail`]]). The Overview finds it the same way.
-- **What is open is drawn once, and moves.** Details render through a `Portal` into an element that `Bench` puts under the row or in the column. Unfolding a phone or turning a tablet with a form half filled therefore loses nothing typed, ticked or chosen, and there is no second copy to keep in step. Moving an element blurs the field in hand, so `createPick` holds its `change` back, puts focus and the cursor back after, and sends the `change` when the field is really left.
+- **What is open is drawn once, and moves.** Details render through a `Portal` into an element that `Bench` puts under the row or in the column. Unfolding a phone or turning a tablet with a form half filled therefore loses nothing typed, ticked or chosen, and there is no second copy to keep in step. Moving an element blurs the field in hand, so `createSplit` holds its `change` back, puts focus and the cursor back after, and sends the `change` when the field is really left. `createPick` adds the open row to it; RSVPs, whose open row is its reply editor's, calls `createSplit` alone and says in `landed` where the page goes once the form has crossed.
+- **A dialog stands outside what moves.** An open dialog that crosses with its form stays on screen but stops being modal: the page behind it can be pressed, and a second `showModal()` throws `InvalidStateError`. Draw a page's dialogs beside `Bench`, as `VendorsView.tsx` draws `EnquireDialog`, never in the details or in what rests.
+
+  *Measured 2026-12-30 — Chromium 156 through Playwright, a `<dialog>` opened with `showModal()` in a `<div>` that `append` then moves: `open` stays true, `:modal` stops matching*
 - **A bar at a form's foot sticks only where there is room.** An event form's foot is back in the page's flow in a frame under 20rem, and on any window under 448px high through the `shallow:` variant (`global.css`), which has no bounds on width or orientation as `short:` has.
+- **A gift's form closes once it cannot be used.** Removing the open gift closes its form, and Undo brings the gift back with its form closed. Losing the right to edit closes both forms, and a toast says what was not saved. A gift someone else removed closes its form too, with a toast that names it when something in the form was not saved.
 - **The column sticks** under the bars and scrolls inside the screen (`bench-pane`). It clips at its edge, so it holds a card (`SidePanel`): a bare control there would lose part of its focus ring. Safari leaves a scroll box with no control in it out of the Tab order, so the column is a tab stop itself while it scrolls and holds none.
+
+### A page that is a form
+
+`BenchPage`, in the same file, is for a page with no list: Settings › Profile, Co-hosts and Export. Its column is read beside the page and never holds anything opened from it, so neither part moves: both stand in one grid, the column beside the page from 48rem of panel and after it under that. A phone folded over a half-filled form therefore has nothing to lose. The shell keeps the field in hand on screen across the change, on every page (`keepFieldInView`, `lib/keep-field-in-view.ts`): it waits four frames for the bars and the crossing forms, then scrolls the shortest way, and leaves alone a field that was off screen before, and a page the host scrolls meanwhile. A window that changes in height alone leaves the page where the host last scrolled it, since a phone's address bar folds away on a scroll; focusing a field or typing in it makes the page the field's again. `data-pane="even"` marks it, and from 92rem the two share the panel nearly evenly.
+
+The three pages take their column's words from what the page already holds: `SettingsAside.tsx` reads the form's own signals for "What your guests see", and the seats (`lib/hosts-store.ts`, filled by `lib/fetch-seats.ts`) for the people, their names and roles, on opening and whenever a seat changes.
 
 ## Named containers
 
@@ -255,6 +273,8 @@ That guard is the one CSS-layer risk here that _is_ mechanically checkable.
 | `page` | `OrganiserApp`'s root | views outside the module shell |
 | `shell` | `ModuleShell`'s root, and a helper's `RunSheetSeat` | rail vs bottom bar, shell gap, rail width, whether an unset rail is open, the shell's foot padding |
 | `panel` | the module panel | per-module layout switches |
+| `side` | what RSVPs rests on (`RsvpGlance`), in its column or over the guests; the cards beside the Settings form (`SettingsAside`) | the figures and the needs, or the cards, one or two across; the step of the couple's names |
+| `form` | the card of the Settings form (`SettingsPanel`) | each part's heading over its fields or beside them |
 | `builder` | the invite-builder card | form-only vs form + preview pane |
 | `list` | a list beside a side column (`EventsView`, `BudgetView`) | on Events, the day beside its cards or above them, and a card's photo beside its words or above them |
 | `enquiries` | the enquiries view | inbox-or-thread vs inbox-and-thread |
@@ -411,7 +431,8 @@ sits on a descendant.
   the shell's container query hides decides whether it mounts. While it shows,
   `<html>` carries `data-tab-bar` and `--foot-h` is the bar's height plus the
   safe-area inset (0 today: the viewport meta has no `viewport-fit=cover`);
-  the editors' save bars, the invite builder's save bar and narrow preview, and
+  the guests editor's save bar, the bar of a WithJoy file's preview, an open
+  event's Save under its card, the invite builder's save bar and narrow preview, and
   the toasts stand at `bottom: var(--foot-h)`, and the shell pads its foot
   by the same. `cire/host/DESIGN.md` §5 The bar at the foot, on a phone holds
   the design.
@@ -451,8 +472,10 @@ sits on a descendant.
   named utility rather than arbitrary classes, which Tailwind does not extract from
   a quoted template.
 - **Invite builder** (`invite/InviteBuilder`) — `@4xl/builder` puts the composed
-  `PreviewPane` beside the form (sticky, `w-80`, `w-96` from `@6xl/builder`). This
-  code predates this pass; it was simply unreachable under the old page cap.
+  `PreviewPane` beside the form (sticky, `w-80`). From `@6xl/builder` the form
+  stops at 46rem and the preview takes what is left, and from 680px of its own
+  width it draws the desktop and the phone side by side
+  ([[cire-invite-builder#Organiser UI]]).
 
   The builder itself shows **one section at a time** (2026-07-30) — a real tab
   switcher (`activeSection` signal + `role="tablist"`/`role="tab"`, small-caps
@@ -523,27 +546,50 @@ sits on a descendant.
      otherwise A's correspondence renders under B's name for a round-trip; a
      read that a later one overtook is dropped (`readSeq`). Re-fetching the _same_ enquiry
      (after sending) still matches, so the thread doesn't blank.
-  4. `handleSend` refreshes the list with `setCachedEnquiries` — it
-     already holds the new row, so writing it straight in skips a pointless
-     round trip. The thread works the same way: the reply's response carries
-     the sent message, so `handleSend` puts it at the head of the loaded
-     thread (the API lists a thread newest first) instead of reading the
-     thread again. Only a thread still loading, or showing another enquiry,
-     is read again. What _has_ changed is
-     `invalidateEnquiries` itself: it no longer does `cache.delete(...)` (the
-     historical bug this note used to warn about, which minted a new signal
-     the always-mounted inbox never saw). It now marks the wedding `stale`,
-     bumps the generation, and drops the inflight slot instead — see
-     "Organiser client caches: stale-while-revalidate" below. The rule for
-     the _other_ kind of reload — recovering after a failed write, rather
-     than folding in a response you already have — is the mirror image of
-     `handleSend`'s: go through `invalidateXxx` + `ensureXxxLoaded`, never a
-     bare `setCachedXxx`, because only `ensureXxxLoaded` carries the
-     generation guard and the failure branch that blanks the rows on a
-     refused refetch. That is exactly what `BudgetView`, `ChecklistView`,
-     `RegistryView` and `VendorsView`'s `reload()` do. The store-level fix
-     is shipped — PR #860 (write through the signal instead of
-     deleting the entry) and PR #864 (stale-while-revalidate).
+  4. `handleSend` reads the thread again only where it must: one with no
+     messages held, or whose read is out as the reply lands. The reply's answer
+     carries the enquiry's row as the server stored it, and
+     `upsertCachedEnquiry` puts that in the list, so its date and place are the
+     server's, whatever the browser's clock says. From an API whose answer has
+     no `enquiry`, the row takes the sent message's own time. The answer also
+     carries the message, which goes at the head of the loaded thread (the API
+     lists a thread newest first). A move's answer goes over its row the same
+     way. Neither adds a row the inbox does not hold, and neither replaces one
+     with a later `updatedAt`: a quote that arrived while the reply was out
+     stays. A row waiting on an undo toast takes the answer too, unseen.
+     Recovering from a failed write is the other case: go through
+     `invalidateXxx` and `ensureXxxLoaded` (here `refreshEnquiries`), never a
+     bare `setCachedXxx`, because only those carry the generation guard and
+     blank the rows on a refused refetch
+     ([[#Organiser client caches: stale-while-revalidate]]).
+     `BudgetView`, `ChecklistView`, `RegistryView` and `VendorsView` do this in
+     `reload()`.
+
+  **It reads again when the tab comes back to the front.** One read of page one
+  (`refreshEnquiries`), once the last is ten seconds old (`RETURN_FRESH_MS`) and
+  never while the tab is hidden, brings in a vendor's reply or quote. The pages
+  already loaded, the open thread, the draft and the focus stay: `EnquiryInbox`
+  keys its rows by id, and gives the focus back to a row that moves. When the
+  read takes the focused control away, the focus goes to the list, or to the
+  reply box where the control was in the thread.
+
+  A row that page one lacks never closes a thread. The row of the enquiry open as
+  the read lands stays, whether or not page one holds it, and its thread is then
+  read once, unless a read of it is out or began during the list's. The times
+  cannot say that a thread has nothing new: they are whole seconds, and a quote's
+  price is stored before its message is sent. The messages stay on screen
+  meanwhile, and stay if the read fails, until the next return. A 401, 403 or 404
+  takes them away, and an answer that the wedding has no such enquiry closes the
+  thread. A toast says so once for each enquiry, whichever of a read, a reply or
+  a move finds it, and whether or not its row is still in the list. A vendor's
+  message that this read brings is said once, as "New message from Rosewood
+  Barn", in a visually hidden `<output>` that is there from the time the list is.
+
+  A failed read of the list changes nothing, except a 403 or 404, which empties
+  it, and a 401, which empties it and goes to sign-in. A failed next page does
+  the same, and a toast says so. Whenever the list is emptied an open thread
+  closes, so a phone always shows one or the other, and focus that was in the
+  view goes to the list's place, where the notice is.
 
 - **Events** (`EventsView`, `EventCard`) — a list with a side column (above). The
   day stands beside its cards from 48rem of `list`, and a card's photo beside its
@@ -569,11 +615,28 @@ sits on a descendant.
   - The table scrolls **with the page** (`Table scroll="page"`) and its head row
     sticks under the view bar; the rule underneath is in [[frontend-patterns]]
     §`position: sticky` resolves its offsets against the scrollport.
-  - Below a 45rem panel (37rem for a viewer, whose table is narrower) each row
-    becomes three columns — the reply's mark over its word, the name and its
-    lines, the button — the sort a select and the reply filter a row of its
-    own: a page-scrolling table is clipped, never scrolled, so it is never drawn
-    narrower than its columns.
+  - From 48rem of panel the page has the side column
+    ([[#A list with a side column]]), and the guests take what is left: a table
+    where that is 42rem or more (35.5rem for a viewer, whose table has no
+    button), and otherwise rows of three columns, the reply's mark over its word,
+    the name and its lines, the button. A page-scrolling table is clipped, never
+    scrolled, so it is never drawn narrower than its columns. With no column a
+    viewer has the table from 35.5rem and an editor always has the rows, since a
+    form opens in the list there. So as a window widens a viewer goes from the
+    table to rows at 48rem and back at 58rem.
+  - The bar's second row holds the search, the reply filter and the key from
+    45rem of panel (37rem for a viewer), with the sort select after the search
+    while the guests are rows. Narrower, the filter takes a row of its own.
+    Each reply in the filter has its word from 58.5rem and is a mark and a count
+    below that, so the four words never push the row onto a second line, and a
+    1280px window has them with or without a scrollbar's gutter.
+  - The list takes the reader's place and the focus with it when it goes from
+    table to rows or back (`list.where()`, and `start` for the list that
+    follows), and stands at the same place as the column comes or goes
+    (`list.stand()`). Either way it holds the guest under the stuck stack for a
+    few frames, since the bar gives its new height a frame after the list is
+    laid out and a row can be measured before it has its new width, unless an
+    open reply's field has to be brought into view.
   - Only the replies near the screen are drawn (`WindowedReplies` on
     `lib/window-list.ts`), in flow between two spacer rows in the table and two
     spacer items in the stacked list. The head row is a fixed
@@ -583,7 +646,11 @@ sits on a descendant.
 
 - **Households** (`GuestTable`) — one group and one table per household under
   one head strip, each household's bar held while it is on screen; below a
-  47rem panel the rows stack and the household's actions go behind a "⋯". One
+  47rem panel the rows stack and the household's actions go behind a "⋯", and
+  from 94rem (82rem while no guest may bring a plus-one) the list stands two
+  across, in the order across and then down. A row of the list then holds two
+  households (`pairs`), and `bench-halves` lays out both the row and the head
+  strips over it. One
   menu serves the list, opened from whichever "⋯" was pressed, and the bar's
   icons and state marks share the shell's one tooltip panel (`TipLayer` in
   `ActionTip.tsx`), so 300 households mount no popup of their own. Only the
@@ -715,16 +782,22 @@ Shared export surface, and what each does under a stale mark:
 | `dropXxx(id)`                  | Not a stale mark: forgets the wedding. See "Lifetime" below                                                                                                                        |
 
 **The enquiries cache is paged.** Beside the rows it keeps the cursor after
-the last page loaded, and two exports the other caches do not have:
+the last page loaded, and four exports the other caches do not have:
 
-| Export                           | What it does                                                                                                                                                                                                                                                                                                                                                                                            |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `enquiriesNextCursor(id)`        | The cursor accessor; `null` once every page is loaded                                                                                                                                                                                                                                                                                                                                                   |
-| `loadMoreEnquiries(id, fetcher)` | Fetches the next page and merges it into the rows as they are when it arrives, in the server's order. Fetches nothing for a closed wedding, with no cursor or no rows, or while the wedding is stale, since a page from the old cursor would land below a fresh page one with rows missing between them. A refused page blanks rows and cursor and rethrows, like a refused refetch. Generation-guarded |
+| Export                                          | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `enquiriesNextCursor(id)`                       | The cursor accessor; `null` once every page is loaded                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `loadMoreEnquiries(id, fetcher, clearsOnError)` | Fetches the next page and merges it into the rows as they are when it arrives, in the server's order; a row held with a later message than the page's copy stays. Fetches nothing for a closed wedding, with no cursor or no rows, or while the wedding is stale, since a page from the old cursor would land below a fresh page one with rows missing between them. A failed page rethrows, and blanks rows and cursor, unless its `clearsOnError` answers `false`; `EnquiriesView` has only a 401, 403 or 404 blank them. Generation-guarded        |
+| `refreshEnquiries(id, fetcher, options)`        | Reads page one again over the rows loaded, and answers `"read"`, `"fresh"` when the last read is younger than `olderThanMs`, or `"dropped"`. Joins a read already out. Keeps the rows of later pages and their cursor, and drops a row page one would hold and does not, unless `keep` names it as the read lands. When page one does not reach back past the newest row of the last read, rows between may be missing, so the cursor becomes page one's. A failed read keeps the rows, unless `clearsOnError` says to blank them. Generation-guarded |
+| `removeCachedEnquiry(id, enquiryId)`            | Takes out a row the server says the wedding does not have, and drops a read that may still hold it                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
-`ensureEnquiriesLoaded` stores page one and its cursor; a refetch after an
-invalidate puts the inbox back to page one. `invalidateEnquiries` and
-`dropEnquiries` drop an in-flight next page too.
+`EnquiriesView` reads through `refreshEnquiries` alone, which hands an empty
+cache to `ensureEnquiriesLoaded`; that one stores page one and its cursor and
+keeps no later page. `upsertCachedEnquiry` keeps a held row with a later
+`updatedAt` than the one given, and marks the inbox stale on a tie, since the
+times are whole seconds. While the inbox is stale, Load more reads page one
+again and then asks for the next page. `invalidateEnquiries` and `dropEnquiries`
+drop an in-flight next page too.
 
 **Known gap, tracked in #620:** `peekCachedXxx` and the readers built
 directly on it — `spentSoFar`/`upcomingPayments` (`budget-store.ts`) — don't
@@ -766,7 +839,7 @@ visit. The RSVP replies are kept live instead: while a wedding is open,
 `watchReplies` (`rsvps-store.ts`, started by `ModuleShell`) reads them again
 every minute (`REPLIES_REFRESH_MS`) unless a view read them in the last half
 of that, and when the tab comes back to the front once they are ten seconds
-old (`REPLIES_FOCUS_FRESH_MS`); never while the tab is hidden, and a read
+old (`RETURN_FRESH_MS`); never while the tab is hidden, and a read
 already out is joined (`refresh` on the cache). An answer equal to the cached
 replies writes nothing, so no reader wakes and the RSVP table's badged read
 stays badged; a refresh that fails keeps the replies shown, unless it was
@@ -804,7 +877,7 @@ and Getting started.
 | RSVP replies         | `rsvps-store.ts`                    | `GET …/rsvps`                   | the rail's Guests count and wedding card, Overview tallies, the RSVP table                                                                   | `guestListChanged`; a reply the table records is written in; `watchReplies` reads again every minute and on the tab's return                                                                           |
 | RSVP changes card    | `rsvps-store.ts`                    | `GET …/rsvp-changes`            | Overview card                                                                                                                                | the digest switch writes in; once the table's `seen` POST is saved, `noteRsvpChangesSeen` writes the card as nothing unseen (when the badge rows were under the API's 500-pair cap) and marks it stale |
 | Invite               | `invite-store.ts`                   | `GET …/invite`                  | guest list (message), Getting started (the builder reads on every visit and writes in)                                                       | the builder writes every body it holds, read or saved, with its FAQs; any tier change marks it stale (`WeddingCacheScope`)                                                                             |
-| Starter preview      | `starter-store.ts`                  | `GET …/tasks/templates/starter` | the starter checklist dialog                                                                                                                 | every change `tasks-store.ts` learns of drops it; the dialog's Add reads past it, and drops it when it has to draw the list again                                                                      |
+| Starter preview      | `starter-store.ts`                  | `GET …/tasks/templates/starter` | the Add task form, as it opens, and the starter list's dialog                                                                                | every change `tasks-store.ts` learns of drops it; the dialog's Add reads past it, and drops it when it has to draw the list again                                                                      |
 | Co-hosts panel       | `hosts-store.ts` (beside the seats) | `GET …/hosts`                   | Settings › Co-hosts                                                                                                                          | `invalidateHosts` drops it; so does the panel's run-sheet scope write                                                                                                                                  |
 | Directory first page | `directory-store.ts`                | `GET …/directory`, unfiltered   | Vendors › Browse                                                                                                                             | an add, an enquiry or its delete patches the listing; a vendor deleted drops it                                                                                                                                    |
 
@@ -1068,7 +1141,14 @@ What that leaves testable, and where it lives:
 | The same in a real browser: a ticked box keeping the focus in every frame, a date typed part by part, and no sideways scroll from 288 to 1600px of panel | `ChecklistView.dates.browser.test.tsx` |
 | The Budget's side column: what is open in either place, focus and unsaved fields kept across the change of layout, and what a refused write leaves | `BudgetView.side.dom.test.tsx` |
 | The same in a real browser: the tracks at each width with no sideways scroll, a field's text, cursor and focus kept as it moves, no half-typed amount sent, and the bar's parts at their share | `BudgetView.bench.browser.test.tsx` |
+| The gift list beside its forms in a real browser: which places each width draws, what is typed kept across the change of layout, a refusal in the form it is about, a removed gift and a lost right to edit, two across, and print | `RegistryView.bench.browser.test.tsx` |
+| Settings, Co-hosts and Export beside and above their column, what is typed kept across the change, a dialog left open over it, and print | `BenchPage.browser.test.tsx`, `SettingsPanel.window.browser.test.tsx` |
+| The field being typed in kept on screen as a phone is unfolded and folded, and a long name whole in the narrowest column | `ModuleShell.typing.browser.test.tsx` |
+| RSVPs beside its column in a real browser: which layout each width draws, no head, badge or button cut, a reply opening beside a list that holds still, what is typed kept across the change of layout with the page on the same guest, the keyboard's way in and back, print in one column, and text at 200% | `RsvpView.bench.browser.test.tsx` |
+| What the caterer is told: only those attending counted, each need once a guest, every note shown, and a need the API says may not be passed on left out and counted | `RsvpGlance.dom.test.tsx` |
+| Households two across: the order on screen and in the document, rows of unlike height, the range line, the head strips over their columns, the reader's place across the change of width, and one across on paper | `GuestTable.halves.browser.test.tsx` |
 | Master-detail behaviour: draft-per-enquiry, no cross-thread messages, placeholder, `aria-current` cardinality, post-reply refresh | `EnquiriesView.dom.test.tsx`, `EnquiryInbox.dom.test.tsx` |
+| The inbox after a reply and on the tab's return: the server's time on a skewed clock, a later row kept, one read of the list and one of the thread, the draft and focus kept, a new message said | `EnquiriesView.return.dom.test.tsx`; the merge itself in `enquiries-store.test.ts` |
 | Which preview layer mounts, and that its crossover matches `@4xl/builder` | `InviteBuilder.dom.test.tsx` — a stub `ResizeObserver` reporting a fixed content-box width; a reasonable cheap choice in the unit tier, since happy-dom runs no layout, not a workaround for a missing harness |
 | The RSVP view's event tabs (in the view bar beside the shell's sub-tabs, ids apart, keys, a strip of twelve), sort heads, the head row stuck under the bar, and the stacked rows on a phone | `RsvpView.events.browser.test.tsx`, real Chromium, with the real `ModuleShell` around it; screenshots in light and dark land in its gitignored `__screenshots__/` |
 | Where the rail opens on its own, the choice across widths and a reload, and a phone held sideways: icons, no bar at the foot, a top bar that scrolls away, the open row in view | `ModuleSidebar.window.browser.test.tsx` |
@@ -1080,5 +1160,6 @@ What that leaves testable, and where it lives:
 | The arriving view's fade in the module panel: the first view not fading, a sub-tab press under the stuck bar, a module change to a view with no `Suspense`, the `Suspense` hand-off, the run sheet's day replacing its own loading row at once, reduced motion, the invite builder not re-faded, and the guests editor's save bar outside the fade | `ModuleShell.view-arrive.browser.test.tsx`, real Chromium, real `ModuleShell` under the real `TopBar`; a pass or fail per check in `cire/host/.vitest/view-arrive/results.json`, and pictures of a sub-tab press at 390 and 1280 in light and dark in `e2e-artifacts/cire-host/view-arrive/` |
 | The page's one tooltip: hover after its delay (none if the pointer leaves first, kept while it moves within the control), the skip window, never for a touch or a tap, keyboard focus at once, closed by Escape, activation, a press, leaving or blur, gone with its control, in `<body>` over a sticky bar, `TipNote` a tab stop described once by its text, ringed inside its edge, its keyboard tip or one in a modal keeping Escape, the scale-in on a delayed open only and from the near edge when flipped below, open while the pointer crosses to the panel and rests there, a closing panel gone in one frame, the next tip on a scripted focus move, and one Escape closing both the tip and an earlier popover | `ActionTip.browser.test.tsx`, real Chromium |
 | The guests editor's unsaved-changes bar rising from the window's foot, gone at once on Discard, still under reduced motion, and a control Tab reaches behind it scrolling clear | `unsaved-bar.browser.test.tsx`, real Chromium; a toast standing clear above the bar at 1280 and 390, `unsaved-bar.toast.browser.test.tsx` |
+| The bar of a WithJoy file's preview: its rise, its place over the report at 390 and 1280, the counts, Apply and Change history holding still as it comes and goes, the room at the page's end with text at 16 to 32px, and each control after the report clear of it | `ImportPanel.withjoy.browser.test.tsx`, real Chromium, real `ModuleShell`; pictures in `e2e-artifacts/cire-host/withjoy-preview/` |
 | The run sheet's thread, and its `run-sheet` switch from two grid tracks to three | `RunSheetView.browser.test.tsx`, at 390 and 1280px |
 | The container queries themselves | `bun run --cwd cire/host test:browser` — a real-Chromium tier documented in `wiki/conventions/browser-tests.md`. Worked example: `cire/host/tests/components/PreviewInviteButton.browser.test.tsx`, which asserts the "Preview invite" label is clipped to `sr-only` at phone width and swaps to the written label once the `frame` container passes 42rem. |

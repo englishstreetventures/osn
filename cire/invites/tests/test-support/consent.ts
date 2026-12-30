@@ -1,4 +1,5 @@
 import type { ConsentCategory } from "@cire/ui/consent-categories";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 
 import {
   CONSENT_COOKIE_NAME,
@@ -43,7 +44,7 @@ export function resetConsentForTest(): void {
  */
 export function seedConsentForTest(granted: Partial<Record<ConsentCategory, boolean>>): void {
   const grants: ConsentGrants = { ...defaultGrants(), ...granted };
-  const record = makeConsentRecord(grants, new Date("2026-07-29T00:00:00.000Z"));
+  const record = makeConsentRecord(grants, isoToEpochMilliseconds("2026-07-29T00:00:00.000Z"));
   document.cookie = `${CONSENT_COOKIE_NAME}=${encodeConsentRecord(record)}; Path=/`;
   resetConsentStoreForTest();
 }

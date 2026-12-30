@@ -1,5 +1,61 @@
 # @cire/landing
 
+## 0.8.0
+
+### Minor Changes
+
+- cbeec11: Every Cire site draws the designer's final monogram and lettering in place of the ones traced from the brand sheet: the host and vendor top bars, the landing nav, every browser tab icon and the invite site's touch icons.
+
+  The component lab has a `cire/Brand` page with the marks, the tab icon and each site's colours.
+
+### Patch Changes
+
+- Updated dependencies [cbeec11]
+  - @cire/ui@0.20.0
+
+## 0.7.6
+
+### Patch Changes
+
+- @cire/ui@0.19.1
+  - @shared/ui@0.31.7
+
+## 0.7.5
+
+### Patch Changes
+
+- Updated dependencies [3be4a10]
+  - @cire/ui@0.19.0
+
+## 0.7.4
+
+### Patch Changes
+
+- Updated dependencies [5d77b91]
+  - @cire/ui@0.18.3
+
+## 0.7.3
+
+### Patch Changes
+
+- Updated dependencies [c209887]
+  - @cire/ui@0.18.2
+
+## 0.7.2
+
+### Patch Changes
+
+- Updated dependencies [0742c8e]
+  - @cire/ui@0.18.1
+
+## 0.7.1
+
+### Patch Changes
+
+- 03bae99: Reply circles: Maybe, Sent and Tentative are a bronze that reads at a glance, and every filled circle has the same thin edge. The tick and the question mark sit in the middle of their circles. Sent and Opened are a closed and an open envelope. On the seating chart the Maybe, Declined and withdrawn chairs have a ring that shows on both floors, and a Tentative day on a vendor's calendar has a bronze tint.
+- Updated dependencies [03bae99]
+  - @cire/ui@0.18.0
+
 ## 0.7.0
 
 ### Minor Changes

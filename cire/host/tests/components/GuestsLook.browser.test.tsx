@@ -75,8 +75,7 @@ const frames = (n = 2) =>
     step(n);
   });
 
-const REPLY =
-  'tbody > tr[data-row-key]:not([data-row-key$="/editor"]), ul[aria-label^="Replies"] > li[data-row-key]';
+const REPLY = 'tbody > tr[data-row-key], ul[aria-label^="Replies"] > li[data-row-key]';
 const FIRST_EVENT = RSVPS_300.events[0]!.guests.length + RSVPS_300.events[0]!.unresponded.length;
 
 async function open(sub: string, width: number, height: number, theme: string) {

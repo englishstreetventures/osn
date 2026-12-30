@@ -1,5 +1,14 @@
 # @osn/ui
 
+## 7.8.30
+
+### Patch Changes
+
+- Updated dependencies [278f799]
+  - @shared/temporal@0.4.0
+  - @osn/client@5.7.2
+  - @shared/ui@0.31.7
+
 ## 7.8.29
 
 ### Patch Changes

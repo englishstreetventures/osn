@@ -83,11 +83,11 @@ const holds = (rect: DOMRect, pointer: { x: number; y: number }) =>
 
 /** The chair under the pointer, else the zone under it, else `null`: a chair
  *  sits on its table's zone, and a drop there means the chair. */
-export const chairsFirst: CollisionDetector = (_draggable, droppables, pointer) => {
+export const chairsFirst = ((_draggable, droppables, pointer) => {
   const under = droppables.filter((zone) => holds(zone.rect, pointer));
   const hit = under.find((zone) => readChairZone(zone.id) !== null) ?? under[0];
   return hit ? { id: hit.id, node: hit.node } : null;
-};
+}) satisfies CollisionDetector;
 
 /** Where a guest sits now. */
 export const placeOf = (guest: SeatingGuest): Place => ({

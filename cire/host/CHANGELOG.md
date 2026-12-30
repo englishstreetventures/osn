@@ -1,5 +1,129 @@
 # @cire/host
 
+## 0.105.2
+
+### Patch Changes
+
+- cc8c5d7: The couple's enquiry inbox shows a vendor's reply or quote when they come back to the tab, with the pages they loaded, the open conversation, their draft and the focus kept, and a screen reader says that the message has arrived. An enquiry open at the time stays open while the wedding has it. After a reply the enquiry takes its date and place from the server: the answer to a couple's reply carries the enquiry beside the message, and a later quote already in the inbox stays. A reply to an enquiry deleted while it was on its way answers 404 `enquiry_not_found`. Load more reads the inbox again first when its rows are out of date, and a server error on it keeps the inbox, the open conversation and the draft. Opening an enquiry redraws only the rows that change.
+
+## 0.105.1
+
+### Patch Changes
+
+- 9badc4c: A money gift charges the amount the guest typed, in every currency. A currency's decimals come from one table in `@cire/places/amount`, not from the browser, which gave the forint, the rupiah and others none in some versions and charged a hundredth of the gift. The guest site sends the text as typed and the API reads it with the same function, sends Stripe the figure Stripe expects for the króna, the Ugandan shilling and the ariary, and records a refund in the gift's own units, never as more than the gift. The amounts on offer, the least and the most suit the size of the currency. Budgets and quotes read the same table, and a budget total goes up to 9,000,000,000,000 minor units.
+- Updated dependencies [9badc4c]
+  - @cire/places@0.3.0
+
+## 0.105.0
+
+### Minor Changes
+
+- cbeec11: Every Cire site draws the designer's final monogram and lettering in place of the ones traced from the brand sheet: the host and vendor top bars, the landing nav, every browser tab icon and the invite site's touch icons.
+
+  The component lab has a `cire/Brand` page with the marks, the tab icon and each site's colours.
+
+### Patch Changes
+
+- Updated dependencies [cbeec11]
+  - @cire/ui@0.20.0
+
+## 0.104.3
+
+### Patch Changes
+
+- 3a9d4f1: Old `#/weddings/<id>` and `#/weddings/<id>/<tab>` dashboard links now open the wedding list.
+
+## 0.104.2
+
+### Patch Changes
+
+- 3f3e3eb: Steady two browser tests: the household list's helper jumps to a household instead of paging to it, and the notes field's test waits for a frame before it reads where the list of people stands.
+
+## 0.104.1
+
+### Patch Changes
+
+- 278f799: The host portal reads time through `@shared/temporal/now` and `@shared/temporal/iso` instead of `Date`, counts calendar days in one place (`src/lib/days.ts`), and ships no Temporal polyfill. An enquiry whose last message has no time and a past change with no upload time show no date, and an invite whose opened time is missing is not called opened. `@shared/temporal/iso` gains `epochMillisecondsToLocalIso`, the reader's own clock as ISO text with no offset. In the date picker, the days of the months beside the one shown and the prompt of an empty field are drawn in the full muted ink, which reads at 4.5:1 or more.
+- Updated dependencies [278f799]
+  - @shared/temporal@0.4.0
+  - @cire/ui@0.19.1
+  - @shared/db-utils@0.16.5
+  - @shared/realtime@0.3.15
+  - @shared/rp-auth@0.3.7
+  - @shared/ui@0.31.7
+
+## 0.104.0
+
+### Minor Changes
+
+- b6a81a3: The Checklist and the Budget are easier to read and to work in. The months beside the list are headed "Tasks by month": a press opens a month, a second closes it, and a finished month opens its done tasks. One people picker filters the list and says who has a task, with a search field from eight people up. Every date in the Checklist, the Budget and the registry is chosen in the portal's own calendar. "Start from a list" is in the Add task form, and its dialog keeps one size. Later takes the full width while nothing is due sooner. The Budget's bar is three solid parts with no notes under its amounts, and a line just added opens a gap in its list and is uncovered there.
+
+## 0.103.0
+
+### Minor Changes
+
+- 3be4a10: Settings, Co-hosts, Export and the gift list use the width of the window. Settings shows what guests see, the wedding's people and the plan beside the form; Co-hosts shows what each role can do; Export shows what is in the download. The gift list runs two across on a wide window, and a gift is added and edited in a column beside it. The invite's preview shows the desktop and the phone side by side where there is room. On a phone, "Add a gift" opens the form, and folding or unfolding keeps what is half typed, on screen. When someone else removes a gift you are editing, a message says your changes to it were not saved.
+
+  A shared card takes a `snug` step, which closes up in a small panel. A sortable list can stand more than one across: `closestSlot` finds the place, and `across` adds the Left and Right keys.
+
+### Patch Changes
+
+- Updated dependencies [3be4a10]
+  - @cire/ui@0.19.0
+  - @shared/sortable@0.5.0
+
+## 0.102.0
+
+### Minor Changes
+
+- 5d77b91: RSVPs has a side column where there is room for one: the replies in figures, the dietary needs and notes the caterer may be told, with a count of any left out, and the reply you open, beside a list that stays still. On a phone the caterer's part is one folded line above the guests, and a page printed while the guests are filtered leaves it off. Households stands two across on a wide window. The replies hold still when a save changes a row above the one you are reading, and an open reply closes, and says so, when you lose the right to edit it.
+
+### Patch Changes
+
+- Updated dependencies [5d77b91]
+  - @cire/ui@0.18.3
+
+## 0.101.4
+
+### Patch Changes
+
+- c209887: A window resized as a view switches no longer leaves the page still for four seconds. Chromium can stop a view transition before its first frame when the window's size changes beside it. The seating views, the portals' theme fade and the invite builder's wave now skip a transition that shows no frame half a second after its change. Back, Forward and a changed address now move between Seating's List and Floor with the same motion as a press on the tab.
+- Updated dependencies [c209887]
+  - @cire/ui@0.18.2
+  - @cire/waves@0.3.1
+
+## 0.101.3
+
+### Patch Changes
+
+- Updated dependencies [0742c8e]
+  - @cire/ui@0.18.1
+
+## 0.101.2
+
+### Patch Changes
+
+- Updated dependencies [7ea04fa]
+  - @shared/db-utils@0.16.4
+
+## 0.101.1
+
+### Patch Changes
+
+- Updated dependencies [9e00f84]
+  - @cire/envelope@0.2.0
+
+## 0.101.0
+
+### Minor Changes
+
+- 03bae99: Reply circles: Maybe, Sent and Tentative are a bronze that reads at a glance, and every filled circle has the same thin edge. The tick and the question mark sit in the middle of their circles. Sent and Opened are a closed and an open envelope. On the seating chart the Maybe, Declined and withdrawn chairs have a ring that shows on both floors, and a Tentative day on a vendor's calendar has a bronze tint.
+
+### Patch Changes
+
+- Updated dependencies [03bae99]
+  - @cire/ui@0.18.0
+
 ## 0.100.0
 
 ### Minor Changes

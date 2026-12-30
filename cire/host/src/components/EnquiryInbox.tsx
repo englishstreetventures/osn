@@ -1,17 +1,24 @@
 import Button from "@cire/ui/button";
+import { createSelected } from "@cire/ui/lib/selected";
 import { Chip, type ChipTone } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, Show, untrack } from "solid-js";
 
+import { countedDay, localDay } from "../lib/days";
 import type { EnquiryListItem } from "../lib/enquiries-store";
 import { formatMinor } from "../lib/money";
 import { categoryLabel } from "../lib/service-categories";
 import { isReturning, returned } from "../lib/undo-delete";
 import { enquiryKey } from "../lib/vendor-writes";
 
-function shortDate(ms: number): string {
-  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
+const monthAndDay = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
+const shortDate = (ms: number): string =>
+  Number.isFinite(ms) ? monthAndDay.format(countedDay(localDay(ms))!) : "";
 
 const STATUS_CHIP = {
   open: "Open",
@@ -47,16 +54,30 @@ interface EnquiryInboxProps {
 }
 
 export default function EnquiryInbox(props: EnquiryInboxProps) {
+  const isOpen = createSelected(() => props.selectedId);
+  let list: HTMLUListElement | undefined;
+  createEffect(
+    () => ({ rows: props.items, focused: document.activeElement }),
+    ({ focused }) => {
+      if (document.activeElement !== document.body || !(focused instanceof HTMLElement)) return;
+      if (list?.contains(focused)) focused.focus({ preventScroll: true });
+    },
+  );
   const rowButtons = new Map<string, HTMLButtonElement>();
   const [announcement, setAnnouncement] = createSignal("");
   const loadMore = async () => {
-    const before = props.items.length;
+    const held = new Set(props.items.map(({ id }) => id));
+    const newest = props.items[0]?.lastMessageAt ?? Number.POSITIVE_INFINITY;
     await props.onLoadMore?.();
-    const after = props.items;
-    if (after.length <= before) return;
-    const added = after.length - before;
-    setAnnouncement(added === 1 ? "1 more enquiry loaded" : `${added} more enquiries loaded`);
-    rowButtons.get(after[before]!.id)?.focus();
+    const added = props.items.filter(
+      ({ id, lastMessageAt }) => !held.has(id) && lastMessageAt <= newest,
+    );
+    const [first] = added;
+    if (!first) return;
+    setAnnouncement(
+      added.length === 1 ? "1 more enquiry loaded" : `${added.length} more enquiries loaded`,
+    );
+    rowButtons.get(first.id)?.focus();
   };
 
   return (
@@ -77,52 +98,49 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
           </Show>
         }
       >
-        <ul class="flex flex-col gap-1">
-          <For each={props.items}>
-            {(item) => {
-              const isOpen = () => props.selectedId != null && props.selectedId === item.id;
-              return (
-                <li
-                  class={{ "row-return": isReturning(enquiryKey(item.id)) }}
-                  onAnimationEnd={(e) => {
-                    if (e.target === e.currentTarget) returned(enquiryKey(item.id));
-                  }}
+        <ul ref={list} class="flex flex-col gap-1">
+          <For each={props.items} keyed={(item) => item.id}>
+            {(item) => (
+              <li
+                class={{ "row-return": isReturning(enquiryKey(item().id)) }}
+                onAnimationEnd={(e) => {
+                  if (e.target === e.currentTarget) returned(enquiryKey(item().id));
+                }}
+              >
+                <button
+                  type="button"
+                  data-undo-key={enquiryKey(item().id)}
+                  ref={(el) => rowButtons.set(untrack(item).id, el)}
+                  onClick={() => props.onOpen(item().id)}
+                  aria-current={isOpen(item().id) ? "true" : undefined}
+                  class={[
+                    "rounded-ui-field transition-ui-colors flex w-full flex-wrap items-center gap-3 border px-3 py-2 text-left duration-(--dur-fast) ease-(--ease-out)",
+                    {
+                      "border-gold-mark bg-gold/5": isOpen(item().id),
+                      "border-border bg-surface/10 hover:bg-surface/20": !isOpen(item().id),
+                    },
+                  ]}
                 >
-                  <button
-                    type="button"
-                    data-undo-key={enquiryKey(item.id)}
-                    ref={(el) => rowButtons.set(item.id, el)}
-                    onClick={() => props.onOpen(item.id)}
-                    aria-current={isOpen() ? "true" : undefined}
-                    class={[
-                      "rounded-ui-field transition-ui-colors flex w-full flex-wrap items-center gap-3 border px-3 py-2 text-left duration-(--dur-fast) ease-(--ease-out)",
-                      {
-                        "border-gold-mark bg-gold/5": isOpen(),
-                        "border-border bg-surface/10 hover:bg-surface/20": !isOpen(),
-                      },
-                    ]}
-                  >
-                    <span class="text-text text-ui-base min-w-40 flex-1 font-medium wrap-anywhere max-[20rem]:min-w-[min(100%,10rem)]">
-                      {item.vendorName}
+                  <span class="text-text text-ui-base min-w-40 flex-1 font-medium wrap-anywhere max-[20rem]:min-w-[min(100%,10rem)]">
+                    {item().vendorName}
+                  </span>
+
+                  <Chip treatment="tag">{categoryLabel(item().category)}</Chip>
+
+                  <Chip tone={STATUS_TONE[item().status]}>{STATUS_CHIP[item().status]}</Chip>
+
+                  <Show when={item().quotedMinor != null && props.currency !== null}>
+                    <span class="text-text text-ui-sm">
+                      {formatMinor(item().quotedMinor!, props.currency!, { wholeUnits: "exact" })}
                     </span>
+                  </Show>
 
-                    <Chip treatment="tag">{categoryLabel(item.category)}</Chip>
-
-                    <Chip tone={STATUS_TONE[item.status]}>{STATUS_CHIP[item.status]}</Chip>
-
-                    <Show when={item.quotedMinor != null && props.currency !== null}>
-                      <span class="text-text text-ui-sm">
-                        {formatMinor(item.quotedMinor!, props.currency!, { wholeUnits: "exact" })}
-                      </span>
-                    </Show>
-
-                    <span class="text-text-muted text-ui-sm shrink-0">
-                      {shortDate(item.lastMessageAt)}
-                    </span>
-                  </button>
-                </li>
-              );
-            }}
+                  <Show when={shortDate(item().lastMessageAt)}>
+                    {(date) => <span class="text-text-muted text-ui-sm shrink-0">{date()}</span>}
+                  </Show>
+                </button>
+              </li>
+            )}
           </For>
         </ul>
       </Show>

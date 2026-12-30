@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -109,7 +110,7 @@ describe("a vendor's contact details in its opened listing", () => {
     await (await open()).findByText("LA@example.com");
     expect(asked().map((path) => path.split("/").at(-2))).toEqual(["LA", "LB"]);
     cleanup();
-    vi.setSystemTime(Date.now() + 61_000);
+    vi.setSystemTime(epochMilliseconds() + 61_000);
     browse();
     await (await open()).findByText("LA@example.com");
     expect(asked()).toHaveLength(3);

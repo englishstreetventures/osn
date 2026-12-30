@@ -24,7 +24,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Component Library (Zaidan)
@@ -192,6 +192,7 @@ cire/ui/src/
 ├── lib/auto-size.ts        ← createAutoSize: a box animated between two content heights
 ├── lib/theme.ts            ← createPreferences: a portal's theme and haptics switch, under its own keys
 ├── lib/theme-boot.ts       ← themeBootScript: the inline script that sets the theme before first paint
+├── lib/view-transition.ts  ← endIfStalled: skips a view transition the browser has stopped before its first frame
 ├── lib/haptics.ts          ← createHaptics: touch feedback by event name, limited to a portal's names
 ├── brand/                  ← the brand's two SVG drawings, and how to replace them (README.md)
 └── wordmark.tsx            ← Wordmark: the portals' way home, the brand's marks; WordmarkPlaceholder, its still copy
@@ -1290,7 +1291,7 @@ exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-four
 components — `availability-calendar`, `availability-mark`, `button`, `card`, `combobox`, `dietary-presets`, `dietary-presets-popover`,
 `disclosure`, `enquiry-details`, `eyebrow`, `file-input`, `late-in`, `loading`, `message-thread`, `note`, `person-avatar`, `require-auth`, `reveal`, `segmented-tabs`, `session-outage`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
 `card` carries named `cardClass` / `cardBoxClass` / `CardCta` / `CardCtaButton` beside its
-default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `combobox` the `ComboboxOption` type, `enquiry-details` a named `EnquiryDetailsBox`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `session-outage` a named `RetryAction`, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`,
+default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `combobox` the `ComboboxOption` type, `enquiry-details` a named `EnquiryDetailsBox`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `session-outage` a named `RetryAction`, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`, `lib/status-mark` named `TICK_PATH`, `QUESTION_PATH` and `MARK_EDGE`,
 `sign-in-panel` the `SignInAuth` type, `skeleton` the `SkeletonStandIn` type, `skeleton-outline` the `SkeletonOutlineProps` type, `sign-in-press` `createSignInPress` and `SIGN_IN_PENDING_RESET_MS`, and
 `wordmark` a named `WordmarkPlaceholder`. `sign-in-card.astro`, `site-footer.astro` and `legal-layout.astro` are Astro components, imported by default. So a named `Button` import from `@cire/ui/button` resolves to nothing:
 
@@ -2558,12 +2559,12 @@ own text is the page's LCP.
 
 **The artwork** is two SVG files in `cire/ui/src/brand/`, and nowhere else:
 `monogram.svg`, which every Cire favicon draws whole as well, and `lockup.svg`
-(the lettering, as outlines). They are traced from the brand sheet and stand in
-until the owner's vector files arrive. To put those in, save them over the same
-names and run `bun run --cwd cire/invites favicon`, which draws every favicon
-again; no component changes, since each sets a height and takes the width from the
-drawing. `cire/ui/src/brand/README.md` holds the steps, and
-`cire/ui/tests/brand.node.test.ts` refuses a file that is not a plain
+(the lettering, as outlines). They are the designer's final Icon, and the
+lettering of the designer's Alternative Logo. To replace one, save the new
+drawing over the same name and run `bun run --cwd cire/invites favicon`, which
+draws every favicon again; no component changes, since each sets a height and
+takes the width from the drawing. `cire/ui/src/brand/README.md` holds the steps,
+and `cire/ui/tests/brand.node.test.ts` refuses a file that is not a plain
 `currentColor` drawing: it matches the whole text against the few tags and
 attributes a drawing needs, so a comment or an XML line is refused too, and it
 holds each file to a byte ceiling, since the marks ship in every page.
@@ -2710,6 +2711,9 @@ Bars, blocks and glyphs are the ink at 10% and pulse on `PULSE`'s timing (2s ×
 do not pulse. The outline is `aria-hidden` and `inert`; the region that holds
 it and what replaces it carries `aria-busy`, and an outline lent to a bar
 outside that region (the households' count line in the view bar) needs none.
+A text query still finds the sample's words in it, since `getByText` and
+`findByText` read hidden text: a test that waits for such words goes on before
+the page has loaded, so it waits for `[data-skeleton-outline]` to go as well.
 It builds its runs with `document` as it renders, so it renders in the browser
 only: in a `client:only` island, never in a server render.
 
@@ -2782,8 +2786,14 @@ and exports the disc alone as `AvailabilityDisc`.
   before for a reader west of UTC.
 - **`first` and `last` bound it.** A day outside them has no mark, cannot be
   pressed or focused, and stops Previous and Next.
-- **The guest and marketing sites leave both files out of their Tailwind scan**
-  (`@source not` in each stylesheet), as they do the glass.
+- **The guest and marketing sites leave both files, and `lib/status-mark.ts`,
+  out of their Tailwind scan** (`@source not` in each stylesheet), as they do the
+  glass.
+- **A filled disc's shape and edge come from `@cire/ui/lib/status-mark`**, which
+  the host's reply circles draw from too. Change a tick, a question mark or the
+  edge there. The host's seating chairs take the question mark from it and
+  repeat the edge's mix as a stroke, `MARK_RING` in `seating/FloorTable.tsx`:
+  change that with it, or `ChairMark.browser.test.tsx` fails.
 
 A headless test of a page that draws it needs UI SDK transformed with the app
 rather than loaded by Node (`server.deps.inline`, set in the `unit-dom` project of

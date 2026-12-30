@@ -1,4 +1,4 @@
-import { cardBoxClass, CardCtaButton } from "@cire/ui/card";
+import { CardCtaButton, cardClass } from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Notice } from "@shared/ui/ui/notice";
@@ -54,7 +54,7 @@ export default function RsvpChangesCard(props: {
   return (
     <Show when={changes()}>
       {(feed) => (
-        <div class={`${cardBoxClass()} overview-card`}>
+        <div class={cardClass({ padding: "snug" })}>
           <Eyebrow>RSVP changes since your last visit</Eyebrow>
           <Show
             when={feed().households > 0}
