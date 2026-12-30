@@ -130,16 +130,16 @@ interface VisitCountTraffic {
   requests: number;
 }
 
-async function blockCloudflareAnalytics(
-  ctx: BrowserContext,
-  refused: VisitCountTraffic,
-): Promise<void> {
-  for (const host of ["static.cloudflareinsights.com", "cloudflareinsights.com"]) {
-    await ctx.route(`https://${host}/**`, (route) => {
-      refused.requests += 1;
-      return route.abort();
-    });
-  }
+const CLOUDFLARE_ANALYTICS_HOSTS = new Set([
+  "static.cloudflareinsights.com",
+  "cloudflareinsights.com",
+]);
+
+// WARNING: never an HTTP route here: a route turns off the browser cache in every flow.
+function countCloudflareAnalytics(ctx: BrowserContext, asked: VisitCountTraffic): void {
+  ctx.on("request", (request) => {
+    if (CLOUDFLARE_ANALYTICS_HOSTS.has(new URL(request.url()).hostname)) asked.requests += 1;
+  });
 }
 
 interface TurnstileLog {
@@ -179,7 +179,7 @@ export interface Flow {
   realtimePings(): number;
   /** How many times the Turnstile stand-in has served its script and its frame. */
   turnstileServed(): { readonly script: number; readonly frame: number };
-  /** How many requests to Cloudflare Web Analytics' two hosts the flow's contexts have refused. */
+  /** How many requests the flow's contexts have made to Cloudflare Web Analytics' two hosts. */
   visitCountRequests(): number;
   /**
    * Every Content-Security-Policy refusal so far in a document whose address
@@ -247,7 +247,7 @@ export const test = base.extend<{ flow: Flow; envelope: boolean; turnstile: bool
         csp.push({ url: message.page()?.url() || message.location().url, text });
       });
       await standInForCireHub(ctx, hub);
-      await blockCloudflareAnalytics(ctx, visitCount);
+      countCloudflareAnalytics(ctx, visitCount);
       if (standIn) await standInForTurnstile(ctx, turnstile);
     };
 
