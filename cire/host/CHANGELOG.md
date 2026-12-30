@@ -1,5 +1,11 @@
 # @cire/host
 
+## 0.104.3
+
+### Patch Changes
+
+- 3a9d4f1: Old `#/weddings/<id>` and `#/weddings/<id>/<tab>` dashboard links now open the wedding list.
+
 ## 0.104.2
 
 ### Patch Changes

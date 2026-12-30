@@ -83,11 +83,12 @@ packages:
   - "@tools/local-ai"
   - "@tools/local-billing"
   - "@tools/local-stripe"
+  - "@tools/merge-desk"
   - "@tools/metrics"
   - "@tools/oxlint-house"
   - "@tools/pr-metrics"
   - "@tools/stryker"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Monorepo Structure
@@ -185,6 +186,7 @@ tools/                 # local-only developer tooling, never shipped
   local-ai/            # @tools/local-ai — the Musubi AI Worker run in workerd against a stand-in for Anthropic (`bun run dev:osn` or `dev:cire`, or alone: `bun run --cwd tools/local-ai start`), and its tests
   local-billing/       # @tools/local-billing — Cire's billing Worker run locally in workerd (`bun run dev:cire`, or alone: `bun run --cwd tools/local-billing start`)
   local-stripe/        # @tools/local-stripe — an in-process Stripe that answers the billing Worker's calls
+  merge-desk/          # @tools/merge-desk — the merge desk: cleans up after a merge, answers red CI and keeps the line of pull requests ([[agent-tooling#The merge desk]])
   metrics/             # @tools/metrics — session-metrics dashboard over .claude/metrics
   pr-metrics/          # @tools/pr-metrics — the session-performance cards themselves
   oxlint/house/        # @tools/oxlint-house — this repo's own lint rules (oxlint/anti-slop beside it is a vendored upstream copy)

@@ -3,7 +3,6 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import type { D1Database } from "@cloudflare/workers-types";
 import type { HubStub } from "@shared/realtime/server";
 import { Temporal } from "@shared/temporal";
-import { Miniflare } from "miniflare";
 
 import { createD1Db } from "../../src/db";
 import { DDL } from "../../src/db/setup";
@@ -15,6 +14,7 @@ import {
 import { hashGuestEmail, mailboxKey } from "../../src/services/email-suppression";
 import { ddlStatements } from "../test-helpers/ddl-statements";
 import { fullWeddingKeys, fullWeddingStatements } from "../test-helpers/full-wedding";
+import { Miniflare } from "../test-helpers/miniflare";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { readZip } from "../test-helpers/zip";
 import { BUNDLE_DIR, cireApiBundle } from "./cire-api-bundle";

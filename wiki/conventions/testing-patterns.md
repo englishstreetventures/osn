@@ -365,7 +365,7 @@ A package's `test` script says which runner it uses. Both run test files that im
 | Runner | Packages |
 |---|---|
 | `bun test --isolate` | `@osn/db`, `@pulse/db`, `@zap/db`, `@tools/metrics`, and in `shared/`: `color`, `coordination`, `db-utils`, `design-tokens`, `dev-urls`, `feature-flags`, `observability`, `openapi-tools`, `osn-auth-client`, `rate-limit`, `turnstile` |
-| `bun test` | `@cire/api`, `@cire/db`, `@cire/dietary`, `@cire/guest-email`, `@cire/places`, `@cire/theme`, `@tools/e2e`, `@tools/local-billing`, `@tools/local-stripe`, `@tools/oxlint-house`, `@tools/pr-metrics`, `@tools/stryker` |
+| `bun test` | `@cire/api`, `@cire/db`, `@cire/dietary`, `@cire/guest-email`, `@cire/places`, `@cire/theme`, `@tools/e2e`, `@tools/local-billing`, `@tools/local-stripe`, `@tools/merge-desk`, `@tools/oxlint-house`, `@tools/pr-metrics`, `@tools/stryker` |
 | Vitest | the rest: packages that need a Vite plugin, a DOM project or a browser tier, cire packages that Stryker tests through its Vitest runner, and those whose tests fail under `bun test`: `@shared/infra`, and the packages that use `@effect/vitest` (`@osn/api`, `@osn/client`, `@pulse/api`, `@zap/api`, `@shared/crypto`, `@shared/email`) |
 
 - **Plain `bun test` runs every file in one process**, with one `process.env` and one `globalThis`. `--isolate` gives each file fresh ones, as Vitest does by default, and `--parallel` does the same over several processes. A package that moves off Vitest takes one of the two.
@@ -1479,10 +1479,12 @@ fresh isolate.
 
 ### Miniflare in cire's fast tier
 
-`@cire/api#test` leaves the D1 suite and `tests/workerd/` to `test:d1` but still boots workerd in `tests/index.test.ts`, `tests/db/d1-session.test.ts`, `tests/db/query-error.test.ts` and `tests/services/r2-reconcile.test.ts`. Two things about them are easy to miss.
+`@cire/api#test` leaves the D1 suite and `tests/workerd/` to `test:d1` but still boots workerd in `tests/index.test.ts`, `tests/db/d1-session.test.ts`, `tests/db/query-error.test.ts`, `tests/services/r2-reconcile.test.ts` and `tests/test-helpers/miniflare.test.ts`. Four things about them are easy to miss.
 
 - **Proxied reads block.** `mf.getD1Database()` and `mf.getR2Bucket()` return proxies. A property read on a proxied object, such as a listed R2 object's `key` or `uploaded`, or a D1 statement's `prepare` and `bind`, is a synchronous round trip to workerd: Miniflare makes it with `Atomics.wait` on the test's main thread. A test that makes thousands of them takes a second on a laptop and tens of seconds when CI runs many test files at once, as its `Unit tests (@cire/api)` job does with `--parallel`.
 - **A timeout is worse than a failure.** When a Miniflare-backed test outlives its budget, bun kills the file's workerd (the log says `killed 1 dangling process`), and the next proxied read waits forever. `bun test` never exits, and the CI job runs until its own timeout cancels it. Where the next read does return, it fails instead, and so does every later test in the file: osn/api's D1 file shows `The socket connection was closed unexpectedly` and `Attempted to use poisoned stub` after one timeout.
+- **Import Miniflare from the test helper.** Every file under `cire/api/tests` takes it from [test-helpers/miniflare.ts](../../cire/api/tests/test-helpers/miniflare.ts), never from `miniflare`; lint refuses the direct import (`no-restricted-imports` in `oxlintrc.json`). Miniflare 4's worker thread marks a reply ready and then wakes the test's thread, as two steps, and the test's thread waits once. On a busy machine the wake can arrive late, during the next call, which finds no reply. That call fails with `AssertionError: false == true` at `message?.id === id`, and so does every later call in the file. The `message?.id === id` line is what identifies this fault: cloudflare/workers-sdk#16445 describes another one that prints the same `false == true`, from `proxy.worker.ts`. Code that catches the first error can hide it, so the first sign may be a wrong result. The helper waits again when it is woken and nothing has changed. `tests/test-helpers/miniflare.test.ts` forces the late wake. No 4.x release has the fix (cloudflare/workers-sdk#15552); a move to Miniflare 5 removes the need for the helper.
+- **A lone `ECONNRESET` is a different fault, and the helper does not stop it.** One call fails with `The socket connection was closed unexpectedly` on `/cdn-cgi/platform-proxy`, and the calls after it pass. workerd closes a connection 5 s after its last reply, and Bun can send the next request on it at that moment (cloudflare/workers-sdk#16445). Read the error printed under the failing test's own name: the log also holds errors that passing tests cause on purpose, such as `no such table`.
 
 So keep bulk reads and writes inside workerd. Give Miniflare a small Worker script that does the work against its own binding and answers with plain JSON, as [r2-reconcile.test.ts](../../cire/api/tests/services/r2-reconcile.test.ts) does. Give every Miniflare-backed test a budget well above its time in a cold run of the whole suite. A change to `bun.lock` makes every turbo task miss its cache, so the next CI run is that cold run.
 
@@ -1496,7 +1498,7 @@ Keeping bulk work inside workerd holds for every Miniflare-backed file, not only
 
 - **D1: send drizzle's SQL to the Worker.** Build the rows with drizzle as usual and call `toSQL()` on each insert: it returns the statement's text and its parameters already mapped to driver values. The file's Worker runs the list as one `env.DB.batch(...)` against its own binding, in order and all or nothing. `seedInWorkerd` in [osn/api's d1-integration.test.ts](../../osn/api/tests/d1/d1-integration.test.ts) does this. One row per statement keeps each under D1's 100 bound parameters ([[d1-limits]]). A test whose subject is drizzle's D1 write path still writes through `mf.getD1Database()`, since that path is what it proves.
 - **Keep each request short.** After one request keeps workerd busy for about ten seconds, the next request bun's fetch sends over the same keep-alive connection fails with `TypeError: The socket connection was closed unexpectedly`. A request that only waits that long does not do it. A seed that writes everything in one request is quick on an idle machine and crosses that line on a busy one, so send it in slices: [r2-reconcile.test.ts](../../cire/api/tests/services/r2-reconcile.test.ts) writes 100 keys per request.
-- **Set the budget once per file.** `setDefaultTimeout(ms)` from `bun:test`, called at the top of a file, gives every test and hook in that file the budget and reaches no other file in the same run. A third argument on each `it` does the same per test, as cire's D1 file does with `MF_TIMEOUT_MS`, but bun fmt then re-indents every test body that takes one.
+- **Set the budget once per file.** `setDefaultTimeout(ms)` from `bun:test`, called at the top of a file, gives every test and hook in that file the budget and reaches no other file in the same run. A third argument on each `it` does the same per test, but bun fmt then re-indents every test body that takes one, and a case added without it gets bun's 5 s. Cire's D1 file calls `setDefaultTimeout(MF_TIMEOUT_MS)` for that reason, so a new case there needs no argument.
 
 The osn co-member fan-out test seeded 1,522 rows with about 3,000 proxied `prepare` and `bind` calls and took 4.7 s of its 5 s budget on an idle machine. Seeded in one request, it takes 0.5 s idle and under 1 s with every core busy.
 
@@ -1703,9 +1705,10 @@ whether the job runs again and whether the test counts as a flake
 
 | Step (`.github/workflows/ci.yml`) | Runs | Each run cut at |
 |---|---|---|
-| `Build & Test`, "Test" | `bun run test` for every package but `@cire/api` and `@cire/invites` | 8 minutes |
+| `Build & Test`, "Test" | `bun run test` for every package but `@cire/api`, `@cire/invites` and `@tools/merge-desk` | 8 minutes |
 | `Unit tests (@cire/api)` and `Unit tests (@cire/invites)`, "Test" | that package's `test` | 5 minutes |
 | `Scripts`, "Test the scripts" | `bun run test:scripts` | 5 minutes |
+| `Scripts`, "Test the merge desk" | `bun test ./tools/merge-desk/` | 5 minutes |
 | `Browser tests (<leg>)`, "Browser tests" | `turbo run test:browser` with the leg's filters | 7 minutes |
 
 - **Only after a failure.** A run that passes never runs again, and no step

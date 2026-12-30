@@ -1,0 +1,18 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    // The tests run these scripts for real, so an edit to one reruns them.
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.md",
+        "$TURBO_ROOT$/scripts/heavy.ts",
+        "$TURBO_ROOT$/scripts/test-with-retry.sh",
+        "$TURBO_ROOT$/scripts/e2e-with-retry.sh",
+        "$TURBO_ROOT$/scripts/retry.sh",
+        "$TURBO_ROOT$/scripts/tests/xcode-git.ts"
+      ]
+    }
+  }
+}
