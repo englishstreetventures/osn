@@ -8,6 +8,7 @@ related:
   - "[[access-control]]"
   - "[[cire-billing]]"
   - "[[cire-vendor-billing]]"
+  - "[[cire-package-price-laws]]"
   - "[[toast]]"
 last-reviewed: 2026-12-30
 ---
@@ -366,6 +367,8 @@ The `PUT` body may carry `listingId`, the listing its editor was opened on: an i
 ### Photos and packages
 
 A listing holds up to 12 photos (`MAX_LISTING_PHOTOS`) and 6 packages (`MAX_LISTING_PACKAGES`), free, whether or not the organisation has Cire Vendor Pro. An admin of the organisation changes them; a member who is not an admin sees them.
+
+A package's price is typed in the listing's form, stored as a whole number of its currency's smallest unit, and printed to couples from that number. Its rules are proved about a model, and a test ties the model to the form and to what couples read: [[cire-package-price-laws]].
 
 Packages are saved with the listing's form, all of them at once. Photos are not part of the form: each change is a request of its own, stored as it is made. The photo routes, [`vendor-photos.ts`](../../cire/api/src/routes/vendor-photos.ts), each answer `{ photos }`, all of the listing's photos in their order as `{ id, altText }`:
 
