@@ -88,6 +88,35 @@ A length read on every request becomes its number once, where it is built, and t
 - **The column does the converting.** The package owns its drizzle schema, so a time column there is a `customType` that holds an `Instant` and stores the integer milliseconds (`instant` in [sqlite-schema.ts](../../shared/billing/src/storage/sqlite-schema.ts)). No query converts by hand and no line needs the `house/no-date` directive. It needs `codec: "integer"`: without it drizzle hands `fromDriver` a `bigint` on `bun:sqlite` and a `number` on D1. The generated DDL is that of `integer(…, { mode: "timestamp_ms" })`. Prefer it to `toDbDate` in a package that owns its schema.
 - **A number that is no moment gives no access.** `fromEpochMilliseconds` throws on `NaN`, a fraction or a number out of range, so each edge answers for one. A length from the policy or a time from Stripe becomes `null`, and an access end that is `null` gives no access. A stored value becomes the epoch, a time long past: `null` in `expires_at` is a grant that never expires. A fraction is cut to the millisecond at every edge.
 
+### The shared time column
+
+`cire/db` and `pulse/db` keep whole-second times in one column type, `instant` from `@shared/db-utils/instant`. A schema that is still on `Date` moves to it.
+
+The type is a `customType` in [shared/db-utils/src/instant.ts](../../shared/db-utils/src/instant.ts) that holds an `Instant` and stores whole epoch **seconds**, floored, as `integer(…, { mode: "timestamp" })` does, so a column moves to it with no migration.
+
+- **It reads what that mode reads.** `codec: "integer:timestamp"` keeps drizzle's own decoding of a stored time, date text and a fraction included, and the column turns the `Date` it hands over into an `Instant`. Billing's `codec: "integer"` runs `Number()` first and would lose date text.
+- **A stored value that is no moment reads as the epoch, never `null`**, since `null` has a meaning in many of these columns (an unlock code that never expires, a note not hidden). One bad row does not fail the gift export.
+- **SQL never sees that epoch.** `WHERE expires_at >= …` compares the stored value, and SQLite ranks any text above every number, so a session with an unreadable expiry is refused by `validate`, which reads the row, and kept by the sweep, which does not.
+- **Raw `sql` binds `toEpochSeconds(at)`**, from `@shared/db-utils/instant`: a value in a fragment bypasses the column. `lt`, `gte`, `.set()`, `.values()` and `bound(value, column)` go through it and take the `Instant`.
+- **Seconds from outside go through `epochSecondsToInstant`**, such as a Stripe event's `created`: a number that is no moment is the epoch, where `Temporal.Instant.fromEpochMilliseconds` throws and Stripe retries the 500.
+- **A value read back has lost its fraction.** `createItem` answers from the row it built, with milliseconds; the next read of that item has whole seconds.
+- **No bare `Instant` goes into a response or a CSV.** `Instant.toJSON` drops a `.000` that a `Date` prints. Send `epochMilliseconds`, or text from `epochMillisecondsToIso` in `@shared/temporal/iso`, as the RSVP feed's `at` does.
+- **Compare two Instants by `epochMilliseconds`.** `a > b` on the objects throws a `TypeError`, and the type check lets it through.
+- **Compare times in a test with `toEqual`.** `toMatchObject` treats any two Instants as equal, as it does any two `Date`s.
+- **A helper that casts its rows (`as never`) hides a `Date` from the type check.** The write then throws, since `toEpochSeconds` refuses what is no Instant.
+
+### In Pulse
+
+`pulse/api` holds every moment as a `Temporal.Instant` and `pulse/db`'s time columns are the shared `instant`. The API's helpers are in [pulse/api/src/lib/clock.ts](../../pulse/api/src/lib/clock.ts):
+
+- **Text from a client goes through `parseMoment`**, or `MomentFromString` in an Effect Schema. It reads what `Date.parse` reads (a date alone is midnight UTC, 31 February is 3 March) and refuses text that is no time and any time after the year 9999, so arithmetic on the answer cannot throw.
+- **Every time in an answer or an export line goes through `toIso`**, which keeps the `.000` that `Instant.toJSON` drops. `pulse/api/tests/routes/wire-times.test.ts` holds the text of each answer that carries a time.
+- **"Today" is the server's own day** (`startOfToday`), which is UTC on Workers.
+- **A monthly series skips a month that lacks its day**, as RFC 5545 says, and a skipped month uses up none of `COUNT`: a series from 31 January goes on to 31 March (`expandRRule` in [series.ts](../../pulse/api/src/services/series.ts)).
+- **`zapBridge.ts` still hands `zap/db` a `Date`**, one directive a line, because that schema is on `mode: "timestamp"`.
+
+`pulse/web` holds a moment as epoch milliseconds and ships no polyfill, by the same two guards as Cire's apps ([[#In Cire's web apps]]). [local-time.ts](../../pulse/web/src/lib/local-time.ts) gives the reader's day, clock and midnight, and every label it writes is blank for `NaN`. Its API client passes `parseDate: false`: without it Eden turns every string in an answer that looks like a date into a `Date`, an event's title included.
+
 ### In Cire's API
 
 An event's start and end, a task's time and an RSVP deadline are stored as text: a wall clock with its offset, or a day with its zone. In `cire/api`, code that needs the moment or the day goes through two modules.
@@ -107,20 +136,7 @@ An event's start and end, a task's time and an RSVP deadline are stored as text:
 
 **Check a zone name with `canonicalTimeZone`** (in [rsvp-deadline.ts](../../cire/api/src/lib/rsvp-deadline.ts)), or `isKnownTimeZone` where one is checked per row, never with `Intl` alone. A name must resolve in both `Intl` and `Temporal`, and workerd's two lists differ. Bun's `Intl` refuses the names workerd's `Temporal` refuses, so only a test in `cire/api/tests/workerd/` sees the difference.
 
-**Every whole-second time column in `cire/db` is an `instant`.** The few columns that count milliseconds, such as `imports.uploaded_at` and `weddings.change_claimed_at`, are plain integers.
-
-The type is a `customType` in [cire/db/src/instant.ts](../../cire/db/src/instant.ts) that holds an `Instant` and stores whole epoch **seconds**, floored, as `integer(…, { mode: "timestamp" })` does, so a column moves to it with no migration.
-
-- **It reads what that mode reads.** `codec: "integer:timestamp"` keeps drizzle's own decoding of a stored time, date text and a fraction included, and the column turns the `Date` it hands over into an `Instant`. Billing's `codec: "integer"` runs `Number()` first and would lose date text.
-- **A stored value that is no moment reads as the epoch, never `null`**, since `null` has a meaning in many of these columns (an unlock code that never expires, a note not hidden). One bad row does not fail the gift export.
-- **SQL never sees that epoch.** `WHERE expires_at >= …` compares the stored value, and SQLite ranks any text above every number, so a session with an unreadable expiry is refused by `validate`, which reads the row, and kept by the sweep, which does not.
-- **Raw `sql` binds `toEpochSeconds(at)`**, from `@cire/db/instant`: a value in a fragment bypasses the column. `lt`, `gte`, `.set()`, `.values()` and `bound(value, column)` go through it and take the `Instant`.
-- **Seconds from outside go through `epochSecondsToInstant`**, such as a Stripe event's `created`: a number that is no moment is the epoch, where `Temporal.Instant.fromEpochMilliseconds` throws and Stripe retries the 500.
-- **A value read back has lost its fraction.** `createItem` answers from the row it built, with milliseconds; the next read of that item has whole seconds.
-- **No bare `Instant` goes into a response or a CSV.** `Instant.toJSON` drops a `.000` that a `Date` prints. Send `epochMilliseconds`, or text from `epochMillisecondsToIso` in `@shared/temporal/iso`, as the RSVP feed's `at` does.
-- **Compare two Instants by `epochMilliseconds`.** `a > b` on the objects throws a `TypeError`, and the type check lets it through.
-- **Compare times in a test with `toEqual`.** `toMatchObject` treats any two Instants as equal, as it does any two `Date`s.
-- **A helper that casts its rows (`as never`) hides a `Date` from the type check.** The write then throws, since `toEpochSeconds` refuses what is no Instant.
+**Every whole-second time column in `cire/db` is an `instant`** ([[#The shared time column]]). The few columns that count milliseconds, such as `imports.uploaded_at` and `weddings.change_claimed_at`, are plain integers.
 
 **Count calendar years as `yearsFrom` does** in [retention.ts](../../cire/api/src/services/retention.ts). `add({ years: 3 })` turns 29 February into 28 February, a day before the anniversary the privacy notices promise, so the retention sweep takes the start of the next day.
 
@@ -191,7 +207,7 @@ _Measured 2026-12-17 — `Bun.build` with `target: "browser"`, `minify: true` an
 
 Import it only in code that uses Temporal, so a bundle grows only when it holds Temporal code.
 
-Four apps read the clock through `@shared/rp-auth` and, in `cire/host`, `@shared/realtime`'s client; the three Cire apps read it in their own source and `@cire/ui`'s too ([[#In Cire's web apps]]). All read it through `@shared/temporal/now`, so none of the four ships the polyfill:
+Four apps read the clock through `@shared/rp-auth` and, in `cire/host`, `@shared/realtime`'s client; the three Cire apps read it in their own source and `@cire/ui`'s too ([[#In Cire's web apps]]), and `pulse/web` in its own ([[#In Pulse]]). All read it through `@shared/temporal/now`, so none of the four ships the polyfill:
 
 | App            | Measured                                                | Before    | After     | Growth |
 | -------------- | ------------------------------------------------------- | --------- | --------- | ------ |
@@ -199,7 +215,7 @@ Four apps read the clock through `@shared/rp-auth` and, in `cire/host`, `@shared
 | `cire/vendor`  | `dist/_astro/*.js` and `*.css`, the bundle-size guard's | 191,295 B | 191,363 B | 68 B   |
 | `cire/invites` | `dist/client/**/*.js`, which the guard does not measure | 308,500 B | 308,689 B | 189 B  |
 | `cire/invites` | `dist/server`, the guard's; the Worker takes `workerd`  | 244,705 B | 244,859 B | 154 B  |
-| `pulse/web`    | `dist/**/*.js`; no guard                                | 256,823 B | 256,823 B | 0 B    |
+| `pulse/web`    | `dist/**/*.js`; no size guard                           | 256,823 B | 256,823 B | 0 B    |
 
 _Measured 2026-12-18 — `bun run build` in each app, then the sum of `gzip -nc <file> | wc -c` over the files named; before is `shared/` at `33cb7706a`, before either package read Temporal, after is both packages on `@shared/temporal/now`. The same builds with the two packages on the main entry grew each browser total by 19,229–19,625 B, the polyfill._
 

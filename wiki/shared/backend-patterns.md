@@ -23,7 +23,7 @@ packages:
   - "@osn/api"
   - "@zap/api"
   - "@cire/api"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-30
 ---
 
 # Backend Code Patterns
@@ -122,13 +122,13 @@ Before v4 this whole area bit the graph/organisation routes for weeks: every bus
 
 ## Service Layer -- Effect Schema for domain validation + transforms
 
-Services use Effect Schema to validate AND transform data into domain types. This is where strings become `Date` objects, enums are narrowed, and invariants are enforced. Code in a path that has moved off `Date` decodes to a Temporal value from `@shared/temporal` instead ([[dates-and-times]]); the example below is what the services not yet moved do.
+Services use Effect Schema to validate AND transform data into domain types. This is where strings become `Temporal.Instant`s ([[dates-and-times]]), enums are narrowed, and invariants are enforced. `MomentFromString` below is Pulse's own schema ([[dates-and-times#In Pulse]]); a service not yet off `Date` has `Schema.DateFromString` there.
 
 ```typescript
 const InsertEventSchema = Schema.Struct({
   title: Schema.NonEmptyString,
-  // string → Date; a string that parses to an Invalid Date fails the decode
-  startTime: Schema.DateFromString,
+  // string → Temporal.Instant; text that is no time fails the decode
+  startTime: MomentFromString,
   status: Schema.optional(
     Schema.Literals(["upcoming", "ongoing", "finished", "cancelled"])
   ),
@@ -139,7 +139,7 @@ export const createEvent = (data: unknown) =>
     const validated = yield* Schema.decodeUnknownEffect(InsertEventSchema)(data).pipe(
       Effect.mapError((cause) => new ValidationError({ cause })),
     );
-    // validated.startTime is now a Date
+    // validated.startTime is now a Temporal.Instant
   });
 ```
 

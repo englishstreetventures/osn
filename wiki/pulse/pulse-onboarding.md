@@ -6,7 +6,7 @@ related:
   - "[[identity-model]]"
   - "[[arc-tokens]]"
   - "[[component-library]]"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-30
 ---
 
 # Pulse Onboarding
@@ -103,7 +103,7 @@ Six SVGs in `pulse/web/src/assets/onboarding/`:
 | `interests-glyphs.svg` | 3 | `--pulse-accent`, `--pulse-accent-strong`, `--pulse-accent-soft` (Instrument Serif glyph constellation; chips render their own glyphs via `CategoryGlyph.tsx`) |
 | `location-pin.svg` | 4 | `--pulse-accent`, `--pulse-accent-strong`, `--pulse-accent-fg`, `currentColor` (map vignette, animated pin drop + ring) |
 | `notifications-ember.svg` | 5 | `--pulse-accent`, `--pulse-accent-soft`, `--pulse-accent-strong`, `--pulse-accent-fg` (folded coral envelope + radiating rings) |
-| Finish date stamp | 6 | Inline JSX in `Step6Finish.tsx` (today's date driven by `Date` API) — same vocabulary as the Event Card date stamp in `pulse/DESIGN.md` |
+| Finish date stamp | 6 | Inline JSX in `Step6Finish.tsx` (today's date on the reader's clock) — same vocabulary as the Event Card date stamp in `pulse/DESIGN.md` |
 
 Per-category glyphs live as inline JSX paths in `CategoryGlyph.tsx` — single import, recolour via `currentColor` from the chip's `aria-pressed` state.
 

@@ -19,7 +19,7 @@ packages:
   - "@osn/api"
   - "@osn/client"
   - "@cire/api"
-last-reviewed: 2026-10-15
+last-reviewed: 2026-12-30
 ---
 
 # Schema Layers
@@ -37,10 +37,10 @@ OSN uses two schema tools at two distinct layers. Never mix them -- each has a s
 
 ### Effect Schema (`Schema` from `effect`) -- service/domain layer only
 
-- Validates AND transforms (e.g. ISO string to `Date`, enum narrowing)
+- Validates AND transforms (e.g. ISO string to `Temporal.Instant`, enum narrowing)
 - Returns `Effect<A, SchemaError>` -- integrates naturally with Effect pipelines
 - Runs via `Schema.decodeUnknownEffect(MySchema)(data)` inside service functions
-- Example: `Schema.DateFromString` decodes `"2030-06-01T..."` to a `Date` object
+- Example: `MomentFromString` in `pulse/api/src/lib/clock.ts` decodes `"2030-06-01T..."` to a `Temporal.Instant` ([[dates-and-times#In Pulse]])
 
 ## Data Flow Diagram
 
@@ -49,7 +49,7 @@ HTTP request
   ↓
 [Elysia TypeBox]  validates raw HTTP types, powers Eden types
   ↓
-service called with typed-but-still-primitive body (strings, not Dates)
+service called with typed-but-still-primitive body (strings, not Instants)
   ↓
 [Effect Schema]   transforms + validates into domain types
   ↓
@@ -64,7 +64,7 @@ The separation exists for practical reasons:
 
 2. **Effect Schema integrates with Effect pipelines.** Decoding returns an `Effect`, which can be composed with other Effect operations, mapped to domain errors, and traced via `Effect.withSpan`. TypeBox has no Effect integration.
 
-3. **Transforms belong in the service layer.** The route layer deals in wire types (strings, numbers). The service layer deals in domain types (`Date`, `NonEmptyString`, `Literal` unions). The transform boundary is explicit and testable.
+3. **Transforms belong in the service layer.** The route layer deals in wire types (strings, numbers). The service layer deals in domain types (`Temporal.Instant`, `NonEmptyString`, `Literal` unions). The transform boundary is explicit and testable.
 
 ## Examples
 
@@ -92,10 +92,7 @@ The separation exists for practical reasons:
 // In services/events.ts
 const InsertEventSchema = Schema.Struct({
   title: Schema.NonEmptyString,
-  // Rejects a string that parses to an Invalid Date. Effect v3's did not, which
-  // is why three services here used to carry a hand-rolled validate-then-
-  // transform pair in its place.
-  startTime: Schema.DateFromString,  // string → Date (validated)
+  startTime: MomentFromString,  // string → Temporal.Instant (validated)
   status: Schema.optional(
     Schema.Literals(["upcoming", "ongoing", "finished", "cancelled"])
   ),
@@ -106,7 +103,7 @@ export const createEvent = (data: unknown) =>
     const validated = yield* Schema.decodeUnknownEffect(InsertEventSchema)(data).pipe(
       Effect.mapError((cause) => new ValidationError({ cause })),
     );
-    // validated.startTime is now a Date
+    // validated.startTime is now a Temporal.Instant
   });
 ```
 

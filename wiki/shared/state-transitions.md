@@ -14,7 +14,7 @@ related:
   - "[[review-findings]]"
   - "[[testing-patterns]]"
   - "[[cire-development]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-30
 ---
 
 # State transitions
@@ -91,7 +91,7 @@ That line, in `shared/billing/src/storage/sqlite.ts`, keeps the first time a sub
 `COALESCE(col, now)` keeps a value once set; `CASE WHEN <state> THEN col ELSE now END` keeps it while a state holds. **Inside raw `sql` the value bypasses the column's Drizzle mapping**, so bind the number the column stores, not a `Date` or an `Instant`:
 
 - `integer(…, { mode: "timestamp" })` stores seconds: bind whole seconds, `toEpochSeconds(now())` in `osn/api` ([[dates-and-times#In the identity API]]).
-- `@cire/db`'s `instant` column stores seconds too: bind `toEpochSeconds(at)` from `@cire/db/instant` ([[dates-and-times#In Cire's API]]).
+- The `instant` column in `cire/db` and `pulse/db` stores seconds too: bind `toEpochSeconds(at)` from `@shared/db-utils/instant` ([[dates-and-times#The shared time column]]).
 - Billing's instant column stores milliseconds, as `integer(…, { mode: "timestamp_ms" })` does: bind an `Instant`'s `.epochMilliseconds`, as `shared/billing/src/storage/sqlite.ts` does ([[dates-and-times#In shared billing]]).
 - A plain `integer` column stores whatever its comment says; read it.
 
