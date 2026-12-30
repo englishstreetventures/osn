@@ -66,13 +66,18 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
   const rowButtons = new Map<string, HTMLButtonElement>();
   const [announcement, setAnnouncement] = createSignal("");
   const loadMore = async () => {
-    const before = props.items.length;
+    const held = new Set(props.items.map(({ id }) => id));
+    const newest = props.items[0]?.lastMessageAt ?? Number.POSITIVE_INFINITY;
     await props.onLoadMore?.();
-    const after = props.items;
-    if (after.length <= before) return;
-    const added = after.length - before;
-    setAnnouncement(added === 1 ? "1 more enquiry loaded" : `${added} more enquiries loaded`);
-    rowButtons.get(after[before]!.id)?.focus();
+    const added = props.items.filter(
+      ({ id, lastMessageAt }) => !held.has(id) && lastMessageAt <= newest,
+    );
+    const [first] = added;
+    if (!first) return;
+    setAnnouncement(
+      added.length === 1 ? "1 more enquiry loaded" : `${added.length} more enquiries loaded`,
+    );
+    rowButtons.get(first.id)?.focus();
   };
 
   return (

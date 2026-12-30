@@ -184,6 +184,37 @@ describe("EnquiryInbox", () => {
     expect(screen.getByRole("status")).toHaveTextContent("1 more enquiry loaded");
   });
 
+  it.each([
+    { what: "adds a row at the top", kept: ["enq_a", "enq_b"] },
+    { what: "takes the rows out", kept: [] },
+  ])("counts and focuses the page's own rows when a refresh meanwhile $what", async ({ kept }) => {
+    const at = (id: string, lastMessageAt: number) =>
+      item({ id, vendorName: `Vendor ${id}`, lastMessageAt });
+    const held = [at("enq_a", 90), at("enq_b", 80)];
+    const [items, setItems] = createSignal(held);
+    render(() => (
+      <EnquiryInbox
+        items={items()}
+        canEdit={true}
+        currency="AUD"
+        onOpen={() => {}}
+        hasMore
+        onLoadMore={async () => {
+          setItems([
+            at("enq_new", 99),
+            ...held.filter(({ id }) => kept.includes(id)),
+            at("enq_y", 20),
+            at("enq_z", 10),
+          ]);
+        }}
+      />
+    ));
+    fireEvent.click(screen.getByRole("button", { name: "Load more enquiries" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /enq_y/ })).toHaveFocus());
+    expect(screen.getByRole("status")).toHaveTextContent("2 more enquiries loaded");
+  });
+
   it("offers no next page once the last one is loaded", () => {
     render(() => <EnquiryInbox items={[item()]} canEdit={true} currency="AUD" onOpen={() => {}} />);
     expect(screen.queryByRole("button", { name: /load more/i })).not.toBeInTheDocument();

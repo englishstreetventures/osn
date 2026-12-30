@@ -465,6 +465,120 @@ describe("EnquiriesView: coming back to the tab", () => {
   });
 });
 
+describe("EnquiriesView: focus after a return to the tab", () => {
+  const inboxList = () => document.querySelector("[tabindex='-1']:has(ul)");
+
+  it("goes to the list when the focused row has gone", async () => {
+    show();
+    (await row(/^Blue Roses/)).focus();
+    rows = [strings];
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    await waitFor(() => expect(cached("enq_roses")).toBeUndefined());
+    await settled();
+    expect(inboxList()).toHaveFocus();
+  });
+
+  it("goes to the list when Load more has gone", async () => {
+    list = () => Response.json({ enquiries: rows, nextCursor: "1.enq_roses" });
+    show();
+    (await screen.findByRole("button", { name: "Load more enquiries" })).focus();
+    list = () => Response.json({ enquiries: rows, nextCursor: null });
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    await waitFor(() => expect(inboxList()).toHaveFocus());
+  });
+
+  it("goes to the reply box when the move button has gone", async () => {
+    const byEmail = { ...roses, routing: "email", zapChatId: null, emailed: true } as const;
+    rows = [strings, byEmail];
+    const rest = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation(async (url: string, init?: RequestInit) =>
+      url.endsWith("/reach")
+        ? Response.json({ listing: {}, sharing: { enquired: "can_move", events: [] } })
+        : rest(url, init),
+    );
+    show();
+    fireEvent.click(await row(/^Blue Roses/));
+    (await screen.findByRole("button", { name: "Move to a conversation" })).focus();
+    rows = [strings, { ...roses, updatedAt: 9 }];
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    expect(await screen.findByPlaceholderText(/write a reply/i)).toBeInTheDocument();
+    await settled();
+    expect(screen.getByPlaceholderText(/write a reply/i)).toHaveFocus();
+  });
+
+  it("stays in the thread when its reply box goes with the conversation", async () => {
+    show();
+    fireEvent.click(await row(/^Blue Roses/));
+    (await screen.findByPlaceholderText(/write a reply/i)).focus();
+    thread = () => Response.json({ messages: [], ended: true });
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    await waitFor(() =>
+      expect(screen.queryByPlaceholderText(/write a reply/i)).not.toBeInTheDocument(),
+    );
+    await settled();
+    expect(document.activeElement?.closest("[data-enquiry-thread]")).not.toBeNull();
+  });
+
+  it("is left alone when it was nowhere in the view", async () => {
+    show();
+    await row(/^Blue Roses/);
+    rows = [strings];
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    await waitFor(() => expect(cached("enq_roses")).toBeUndefined());
+    await settled();
+    expect(document.body).toHaveFocus();
+  });
+});
+
+describe("EnquiriesView: what a return to the tab says", () => {
+  const said = () =>
+    screen
+      .queryAllByRole("status")
+      .map((status) => status.textContent)
+      .filter(Boolean);
+  const open = async () => {
+    show();
+    fireEvent.click(await row(/^Blue Roses/));
+    await screen.findByText("We are free that day.");
+  };
+  const vendorWrites = (id: string, body: string) => {
+    messages = [message({ id, body, createdAt: NOW + 5_000 }), ...messages];
+  };
+
+  it("names the vendor whose message has arrived, in a region already there", async () => {
+    await open();
+    expect(said()).toEqual([]);
+    const regions = screen.getAllByRole("status");
+    vendorWrites("msg_2", "Here is our quote.");
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    await waitFor(() => expect(said()).toEqual(["New message from Blue Roses"]));
+    const region = regions.find((status) => status.textContent)!;
+    expect(region).toBeInTheDocument();
+    expect(region).toHaveClass("sr-only");
+    expect(region.closest("[tabindex]")).toBeNull();
+  });
+
+  it("counts them when there are more, and says no message twice", async () => {
+    await open();
+    vendorWrites("msg_2", "Here is our quote.");
+    vendorWrites("msg_3", "It holds until May.");
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    await waitFor(() => expect(said()).toEqual(["2 new messages from Blue Roses"]));
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    await waitFor(() => expect(threadReads()).toBe(3));
+    await settled();
+    expect(said()).toEqual([]);
+  });
+
+  it("says nothing of a co-host's reply", async () => {
+    await open();
+    messages = [{ ...sentReply, body: "From my co-host" }, ...messages];
+    awayFor(REPLIES_FOCUS_FRESH_MS);
+    expect(await screen.findByText("From my co-host")).toBeInTheDocument();
+    expect(said()).toEqual([]);
+  });
+});
+
 describe("EnquiriesView: Load more", () => {
   const nextPage = { ...roses, id: "enq_older", vendorName: "Old Oak Films", lastMessageAt: 1 };
   let later: () => Response;

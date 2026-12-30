@@ -70,19 +70,44 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
   const { authFetch, activeProfileId } = useAuth();
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
 
+  let inbox: HTMLDivElement | undefined;
+  const inThread = (selector: string) =>
+    document.querySelector<HTMLElement>(`[data-enquiry-thread] ${selector}`);
+  const focusIfLost = (find: () => HTMLElement | null) => {
+    flush();
+    if (document.activeElement === document.body) find()?.focus();
+  };
+  const whereFocusIs = (): (() => HTMLElement | null) | null => {
+    const focused = document.activeElement;
+    const toInbox = () => inbox ?? null;
+    if (inbox?.contains(focused)) return toInbox;
+    return focused?.closest("[data-enquiry-thread]")
+      ? () => inThread("textarea") ?? inThread("button") ?? toInbox()
+      : null;
+  };
+  let focusAsPageLands: ReturnType<typeof whereFocusIs> = null;
+
   const [readFailed, setReadFailed] = createSignal(false);
   const readInbox = async (
     olderThanMs: number,
     clearsOnError: (err: unknown) => boolean,
   ): Promise<InboxRefresh> => {
     const { weddingId } = props;
-    const outcome = await refreshEnquiries(weddingId, () => fetchEnquiries(authFetch, weddingId), {
+    const fetchPage = async () => {
+      const page = await fetchEnquiries(authFetch, weddingId);
+      focusAsPageLands = whereFocusIs();
+      return page;
+    };
+    const outcome = await refreshEnquiries(weddingId, fetchPage, {
       olderThanMs,
       clearsOnError,
       keep: () => untrack(selectedId),
     });
-    if (outcome !== "dropped" || isWeddingClosed(weddingId)) return outcome;
-    return readInbox(olderThanMs, clearsOnError);
+    if (outcome === "dropped" && !isWeddingClosed(weddingId)) {
+      return readInbox(olderThanMs, clearsOnError);
+    }
+    if (outcome === "read" && focusAsPageLands) focusIfLost(focusAsPageLands);
+    return outcome;
   };
   const refreshInbox = () => readInbox(REPLIES_FOCUS_FRESH_MS, enquiriesLostAccess);
   const loadInbox = () =>
@@ -136,9 +161,20 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     const loaded = messages();
     return loaded && "items" in loaded && loaded.enquiryId === id ? loaded.items : null;
   };
+  const [arrived, setArrived] = createSignal("");
+  const sayArrived = (id: string, held: EnquiryMessage[], now: EnquiryMessage[]) => {
+    const vendorName = heldRow(id)?.vendorName;
+    const heldIds = new Set(held.map((m) => m.id));
+    const count = now.filter((m) => m.side === "vendor" && !heldIds.has(m.id)).length;
+    if (count === 0 || vendorName === undefined || selectedId() !== id) return;
+    setArrived(
+      count === 1 ? `New message from ${vendorName}` : `${count} new messages from ${vendorName}`,
+    );
+  };
   const readThread = async (id: string, why: "opened" | "again" = "opened") => {
     const mine = ++readSeq;
     setMessagesLoading(true);
+    setArrived("");
     let next: Thread;
     try {
       const thread = await fetchMessages(authFetch, props.weddingId, id);
@@ -158,8 +194,12 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
       next = { enquiryId: id, error };
     }
     if (mine !== readSeq) return;
+    const held = why === "again" ? heldItems(id) : null;
+    if (held && "items" in next) sayArrived(id, held, next.items);
+    const focused = whereFocusIs();
     setMessages(next);
     setMessagesLoading(false);
+    if (why === "again" && focused) focusIfLost(focused);
   };
   createEffect(selectedId, (id) => {
     if (id) void readThread(id);
@@ -317,13 +357,6 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     await addNewLine(enquiry, "add");
   };
 
-  let inbox: HTMLDivElement | undefined;
-  const inThread = (selector: string) =>
-    document.querySelector<HTMLElement>(`[data-enquiry-thread] ${selector}`);
-  const focusIfLost = (find: () => HTMLElement | null) => {
-    flush();
-    if (document.activeElement === document.body) find()?.focus();
-  };
   const backToInbox = () => {
     open(null);
     focusIfLost(() => inbox ?? null);
@@ -456,6 +489,9 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
         <Notice tone="danger" alert>
           {deleteRefused()}
         </Notice>
+      </Show>
+      <Show when={read() !== null}>
+        <output class="sr-only">{arrived()}</output>
       </Show>
       <div class="flex flex-col gap-4 @3xl/enquiries:grid @3xl/enquiries:grid-cols-[minmax(20rem,28rem)_minmax(0,1fr)] @3xl/enquiries:items-start">
         <div
