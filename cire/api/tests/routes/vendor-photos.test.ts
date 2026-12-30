@@ -1,4 +1,13 @@
-import { beforeAll, describe, expect, it, spyOn } from "bun:test";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setSystemTime,
+  spyOn,
+} from "bun:test";
 
 import { directoryVendorPhotos, directoryVendors, vendorPhotoTransforms } from "@cire/db";
 import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto/jwk";
@@ -113,6 +122,13 @@ beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
 
+beforeEach(() => {
+  setSystemTime(NOW.epochMilliseconds);
+});
+afterEach(() => {
+  setSystemTime();
+});
+
 const roles: Record<string, "admin" | "member"> = {
   [`${ORG} ${ADMIN}`]: "admin",
   [`${ORG} ${MEMBER}`]: "member",
@@ -197,16 +213,10 @@ const everything = ({ db, assets }: Pick<Setup, "db" | "assets">) => ({
   objects: [...assets._store.keys()].toSorted(),
 });
 
-const thisMonth = () => Temporal.Now.instant().toString().slice(0, 7);
+const THIS_MONTH = "2026-06";
+const LAST_MONTH = "2026-05";
 
-const lastMonth = () =>
-  Temporal.Now.zonedDateTimeISO("UTC")
-    .toPlainDate()
-    .toPlainYearMonth()
-    .subtract({ months: 1 })
-    .toString();
-
-const spend = (db: TestDb, orgId: string, used: number, period = thisMonth()) =>
+const spend = (db: TestDb, orgId: string, used: number, period = THIS_MONTH) =>
   db.insert(vendorPhotoTransforms).values({ period, orgId, used }).run();
 
 const spentBy = (db: TestDb, orgId: string) =>
@@ -214,9 +224,20 @@ const spentBy = (db: TestDb, orgId: string) =>
     .select()
     .from(vendorPhotoTransforms)
     .where(
-      and(eq(vendorPhotoTransforms.period, thisMonth()), eq(vendorPhotoTransforms.orgId, orgId)),
+      and(eq(vendorPhotoTransforms.period, THIS_MONTH), eq(vendorPhotoTransforms.orgId, orgId)),
     )
     .get()?.used ?? 0;
+
+type Caller = string | { readonly cookie: string } | null;
+
+const DEAD_SESSION: Caller = { cookie: `cire_org_session=${"0".repeat(64)}` };
+
+const credential = async (caller: Caller): Promise<Record<string, string>> => {
+  if (caller === null) return {};
+  return typeof caller === "string"
+    ? { authorization: `Bearer ${await auth.sign(caller)}` }
+    : { cookie: caller.cookie };
+};
 
 const photosPath = (orgId = ORG) => `/api/vendor/orgs/${orgId}/listing/photos`;
 
@@ -224,24 +245,23 @@ async function send(
   app: Setup["app"],
   method: string,
   path: string,
-  caller: string | null,
+  caller: Caller,
   body?: BodyInit,
   contentType = "application/json",
 ): Promise<Response> {
-  const headers: Record<string, string> = { "content-type": contentType };
-  if (caller) headers.authorization = `Bearer ${await auth.sign(caller)}`;
+  const headers = { "content-type": contentType, ...(await credential(caller)) };
   return appRequest(app, path, { method, headers, ...(body === undefined ? null : { body }) });
 }
 
-const upload = (app: Setup["app"], caller: string | null = ADMIN, orgId = ORG, bytes = PNG) =>
+const upload = (app: Setup["app"], caller: Caller = ADMIN, orgId = ORG, bytes = PNG) =>
   send(app, "POST", photosPath(orgId), caller, bytes, "image/png");
 
 const writes = (app: Setup["app"], photoId: string, orgId = ORG) =>
   [
-    ["adds", (caller: string | null) => upload(app, caller, orgId)],
+    ["adds", (caller: Caller) => upload(app, caller, orgId)],
     [
       "describes",
-      (caller: string | null) =>
+      (caller: Caller) =>
         send(
           app,
           "PATCH",
@@ -252,13 +272,10 @@ const writes = (app: Setup["app"], photoId: string, orgId = ORG) =>
     ],
     [
       "orders",
-      (caller: string | null) =>
+      (caller: Caller) =>
         send(app, "PUT", photosPath(orgId), caller, JSON.stringify({ photoIds: [photoId] })),
     ],
-    [
-      "removes",
-      (caller: string | null) => send(app, "DELETE", `${photosPath(orgId)}/${photoId}`, caller),
-    ],
+    ["removes", (caller: Caller) => send(app, "DELETE", `${photosPath(orgId)}/${photoId}`, caller)],
   ] as const;
 
 async function answerOf(response: Response): Promise<{ status: number; error: unknown }> {
@@ -267,10 +284,16 @@ async function answerOf(response: Response): Promise<{ status: number; error: un
 }
 
 describe("who may change a listing's photos", () => {
-  it.each([
+  it.each<{ caller: Caller; who: string; status: number; error: string }>([
     { caller: MEMBER, who: "a member who is not an admin", status: 403, error: "forbidden" },
     { caller: STRANGER, who: "someone outside", status: 403, error: "not_org_member" },
     { caller: null, who: "someone signed out", status: 401, error: "unauthorised" },
+    {
+      caller: DEAD_SESSION,
+      who: "a session that is not live",
+      status: 401,
+      error: "unauthorised",
+    },
   ])("refuses $who on every write, and lets an admin", async ({ caller, status, error }) => {
     const built = setup();
     const [photo] = addPhotos(built, 1);
@@ -584,7 +607,7 @@ describe("adding a photo", () => {
   it("counts each organisation, and each month, on its own", async () => {
     const built = setup();
     spend(built.db, ORG, 72);
-    spend(built.db, OTHER_ORG, 72, lastMonth());
+    spend(built.db, OTHER_ORG, 72, LAST_MONTH);
     expect((await upload(built.app)).status).toBe(429);
     expect((await upload(built.app, OTHER_ADMIN, OTHER_ORG)).status).toBe(201);
     expect(spentBy(built.db, OTHER_ORG)).toBe(2);
@@ -592,14 +615,14 @@ describe("adding a photo", () => {
 
   it("keeps no earlier month's count, any organisation's, once a photo is charged", async () => {
     const built = setup();
-    spend(built.db, ORG, 4, lastMonth());
+    spend(built.db, ORG, 4, LAST_MONTH);
     spend(built.db, "org_everyone_else", 6, "2020-01");
     spend(built.db, "org_everyone_else", 8);
     expect((await upload(built.app)).status).toBe(201);
     const kept = built.db.select().from(vendorPhotoTransforms).all();
     expect(kept.toSorted((a, b) => a.used - b.used)).toEqual([
-      { period: thisMonth(), orgId: ORG, used: 2 },
-      { period: thisMonth(), orgId: "org_everyone_else", used: 8 },
+      { period: THIS_MONTH, orgId: ORG, used: 2 },
+      { period: THIS_MONTH, orgId: "org_everyone_else", used: 8 },
     ]);
   });
 
@@ -784,9 +807,8 @@ describe("GET /api/vendor/photos/:photoId", () => {
     const [photo] = addPhotos(built, 1);
     addListing(built.db, "dv_draft", { listed: "draft" });
     const [draft] = addPhotos(built, 1, "dv_draft");
-    const get = async (id: string, caller: string | null, tag?: string, query = "") => {
-      const headers = new Headers();
-      if (caller) headers.set("authorization", `Bearer ${await auth.sign(caller)}`);
+    const get = async (id: string, caller: Caller, tag?: string, query = "") => {
+      const headers = new Headers(await credential(caller));
       if (tag) headers.set("if-none-match", tag);
       return appRequest(built.app, `/api/vendor/photos/${id}${query}`, { headers });
     };
@@ -809,6 +831,9 @@ describe("GET /api/vendor/photos/:photoId", () => {
     expect(unchanged.headers.get("cache-control")).toBe("private, max-age=3600");
 
     expect((await get(photo!, null, tag)).status).toBe(401);
+    expect((await get(photo!, DEAD_SESSION, tag)).status).toBe(401);
+    const live = `cire_org_session=${await seedOrganiserSession(built.db, STRANGER)}`;
+    expect((await get(photo!, { cookie: live })).status).toBe(200);
     expect((await get("dvp_none", STRANGER)).status).toBe(404);
     expect((await get(draft!, STRANGER)).status).toBe(404);
     built.db.update(directoryVendors).set({ listed: "draft" }).run();
