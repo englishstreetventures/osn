@@ -109,7 +109,7 @@ describe("what the box says once an address is saved", () => {
   const ASKED = "Saved. We’ll ask you by email to confirm this address, once a day at most.";
 
   it.each([
-    ["account", {}, "Saved.", /While your musubi account is linked, any wedding emails go to its/g],
+    ["account", {}, "Saved.", /While your Musubi account is linked, any wedding emails go to its/g],
     ["account", { emailComing: true }, "Saved.", /any wedding emails go to its email address/g],
     ["unsubscribed", {}, "Saved.", /it gets none until you confirm it by email/g],
     ["unsubscribed", { emailComing: true }, ASKED, /it gets none until you confirm it by email/g],

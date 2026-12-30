@@ -42,7 +42,7 @@ it("draws the account link from the claim payload, with no request to wait on", 
     />
   ));
 
-  await view.findByText("Link your musubi account", {}, { timeout: 3000 });
+  await view.findByText("Link your Musubi account", {}, { timeout: 3000 });
   expect(view.getByText("Link Chidi to @chidi?")).toBeTruthy();
   expect(fetchMock).not.toHaveBeenCalled();
 });
@@ -60,7 +60,7 @@ it("draws the sign-in control when the payload says signed out", async () => {
     />
   ));
 
-  await view.findByRole("button", { name: "Sign in with musubi" }, { timeout: 3000 });
+  await view.findByRole("button", { name: "Sign in with Musubi" }, { timeout: 3000 });
   expect(view.queryByText(/Link Chidi to/)).toBeNull();
   expect(fetchMock).not.toHaveBeenCalled();
 });

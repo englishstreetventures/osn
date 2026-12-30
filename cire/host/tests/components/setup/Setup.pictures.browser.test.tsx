@@ -94,7 +94,7 @@ const STATES: Record<string, () => Promise<unknown>> = {
   },
   "partner-unknown": async () => {
     const api = openPortal(wed("partner"), WEDDING);
-    api.next("POST", /hosts/, () => json({ error: "No OSN account with that handle" }, 404));
+    api.next("POST", /hosts/, () => json({ error: "No Musubi account with that handle" }, 404));
     await userEvent.fill(
       await screen.findByRole("combobox", { name: "Sam’s Musubi handle" }),
       "sma",

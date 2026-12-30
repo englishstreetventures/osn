@@ -479,7 +479,7 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
   );
   await flow.step("cire: start a sign-in while signed in to Musubi", async () => {
     await page.goto(`${ORIGINS.cireHost}/login/`);
-    await page.getByRole("button", { name: "Continue with musubi" }).click();
+    await page.getByRole("button", { name: "Continue with Musubi" }).click();
     await expect(page.getByRole("heading", { name: WINDOW_HEADING })).toBeVisible();
   });
   flow.check(

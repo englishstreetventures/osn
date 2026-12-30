@@ -65,7 +65,7 @@ const PAYLOAD = {
 
 const BADGES = [
   ["New", "Changed by the guest since you last looked"],
-  ["linked musubi", "Sent from a signed-in linked musubi account"],
+  ["linked Musubi", "Sent from a signed-in linked Musubi account"],
   ["Host-entered", "Recorded by a host (phone/paper RSVP)"],
   [
     "Host-updated",

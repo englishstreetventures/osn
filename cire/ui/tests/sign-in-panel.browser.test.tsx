@@ -59,7 +59,7 @@ describe("SignInPanel in its card", () => {
       const before = button.getBoundingClientRect();
       expect(before.width).toBeCloseTo(284, 0);
       fireEvent.click(button);
-      expect(button.textContent).toBe("Connecting to musubi…");
+      expect(button.textContent).toBe("Connecting to Musubi…");
       const after = button.getBoundingClientRect();
       expect([after.width, after.height]).toEqual([before.width, before.height]);
     });

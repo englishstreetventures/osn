@@ -58,7 +58,7 @@ final sign-off now turns only on the residual retention gaps below.
   `cire.account-linking` is on) and every change-log row its actor
   (`rsvp_changes.actor_guest_id`). The household sees "Answered by
   {first name}" under each reply; the organisers see the same rows, each with
-  "Answered by {first name}", and a "linked musubi" mark where
+  "Answered by {first name}", and a "linked Musubi" mark where
   `submitted_via_link` is set. Ids only, kept as long as the row they sit on.
   The mark goes when the seat's account link goes (the guest's unlink, their
   removal from "Remove my Cire data", the deletion of the profile that made

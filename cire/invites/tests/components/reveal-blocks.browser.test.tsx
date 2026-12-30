@@ -591,7 +591,7 @@ describe("the household's email and musubi boxes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Maximiliana" }));
     const box = await screen.findByRole("region", { name: "Wedding emails" });
     const wrapper = revealOf(box);
-    const link = await screen.findByText("Link your musubi account");
+    const link = await screen.findByText("Link your Musubi account");
     expect(revealOf(link)).toBe(wrapper);
     expectGrowsOpen(await sampleOpening(wrapper));
   });

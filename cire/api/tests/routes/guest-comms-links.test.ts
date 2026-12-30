@@ -400,7 +400,7 @@ describe("guest comms links", () => {
     ).text();
     expect(ofAccount).toContain("<h1>Stop emails about this wedding?</h1>");
     expect(ofAccount).toContain(
-      "We delete the address we keep from your musubi account for this wedding, and you get no more of its emails.",
+      "We delete the address we keep from your Musubi account for this wedding, and you get no more of its emails.",
     );
     expect(ofAccount).not.toContain("guest list");
     expect(titleOf(ofAccount)).toBe("Stop emails about this wedding");
@@ -809,8 +809,8 @@ describe("guest comms links", () => {
     expect(res.status).toBe(200);
     const body = await res.text();
     expect(body).toContain("<h1>Emails stopped</h1>");
-    expect(body).toContain("We have deleted the address we kept from your musubi account");
-    expect(body).toContain("unlink your musubi account on your invitation, then link it again");
+    expect(body).toContain("We have deleted the address we kept from your Musubi account");
+    expect(body).toContain("unlink your Musubi account on your invitation, then link it again");
     expect(addresses(db)).toEqual({
       gst_x: ADDRESS,
       gst_y: ADDRESS,

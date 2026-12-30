@@ -113,7 +113,7 @@ export default function OrgPicker(props: OrgPickerProps) {
       <Show when={isEmpty()}>
         <EmptyState
           title="No organisations yet"
-          description="Vendors publish through an OSN organisation, and your main profile, the one Cire uses, isn't in one. Switch to it in Musubi and create one, then come back here to publish your listing."
+          description="Vendors publish through a Musubi organisation, and your main profile, the one Cire uses, isn't in one. Switch to it in Musubi and create one, then come back here to publish your listing."
           action={
             <a
               href={`${OSN_ACCOUNT_URL}/organisations`}

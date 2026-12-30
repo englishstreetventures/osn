@@ -3613,7 +3613,7 @@ describe("co-host add at the Worker entry", () => {
     try {
       const refused = await add("blocker");
       expect(refused.status).toBe(404);
-      expect(await jsonBody(refused)).toEqual({ error: "No OSN account with that handle" });
+      expect(await jsonBody(refused)).toEqual({ error: "No Musubi account with that handle" });
 
       expect((await add("friend")).status).toBe(201);
     } finally {

@@ -214,7 +214,7 @@ describe("RsvpView", () => {
 
     expect(await screen.findByText(/Answered by Maya/)).toBeTruthy();
     expect(screen.getByText(/Answered by Sam/)).toBeTruthy();
-    expect(screen.getAllByText("linked musubi")).toHaveLength(1);
+    expect(screen.getAllByText("linked Musubi")).toHaveLength(1);
   });
 
   it("shows one event at a time, the first to begin with, with correct counts", async () => {
@@ -1024,7 +1024,7 @@ describe("RsvpView", () => {
         "Given by the household that brought them, not by the plus-one. A host may have changed the status since; the dietary requirements are the household's.",
       ),
     ).toBeTruthy();
-    expect(badge("linked musubi", "Sent from a signed-in linked musubi account")).toBeTruthy();
+    expect(badge("linked Musubi", "Sent from a signed-in linked Musubi account")).toBeTruthy();
     expect(badge("Host-entered", "Recorded by a host (phone/paper RSVP)")).toBeTruthy();
     expect(
       badge(

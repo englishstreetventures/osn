@@ -85,7 +85,7 @@ test("cire-member-step", async ({ page, context, flow }) => {
   flow.check(
     "no musubi link box on the page",
     0,
-    await page.getByText("Link your musubi account").count(),
+    await page.getByText("Link your Musubi account").count(),
   );
 
   await flow.step("see who answered", async () => {

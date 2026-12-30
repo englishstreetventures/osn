@@ -258,7 +258,7 @@ describe("GuestEmailBox", () => {
   it("says who gave the address and what it is for, and promises no email", () => {
     const { box } = renderBox({ email: own, delivery: null });
     expect(box.textContent).toMatch(/You added this\. It is for your hosts’ emails/);
-    expect(box.textContent).not.toMatch(/stopped|musubi/);
+    expect(box.textContent).not.toMatch(/stopped|Musubi/);
     expect(screen.queryByRole("button", { name: "Start emails again" })).toBeNull();
   });
 
@@ -523,7 +523,7 @@ describe("GuestEmailBox", () => {
 
   describe("with the member's musubi account linked", () => {
     const toAccount =
-      /While your musubi account is linked, any wedding emails go to its email address\./;
+      /While your Musubi account is linked, any wedding emails go to its email address\./;
 
     it("says the emails go to the account, not to the stored address", async () => {
       const { mail, box } = renderBox({ email: own, delivery: "account" });
@@ -537,7 +537,7 @@ describe("GuestEmailBox", () => {
 
     it("says it to a member with no address too, as soon as they link", async () => {
       const { box, setMail } = renderBox({ email: null, delivery: null });
-      expect(box.textContent).not.toMatch(/musubi/);
+      expect(box.textContent).not.toMatch(/Musubi/);
       setMail({ email: null, delivery: "account" });
       await waitFor(() => expect(box.textContent).toMatch(toAccount));
       expect(box.textContent).toMatch(

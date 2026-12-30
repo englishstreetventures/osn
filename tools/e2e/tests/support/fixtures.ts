@@ -950,7 +950,7 @@ async function holdSessionUntilWeddingsRefused(page: Page): Promise<() => Promis
  *
  * osn-api's `/dev/login` mints the OSN session, since no passkey can be enrolled
  * for an account a seed wrote. Everything after it is the real sign-in: the
- * portal's "Continue with musubi", cire-api's OIDC start leg, osn-api's
+ * portal's "Continue with Musubi", cire-api's OIDC start leg, osn-api's
  * `/authorize`, which hands the first-party portal a code with no screen, and
  * cire-api's callback, which exchanges it and sets `cire_org_session`.
  *
@@ -1006,7 +1006,7 @@ export async function signInToCireHost(
       await page.waitForURL((url) => url.origin === ORIGINS.cireHost && url.pathname === "/login/");
       carried = new URL(page.url()).searchParams.get("returnTo");
     }
-    await page.getByRole("button", { name: "Continue with musubi" }).click();
+    await page.getByRole("button", { name: "Continue with Musubi" }).click();
     await expect(page).toHaveURL(`${ORIGINS.cireHost}${landsAt}`);
     return carried;
   });
@@ -1071,7 +1071,7 @@ export async function declineCireHostSignIn(
         response.url() === `${ORIGINS.osnApi}/login/passkey/begin` &&
         response.request().method() === "POST",
     );
-    await page.getByRole("button", { name: "Continue with musubi" }).click();
+    await page.getByRole("button", { name: "Continue with Musubi" }).click();
     await page.waitForURL((url) => url.href.startsWith(`${ORIGINS.musubi}/authorize`));
     await passkeyBegin;
     await page.getByRole("button", { name: "Cancel", exact: true }).click();

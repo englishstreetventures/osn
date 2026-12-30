@@ -67,7 +67,7 @@ with explicit values and no network.
 ## First gate — OSN account linking
 
 `cire.account-linking` (default **off**) gates the whole guest "Link your
-musubi account" surface. It does **not** gate the household member step
+Musubi account" surface. It does **not** gate the household member step
 ("Who are you?", reply attribution, `member_required`, "Answered by"), which
 every guest household gets whatever the flag says ([[cire-auth]]) — except in
 a wedding listed in the `CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS` secret, whose
