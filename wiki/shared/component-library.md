@@ -2695,8 +2695,10 @@ opaque blank disc, the trigger's edge and ring, and the edge's fade.
 in a 4:3 box, on the card and in the opened listing in the host portal and in
 the vendor portal's Photos. The box holds its room before the photo is in and
 stays plain, or draws its `children`, if it never is, so no broken picture
-shows. The caller gives the width in `class`. `altText` is what the vendor wrote
-of the photo; with none, the photo is named "Photo from" and `business`, and
+shows. The caller gives the width in `class`. Where the box can be wide, the caller
+also gives `srcset`, the copies there are with their widths, and `sizes`, how
+wide the box is on each screen, and the browser takes the copy it needs.
+`altText` is what the vendor wrote of the photo; with none, the photo is named "Photo from" and `business`, and
 those words stay for a screen reader when the photo fails. `StillPhotoBox` is
 the box alone, for a loading outline.
 

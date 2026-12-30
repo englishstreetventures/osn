@@ -4686,9 +4686,15 @@ read lands, and when the vendor has moved the cover since, the count follows the
 photo in view. With two or more, the count ("3 of 12") stands on the photo's
 lower corner on an opaque pill, read out whole as it changes, and two `round`
 buttons, Previous photo and Next photo, on the other: 32px, and in a window under
-48rem a fixed 44px, which large text does not grow over the photo. At an end the button is `aria-disabled` and keeps the focus. They turn the
-strip at once, as the calendar turns its month; only a finger or a wheel slides
-it. At large text the count goes under the buttons.
+48rem a fixed 44px, which large text does not grow over the photo. At an end the
+button is `aria-disabled` and keeps the focus. They turn the strip at once, as
+the calendar turns its month; only a finger or a wheel slides it. At large text
+the count goes under the buttons.
+
+Each photo is read at 800 or 1,600 pixels wide, as the browser chooses from
+`sizes`, which says how wide the dialog draws it (`OPENED` in
+`DirectoryBrowseView.tsx`): change the dialog's width, its padding or the
+calendar's column and `sizes` changes with it. The card's cover is always the 800.
 
 **Packages** follow Enquire or "Add to wedding", so on a phone the contact
 details and that button show with the photo, before any scroll. A heading as

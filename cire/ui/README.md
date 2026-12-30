@@ -62,7 +62,8 @@ wins over it. Both portals draw these. The guest and marketing sites do not, and
 leave the file out of their Tailwind scan.
 
 `PhotoBox` is one of a vendor's photos in a 4:3 box that holds its room before
-the photo is in, and stays plain if it never is. The caller sets its width.
+the photo is in, and stays plain if it never is. The caller sets its width,
+and may offer wider copies of the photo with `srcset` and `sizes`.
 Where the photo has no description, its alt text is "Photo from" and the
 business. `StillPhotoBox` is the box alone, for a loading outline. The guest and
 marketing sites leave this file out of their scan too.

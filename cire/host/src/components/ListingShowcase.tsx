@@ -92,10 +92,16 @@ function Turn(props: { label: string; d: string; end: boolean; onTurn: () => voi
  * An opened listing's photos, one at a time in a strip, so twelve take the room
  * of one. A finger or a wheel moves the strip and two buttons turn it, at once
  * and with no slide. Photos that arrive later join its end, and the one in view
- * stays, with its number when the vendor has moved it. Draws nothing for no
+ * stays, with its number when the vendor has moved it. Each is read at 800 or
+ * 1,600 pixels, as `sizes` and the screen's density need. Draws nothing for no
  * photos.
  */
-export function ListingPhotos(props: { photos: readonly ListingPhoto[]; business: string }) {
+export function ListingPhotos(props: {
+  photos: readonly ListingPhoto[];
+  business: string;
+  /** How wide the strip is on each screen, as `<img sizes>` says it. */
+  sizes: string;
+}) {
   const [shownId, setShownId] = createSignal<string | null>(null);
   const place = createMemo(() => props.photos.findIndex((photo) => photo.id === shownId()));
   const at = () => Math.max(0, place());
@@ -138,6 +144,8 @@ export function ListingPhotos(props: { photos: readonly ListingPhoto[]; business
               <li class="w-full shrink-0 snap-start snap-always">
                 <PhotoBox
                   src={listingPhotoUrl(photo().id)}
+                  srcset={`${listingPhotoUrl(photo().id)} 800w, ${listingPhotoUrl(photo().id, "full")} 1600w`}
+                  sizes={props.sizes}
                   altText={photo().altText}
                   business={props.business}
                   class="w-full"
