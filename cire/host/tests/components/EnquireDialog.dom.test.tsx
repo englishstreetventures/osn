@@ -1,3 +1,5 @@
+import { AuthExpiredError } from "@shared/rp-auth";
+import { toast } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { createSignal } from "solid-js";
@@ -100,6 +102,39 @@ describe("EnquireDialog", () => {
     },
   );
 
+  it("says who can read a first message, and ties that to the box", async () => {
+    const EnquireDialog = await importComponent();
+    authFetch.mockImplementation(() => new Promise(() => {}));
+    render(() => <EnquireDialog {...baseProps} open={true} />);
+    const note =
+      "Enquiries aren't end-to-end encrypted. Cire can read these messages to keep the marketplace safe — please don't share passwords or card details.";
+    const audience = "Everyone at this vendor can read your message, and we may email them a copy.";
+    const box = screen.getByRole("textbox", { name: "Your message" });
+    expect(box.compareDocumentPosition(screen.getByText(note))).toBe(
+      Node.DOCUMENT_POSITION_PRECEDING,
+    );
+    expect(box.compareDocumentPosition(screen.getByText(audience))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(box).toHaveAccessibleDescription(`${audience} ${note}`);
+  });
+
+  it("says nothing of who reads a message while none can be written", async () => {
+    const EnquireDialog = await importComponent();
+    answer(
+      () => json({ listing: { id: "dv_1", repliesByEmail: false, canReceive: false } }),
+      () => json({}),
+    );
+    render(() => <EnquireDialog {...baseProps} open={true} />);
+    await screen.findByText(/can't take enquiries/);
+    expect(screen.getByRole("textbox")).toBeDisabled();
+    expect(
+      screen.queryByText(
+        "Everyone at this vendor can read your message, and we may email them a copy.",
+      ),
+    ).not.toBeInTheDocument();
+  });
+
   it("takes no longer a message than the API does", async () => {
     const EnquireDialog = await importComponent();
     authFetch.mockImplementation(() => new Promise(() => {}));
@@ -185,21 +220,33 @@ describe("EnquireDialog", () => {
     expect(screen.getByRole("textbox")).toBeDisabled();
   });
 
-  it("on 401 error calls redirectToLogin", async () => {
-    const EnquireDialog = await importComponent();
-    const { redirectToLogin } = await import("../../src/lib/api");
-    const onClose = vi.fn();
+  it.each([
+    ["has expired", () => Promise.reject(new AuthExpiredError())],
+    ["is refused", () => Promise.resolve(json({ error: "unauthorized" }, 401))],
+  ] as const)(
+    "sends an organiser whose session %s to sign in from a first message, with no toast",
+    async (_label, send) => {
+      const EnquireDialog = await importComponent();
+      const { redirectToLogin } = await import("../../src/lib/api");
+      vi.mocked(redirectToLogin).mockClear();
+      vi.mocked(toast.error).mockClear();
+      const onClose = vi.fn();
+      authFetch.mockImplementation((url: string) =>
+        url === DETAIL_URL
+          ? Promise.resolve(
+              json({ listing: { id: "dv_1", repliesByEmail: false, canReceive: true } }),
+            )
+          : send(),
+      );
 
-    answer(
-      () => json({ listing: { id: "dv_1", repliesByEmail: false, canReceive: true } }),
-      () => json({ error: "unauthorized" }, 401),
-    );
+      render(() => <EnquireDialog {...baseProps} open={true} onClose={onClose} />);
+      fireEvent.input(screen.getByRole("textbox"), { target: { value: "Hello" } });
+      fireEvent.click(screen.getByRole("button", { name: /send/i }));
 
-    render(() => <EnquireDialog {...baseProps} open={true} onClose={onClose} />);
-    fireEvent.input(screen.getByRole("textbox"), { target: { value: "Hello" } });
-    fireEvent.click(screen.getByRole("button", { name: /send/i }));
-
-    await waitFor(() => expect(redirectToLogin).toHaveBeenCalled());
-    expect(onClose).not.toHaveBeenCalled();
-  });
+      await waitFor(() => expect(redirectToLogin).toHaveBeenCalled());
+      await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled());
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+    },
+  );
 });

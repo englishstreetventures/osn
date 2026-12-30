@@ -1690,6 +1690,33 @@ describe("settle: records that do not fit the purchase", () => {
   );
 });
 
+describe("settle: a finished refund whose record has been deleted", () => {
+  const views = ["refunded", "refund_failed", "refunded_by_person"] as const;
+  const kept = views.flatMap((view) =>
+    (["auto_refunded", "refunded", "purged"] as const).map((row) => [view, row] as const),
+  );
+
+  it.each(kept)(
+    "refunds, sells and raises nothing on a late %s with the row %s",
+    async (view, row) => {
+      const db = createDb(":memory:");
+      seed(db, row === "purged" ? { noWedding: true } : { row: { status: row } });
+      const from = worker(view);
+
+      expect(await settler(db, from)()).toBe("done");
+
+      expect(from.said().filter((call) => !call.startsWith("acknowledge"))).not.toContain(
+        "refundPurchase",
+      );
+      expect(records(db)).toMatchObject({
+        refunds: [],
+        sales: [],
+        tier: row === "purged" ? null : { tier: "ivory" },
+      });
+    },
+  );
+});
+
 describe("settle: the Worker moves on before an acknowledgement of records cire cannot place", () => {
   it("reads the purchase again, and acknowledges where it now stands", async () => {
     const db = createDb(":memory:");

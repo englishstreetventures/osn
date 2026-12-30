@@ -196,6 +196,8 @@ interface ModuleShellProps {
   onWeddingDeleted?: (restoreUntil: string) => void;
   /** An owner redeemed an unlock code from Settings; the wedding is on `tier` now. */
   onTierRaised?: (tier: PaidTier) => void;
+  /** Settings read a tier that is not {@link ModuleShellProps.tier}. */
+  onTierOutdated?: () => void;
   /** The organiser left this wedding from the co-host panel. */
   onLeftWedding?: () => void;
   /** The organiser changed their own role from the co-host panel. */
@@ -990,6 +992,10 @@ export default function ModuleShell(props: ModuleShellProps) {
                       onWeddingUpdated={props.onWeddingUpdated}
                       onWeddingDeleted={props.onWeddingDeleted}
                       onTierRaised={props.onTierRaised}
+                      onTierOutdated={props.onTierOutdated}
+                      codesPage={
+                        props.canManage ? placeLink(INVITE_MESSAGE_ROUTES.codes) : undefined
+                      }
                       coHosts={settingsLink("hosts")}
                       exportPage={settingsLink("export")}
                     />

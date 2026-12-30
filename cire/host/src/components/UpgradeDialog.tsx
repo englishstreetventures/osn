@@ -3,7 +3,7 @@ import Eyebrow from "@cire/ui/eyebrow";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Modal } from "@shared/ui/ui/modal";
-import { Notice } from "@shared/ui/ui/notice";
+import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import { createEffect, createSignal, Match, Show, Switch } from "solid-js";
 
 import { navigateTo, redirectToLogin } from "../lib/api";
@@ -62,7 +62,7 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
   const { authFetch } = useAuth();
   const [loading, setLoading] = createSignal(false);
   const [failed, setFailed] = createSignal(false);
-  let attempted = false;
+  let reading = false;
   const [submitting, setSubmitting] = createSignal(false);
   const [checkoutFailed, setCheckoutFailed] = createSignal(false);
   const catalogue = () => catalogueAccessor(props.weddingId)();
@@ -81,24 +81,46 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
   };
 
   createEffect(
-    () => props.open && catalogue() === null,
-    (wanted) => {
-      if (!wanted || attempted) return;
-      attempted = true;
-      setLoading(true);
+    () => props.open,
+    (open) => {
+      if (!open) return;
       setFailed(false);
-      void fetchCatalogue(authFetch, props.weddingId)
-        .then((found) => setCatalogue(props.weddingId, found))
-        .catch((err: unknown) => {
-          if (err instanceof UpgradeApiError && err.status === 401) {
-            redirectToLogin();
-            return;
-          }
-          setFailed(true);
-        })
-        .finally(() => setLoading(false));
+      setCheckoutFailed(false);
     },
   );
+
+  const readPrice = () => {
+    if (reading) return;
+    reading = true;
+    setLoading(true);
+    setFailed(false);
+    void fetchCatalogue(authFetch, props.weddingId)
+      .then((found) => setCatalogue(props.weddingId, found))
+      .catch((err: unknown) => {
+        if (err instanceof UpgradeApiError && err.status === 401) {
+          redirectToLogin();
+          return;
+        }
+        setFailed(true);
+      })
+      .finally(() => {
+        reading = false;
+        setLoading(false);
+      });
+  };
+
+  createEffect(
+    () => props.open && catalogue() === null,
+    (wanted) => {
+      if (wanted) readPrice();
+    },
+  );
+
+  let cancelEl!: HTMLButtonElement;
+  const readAgain = () => {
+    cancelEl.focus();
+    readPrice();
+  };
 
   const dismiss = () => {
     if (!props.open) return;
@@ -154,9 +176,14 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
             </HollowWait>
           </Match>
           <Match when={failed()}>
-            <p class="text-text-muted text-ui-sm">
-              Could not load the price just now. Please try again.
-            </p>
+            <Notice
+              size="inline"
+              tone="danger"
+              alert
+              action={<NoticeAction onClick={readAgain}>Try again</NoticeAction>}
+            >
+              Could not load the price just now.
+            </Notice>
           </Match>
           <Match when={held()}>
             <p class="text-text-muted text-ui-sm">
@@ -190,7 +217,13 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
           >
             {submitting() ? "Opening checkout…" : "Continue to payment"}
           </Button>
-          <Button variant="subtle" type="button" autofocus onClick={dismiss}>
+          <Button
+            ref={(el: HTMLButtonElement) => (cancelEl = el)}
+            variant="subtle"
+            type="button"
+            autofocus
+            onClick={dismiss}
+          >
             Cancel
           </Button>
         </div>
@@ -206,8 +239,8 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
 function Price(props: { amountMinor: number; currency: string }) {
   return (
     <p class="font-body text-text text-ui-xl font-light tabular-nums">
-      {formatMinor(props.amountMinor, props.currency)}
-      <span class="text-text-muted tracking-ui-widest text-ui-xs ml-2 uppercase">one-off</span>
+      {formatMinor(props.amountMinor, props.currency)}{" "}
+      <span class="text-text-muted text-ui-sm ml-1 font-normal">paid once</span>
     </p>
   );
 }

@@ -1,4 +1,3 @@
-import { proseLinkClass } from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import { useAuth } from "@shared/rp-auth/solid";
 import { isoToEpochMilliseconds } from "@shared/temporal/iso";
@@ -26,17 +25,17 @@ import {
 } from "../lib/hosts-store";
 import { followInApp, type InAppLink } from "../lib/link-click";
 import { useMembersChanged } from "../lib/members-changed";
+import type { PlanUse } from "../lib/plan-use";
 import type { PaidTier, Tier } from "../lib/tiers";
-import { TIER_LABEL } from "../lib/tiers";
 import { needsSignIn } from "../lib/wedding-read";
 import { ROLE_COPY } from "../lib/wedding-roles";
-import { sideHeadingClass } from "./Bench";
+import type { CodeStyle } from "../lib/wedding-summary";
+import { sideHeadingClass, sideLinkClass } from "./Bench";
 import DeleteWeddingDialog from "./DeleteWeddingDialog";
 import HollowWait from "./HollowWait";
+import HouseholdCodes from "./HouseholdCodes";
 import LockedModuleDownloads from "./LockedModuleDownloads";
-import UnlockCodeDialog from "./UnlockCodeDialog";
-
-const linkClass = `${proseLinkClass()} text-ui-sm self-start`;
+import WeddingPlan from "./WeddingPlan";
 
 const NAMES_SHOWN = 6;
 
@@ -158,7 +157,7 @@ function WeddingPeople(props: { weddingId: string; coHosts?: InAppLink; canManag
       </Show>
       <Show when={props.coHosts}>
         {(link) => (
-          <a href={link().href} class={linkClass} onClick={(e) => followInApp(link())(e)}>
+          <a href={link().href} class={sideLinkClass} onClick={(e) => followInApp(link())(e)}>
             {props.canManage ? "Manage co-hosts" : "See co-hosts"}
           </a>
         )}
@@ -167,45 +166,33 @@ function WeddingPeople(props: { weddingId: string; coHosts?: InAppLink; canManag
   );
 }
 
-function PlanCard(props: {
-  weddingId: string;
-  slug: string;
-  tier: Tier;
-  exportPage: InAppLink;
-  onTierRaised?: (tier: PaidTier) => void;
-}) {
+function Downloads(props: { weddingId: string; slug: string; tier: Tier; exportPage: InAppLink }) {
   const headingId = createUniqueId();
   return (
     <section aria-labelledby={headingId} class={cardClass()}>
       <h3 id={headingId} class={sideHeadingClass}>
-        Plan
+        Downloads
       </h3>
-      <p class={hintClass}>This wedding is on {TIER_LABEL[props.tier]}.</p>
-      <Show when={props.tier !== "crimson"}>
-        <UnlockCodeDialog
-          weddingId={props.weddingId}
-          onRedeemed={(tier) => props.onTierRaised?.(tier)}
-        />
-      </Show>
+      <a
+        href={props.exportPage.href}
+        class={sideLinkClass}
+        onClick={(e) => followInApp(props.exportPage)(e)}
+      >
+        Download the whole wedding
+      </a>
       <LockedModuleDownloads
         weddingId={props.weddingId}
         weddingSlug={props.slug}
         tier={props.tier}
       />
-      <a
-        href={props.exportPage.href}
-        class={linkClass}
-        onClick={(e) => followInApp(props.exportPage)(e)}
-      >
-        Download the whole wedding
-      </a>
     </section>
   );
 }
 
 /**
  * What stands beside the Settings form: the guests' share of it as it is
- * typed, who is on the wedding and, for an owner, the plan and the deletion.
+ * typed, who is on the wedding, the style of its household codes, its plan and,
+ * for an owner, the downloads and the deletion.
  */
 export default function SettingsAside(props: {
   weddingId: string;
@@ -214,9 +201,12 @@ export default function SettingsAside(props: {
   replyBy: string;
   currency: string;
   coHosts?: InAppLink;
-  /** An owner's: the plan, the downloads and the deletion. */
+  codeStyle: CodeStyle | undefined;
+  codesPage?: InAppLink;
+  /** An owner's: the plans above this one, the downloads and the deletion. */
   canManage: boolean;
   tier: Tier;
+  planUse: PlanUse | null;
   exportPage: InAppLink;
   onTierRaised?: (tier: PaidTier) => void;
   onWeddingDeleted?: (restoreUntil: string) => void;
@@ -235,14 +225,25 @@ export default function SettingsAside(props: {
           coHosts={props.coHosts}
           canManage={props.canManage}
         />
-        <Show when={props.canManage}>
-          <PlanCard
+        <HouseholdCodes style={props.codeStyle} codesPage={props.codesPage} />
+        <div class="@min-[42rem]/side:col-span-2">
+          <WeddingPlan
             weddingId={props.weddingId}
-            slug={props.slug}
             tier={props.tier}
-            exportPage={props.exportPage}
+            use={props.planUse}
+            canManage={props.canManage}
             onTierRaised={props.onTierRaised}
           />
+        </div>
+        <Show when={props.canManage}>
+          <div class="@min-[42rem]/side:col-span-2">
+            <Downloads
+              weddingId={props.weddingId}
+              slug={props.slug}
+              tier={props.tier}
+              exportPage={props.exportPage}
+            />
+          </div>
           <Show when={props.onWeddingDeleted}>
             {(onDeleted) => (
               <div class="@min-[42rem]/side:col-span-2">

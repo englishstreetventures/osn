@@ -107,7 +107,7 @@ describe("a view's heading stands without an eyebrow", () => {
       new Response(JSON.stringify([]), { headers: { "Content-Type": "application/json" } }),
     );
     render(() => <RemintPanel weddingId="wed_a" />);
-    const heading = await screen.findByRole("heading", { name: "Change the code style" });
+    const heading = await screen.findByRole("heading", { name: "Change the codes' style" });
     expect(eyebrowOver(heading)).toBe("");
   });
 

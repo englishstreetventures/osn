@@ -231,7 +231,7 @@ card, a dialog's title and an empty state's, the name of a wedding, an event or 
 household, and an account's initial. The invite preview draws the couple's own
 faces. A portal is read as data — guest tables, budget columns, RSVP counts — so
 the working face is a grotesque with real tabular numerals, not the invite's
-stationery serif. The Budget's amounts are the exception (§7). A small caps label that heads a group is `Eyebrow`, in the
+stationery serif. The Budget's amounts and the plan's counts in Settings are the exceptions (§7). A small caps label that heads a group is `Eyebrow`, in the
 working face. This is a deliberate divergence from `cire/invites` and
 `cire/landing`, which are Cormorant + Lato throughout; the portal has no Lato.
 
@@ -1803,7 +1803,8 @@ inside themselves, under the button that was pressed. Neither is printed.
 **A page that is a form or a card** (`BenchPage`: Settings › Profile, Co-hosts
 and Export) takes the same column for what is read beside it, and opens nothing
 in it. Narrower, the column stands under the page, since the page is what the
-host came for. From 92rem the two share the panel nearly evenly: a form gains
+host came for, and a control in it that takes focus stops clear of the bars, as
+one in the page does. From 92rem the two share the panel nearly evenly: a form gains
 nothing past its measure.
 
 - **A card's heading** in the column is Cormorant at `text-ui-md` (`sideHeadingClass`),
@@ -1811,7 +1812,8 @@ nothing past its measure.
   `text-ui-base`, medium.
 - **Profile** is read beside "What your guests see" (the names, the address, the
   reply date and the currency, from the form as it is typed), the wedding's
-  people, and, for an owner, the plan and then the danger zone. Six people are named,
+  people, the style of the household codes, the plan and, for an owner, the
+  downloads and then the danger zone (§7, The plan in Settings). Six people are named,
   owners first, and the rest counted; two who go by one name are told apart by their
   handles. An owner's link under them says "Manage co-hosts", anyone else's "See
   co-hosts".
@@ -2654,6 +2656,62 @@ move, a thread whose sender may not read enquiries, and an enquiry's delete with
 its toast, at 390px and 1280px in both themes. At 320px with 32px text it checks
 that each shows its words and controls whole.
 
+### The plan in Settings
+
+Settings › Profile holds two cards in the column beside its form (§5, A page that
+is a form or a card): "Household codes", then "Plan". Every role reads both. An
+owner's column goes on with "Downloads" and the danger zone. Each is a card of
+its own with the column's heading (`sideHeadingClass`), so one region is named
+"Plan" and it holds no download.
+
+- **Household codes** (`HouseholdCodes`) is one sentence, the style new codes are
+  made in and what they are like: "Style for new codes: Secure. Longer codes that
+  are harder to guess." An owner's card ends with "Change the codes' style", a link
+  on a line of its own as every card in the column has it (`sideLinkClass`), to
+  Invite › Codes, since a change replaces every code and
+  that page holds the warning, a `danger` `Notice`. The page's heading there is
+  the link's words.
+- **The plan** (`WeddingPlan`) names itself as the rail's footer does, the `gem`
+  icon and "This wedding is on Gold.", in `--text` at `base`; the icon keeps to the
+  first line when the sentence wraps. Under it the two
+  counts, "62 of 500 guests" and "4 of 15 people", in `--text` at `sm`: figures to
+  read, so no bar or ring stands for them. They are the face's ordinary figures,
+  as the Budget's amounts are: the tabular ones would set "1,000" as "1 , 000".
+  Who does not count as a person is said in the secondary ink.
+- **Over a limit** is an `inline` `warn` `Notice` for each count, at the prose
+  measure: "This wedding is over its plan's guest limit. Everyone keeps their
+  place, but you can't add more." It names the limit and no number, since the
+  counts stand just above it. It raises no alert: it is a state the page opens in.
+- **The plans above it**, an owner's alone, lowest first: the name as an `h4`
+  in the working face at `base`, `font-medium`, a level under "Plan", its limits, what it adds as a list, and a `quiet` `sm` "Upgrade to Gold" that
+  opens `UpgradeDialog`. None is marked as recommended, and none carries a price:
+  the dialog reads it. The card is its own container (`@container/plan`): the
+  plans stand one above another below 28rem of room inside it, as they do in a
+  column at its narrowest, and side by side from there, their buttons on one line. "Have a code?" comes last. A co-host on Ivory or
+  Gold reads "An owner can upgrade this wedding." in their place.
+- **Downloads**, an owner's, leads with "Download the whole wedding", the link to
+  Settings › Export, which works on every plan. Under it, headed in the working
+  face as a part of a card is, come the rows held in the modules the plan locks,
+  when there are any. Their buttons are as wide as their words, as the plan's are:
+  the same button fills a locked row's narrow card in the rail.
+- **Two across.** Where the column is 42rem or wider the people and the codes
+  share a row, and the plan, the downloads and the danger zone each take the whole
+  width: the plan needs it for its offers, and a short card beside a long one
+  would leave a hole.
+- **The price dialog** (`UpgradeDialog`) says a price as setup's plan cards do,
+  "paid once" after it at `sm` in the secondary ink. A price that does not load
+  is a `danger` `inline` `alert` `Notice` with "Try again" in its line, which
+  reads it again in place; the focus goes to Cancel, since the line goes.
+- **Nothing moves.** Each dialog brings its own opening, and the focus goes back
+  to the button that opened it. A code that takes the wedding to Crimson leaves
+  nothing to offer: "Plan" takes the focus and shows the ring.
+
+`WeddingPlan.browser.test.tsx` holds the focus, both layouts on each side of 28rem
+in both themes, and the card at 320px and 390px with the browser's text at 32px.
+It shoots an owner on Ivory and on Gold, a co-host on Gold, a wedding over its limits
+and a price that did not load, at 390px and 1280px; the plan on Crimson is shot by
+`cire-checklist-holders`.
+
 ### An enquiry thread
 
 `MessageThread` (`cire/ui/src/message-thread.tsx`) is the thread between a
@@ -2743,8 +2801,9 @@ choice):
   on `--dur-slow` and `--ease-spring`, opacity on `--dur-base`, never the focus
   ring. The button is clipped only while hidden; shown, its clip sits 4px
   outside it, so the focus ring shows whole. A failed send keeps the words; a
-  caller's error shows under the box. It takes 8,000 characters, as the API
-  does.
+  caller's error shows under the box. A send refused because the session has
+  ended goes to sign-in with no toast, and sign-in loads the page afresh, so the
+  box starts empty. It takes 8,000 characters, as the API does.
 - **One message, one key.** The box makes a key for its draft
   (`@cire/ui/lib/draft-key`) and sends the same words again after a failure
   under the same key, so a message the API already took is not posted twice.
@@ -2849,13 +2908,23 @@ choice):
   the vendor's email replies and a vendor that can't take an enquiry before the
   delete goes, and says each in these places, with Undo still there.
 - **A wait is said as the composer opens**, where the API already knows of one:
-  the same words in an `info` `Notice` directly under the message box, never an
-  `alert`. It stands there and not above Send because on a phone Send is below
+  the same words in an `info` `Notice` directly under the message box and its
+  hint, never an `alert`. It stands there and not above Send because on a phone Send is below
   the fold, and the couple should know before they write. It comes in the same
   read as the details, so nothing moves twice, and the box stays where it was.
   Send stays on, since the time may pass while they write. A send refused after
   that takes this notice away and says the words above Send instead, once. An
   enquiry that is already stored is never held back by a wait, and shows none.
+- **The composer says who can read a message before it is written**, in two
+  lines, neither a `Notice`, so the notices about the vendor and the send stay
+  the only boxed ones. The thread's standing words, "Enquiries aren't end-to-end
+  encrypted. Cire can read these messages to keep the marketplace safe — please
+  don't share passwords or card details.", stand over the message box as a muted
+  `text-ui-sm` line at `leading-ui-normal`, there from the moment the dialog
+  opens. "Everyone at this vendor can read your message, and we may email them a
+  copy." is the box's `Field` hint, under it, whenever the box can be written
+  in. The box names both in its `aria-describedby`, the line over it last, so a
+  wait or a refusal is read first.
 - **A vendor the couple has already written to takes no details.** Where
   nothing would change, the box and Send are off and the notice points to
   Enquiries. Where Send can move an emailed enquiry into a conversation, both

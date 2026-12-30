@@ -18,7 +18,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-seating]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-30
 ---
 # Plan tiers — what a wedding has paid for
 
@@ -300,9 +300,13 @@ How many people besides the couple a wedding may hold: 6 on Ivory, 15 on Gold,
 the legacy `host` value and any role the code does not recognise — plus every
 owner beyond the first two (`EXEMPT_OWNER_SEATS`). The first two owners are the
 couple and never count; a third owner counts like a co-host, so promoting a
-co-host to owner frees no place. One SQL fragment, `peopleCountSql` in
-`cire/api/src/services/hosts.ts`, is the definition: every guard and every read
-of the count embeds it. Claimed vendors do not count yet
+co-host to owner frees no place. One SQL expression, `peopleFrom` in
+`cire/api/src/services/hosts.ts`, is the definition, and every guard and every
+read of the count embeds it. `peopleCountSql` wraps it as a subquery for a
+statement over another table: Settings' read of the plan
+([[#The portal]]) puts it beside the guest count. `seatUsage`, behind
+`GET /hosts` and the refusals, applies it to its own select over
+`wedding_hosts`. Claimed vendors do not count yet
 (englishstreetventures/osn#1457).
 
 **Where it is enforced** — inside the statement that writes, with the limit
@@ -421,7 +425,7 @@ On every surface:
   and show **Download as CSV** when the module holds rows, or when the count
   could not be read. `LOCKED_EXPORTS` in `cire/host/src/lib/locked-exports.ts`
   maps each module to its file. Settings lists the same downloads for an owner
-  in one place (`LockedModuleDownloads.tsx`). See [[cire-host-portal-layout]].
+  in one place, the "Downloads" card after the plan (`LockedModuleDownloads.tsx`). See [[cire-host-portal-layout]].
 - **Setup's plan page** draws a card for Ivory and one for each plan the catalogue
   sells, from the names, limits and lists in `@cire/ui/plans` and the catalogue's
   prices. With nothing for sale setup has no plan page. It buys through the same
@@ -603,10 +607,33 @@ it is purged; `redeemed_count` keeps it spent.
 
 ### The portal
 
-Settings → Profile shows an owner the wedding's plan ("This wedding is on
-Gold.") and, below Crimson, a **Have a code?** link that opens
-`UnlockCodeDialog` (`cire/host/src/components/UnlockCodeDialog.tsx`). On
-success the tier is patched into the wedding list at once, so the locked
+Settings › Profile shows every role that has Settings the wedding's plan
+(`WeddingPlan.tsx`), a card in the column beside the form: "This wedding is on Gold.", "62 of 500 guests" and "4 of 15
+people", and a line for each count that is over its limit. The numbers come from
+`GET …/settings?include=plan`, which any member may read. It answers `plan`
+beside the profile:
+
+| Key | Holds |
+|---|---|
+| `tier` | The wedding's tier |
+| `guests` | Its guests, by the guest cap's own count (`realGuestCountSql`) |
+| `people` | Its people, by [[#People limit]]'s count |
+| `limits` | Every tier's guest and people limits (`PLAN_LIMITS` in `services/tiers.ts`), so the portal holds no number of its own |
+
+The counts and the tier are one statement, so they are of one moment. Without
+the parameter the answer is the profile alone. When `plan.tier` is not the tier
+the portal locks by, `SettingsPanel` calls `onTierOutdated` and `OrganiserApp`
+reads the wedding list again. An answer with any part of `plan` missing leaves
+the numbers out and keeps the rest of the card.
+
+Below Crimson an owner is offered each higher plan, with its limits, what it
+adds and an "Upgrade to Gold" or "Upgrade to Crimson" that opens `UpgradeDialog`
+([[cire-upgrades#The portal]]), and under them a **Have a code?** link that
+opens `UnlockCodeDialog` (`cire/host/src/components/UnlockCodeDialog.tsx`).
+Anyone else reads "An owner can upgrade this wedding." Nothing in the portal
+lowers a plan.
+
+Once a code is taken the tier is patched into the wedding list at once, so the locked
 modules open, and the list is fetched again for the guest cap
 (`handleTierRaised` in `OrganiserApp.tsx`). The dialog stands on its own so the
 onboarding tier step can place it under the tier cards.
@@ -614,7 +641,8 @@ onboarding tier step can place it under the tier cards.
 The E2E flow `cire-checklist-holders` redeems seeded codes on a Gold wedding of
 its own: one that names nothing (404), a Gold code (409 `tier_already_held`,
 left unspent) and a Crimson code, which moves the wedding to Crimson, and reads
-the redemption back from cire's database
+the redemption back from cire's database. Around the codes it reads the plan's
+counts against Gold's limits, then Crimson's, and opens and leaves Crimson's offer
 ([`cire-checklist-holders.flow.ts`](../../tools/e2e/tests/flows/cire-checklist-holders.flow.ts),
 [[testing-patterns#The end-to-end suite]]).
 

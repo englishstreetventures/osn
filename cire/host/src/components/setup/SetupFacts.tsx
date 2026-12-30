@@ -1,6 +1,7 @@
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 
+import { grouped } from "../../lib/grouped";
 import { formatMinor } from "../../lib/money";
 import { placeInSentence } from "../../lib/place-words";
 import { TIER_LABEL } from "../../lib/tiers";
@@ -9,8 +10,6 @@ import type { Desk } from "./scene/desk";
 import { timeToGo } from "./scene/months";
 import { splitTitle } from "./setup-flow";
 import type { SetupSession } from "./setup-session";
-
-const count = (n: number): string => n.toLocaleString("en-AU");
 
 const Unseen = (props: { children: JSX.Element }) => <li class="sr-only">{props.children}</li>;
 
@@ -49,7 +48,7 @@ export default function SetupFacts(props: { session: SetupSession; desk: Desk })
         {(name) => <li>{name()} is an owner too</li>}
       </Show>
       <Show when={!isOn("size") && profile()?.guestCountEstimate}>
-        {(guests) => <li class="sc-own">About {count(guests())} guests</li>}
+        {(guests) => <li class="sc-own">About {grouped(guests())} guests</li>}
       </Show>
       <Show when={!isOn("size") && profile()?.budgetTotalMinor}>
         {(minor) => (

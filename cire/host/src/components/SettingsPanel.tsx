@@ -14,6 +14,7 @@ import { invalidateBudget, peekCachedBudget } from "../lib/budget-store";
 import { localDay } from "../lib/days";
 import { fieldHintClass, hintClass } from "../lib/form-field";
 import type { InAppLink } from "../lib/link-click";
+import { type PlanUse, readPlanUse } from "../lib/plan-use";
 import { ANSWER_REFUSALS } from "../lib/settings-refusals";
 import { inSettingsTurn, settingsSaved } from "../lib/settings-saved";
 import {
@@ -26,6 +27,7 @@ import type { PaidTier, Tier } from "../lib/tiers";
 import { browserTimeZone, describeTimeZone } from "../lib/timezones";
 import { haptic } from "../lib/touch-feedback";
 import { legacyDate, monthOf } from "../lib/wedding-month";
+import type { CodeStyle } from "../lib/wedding-summary";
 import { BenchPage } from "./Bench";
 import DatePicker from "./DatePicker";
 import MonthField from "./MonthField";
@@ -64,8 +66,9 @@ interface SettingsPanelProps {
    *  editor may change — chasing replies is exactly their job — so it stays
    *  live while the rest of the form is read-only. Viewers get nothing. */
   canEditRsvpDeadline?: boolean;
-  /** The wedding's plan tier. An owner is offered the rows held in the modules
-   *  it locks, as downloads. */
+  /** The wedding's plan tier. Everyone here reads it with what is used of it; an
+   *  owner is offered the plans above it, and the rows held in the modules it
+   *  locks, as downloads. */
   tier: Tier;
   /** Reports a saved name/slug up so the header + wedding list stay current
    *  without a refetch. */
@@ -75,8 +78,13 @@ interface SettingsPanelProps {
   onWeddingDeleted?: (restoreUntil: string) => void;
   /** An owner redeemed an unlock code and the wedding is on `tier` now. */
   onTierRaised?: (tier: PaidTier) => void;
+  /** The API answered a tier that is not {@link SettingsPanelProps.tier}: the
+   *  portal's list of weddings is out of date. */
+  onTierOutdated?: () => void;
   /** Settings → Co-hosts, where the list of people leads. */
   coHosts?: InAppLink;
+  /** Invite › Codes, where an owner changes the code style. */
+  codesPage?: InAppLink;
   /** Settings → Export, for the whole wedding as one download, and for a copy
    *  before the wedding is deleted. */
   exportPage: InAppLink;
@@ -112,6 +120,8 @@ export default function SettingsPanel(props: SettingsPanelProps) {
   const [rsvpDeadline, setRsvpDeadline] = createSignal("");
   const [rsvpDeadlineTimezone, setRsvpDeadlineTimezone] = createSignal<string | null>(null);
   const [seededRsvpDeadline, setSeededRsvpDeadline] = createSignal("");
+  const [codeStyle, setCodeStyle] = createSignal<CodeStyle>();
+  const [planUse, setPlanUse] = createSignal<PlanUse | null>(null);
   // DEFER: answeredDate is kept for legacyDate until englishstreetventures/osn#2979 lands.
   let answeredDate: string | null = null;
 
@@ -137,6 +147,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     setRsvpDeadline(profile.rsvpDeadline ?? "");
     setSeededRsvpDeadline(profile.rsvpDeadline ?? "");
     setRsvpDeadlineTimezone(profile.rsvpDeadlineTimezone);
+    setCodeStyle(profile.codeStyle);
   }
 
   function changeRsvpDeadline(value: string | null) {
@@ -144,14 +155,17 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     setRsvpDeadlineTimezone(value ? browserTimeZone() : null);
   }
 
+  let answeredUse: PlanUse | null = null;
   const read = async (): Promise<WeddingProfile> => {
-    const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/settings")));
+    const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/settings?include=plan")));
     if (res.status === 401) {
       redirectToLogin();
       throw new Error("unauthenticated");
     }
     if (!res.ok) throw new Error(`Could not load the wedding profile (${res.status}).`);
-    return ((await res.json()) as { wedding: WeddingProfile }).wedding;
+    const body = (await res.json()) as { wedding: WeddingProfile; plan?: unknown };
+    answeredUse = readPlanUse(body.plan);
+    return body.wedding;
   };
 
   let gone = false;
@@ -163,6 +177,8 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     if (await ensureSettingsLoaded(props.weddingId, read)) {
       const profile = settingsAccessor(props.weddingId)();
       if (profile) seed(profile);
+      setPlanUse(answeredUse);
+      if (answeredUse && answeredUse.tier !== props.tier && !gone) props.onTierOutdated?.();
       return;
     }
     if (gone) return;
@@ -447,7 +463,11 @@ export default function SettingsPanel(props: SettingsPanelProps) {
   return (
     <Show when={!loadError()} fallback={card()}>
       <BenchPage
-        label={props.canManage ? "What guests see, people and plan" : "What guests see and people"}
+        label={
+          props.canManage
+            ? "What guests see, people, codes, plan and downloads"
+            : "What guests see, people, codes and plan"
+        }
         side={
           <Show when={ready()}>
             <SettingsAside
@@ -457,8 +477,11 @@ export default function SettingsPanel(props: SettingsPanelProps) {
               replyBy={rsvpDeadline()}
               currency={currency()}
               coHosts={props.coHosts}
+              codeStyle={codeStyle()}
+              codesPage={props.codesPage}
               canManage={props.canManage}
               tier={props.tier}
+              planUse={planUse()}
               exportPage={props.exportPage}
               onTierRaised={props.onTierRaised}
               onWeddingDeleted={props.onWeddingDeleted}

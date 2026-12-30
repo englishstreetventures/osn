@@ -11,7 +11,7 @@ related:
   - "[[cire-auth]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-development]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-30
 ---
 
 # Self-serve upgrades — buying a plan tier
@@ -314,8 +314,8 @@ The row moves to `refunding` **before** the Worker is asked, and the same batch
 writes the refund's record, `platform_refunds`: the purchase id, product, amount,
 reason and status, with no foreign key, no wedding id and no profile id, so it
 outlives the purge; it is pseudonymous, not anonymous, since the Worker's
-purchase opens the charge in Stripe. Cire keeps it for 7 years from its
-`created_at` ([[retention]]). Every later move of the refund (`auto_refunded`,
+purchase opens the charge in Stripe. Cire deletes a finished one seven years
+after its last change ([[#Records after seven years]]). Every later move of the refund (`auto_refunded`,
 `refunded`, `refund_failed`) changes the record and, while it exists, the
 purchase row, in one batch; the record decides. Then the settle calls the
 Worker's `refundPurchase`, and the Worker's next purchase change moves the
@@ -332,9 +332,9 @@ spends a refund budget of the wedding's own (`refund:<wedding id>`, 30 emails a
 UTC day), apart from the owner-change notices'.
 
 A refund the Worker made can still fail at the bank, or the Worker can give one
-up. Either way the record and the row move to `refund_failed`, logged at error
-as `upgrade refund failed; a person must return the money`: the money is back
-in billing's balance, and a person has to return it ([[#For a person]]).
+up. While the record exists, it and the row move to `refund_failed`, logged at
+error as `upgrade refund failed; a person must return the money`: cire still
+owes the money, and a person returns it ([[#For a person]]).
 
 #### The daily counts
 
@@ -354,6 +354,29 @@ higher, and no other `succeeded` purchase of that product or a higher one pays
 for it. Such a purchase pays for the tier when it started from Ivory or was
 bought after the refund: Crimson bought as an upgrade from Gold does not pay
 for the Gold under it.
+
+#### Records after seven years
+
+The same cron deletes a `refunded` or `auto_refunded` refund record last changed
+(`updated_at`) more than seven years ago (`refundRecordSweep` in
+`cire/api/src/services/refund-record-sweep.ts`, [[retention]]). Every write that
+moves a record's status sets `updated_at`, so a refund finished late is kept
+seven years from then. One statement deletes at most 500 a run; a full run logs
+`scheduled sweep hit its per-run cap`, and the next takes the rest. A
+`refunding` or `refund_failed` record is kept at any age. The sweep leaves
+`platform_sales` alone.
+
+Finished is what the record reads, not proof that the buyer has the money.
+Settle writes `refunded` when the billing Worker reports `refunded_by_person`,
+which it can while a person's refund is still pending at Stripe. If that refund
+then fails, the billing Worker logs it and tells cire nothing.
+
+A change the billing Worker sends after a record has gone moves no money, writes
+no sale and raises no tier. Settle starts a refund only for a `paid` purchase,
+and the Worker never returns a purchase to `paid`. A `refunded` or
+`refund_failed` change is logged as records settle cannot place, and
+acknowledged. Such a `refund_failed` is money owed that the daily count does not
+hold: the log lines are the only notice.
 
 #### For a person
 
@@ -551,6 +574,8 @@ people limit names and returning the owner to Settings
 ([[cire-entitlements#People limit]]). So does Guests → Questions below Gold,
 returning the owner to Guests ([[cire-rsvp-questions#The page that writes them]]),
 and Vendors › My vendors below Crimson, returning the owner to Vendors
+([[cire-entitlements#The portal]]). Settings › Profile keeps one mounted for all
+its offers, any plan above the wedding's, and returns the owner to Settings
 ([[cire-entitlements#The portal]]):
 
 - It is a `Modal`, the platform `<dialog>` ([[native-dialog-over-kobalte]]):
@@ -567,9 +592,12 @@ and Vendors › My vendors below Crimson, returning the owner to Vendors
   `already_held`) closes it before it raises its toast.
 - It prices from the cached catalogue (`lib/upgrade-store.ts`), fetched the
   first time a dialog opens.
-  A failed fetch does not loop: the dialog keeps an "already tried" flag
-  apart from its loading and failed state, which a failure resets, so only
-  reopening the dialog tries again.
+  A failed fetch does not loop: the dialog reads when it opens with no price
+  held, or when the price it held is dropped while it is open, and a failure is
+  neither. It is announced as an alert, with "Try again" in the line, which reads
+  once more in place and hands the focus to Cancel; reopening the dialog reads
+  again too. Reopened, it shows no failure from the last time, of the price or
+  of the checkout.
 - The eyebrow reads **Upgrade from Gold** when the entry's `fromTier` is Gold,
   so the smaller figure is not read as Crimson's full price.
 - With a price to show, it says "One payment for this wedding. No
@@ -727,10 +755,11 @@ refunded).
 | `cire.upgrade.purchase.settled` | `tier` (`gold`/`crimson`/`unmapped`), `outcome` (`granted`/`replayed`/`expired`/`unknown`/`refunded`/`auto_refunded`/`refund_failed`) |
 | `cire.upgrade.queue.messages`   | `outcome`: `settled`, `retried` (handed back to the queue), `malformed` (no reference in it; acknowledged and logged). The local route counts here too |
 | `cire.upgrade.inline_settles`   | `caller` (`start`/`poll`), `answer` (`done`/`retry`): a settle the start or the return poll ran while a person waited |
+| `cire.upgrade.refund_records.swept` | `result` (`ok`: counts the records deleted; `error`: one for a failed run) |
 
 Spans: `cire.upgrade.catalogue`, `cire.upgrade.startPurchase`,
 `cire.upgrade.purchaseStatus`, `cire.upgrade.reportRefundsWaiting`,
-`cire.upgrade.reportTiersStillHeld`,
+`cire.upgrade.reportTiersStillHeld`, `cire.upgrade.sweepExpiredRefundRecords`,
 `cire.upgrade.start.settle` and `cire.upgrade.poll.settle` for an inline settle,
 and `cire.upgrade.queue.settle` for each queue message, with a
 `cire.billing.<method>` span under it for each call to the Worker.

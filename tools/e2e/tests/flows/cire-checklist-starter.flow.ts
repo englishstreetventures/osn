@@ -493,16 +493,15 @@ test("cire-checklist-starter", async ({ page, flow }) => {
       );
       await nav.getByRole("button", { name: "Upgrade to the Crimson plan", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Upgrade: Crimson" });
-      const price = dialog.locator("p", { hasText: "one-off" }).first();
-      await expect(price).toBeVisible();
+      const pay = dialog.getByRole("button", { name: "Continue to payment" });
+      await expect(pay).toBeEnabled();
+      const price = dialog.locator("p", { hasText: "paid once" });
       const response = await catalogue;
       const offers =
         ((await response.json()) as { upgrades?: Array<{ tier?: unknown; amountMinor?: unknown }> })
           .upgrades ?? [];
       const priceText = (await price.textContent())?.replace(/\s+/g, " ").trim() ?? "";
-      const payEnabled = await dialog
-        .getByRole("button", { name: "Continue to payment" })
-        .isEnabled();
+      const payEnabled = await pay.isEnabled();
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await expect(dialog).toBeHidden();
       return {

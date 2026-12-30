@@ -250,6 +250,7 @@ CREATE TABLE IF NOT EXISTS host_rsvp_notices (
   digest_seq INTEGER NOT NULL DEFAULT 0,
   digest_enabled INTEGER NOT NULL DEFAULT 1,
   updated_at INTEGER NOT NULL,
+  digest_generation INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (wedding_id, osn_profile_id)
 );
 
@@ -2261,6 +2262,16 @@ function seedE2eSettings(db: TestDb, now: Temporal.Instant): void {
     })
     .run();
   seatDevOwner(db, weddingId, "whost_e2e_settings_owner", now);
+  db.insert(schema.weddingHosts)
+    .values({
+      id: "whost_e2e_settings_kit",
+      weddingId,
+      osnProfileId: "usr_e2e_kit",
+      addedByOsnProfileId: DEV_OWNER_PROFILE_ID,
+      role: "editor",
+      createdAt: now,
+    })
+    .run();
   const households = [
     { id: "fam_e2e_settings_nguyen", code: "NGUYEN-E2E-ST01", name: "Nguyen", sent: true },
     { id: "fam_e2e_settings_patel", code: "PATEL-E2E-ST02", name: "Patel", sent: false },

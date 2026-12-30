@@ -580,6 +580,61 @@ describe("rsvpChangeService.setDigest", () => {
     await ok(db, rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, EDITOR, true));
     expect(notices(db, EDITOR)?.digestSeq).toBe(0);
   });
+
+  const AT = Temporal.Instant.from("2026-09-27T04:00:00Z");
+  const setAt = (db: TestDb, enabled: boolean, seconds: number) =>
+    ok(db, rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, EDITOR, enabled, AT.add({ seconds })));
+  const generation = (db: TestDb) => notices(db, EDITOR)?.digestGeneration;
+
+  it("raises the generation when a digest that was off goes on, and at no other write", async () => {
+    const { db } = fixture();
+    seatEditor(db);
+    await setAt(db, true, 0);
+    expect(generation(db)).toBe(0);
+    await setAt(db, false, 1);
+    expect(generation(db)).toBe(0);
+    await setAt(db, true, 2);
+    const raised = generation(db)!;
+    expect(raised).toBeGreaterThan(0);
+
+    await setAt(db, true, 3);
+    await ok(
+      db,
+      rsvpChangeService.markSeen(BOOTSTRAP_WEDDING_ID, EDITOR, 0, AT.add({ seconds: 4 })),
+    );
+    await setAt(db, false, 5);
+    await setAt(db, false, 6);
+    expect(generation(db)).toBe(raised);
+  });
+
+  it("never gives a generation twice, even within a second or with a clock behind", async () => {
+    const { db } = fixture();
+    seatEditor(db);
+    const seen: number[] = [];
+    for (const seconds of [0, 0, -60]) {
+      // oxlint-disable-next-line no-await-in-loop -- one switch after the other
+      await setAt(db, false, seconds);
+      // oxlint-disable-next-line no-await-in-loop -- one switch after the other
+      await setAt(db, true, seconds);
+      seen.push(generation(db)!);
+    }
+    expect(new Set(seen).size).toBe(3);
+    expect(seen).toEqual(seen.toSorted((a, b) => a - b));
+  });
+
+  it("raises the generation once when two switch-ons meet", async () => {
+    const { db } = fixture();
+    seatEditor(db);
+    await setAt(db, false, 0);
+    let first: number | undefined;
+    beforeStatement(db, /^insert into "host_rsvp_notices"/i, () => {
+      db.update(hostRsvpNotices).set({ digestEnabled: true, digestGeneration: 1 }).run();
+      first = generation(db);
+    });
+    await setAt(db, true, 1);
+    expect(first).toBe(1);
+    expect(generation(db)).toBe(1);
+  });
 });
 
 describe("the notice row a mark-seen or a switch-on writes", () => {
