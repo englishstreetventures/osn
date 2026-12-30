@@ -11,7 +11,7 @@ related:
   - "[[cire-auth]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-development]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-30
 ---
 
 # Self-serve upgrades — buying a plan tier
@@ -354,6 +354,16 @@ higher, and no other `succeeded` purchase of that product or a higher one pays
 for it. Such a purchase pays for the tier when it started from Ivory or was
 bought after the refund: Crimson bought as an upgrade from Gold does not pay
 for the Gold under it.
+
+#### Stripe ids after seven years
+
+The same cron removes `payment_intent_id` and `refund_id` from a `refunded` or
+`auto_refunded` record whose `created_at` is more than seven years old, and
+keeps the row (`refundRecordSweep` in
+`cire/api/src/services/refund-record-sweep.ts`, [[retention]]). One statement
+clears at most 500 records a run; a full run logs
+`scheduled sweep hit its per-run cap`, and the next takes the rest. A
+`refunding` or `refund_failed` record keeps both ids.
 
 #### For a person
 
@@ -727,10 +737,11 @@ refunded).
 | `cire.upgrade.purchase.settled` | `tier` (`gold`/`crimson`/`unmapped`), `outcome` (`granted`/`replayed`/`expired`/`unknown`/`refunded`/`auto_refunded`/`refund_failed`) |
 | `cire.upgrade.queue.messages`   | `outcome`: `settled`, `retried` (handed back to the queue), `malformed` (no reference in it; acknowledged and logged). The local route counts here too |
 | `cire.upgrade.inline_settles`   | `caller` (`start`/`poll`), `answer` (`done`/`retry`): a settle the start or the return poll ran while a person waited |
+| `cire.upgrade.refund_ids.removed` | `result` (`ok`: counts the records cleared; `error`: one for a failed run) |
 
 Spans: `cire.upgrade.catalogue`, `cire.upgrade.startPurchase`,
 `cire.upgrade.purchaseStatus`, `cire.upgrade.reportRefundsWaiting`,
-`cire.upgrade.reportTiersStillHeld`,
+`cire.upgrade.reportTiersStillHeld`, `cire.upgrade.removeExpiredRefundIds`,
 `cire.upgrade.start.settle` and `cire.upgrade.poll.settle` for an inline settle,
 and `cire.upgrade.queue.settle` for each queue message, with a
 `cire.billing.<method>` span under it for each call to the Worker.
