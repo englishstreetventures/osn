@@ -6,10 +6,13 @@ name: Migration history
 # scripts/guard-migration-history.ts refuses that, and any new file under a
 # migrations directory that is not a flat <YYYYMMDDHHMMSS>_<name>.sql holding a
 # statement. The `migrations:rewrite` label lifts the history rules for a
-# squash (cire/db/README.md), except on cire's long-lived chain, where it lets
-# through only a file moved byte for byte out of cire/db/migrations/ under the
-# same name. This workflow runs on label changes so adding the label re-decides
-# the check without a new push.
+# squash (cire/db/README.md), within two limits that keep cire's long-lived
+# chain: a .sql file there is never edited, deleted or renamed, and gets in
+# only as a move out of cire/db/migrations/ under the same name, byte for byte
+# and mode 100644; and a .sql file in cire/db/migrations/, other than the
+# baseline, is deleted or renamed only when the chain holds it under the same
+# name. This workflow runs on label changes so adding the label re-decides the
+# check without a new push.
 #
 # The guard that decides is `main`'s copy, never the pull request's: a pull
 # request's edits to scripts/, bunfig.toml, a .env file or .bun-version do not
@@ -18,8 +21,8 @@ name: Migration history
 # merges, and renaming the guard file takes two pull requests: one adds the new
 # name beside the old, the next points this workflow at it and removes the old.
 # When main's guard wrongly refuses a pull request, the label lifts every rule
-# but the one about statements and those on the long-lived chain; past that, an
-# owner merges the fix to the guard past this check.
+# but the one about statements and the two that keep the long-lived chain; past
+# that, an owner merges the fix to the guard past this check.
 # (scripts/tests/guard-migration-history.test.ts runs this job's guard step.)
 
 on:

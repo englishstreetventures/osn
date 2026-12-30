@@ -210,9 +210,11 @@ the long-lived chain, and the next release applies it as it would have.
    `wiki/shared/free-tier-limits.md`.
 7. The pull request needs the `migrations:rewrite` label, or the migration
    history guard refuses the moves and the new baseline. With it the guard
-   still refuses a move that changes a file's bytes, name or mode, a copy that
-   leaves the original in `migrations/`, and any edit, deletion or rename of a
-   file already in `long-lived/`.
+   still refuses a move that changes a file's bytes or name, a move of a file
+   that is not mode 100644, a copy that leaves the original in `migrations/`,
+   any edit, deletion or rename of a `.sql` file already in `long-lived/`, and
+   the deletion or rename of a `.sql` file in `migrations/`, other than
+   `0001_initial.sql`, that `long-lived/` does not receive under the same name.
 
 What a squash costs elsewhere:
 
@@ -269,7 +271,7 @@ What proves a migration right, in CI:
 | --- | --- |
 | `cire/api/tests/db/ddl-lockstep.test.ts` | a chain that does not build what `schema.ts` and `setup.ts` declare, or anything in `migrations/` that is not a flat `.sql` with a statement |
 | `scripts/check-migration-orders.ts` | new files that fail, or leave a different schema, when applied in name order (a fresh or production build) and after the base chain (the dev tier); new files that sort before a file already on the base or in the long-lived chain |
-| `scripts/guard-migration-history.ts` | an edited, deleted or renamed migration, a badly named or empty new one, a copy-and-swap rebuild — the `migrations:rewrite` label lifts all but the empty-file rule and the `long-lived/` rules: there it lets through only a file moved out of `migrations/` under the same name, byte for byte and with the same mode |
+| `scripts/guard-migration-history.ts` | an edited, deleted or renamed migration, a badly named or empty new one, a copy-and-swap rebuild — the `migrations:rewrite` label lifts these, but not the empty-file rule, nor the two that keep the chain: a `.sql` file in `long-lived/` is never edited, deleted or renamed, and gets in only as a move out of `migrations/` under the same name, byte for byte and mode 100644; a `.sql` file in `migrations/`, other than `0001_initial.sql`, is deleted or renamed only when `long-lived/` holds it under the same name |
 
 **Refresh local data after pulling**
 

@@ -192,7 +192,11 @@ const statements = (table: string): string =>
 const MOVED_SQL = statements("seats");
 const HELD_SQL = statements("codes");
 
-function runOnCommit(change: (root: string) => void, args: string[] = []) {
+function runOnCommit(
+  change: (root: string) => void,
+  args: string[] = [],
+  seed: (root: string) => void = () => {},
+) {
   const root = mkdtempSync(join(tmpdir(), "guard-history-"));
   const git = (...a: string[]) =>
     Bun.spawnSync(["git", "-c", "user.email=g@t", "-c", "user.name=g", ...a], { cwd: root });
@@ -203,6 +207,7 @@ function runOnCommit(change: (root: string) => void, args: string[] = []) {
     writeFileSync(join(root, LIVE_FILE), MOVED_SQL);
     writeFileSync(join(root, CHAIN_DIR, "0001_initial.sql"), "CREATE TABLE `old` (`id` text);");
     writeFileSync(join(root, HELD), HELD_SQL);
+    seed(root);
     git("init", "-q", "-b", "main");
     git("add", "-A");
     git("commit", "-q", "-m", "base");
@@ -249,9 +254,12 @@ const squash = (root: string) => {
   newBaseline(root);
 };
 
-const HELD_BY_HASH = "no label allows this";
+const NO_LABEL = "no label allows this";
 const notAMove = (path: string) =>
-  `${path} does not hold the bytes of a file this change moved out of cire/db/migrations/ under the same name`;
+  `${path} is not a byte-for-byte, mode 100644 move of a file of that name out of cire/db/migrations/`;
+const notHeld = "cire/db/migrations-archive/long-lived/ does not hold it under the same name";
+const TABBED = "20261021031600_x\t.sql";
+const RESTAMPED = "cire/db/migrations/20261021031600_add_seats.sql";
 
 test("the command passes a squash whose moves are byte for byte, only with --allow-rewrite", () => {
   const labelled = runOnCommit(squash, ["--allow-rewrite"]);
@@ -304,19 +312,34 @@ const REFUSED_UNDER_THE_LABEL: ReadonlyArray<
     [notAMove(MOVED_TO)],
   ],
   [
+    "a file whose name holds a tab, added to long-lived/",
+    (root) => writeFileSync(abs(root, `${CHAIN_DIR}/${TABBED}`), "DROP TABLE `seats`;"),
+    [notAMove(`${CHAIN_DIR}/${TABBED}`)],
+  ],
+  [
+    "a deletion of a live migration that long-lived/ does not receive",
+    (root) => rmSync(abs(root, LIVE_FILE)),
+    [`${LIVE_FILE} was deleted after it merged, and ${notHeld}`, NO_LABEL],
+  ],
+  [
+    "a rename of a live migration within migrations/",
+    (root) => move(root, LIVE_FILE, RESTAMPED),
+    [`${LIVE_FILE} was renamed to ${RESTAMPED}, and ${notHeld}`, NO_LABEL],
+  ],
+  [
     "an edit to a file in long-lived/",
     (root) => writeFileSync(abs(root, HELD), HELD_SQL.replace("`c7` text", "`c7` blob")),
-    [`${HELD} was edited after it merged`, HELD_BY_HASH],
+    [`${HELD} was edited after it merged`, NO_LABEL],
   ],
   [
     "a deletion from long-lived/",
     (root) => rmSync(abs(root, HELD)),
-    [`${HELD} was deleted after it merged`, HELD_BY_HASH],
+    [`${HELD} was deleted after it merged`, NO_LABEL],
   ],
   [
     "a rename out of long-lived/",
     (root) => move(root, HELD, "cire/db/migrations/0082_unlock_codes.sql"),
-    [`${HELD} was renamed to cire/db/migrations/0082_unlock_codes.sql`, HELD_BY_HASH],
+    [`${HELD} was renamed to cire/db/migrations/0082_unlock_codes.sql`, NO_LABEL],
   ],
   [
     "a rename inside long-lived/",
@@ -326,7 +349,7 @@ const REFUSED_UNDER_THE_LABEL: ReadonlyArray<
   [
     "a mode change in long-lived/",
     (root) => chmodSync(abs(root, HELD), 0o755),
-    [`${HELD} was edited after it merged`, HELD_BY_HASH],
+    [`${HELD} was edited after it merged`, NO_LABEL],
   ],
   [
     "a file in long-lived/ turned into a symlink",
@@ -334,7 +357,7 @@ const REFUSED_UNDER_THE_LABEL: ReadonlyArray<
       rmSync(abs(root, HELD));
       symlinkSync("0001_initial.sql", abs(root, HELD));
     },
-    [`${HELD} was edited after it merged`, HELD_BY_HASH],
+    [`${HELD} was edited after it merged`, NO_LABEL],
   ],
 ];
 
@@ -346,6 +369,89 @@ test.each(REFUSED_UNDER_THE_LABEL)(
     expect(run.exitCode).toBe(1);
   },
 );
+
+const OUTSIDE = "docs/notes\tdraft";
+
+test("the command refuses an outside file whose name holds a tab, renamed into long-lived/", () => {
+  const to = `${CHAIN_DIR}/20261021031600_notes.sql`;
+  const run = runOnCommit(
+    (root) => move(root, OUTSIDE, to),
+    ["--allow-rewrite"],
+    (root) => {
+      mkdirSync(abs(root, "docs"));
+      writeFileSync(abs(root, OUTSIDE), statements("notes"));
+    },
+  );
+  expect(run.output).toContain(notAMove(to));
+  expect(run.exitCode).toBe(1);
+});
+
+test("the command refuses a new file in migrations/ whose name holds a tab", () => {
+  const path = `cire/db/migrations/${TABBED}`;
+  const run = runOnCommit((root) => writeFileSync(abs(root, path), "DROP TABLE `seats`;"));
+  expect(run.output).toContain(`${path} is not named`);
+  expect(run.exitCode).toBe(1);
+});
+
+test("the command refuses an unmoved live deletion without naming the label as a way through", () => {
+  const run = runOnCommit((root) => rmSync(abs(root, LIVE_FILE)));
+  expect(run.output).toContain(NO_LABEL);
+  expect(run.output).not.toContain("only with the migrations:rewrite label");
+  expect(run.exitCode).toBe(1);
+});
+
+test("the command lets the baseline be deleted with --allow-rewrite", () => {
+  const run = runOnCommit((root) => rmSync(abs(root, BASELINE)), ["--allow-rewrite"]);
+  expect(run.exitCode).toBe(0);
+});
+
+test("the command refuses to take a file into long-lived/ that is not mode 100644", () => {
+  const run = runOnCommit(squash, ["--allow-rewrite"], (root) =>
+    chmodSync(abs(root, LIVE_FILE), 0o755),
+  );
+  expect(run.output).toContain(notAMove(MOVED_TO));
+  expect(run.exitCode).toBe(1);
+});
+
+test("the command refuses a submodule in long-lived/ that .gitmodules says to ignore", () => {
+  const path = `${CHAIN_DIR}/20261021031600_module.sql`;
+  const run = runOnCommit(
+    (root) => {
+      writeFileSync(
+        abs(root, ".gitmodules"),
+        `[submodule "m"]\n\tpath = ${path}\n\turl = ./m\n\tignore = all\n`,
+      );
+      mkdirSync(abs(root, path));
+      Bun.spawnSync(
+        ["git", "update-index", "--add", "--cacheinfo", `160000,${"1".repeat(40)},${path}`],
+        {
+          cwd: root,
+        },
+      );
+    },
+    ["--allow-rewrite"],
+  );
+  expect(run.output).toContain(notAMove(path));
+  expect(run.exitCode).toBe(1);
+});
+
+test("the command fails when git does, as on a checkout with no HEAD^1", () => {
+  const root = mkdtempSync(join(tmpdir(), "guard-shallow-"));
+  const git = (...a: string[]) =>
+    Bun.spawnSync(["git", "-c", "user.email=g@t", "-c", "user.name=g", ...a], { cwd: root });
+  try {
+    git("init", "-q", "-b", "main");
+    git("commit", "-q", "--allow-empty", "-m", "only");
+    const result = Bun.spawnSync(
+      [process.execPath, "run", join(import.meta.dir, "..", "guard-migration-history.ts")],
+      { cwd: root, stdout: "pipe", stderr: "pipe" },
+    );
+    expect(`${result.stderr}`).toContain("git diff failed on HEAD^1 or HEAD");
+    expect(result.exitCode).toBe(1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test("the command checks an added file whose name git would quote, not skip it", () => {
   const quoted = runOnCommit((root) =>
