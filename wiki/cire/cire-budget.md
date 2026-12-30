@@ -11,7 +11,7 @@ related:
   - "[[cire-registry]]"
   - "[[cire-entitlements]]"
   - "[[toast]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 # Budget
 
@@ -33,6 +33,7 @@ Per-wedding line-item tracker, keyed by category.
 - `unit_price_minor` — price per guest (migration 0067). Non-null marks a per-head line
 - `per_head_event_ids` — JSON array of the event ids a per-head line counts; NULL means every event (migration 0067). NULL whenever `unit_price_minor` is NULL
 - `vendor_id` — the wedding's vendor this line is with (`20261222233226_budget_item_vendor.sql`); nullable, a foreign key to `vendors(id)` ON DELETE SET NULL, with the partial index `budget_items_vendor_idx`. See [[#A line's vendor]]
+- `extra_key` — the cost couples often miss that this line was added from (`20261230074318_budget_extras.sql`); NULL on every other line. The partial unique index `budget_items_wedding_extra_unique` allows one line for each cost in a wedding. See [[#Costs couples often miss]]
 - `notes` — free text
 - `sort_order` — the line's place in its category; a new line takes the next number, and nothing else writes it
 - `created_at`, `updated_at` — timestamps
@@ -50,6 +51,10 @@ Payment schedule rows (deposit/balance) linked to budget items.
 - `due_date` — ISO date string
 - `paid_date` — ISO date string (nullable; NULL means unpaid)
 - `created_at`, `updated_at` — timestamps
+
+### `budget_extra_dismissals` table
+
+One row for each cost a wedding has dismissed: `wedding_id` (foreign key to `weddings`, cascade delete) and `extra_key`, together the primary key, and `dismissed_at`.
 
 ## Service-Category Enum
 
@@ -81,7 +86,7 @@ row is locked below Gold, and Overview neither reads `/budget` nor shows the
 Budget card — see [[cire-entitlements]].
 
 ### Member read (any role)
-- `GET /api/organiser/weddings/:weddingId/budget` — fetch full snapshot: all items + payments, category rollups (sum per category + total), budgetTotalMinor cap, the wedding's `events` (`{ id, name }` in date order, [[cire-guest-event-editor#8.1 One order everywhere]], for the per-head picker) and `rsvpsClosed`. Each item carries `unitPriceMinor`, `eventIds` and `headcount` (see [[#Per-head lines]])
+- `GET /api/organiser/weddings/:weddingId/budget` — fetch full snapshot: all items + payments, category rollups (sum per category + total), budgetTotalMinor cap, the wedding's `events` (`{ id, name }` in date order, [[cire-guest-event-editor#8.1 One order everywhere]], for the per-head picker) and `rsvpsClosed`. Each item carries `unitPriceMinor`, `eventIds` and `headcount` (see [[#Per-head lines]]), and `extraKey`. `extras` lists the costs couples often miss, each `{ key, category, name, ask, state }`
 
 ### Editor writes (owner or `editor` role)
 - `POST .../budget/items` — create item (auto-increment sortOrder). Optional `perHead: { unitPriceMinor, eventIds? }` makes it per head
@@ -90,6 +95,9 @@ Budget card — see [[cire-entitlements]].
 - `POST .../budget/items/:itemId/payments` — add payment row
 - `PATCH .../budget/items/:itemId/payments/:paymentId` — update payment label/amount/due/paid dates
 - `DELETE .../budget/items/:itemId/payments/:paymentId` — remove payment row
+
+- `POST .../budget/extras` — `{ keys }`, 1 to 50 of them, adds costs couples often miss; answers `{ added, items }`
+- `POST .../budget/extras/:key/dismiss` — takes a cost off the wedding's list. See [[#Costs couples often miss]]
 
 ### Vendor link (owner or `editor`, on Crimson)
 - `PUT .../budget/items/:itemId/vendor` — `{ vendorId, from }` links or unlinks a line; see [[#A line's vendor]]
@@ -189,7 +197,7 @@ A line can be with one of the wedding's vendors, and a vendor can have several l
 
 **Linking an existing line** (`budgetService.linkVendor`). The body names the vendor to link (`vendorId`, `null` to unlink) and the one the page showed (`from`). A line that somebody has linked to a third vendor meanwhile is left alone: 409 `line_has_another_vendor`. A line linked to nobody, or already to the vendor asked for, takes the link, so a repeat succeeds.
 
-**Only a booking links by a match.** It takes the one free line in the vendor's service, except in Other ([[cire-vendors#Booking a vendor]]). The migration links no line, and in the Budget panel and an enquiry the portal picks no line and no vendor by name or category: it lists those of the same category first and waits for a choice. When the wedding has an unlinked line in the vendor's category, Add to budget asks whether that line is theirs before it makes another.
+**Only a booking links by a match.** It takes the one free line in the vendor's service, except in Other ([[cire-vendors#Booking a vendor]]). A cost couples often miss is never a free line. The migration links no line, and in the Budget panel and an enquiry the portal picks no line and no vendor by name or category: it lists those of the same category first and waits for a choice. When the wedding has an unlinked line in the vendor's category, Add to budget asks whether that line is theirs before it makes another. It does not ask about a cost couples often miss, though the couple can still link one from the line's own details.
 
 **When the two quotes differ**, both views say both figures. With one line, an owner or editor also gets a button that writes the vendor's quote on to the line. With several, the vendor's quote stands against the lines' total, said once, and there is no button. No quote changes without a press, on that button or on Book.
 
@@ -200,6 +208,25 @@ A line can be with one of the wedding's vendors, and a vendor can have several l
 **Deploy order.** The portal can deploy before the API, so it shows link controls only when the snapshot carries `vendorLinks: true`.
 
 How it looks is in [`DESIGN.md`](../../cire/host/DESIGN.md) §7, A vendor's budget. The code: [`vendor-budget.ts`](../../cire/host/src/lib/vendor-budget.ts) picks and compares lines, [`budget-writes.ts`](../../cire/host/src/lib/budget-writes.ts) sends one line's writes one at a time and folds in only the fields each one sent, [`VendorBudget.tsx`](../../cire/host/src/components/VendorBudget.tsx) and [`BudgetVendor.tsx`](../../cire/host/src/components/BudgetVendor.tsx) draw it.
+
+## Costs couples often miss
+
+The Budget offers a list of costs that quotes often leave out, such as corkage and supplier meals, by service. An owner or editor adds each at one press, as an ordinary line, or dismisses it. The list is [`budget-extras.ts`](../../cire/api/src/lib/budget-extras.ts): each cost has a `key` that is never renamed, a service, a name, and one question to ask the vendor. It names no price, and neither does the page, because cire has no reviewed source for one (englishstreetventures/osn#477).
+
+A cost is `new`, `added` or `dismissed`, worked out as the budget is read: a line with its key makes it `added`, whatever the dismissals say.
+
+- **Adding** makes the lines and clears their dismissals in one batch. A line that is there already stays as it is, and `items` holds the line of every key asked for, whoever added it, so two people adding one cost at once both get the one line. An unknown key answers 400 and adds none of them.
+- **Dismissing** can be repeated. A key off the list answers 404 `extra_not_found`, and a cost that is on the budget 409 `extra_on_budget`.
+- **Deleting the line** dismisses its cost in the same batch, so the list does not offer again what the couple took out.
+- **No route takes a dismissal back.** Undo works because the page sends nothing until the toast has gone, as for a deleted line. Later, the couple adds the cost from the dismissed ones at the list's foot.
+
+**An extra is a cost on top of a vendor's price.** So a booking never puts a vendor's quote on one, and in My vendors it is neither a service still to book nor an estimate to hold a quote against ([[cire-vendors#Booking a vendor]]).
+
+**The questions.** The details of a line with a quote list the questions of its service's costs, less any the couple dismissed. A line that is itself one of these costs lists none. A viewer sees the questions, and no way in to the list.
+
+**In the portal** ([`BudgetExtras.tsx`](../../cire/host/src/components/BudgetExtras.tsx)) the list opens from the Add item form, or from the empty budget. `shownExtras` in `budget-store.ts` works out each state from the lines on the page, so a delete or a dismissal still waiting on its toast shows at once. Adding a cost back while its line's delete still waits sends that delete first; otherwise the add would find the old line, and the delete would then remove it. A snapshot with no `extras`, from an API older than the portal, offers no list and no questions.
+
+Adds and dismissals count in `cire.budget.extras.changed` by action, never by cost.
 
 ## Client-Store Fetch-Lift
 
@@ -252,6 +279,10 @@ again, and the note is still there and saves once. They add a second item, which
 the flow stops and pictures while its gap is part open, and the bar with all
 three parts. They delete that one. Then they delete the first item and let its Undo toast run out;
 the flow reads the three figures, `budget_items` and `payments` as it goes.
+From the empty budget
+[`cire-budget-extras.ts`](../../tools/e2e/tests/support/cire-budget-extras.ts)
+adds two costs couples often miss and dismisses a third, finds the list as it
+left it after a reload, and deletes the two, which leaves all three dismissed.
 On a Crimson wedding it adds a vendor's quote from an enquiry with Add to
 budget, and finds the line in the module at the quoted figure. There
 [`cire-vendor-budget.ts`](../../tools/e2e/tests/support/cire-vendor-budget.ts)

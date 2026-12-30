@@ -1520,7 +1520,8 @@ the row at once. A drag that catches a settling row picks it up where it is.
 into its slot).
 
 **A one-click delete can be taken back.** A gift's ✕, Delete in the details of a budget
-item, a task or a vendor, and Delete enquiry in an enquiry's thread, takes the row off at once,
+item, a task or a vendor, Delete enquiry in an enquiry's thread, and the ✕ on a
+cost couples often miss (§7, The Budget), takes the row off at once,
 since it holds live controls, and
 raises a `@shared/toast` toast that offers Undo for five seconds (`lib/undo-delete.ts`,
 the owner's choice of a toast over an in-place strip, englishstreetventures/osn#2164).
@@ -3399,7 +3400,7 @@ what is due next, and where it goes
   is one press, through its name's button. Rows are at least 52px tall.
 - **The services stand beside their items** where a list column is 32rem or
   wider, and above them where it is not. A service with two items or more
-  carries its sum.
+  carries its sum, once one of them has a price.
 - **An item's details** run amounts, price per head, vendor, payments, notes,
   Delete item. An amount or a note saves as its field is left, with no Save. An
   amount the field refuses, or a note the server does, stays as typed beside the
@@ -3424,8 +3425,36 @@ what is due next, and where it goes
   its vendor, so the three amounts are bars until the vendors are read. The bars
   are held for 300ms and said once out of sight, as every wait is (§4, Skeletons).
 
+- **"Costs couples often miss" opens in the details' place**, from a link under
+  the Add item form's button and from the empty budget's `outline` button. It is
+  the side column, not a dialog as the Checklist's starter list is: costs are
+  added one press at a time, so the couple sees each land in the list beside it,
+  and a modal would hold the page still over Dismiss's Undo. On a phone it takes
+  the form's place, with a Done at its foot, since its heading is a screen or
+  more away.
+- **A cost is a name over its question**, under its service's name in the muted
+  small type, with Add (`outline`) and a quiet ✕ at the end. No price or
+  estimate stands anywhere in the list, and the line under its heading says one
+  can go in later.
+- **An added cost stays where it is** with an "Added" chip in place of its
+  buttons, and the end of the row keeps its width, so the words do not wrap again.
+  The page does not scroll to the new item, which would take the list from under
+  the hand. Focus goes to the next Add, then the one before, then the heading,
+  and the add is said out of sight.
+- **A dismissed cost leaves at once**, with Undo in its toast (§4), and folds
+  behind "Show 2 dismissed" at the foot, where it can still be added. One added
+  there stays there until the fold is shut.
+- **"Ask about extras"** stands under the three amounts of an item with a quote,
+  as a plain list of questions with nothing to press. It opens through `Reveal`
+  as the quote is saved.
+- **Nothing here moves of its own.** The item opens its gap and Undo fades the
+  cost back (§4). The buttons change to the chip at once: a couple may press
+  through all of them in one sitting.
+
 `BudgetView.bench.browser.test.tsx` holds the widths, the move and the bar's
 shares, and `BudgetFigures.bar.browser.test.tsx` its shades, gaps and patterns.
+`BudgetView.extras.browser.test.tsx` holds the costs' focus and widths, and
+pictures them from 320 to 1920px in both ramps.
 
 ### The Vendors page
 

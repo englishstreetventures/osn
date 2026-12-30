@@ -9,7 +9,7 @@ related:
   - "[[cire-billing]]"
   - "[[cire-vendor-billing]]"
   - "[[toast]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 # Vendors — directory, CRM, and email-verification claim
 
@@ -267,7 +267,7 @@ Services: `cire/api/src/services/vendors.ts` (`vendorsService`) and `cire/api/sr
 
 `POST /vendors/:vendorId/book` changes the vendor, the budget and the checklist in one D1 batch: all three are written, or none. The body is `{ quotedMinor }`, the quote the page showed. A vendor whose quote is another by then is not booked, since a vendor can send a new quote from their own portal and no signal reaches an open page: 409 `booking_changed`, with nothing written.
 
-**The budget line.** A **free** line is one in the vendor's service with no vendor and no final price.
+**The budget line.** A **free** line is one in the vendor's service with no vendor and no final price, and not one of the [[cire-budget#Costs couples often miss|costs couples often miss]]: those come on top of the vendor's price.
 
 | The vendor's lines | Free lines in the service | What a booking writes |
 |---|---|---|
@@ -290,7 +290,7 @@ Other is left out because it holds unrelated things: a lone "Marriage licence" t
 
 The list is part of Crimson; below it the portal shows a card in its place and reads none of these routes ([[cire-entitlements#The portal]]). An enquiry still adds its vendor to the list on every plan, so the vendor is there once the wedding is on Crimson.
 
-[`VendorsView`](../../cire/host/src/components/VendorsView.tsx) lists the wedding's services, those still to book above the booked ones, with the vendors of each service together ([`vendor-services.ts`](../../cire/host/src/lib/vendor-services.ts)). A service is one the couple has a vendor in, or a budget item in with no vendor and no final price. It counts as booked once any vendor in it is, and as still to book when all of them have declined. It is a list with a side column ([[cire-host-portal-layout#A list with a side column]]): a vendor's name opens their details, and with nobody open the column holds the next payments to vendors and the vendors contacted with no quote. How it all looks is in [`DESIGN.md`](../../cire/host/DESIGN.md) §7, The Vendors page.
+[`VendorsView`](../../cire/host/src/components/VendorsView.tsx) lists the wedding's services, those still to book above the booked ones, with the vendors of each service together ([`vendor-services.ts`](../../cire/host/src/lib/vendor-services.ts)). A service is one the couple has a vendor in, or a free budget line in ([[#Booking a vendor]]). It counts as booked once any vendor in it is, and as still to book when all of them have declined. It is a list with a side column ([[cire-host-portal-layout#A list with a side column]]): a vendor's name opens their details, and with nobody open the column holds the next payments to vendors and the vendors contacted with no quote. How it all looks is in [`DESIGN.md`](../../cire/host/DESIGN.md) §7, The Vendors page.
 
 An owner or editor gets Add vendor, Book on each candidate, and in the details a status, Edit, Budget and Delete, with Enquire on a vendor linked to a listing; a viewer gets none of them. A vendor with no listing also has "List in directory". One whose invite can go again has "Send invite again" in its place, and any other listed vendor has neither.
 
