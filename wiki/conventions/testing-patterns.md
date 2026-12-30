@@ -922,9 +922,9 @@ matching (S11) skip.
 **A Solid component's markup can fail the dry run.** Solid compiles a
 conditional whose test and branch both hold a call to a memo, and Stryker's
 switch around an expression puts a call in both. A prop that ships as a plain
-value then makes a memo each time it is read, and `Checkbox`, `RadioGroup` and
-`Switch` in `@shared/ui` read theirs inside `onSettled`, where Solid throws
-`[PRIMITIVE_IN_FORBIDDEN_SCOPE]` and stops every later update.
+value then makes a memo each time it is read. A component that reads such a
+prop inside `onSettled` throws `[PRIMITIVE_IN_FORBIDDEN_SCOPE]`, which stops
+every later update.
 `cire/host/stryker/vitest.config.ts` and `cire/vendor/stryker/vitest.config.ts`
 put [`solidMutants()`](../../tools/stryker/src/solid-mutants.ts) before Solid's
 plugin, which rewrites the switches so that they add no memo to a prop. It
