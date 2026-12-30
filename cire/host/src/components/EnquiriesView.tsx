@@ -85,7 +85,12 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
       ? () => inThread("textarea") ?? inThread("button") ?? toInbox()
       : null;
   };
-  let focusAsPageLands: ReturnType<typeof whereFocusIs> = null;
+  let focusAsReadEnds: ReturnType<typeof whereFocusIs> = null;
+  const fetchPage = async (cursor?: string) => {
+    const page = await fetchEnquiries(authFetch, props.weddingId, cursor);
+    focusAsReadEnds = whereFocusIs();
+    return page;
+  };
 
   const [readFailed, setReadFailed] = createSignal(false);
   const readInbox = async (
@@ -93,12 +98,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     clearsOnError: (err: unknown) => boolean,
   ): Promise<InboxRefresh> => {
     const { weddingId } = props;
-    const fetchPage = async () => {
-      const page = await fetchEnquiries(authFetch, weddingId);
-      focusAsPageLands = whereFocusIs();
-      return page;
-    };
-    const outcome = await refreshEnquiries(weddingId, fetchPage, {
+    const outcome = await refreshEnquiries(weddingId, () => fetchPage(), {
       olderThanMs,
       clearsOnError,
       keep: () => untrack(selectedId),
@@ -106,14 +106,18 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     if (outcome === "dropped" && !isWeddingClosed(weddingId)) {
       return readInbox(olderThanMs, clearsOnError);
     }
-    if (outcome === "read" && focusAsPageLands) focusIfLost(focusAsPageLands);
+    if (outcome === "read" && focusAsReadEnds) focusIfLost(focusAsReadEnds);
     return outcome;
+  };
+  const sayIfEmptied = () => {
+    if (read() !== null) return;
+    setReadFailed(true);
   };
   const refreshInbox = () => readInbox(RETURN_FRESH_MS, enquiriesLostAccess);
   const loadInbox = () =>
     readInbox(Number.POSITIVE_INFINITY, () => true).catch((err: unknown) => {
       if (isAuthExpired(err)) redirectToLogin();
-      else setReadFailed(true);
+      else sayIfEmptied();
     });
   onSettled(() => void loadInbox());
 
@@ -125,10 +129,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
   const handleLoadMore = async () => {
     if (loadingMore()) return;
     setLoadingMore(true);
-    const nextPage = () =>
-      loadMoreEnquiries(props.weddingId, (cursor) =>
-        fetchEnquiries(authFetch, props.weddingId, cursor),
-      );
+    const nextPage = () => loadMoreEnquiries(props.weddingId, fetchPage, enquiriesLostAccess);
     try {
       if (!(await nextPage()) && hasMore()) {
         await refreshInbox();
@@ -137,7 +138,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     } catch (err) {
       if (isAuthExpired(err)) redirectToLogin();
       else toast.error(enquiryErrorMessage(err));
-      if (read() === null) setReadFailed(true);
+      sayIfEmptied();
     } finally {
       setLoadingMore(false);
     }
@@ -186,7 +187,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     } catch (error) {
       if (isAuthExpired(error)) redirectToLogin();
       const row = heldRow(id);
-      if (enquiryIsGone(error) && row) return enquiryGone(row, why === "opened");
+      if (enquiryIsGone(error) && row) return enquiryGone(row, { readsInbox: why === "opened" });
       if (why === "again" && heldItems(id) && !enquiriesLostAccess(error)) {
         if (mine === readSeq) setMessagesLoading(false);
         return;
@@ -281,6 +282,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
 
   const open = (id: string | null) => {
     choice.drop(selectedId() ?? "");
+    setArrived("");
     setSelectedId(id);
   };
 
@@ -361,8 +363,11 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     open(null);
     focusIfLost(() => inbox ?? null);
   };
-  const enquiryGone = (enquiry: EnquiryListItem, readsInbox = true) => {
-    if (isEnquiryDeleted(enquiry.id) || !heldRow(enquiry.id)) return;
+  const toldGone = new Set<string>();
+  const enquiryGone = (enquiry: EnquiryListItem, { readsInbox = true } = {}) => {
+    const told = toldGone.has(enquiry.id) && !heldRow(enquiry.id);
+    if (isEnquiryDeleted(enquiry.id) || told) return;
+    toldGone.add(enquiry.id);
     removeCachedEnquiry(props.weddingId, enquiry.id);
     if (readsInbox) {
       invalidateEnquiries(props.weddingId);
@@ -377,8 +382,8 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
   };
 
   const openWithoutRow = createMemo(() => selectedId() !== null && selectedEnquiry() === null);
-  createEffect(openWithoutRow, (closes) => {
-    if (closes) backToInbox();
+  createEffect(openWithoutRow, (rowIsGone) => {
+    if (rowIsGone) backToInbox();
   });
 
   const backInFront = async () => {
@@ -388,7 +393,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
       outcome = await refreshInbox();
     } catch (err) {
       if (isAuthExpired(err) || enquirySignedOut(err)) redirectToLogin();
-      else if (read() === null) setReadFailed(true);
+      else sayIfEmptied();
       return;
     }
     flush();

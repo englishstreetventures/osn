@@ -469,6 +469,23 @@ describe("enquiries-store paging", () => {
     expect(hasCachedEnquiries("wed_1")).toBe(false);
   });
 
+  it("keeps the rows and the cursor when the next page fails in a way that must not blank them", async () => {
+    await loadPageOne();
+    const before = peekCachedEnquiries("wed_1");
+    const cursor = enquiriesNextCursor("wed_1")();
+    await expect(
+      loadMoreEnquiries(
+        "wed_1",
+        () => Promise.reject(new Error("503")),
+        () => false,
+      ),
+    ).rejects.toThrow("503");
+    expect(peekCachedEnquiries("wed_1")).toBe(before);
+    expect(cursor).not.toBeNull();
+    expect(enquiriesNextCursor("wed_1")()).toBe(cursor);
+    expect(hasCachedEnquiries("wed_1")).toBe(true);
+  });
+
   it("leaves rows a newer load owns alone when a superseded page is refused", async () => {
     await loadPageOne();
     const next = held<EnquiryPage>();

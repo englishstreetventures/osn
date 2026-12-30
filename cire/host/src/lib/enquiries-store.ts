@@ -372,12 +372,15 @@ function readPageOneAgain(
  *
  * Fetching the next page is a server check like the refetch in
  * {@link ensureEnquiriesLoaded}, so a refusal blanks the rows the same way and
- * rethrows: an organiser who has lost access stops seeing the inbox. Both
- * outcomes are dropped when an invalidation or a drop lands first.
+ * rethrows: an organiser who has lost access stops seeing the inbox. A failure
+ * that `clearsOnError` answers `false` for keeps the rows and the cursor, and
+ * rethrows too. Both outcomes are dropped when an invalidation or a drop lands
+ * first.
  */
 export function loadMoreEnquiries(
   weddingId: string,
   fetcher: (cursor: string) => Promise<EnquiryPage>,
+  clearsOnError: (err: unknown) => boolean = () => true,
 ): Promise<boolean> {
   if (isWeddingClosed(weddingId)) return Promise.resolve(false);
   if (stale.has(weddingId)) return Promise.resolve(false);
@@ -406,7 +409,7 @@ export function loadMoreEnquiries(
           return true;
         },
         (err: unknown) => {
-          if (generationOf(weddingId) === startedAt) blank(weddingId);
+          if (generationOf(weddingId) === startedAt && clearsOnError(err)) blank(weddingId);
           throw err;
         },
       )

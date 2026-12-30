@@ -465,6 +465,45 @@ describe("EnquiriesView: coming back to the tab", () => {
   });
 });
 
+describe("EnquiriesView: an enquiry the wedding does not have", () => {
+  const holdReply = () => {
+    let land: (res: Response) => void = () => {};
+    reply = () => new Promise<Response>((resolve) => (land = resolve));
+    return () => land(gone());
+  };
+
+  it("is told of once when a reply finds it gone after its row has left the list", async () => {
+    const land = holdReply();
+    show();
+    fireEvent.click(await row(/^Blue Roses/));
+    await send("Lovely!");
+    fireEvent.click(await screen.findByRole("button", { name: "Back" }));
+    rows = [strings];
+    awayFor(RETURN_FRESH_MS);
+    await waitFor(() => expect(cached("enq_roses")).toBeUndefined());
+    expect(toast.error).not.toHaveBeenCalled();
+    land();
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    await settled();
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(ROSES_GONE);
+  });
+
+  it("is told of once when its thread and a reply both find it gone", async () => {
+    const land = holdReply();
+    show();
+    fireEvent.click(await row(/^Blue Roses/));
+    await send("Lovely!");
+    rows = [strings];
+    thread = gone;
+    awayFor(RETURN_FRESH_MS);
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    land();
+    await settled();
+    await settled();
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(ROSES_GONE);
+  });
+});
+
 describe("EnquiriesView: focus after a return to the tab", () => {
   const inboxList = () => document.querySelector("[tabindex='-1']:has(ul)");
 
@@ -556,6 +595,8 @@ describe("EnquiriesView: what a return to the tab says", () => {
     expect(region).toBeInTheDocument();
     expect(region).toHaveClass("sr-only");
     expect(region.closest("[tabindex]")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(said()).toEqual([]));
   });
 
   it("counts them when there are more, and says no message twice", async () => {
@@ -626,6 +667,22 @@ describe("EnquiriesView: Load more", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
     expect(laterReads()).toBe(0);
     expect(await row(/^Blue Roses/)).toBeInTheDocument();
+  });
+
+  it("keeps the rows, the open thread and the draft when the next page fails", async () => {
+    show();
+    fireEvent.click(await row(/^Blue Roses/));
+    fireEvent.input(await screen.findByPlaceholderText(/write a reply/i), {
+      target: { value: "Could you also" },
+    });
+    later = () => Response.json({ error: "internal" }, { status: 503 });
+    await pressMore();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    await settled();
+    expect(await row(/^Southbank Strings/)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/write a reply/i)).toHaveValue("Could you also");
+    expect(screen.getByRole("button", { name: "Load more enquiries" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("closes the open thread when the next page is refused, so the list's notice shows", async () => {

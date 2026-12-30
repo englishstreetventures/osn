@@ -257,11 +257,10 @@ test("cire-vendor-every-plan", async ({ page, context, browser, flow }) => {
     notices[0]?.text.includes(VENDOR_ENQUIRIES) ?? false,
   );
 
+  const theirs = await browser.newContext();
   const vendorAnswers = async (reads: string, words: string) => {
-    const theirs = await browser.newContext();
+    const vendor = await flow.newPage(theirs);
     try {
-      await holdOrganiserSession(theirs, "every-plan-vendor", VENDOR);
-      const vendor = await flow.newPage(theirs);
       await vendor.goto(VENDOR_ENQUIRIES);
       await vendor
         .getByRole("button", { name: new RegExp(`^${WEDDING.name}`) })
@@ -271,12 +270,13 @@ test("cire-vendor-every-plan", async ({ page, context, browser, flow }) => {
       await messageOnPage(vendor, words);
       return { side, answer };
     } finally {
-      await theirs.close();
+      await vendor.close();
     }
   };
-  const replied = await flow.step("vendor portal: the vendor reads it and answers", () =>
-    vendorAnswers(FIRST, REPLY),
-  );
+  const replied = await flow.step("vendor portal: the vendor reads it and answers", async () => {
+    await holdOrganiserSession(theirs, "every-plan-vendor", VENDOR);
+    return vendorAnswers(FIRST, REPLY);
+  });
   flow.check("the vendor reads the couple's message", FROM_THE_OTHER_SIDE, replied.side);
   flow.check("cire-api takes the vendor's reply", "201 under a key", replied.answer);
 
@@ -365,6 +365,7 @@ test("cire-vendor-every-plan", async ({ page, context, browser, flow }) => {
   flow.check("the vendor's answer is in the open thread", FROM_THE_OTHER_SIDE, backInTab.side);
   flow.check("the reply begun is still in the box", DRAFT, backInTab.draft);
   flow.check("the enquiry's row is still the open one", "true", backInTab.row);
+  await theirs.close();
 
   const deleted = await flow.step("the couple delete their enquiry in its thread", async () => {
     const answer = page.waitForResponse(

@@ -240,7 +240,7 @@ describe("deleting an enquiry from its thread", () => {
     await press();
     const rest = authFetch.getMockImplementation()!;
     authFetch.mockImplementation(async (url: string, init?: RequestInit) =>
-      url.includes("cursor=") ? json({ error: "nope" }, 500) : rest(url, init),
+      url.includes("cursor=") ? json({ error: "forbidden" }, 403) : rest(url, init),
     );
     const undo = toasts()[0]!.action!;
     fireEvent.click(await screen.findByRole("button", { name: "Load more enquiries" }));
