@@ -118,7 +118,6 @@ describe("one listing per organisation", () => {
         email: BODY.email,
         name: BODY.name,
         phone: null,
-        claimedByProfileId: null,
         leadForwardEmail: null,
       }),
     );

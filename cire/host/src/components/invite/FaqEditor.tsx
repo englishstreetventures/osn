@@ -1,4 +1,6 @@
 import Button from "@cire/ui/button";
+import InstantBadge from "@cire/ui/instant-badge";
+import ReorderControls, { reorderRowClass } from "@cire/ui/reorder-controls";
 import { useAuth } from "@shared/rp-auth/solid";
 import {
   closestCenter,
@@ -26,8 +28,7 @@ import {
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../../lib/api";
 import { shortName } from "../../lib/short-name";
 import { haptic } from "../../lib/touch-feedback";
-import ReorderControls from "../ReorderControls";
-import { InstantBadge, TextAreaField, TextField } from "./fields";
+import { TextAreaField, TextField } from "./fields";
 import { FAQ_CAPS, type FaqEntry } from "./model";
 
 /** How long after the last move the new order is saved. */
@@ -398,15 +399,10 @@ export default function FaqEditor(props: FaqEditorProps) {
                         ref={sortable.ref}
                         data-faq-entry={entry.id}
                         style={maybeTransformStyle(sortable.transform())}
-                        class={[
-                          "border-border bg-surface/10 relative flex flex-col gap-2 rounded-sm border px-3 py-2",
-                          {
-                            "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)":
-                              sortable.isActiveDraggable(),
-                            "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
-                              dndState.dragging() && !sortable.isActiveDraggable(),
-                          },
-                        ]}
+                        class={`${reorderRowClass({
+                          lifted: sortable.isActiveDraggable(),
+                          dragging: dndState.dragging(),
+                        })} flex flex-col gap-2 px-3 py-2`}
                       >
                         <Show
                           when={editingId() === entry.id}

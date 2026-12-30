@@ -106,18 +106,17 @@ describe("touch feedback", () => {
   it("plays every name the vendor fires", async () => {
     const loaded = await load();
     resetHaptics = loaded.resetHaptics;
-    for (const name of ["commit", "reject", "dismiss"] as const) {
+    for (const name of ["commit", "reject", "pickup", "step"] as const) {
       vibrate.mockClear();
       loaded.haptic(name);
       expect(vibrate).toHaveBeenCalledTimes(1);
     }
   });
 
-  it("plays nothing for the host's drag names, which this portal has no use for", async () => {
+  it("plays nothing for a dialog put away, which this portal has none of", async () => {
     const loaded = await load();
     resetHaptics = loaded.resetHaptics;
-    loaded.haptic("pickup" as "commit");
-    loaded.haptic("step" as "commit");
+    loaded.haptic("dismiss" as "commit");
     expect(vibrate).not.toHaveBeenCalled();
   });
 

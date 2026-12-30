@@ -1,3 +1,4 @@
+import type { PackagePrice } from "@cire/places";
 import { epochMilliseconds } from "@shared/temporal/now";
 import { untrack } from "solid-js";
 
@@ -28,6 +29,21 @@ export interface CoupleCalendar {
   events: EventDay[];
 }
 
+/** One photo of a listing. The first is its cover. */
+export interface ListingPhoto {
+  id: string;
+  /** Empty when the vendor has not described it. */
+  altText: string;
+}
+
+/** What a vendor offers for a price, or with none said. */
+export interface ListingPackage {
+  id: string;
+  name: string;
+  description: string | null;
+  price: PackagePrice | null;
+}
+
 export interface BrowseListing {
   id: string;
   name: string;
@@ -41,8 +57,9 @@ export interface BrowseListing {
   instagram: string | null;
   inWedding: boolean;
   /**
-   * Whether the wedding has an enquiry with this listing's vendor. Optional because the portal can deploy before the API that sends it;
-   * absent reads as not written to.
+   * Whether the wedding has an enquiry with this listing's vendor. Optional
+   * because the portal can deploy before the API that sends it; absent reads
+   * as not written to.
    */
   enquired?: boolean;
   /**
@@ -51,12 +68,27 @@ export interface BrowseListing {
    * listing shows nothing of its calendar.
    */
   availability?: EventAvailability[];
+  /**
+   * The listing's first photo; `null` when it has none. Optional because the
+   * portal can deploy before the API that sends it; absent reads as none.
+   */
+  cover?: ListingPhoto | null;
 }
 
 /** How to reach a vendor outside Cire. Either is `null` where the listing has none. */
 export interface ListingContact {
   email: string | null;
   phone: string | null;
+}
+
+/**
+ * What a listing shows once it is opened: its contact details, and its photos
+ * and packages in the vendor's order. Those two are optional because the
+ * portal can deploy before the API that sends them; absent reads as none.
+ */
+export interface OpenedListing extends ListingContact {
+  photos?: ListingPhoto[];
+  packages?: ListingPackage[];
 }
 
 export interface DirectoryPage {
@@ -72,12 +104,20 @@ export function freshDirectoryPage(weddingId: string): DirectoryPage | null {
   return cache.has(weddingId) ? cache.peek(weddingId) : null;
 }
 
-/** The unfiltered first page, just read. */
-export const setFreshDirectoryPage = (weddingId: string, page: DirectoryPage) =>
+const placeOf = (weddingId: string, listingId: string) => `${weddingId}:${listingId}`;
+
+let gone: ReadonlyMap<string, symbol> = new Map();
+
+/**
+ * The unfiltered first page, just read. One that was out when a listing on it
+ * was found gone is not held, so Browse reads again when it next opens.
+ */
+export function setFreshDirectoryPage(weddingId: string, page: DirectoryPage): void {
+  if (gone.size > 0 && page.listings.some(({ id }) => gone.has(placeOf(weddingId, id)))) return;
   cache.setFresh(weddingId, page);
+}
 
 const [left, setLeft] = createSharedSignal<ReadonlyMap<string, symbol>>(new Map());
-const placeOf = (weddingId: string, listingId: string) => `${weddingId}:${listingId}`;
 
 /**
  * Whether the wedding deleted this listing's vendor in this tab. A Browse page
@@ -155,6 +195,12 @@ function landOnListing(
 /** What the page says of the wedding is out of date. */
 export const invalidateDirectoryPage = (weddingId: string) => cache.invalidate(weddingId);
 
+/** The listing is no longer on Cire, and an answer has just said so. */
+export function markDirectoryListingGone(weddingId: string, listingId: string): void {
+  gone = new Map(gone).set(placeOf(weddingId, listingId), Symbol());
+  invalidateDirectoryPage(weddingId);
+}
+
 /** A vendor left the wedding, and with it its listing, when it has one. */
 export function markDirectoryListingLeft(weddingId: string, listingId: string | null): void {
   if (listingId) {
@@ -172,7 +218,8 @@ export function markDirectoryListingLeft(weddingId: string, listingId: string | 
  * back as out of the wedding, so no copy of it outlives the mark. Nor is one
  * that was out when an enquiry was sent or deleted: its listing comes back as
  * written to, or not. The mark of an enquiry whose delete the server has not
- * answered stays, since any read may still find the enquiry there.
+ * answered stays, since any read may still find the enquiry there. The mark of
+ * a listing found gone stays until a read made after it brings that listing.
  */
 export function beginDirectoryRead(
   weddingId: string,
@@ -180,8 +227,12 @@ export function beginDirectoryRead(
   const before = untrack(left);
   const sentBefore = untrack(sent);
   const unsentBefore = untrack(unsent);
+  const goneBefore = gone;
   return (listings) => {
     const brought = new Set(listings.map(({ id }) => placeOf(weddingId, id)));
+    gone = new Map(
+      [...gone].filter(([place, mark]) => !brought.has(place) || mark !== goneBefore.get(place)),
+    );
     const marks = untrack(left);
     const leftSince = (place: string) => marks.has(place) && marks.get(place) !== before.get(place);
     setLeft(
@@ -215,61 +266,64 @@ export function beginDirectoryRead(
 /** A directory read was refused: the cached page is not drawn again. */
 export const refuseDirectoryPage = (weddingId: string) => cache.refuse(weddingId);
 
-interface HeldContact {
+interface HeldListing {
   askedAt: number;
-  read: Promise<ListingContact>;
-  contact: ListingContact | null;
+  read: Promise<OpenedListing>;
+  listing: OpenedListing | null;
 }
-const contacts = new Map<string, HeldContact>();
+const openedListings = new Map<string, HeldListing>();
 
-const heldContact = (weddingId: string, listingId: string): HeldContact | null => {
-  const held = contacts.get(placeOf(weddingId, listingId));
+const heldListing = (weddingId: string, listingId: string): HeldListing | null => {
+  const held = openedListings.get(placeOf(weddingId, listingId));
   return held && epochMilliseconds() - held.askedAt < CACHE_MAX_AGE_MS ? held : null;
 };
 
-/** A listing's contact details, when they have been read and are still fresh. */
-export const freshListingContact = (weddingId: string, listingId: string): ListingContact | null =>
-  heldContact(weddingId, listingId)?.contact ?? null;
+/** An opened listing's details, when they have been read and are still fresh. */
+export const freshOpenedListing = (weddingId: string, listingId: string): OpenedListing | null =>
+  heldListing(weddingId, listingId)?.listing ?? null;
 
 /**
- * A listing's contact details, asked for once while what was asked is as fresh
+ * An opened listing's details, asked for once while what was asked is as fresh
  * as the page may be: a listing opened again before they land waits for the
  * same answer. A failed read is not held.
  */
-export function readListingContact(
+export function readOpenedListing(
   weddingId: string,
   listingId: string,
-  fetcher: () => Promise<ListingContact>,
-): Promise<ListingContact> {
-  const held = heldContact(weddingId, listingId);
+  fetcher: () => Promise<OpenedListing>,
+): Promise<OpenedListing> {
+  const held = heldListing(weddingId, listingId);
   if (held) return held.read;
   const place = placeOf(weddingId, listingId);
   const read = fetcher().then(
-    (contact) => {
-      if (contacts.get(place) === asked) asked.contact = contact;
-      return contact;
+    (listing) => {
+      if (openedListings.get(place) === asked) asked.listing = listing;
+      return listing;
     },
     (error: unknown) => {
-      if (contacts.get(place) === asked) contacts.delete(place);
+      if (openedListings.get(place) === asked) openedListings.delete(place);
       throw error;
     },
   );
-  const asked: HeldContact = { askedAt: epochMilliseconds(), read, contact: null };
-  if (!isWeddingClosed(weddingId)) contacts.set(place, asked);
+  const asked: HeldListing = { askedAt: epochMilliseconds(), read, listing: null };
+  if (!isWeddingClosed(weddingId)) openedListings.set(place, asked);
   return read;
 }
 
-/** Forget the wedding's page, and its listings' contact details. */
+/** Forget the wedding's page, and what its opened listings hold. */
 export const dropDirectoryPage = (weddingId: string) => {
   cache.drop(weddingId);
   const theirs = placeOf(weddingId, "");
-  for (const place of contacts.keys()) if (place.startsWith(theirs)) contacts.delete(place);
+  for (const place of openedListings.keys()) {
+    if (place.startsWith(theirs)) openedListings.delete(place);
+  }
 };
 /** Test-only. */
 export const __resetDirectoryCache = () => {
   setLeft(new Map<string, symbol>());
   setSent(new Map<string, symbol>());
   setUnsent(new Map<string, Unsent>());
-  contacts.clear();
+  gone = new Map();
+  openedListings.clear();
   cache.reset();
 };

@@ -1,3 +1,4 @@
+import ReorderControls from "@cire/ui/reorder-controls";
 import {
   closestCenter,
   createSortable,
@@ -24,7 +25,6 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 }));
 
 import RegistryView from "../../src/components/RegistryView";
-import ReorderControls from "../../src/components/ReorderControls";
 import {
   __resetRegistryCache,
   type RegistryItem,

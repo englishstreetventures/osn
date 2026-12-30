@@ -27,6 +27,9 @@ export interface VendorRow {
   /** The listing's address, while its claim invite can be sent again; null when it cannot.
    *  In the list alone: no write answers it, so a write's answer goes over the row it changed. */
   inviteEmail?: string | null;
+  /** Whether the listing `directoryVendorId` names has been deleted. In the list alone, as
+   *  `inviteEmail` is, and absent from an API that does not say, which reads as no. */
+  listingGone?: boolean;
 }
 
 interface CacheEntry {
@@ -99,6 +102,21 @@ export function invalidateVendors(weddingId: string): void {
   stale.add(weddingId);
   inflight.delete(weddingId);
   generation.set(weddingId, generationOf(weddingId) + 1);
+}
+
+/** A vendor has deleted the listing `directoryVendorId` names: its row says so
+ *  at once, and the list is read again when it next opens. */
+export function markListingGone(weddingId: string, directoryVendorId: string): void {
+  const cur = peekCachedVendors(weddingId);
+  if (cur?.some((v) => v.directoryVendorId === directoryVendorId)) {
+    setCachedVendors(
+      weddingId,
+      cur.map((v) =>
+        v.directoryVendorId === directoryVendorId ? Object.assign({}, v, { listingGone: true }) : v,
+      ),
+    );
+  }
+  invalidateVendors(weddingId);
 }
 
 const generation = new Map<string, number>();

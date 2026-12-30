@@ -26,7 +26,7 @@ const draft = draftPending()
 
   <h1>Privacy Notice for Vendors</h1>
   <PrivacyNav current="vendors" />
-  <p class="meta">Last updated: 2026-12-25</p>
+  <p class="meta">Last updated: 2026-12-30</p>
 
   <p>
     This notice explains how <span class={ph(LEGAL_ENTITY.name)}>{LEGAL_ENTITY.name}</span>, trading as Cire
@@ -66,9 +66,13 @@ const draft = draftPending()
       organisations you belong to, and your role in the one you are working in. We do not store
       either answer.</li>
     <li><strong>Your listing</strong> — the business name, description, service categories, email,
-      phone number, website, Instagram, location and price guide, and the Musubi organisation it
-      belongs to. A listing a couple created starts with the details they typed, until you change
-      them.</li>
+      phone number, website, Instagram, location and price guide, any packages you add with their
+      prices, and the Musubi organisation it belongs to. A listing a couple created starts with the
+      details they typed, until you change them.</li>
+    <li><strong>Your photos</strong> — for each photo you add to your listing, two resized copies
+      and any words you write to describe it. We do not keep the file you upload, and the copies
+      leave out the details a photo file can hold, such as where and when it was taken. We count
+      how many photos your organisation adds in a month, to hold a limit.</li>
     <li><strong>Your calendar</strong> — the days you mark as available, tentative, booked or
       blocked, if you mark any.</li>
     <li><strong>Your claim</strong> — the email address each claim link was made for. While we check a
@@ -91,8 +95,9 @@ const draft = draftPending()
   <ul>
     <li><strong>Couples</strong> — once your listing is live, couples planning a wedding on Cire,
       on any plan, and the co-hosts who share their planning, can find it and see everything on it, your email
-      and phone number included. When a couple adds your listing to their wedding or sends you an
-      enquiry, we copy your business name, email and phone number into their own list of vendors;
+      and phone number included. They see your photos and packages there too, and a photo opens
+      only for someone signed in to Cire. When a couple adds your listing to their wedding or sends
+      you an enquiry, we copy your business name, email and phone number into their own list of vendors;
       changing your listing later does not change their copy. Couples can also see your whole
       calendar; booked and blocked days both show as unavailable. The couple you reply to, and the
       co-hosts who share their planning, can read your replies and quotes, and see beside each one
@@ -105,14 +110,14 @@ const draft = draftPending()
     <li><strong>Your organisation</strong> — every member of the Musubi organisation that owns your
       listing can see it, mark its calendar, read its enquiries and the replies in them, see who
       wrote each reply, and answer a couple under their own name. Only the organisation&rsquo;s admins
-      can claim a listing or change it.</li>
+      can claim a listing, change it, add or remove its photos and packages, or delete it.</li>
     <li><strong>Our staff</strong> — when you claim a listing a couple created, we check the claim
       before the listing becomes yours. To do that we look up your organisation&rsquo;s name and
       handle, your Musubi handle and your role in the organisation, and the email address on your
       Musubi account.</li>
-    <li><strong>Our service providers</strong> — Cloudflare hosts the vendor portal and stores what
-      it holds, and Resend delivers the emails we send about your listing, such as claim links and
-      new enquiries.</li>
+    <li><strong>Our service providers</strong> — Cloudflare hosts the vendor portal, stores what
+      it holds and makes the resized copies of your photos, and Resend delivers the emails we send
+      about your listing, such as claim links and new enquiries.</li>
   </ul>
 
   <h3>How long we keep it</h3>
@@ -121,8 +126,21 @@ const draft = draftPending()
       seven days, and the record is deleted within a day of that.</li>
     <li>A claim link stops working seven days after it is made, or sooner if the couple changes
       the address your invite goes to. Its record is deleted within a day of that.</li>
-    <li>Your listing stays until it is removed. The portal cannot delete a listing: to have yours
-      removed, contact us.</li>
+    <li>Your listing stays until an admin of your organisation deletes it, at the foot of the
+      listing in the vendor portal. That deletes the listing with its photos, packages and
+      calendar, for good: couples no longer find it, and your organisation can no longer read or
+      answer its enquiries. It does not delete what a couple keeps or the messages in an enquiry
+      thread, both described below, and it does not cancel Cire Vendor Pro. If you have not claimed
+      your listing, or cannot sign in, contact us to have it removed.</li>
+    <li>When a listing is deleted, we keep a note of its identifier and the time for about 31 days,
+      so that restoring a copy of our database does not bring it back.</li>
+    <li>When you remove a photo, or delete your listing, we delete our copies of the photo. A
+      browser that has already shown it can keep its own copy for up to an hour. If someone in one
+      of your photos asks us to, we can take that photo off your listing, and we tell you when we
+      do.</li>
+    <li>We keep the count of photos your organisation adds in a month until a vendor, yours or
+      another, first adds a photo in a later month. Deleting your listing does not delete the
+      count.</li>
     <li>A day on your calendar is deleted when your organisation next saves the calendar, once two
       full days have passed since it, and in any case with your listing.</li>
     <li>What a couple keeps — their copy of your contact details, any notes they write about you,
@@ -192,6 +210,11 @@ const draft = draftPending()
     <a href={`mailto:${LEGAL_ENTITY.privacyEmail}`}><span class={ph(LEGAL_ENTITY.privacyEmail)}>{LEGAL_ENTITY.privacyEmail}</span></a>. You can also complain to a regulator —
     in Australia, the Office of the Australian Information Commissioner (OAIC), or your local data
     protection authority.
+  </p>
+  <p>
+    If you are, or your child is, in a photo on a vendor&rsquo;s listing, you can ask us to take it off,
+    whether or not you use Cire. Write to us, saying which vendor and which photo, at
+    <a href={`mailto:${LEGAL_ENTITY.privacyEmail}`}><span class={ph(LEGAL_ENTITY.privacyEmail)}>{LEGAL_ENTITY.privacyEmail}</span></a>.
   </p>
 
   <h2>Cookies</h2>

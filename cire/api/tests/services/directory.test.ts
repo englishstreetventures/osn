@@ -154,8 +154,10 @@ describe("directoryService.upsertListingForOrg", () => {
   });
 
   const isSelect = (s: { sql: string }) => /^select\b/i.test(s.sql);
+  const WHY_REFUSED =
+    /^\s*select 1 from "directory_vendors" where "directory_vendors"\."review_org_id" = \?\s*(?:\/\*.*\*\/\s*)?$/;
 
-  it("answers a first save from what it wrote, reading nothing back", async () => {
+  it("answers a first save from what it wrote, reading only what a refusal needs", async () => {
     const db = db0();
     const statements = recordStatements(db);
 
@@ -165,7 +167,9 @@ describe("directoryService.upsertListingForOrg", () => {
     );
     if (!Exit.isSuccess(res)) throw new Error("failed");
 
-    expect(statements.filter(isSelect)).toEqual([]);
+    expect(statements.filter(isSelect)).toEqual([
+      expect.objectContaining({ sql: expect.stringMatching(WHY_REFUSED) }),
+    ]);
     expect(
       statements.some((s) => s.sql.includes('"directory_vendor_categories"') && isSelect(s)),
     ).toBe(false);
@@ -235,7 +239,7 @@ describe("directoryService.upsertListingForOrg", () => {
     expect(stored()).toEqual(["florals"]);
   });
 
-  it("answers an update from the UPDATE itself, reading nothing back", async () => {
+  it("answers an update from the UPDATE itself, reading only what a refusal needs", async () => {
     const db = db0();
     const first = await run(
       db,
@@ -253,7 +257,9 @@ describe("directoryService.upsertListingForOrg", () => {
     );
     if (!Exit.isSuccess(res)) throw new Error("update failed");
 
-    expect(statements.filter(isSelect)).toEqual([]);
+    expect(statements.filter(isSelect)).toEqual([
+      expect.objectContaining({ sql: expect.stringMatching(WHY_REFUSED) }),
+    ]);
     expect(
       statements.some((s) => s.sql.includes('"directory_vendor_categories"') && isSelect(s)),
     ).toBe(false);
@@ -281,6 +287,8 @@ describe("directoryService.upsertListingForOrg", () => {
         "listed",
         "awaitingConfirmation",
         "categories",
+        "packages",
+        "photos",
         "createdAt",
         "updatedAt",
       ].toSorted(),
@@ -321,7 +329,6 @@ describe("directoryService.issueClaimForListing", () => {
         email: "owned@vendor.com",
         name: "Owned Listing",
         phone: null,
-        claimedByProfileId: null,
         leadForwardEmail: null,
       }),
     );
@@ -1578,10 +1585,13 @@ describe("directoryService.browse + getLiveListingById", () => {
     }
   });
 
-  it("getLiveContact answers a live listing's address and phone number, and nothing for a draft or a missing one", async () => {
-    expect(await run(svc.getLiveContact("LA"))).toEqual({ email: "hello@acorn.com", phone: null });
-    expect(await run(svc.getLiveContact("LD"))).toBeNull();
-    expect(await run(svc.getLiveContact("nope"))).toBeNull();
+  it("getLiveDetails answers a live listing's address and phone number, and nothing for a draft or a missing one", async () => {
+    expect((await run(svc.getLiveDetails("LA")))?.contact).toEqual({
+      email: "hello@acorn.com",
+      phone: null,
+    });
+    expect(await run(svc.getLiveDetails("LD"))).toBeNull();
+    expect(await run(svc.getLiveDetails("nope"))).toBeNull();
   });
 
   it("sets inWedding true only for listings already in THIS wedding's CRM", async () => {

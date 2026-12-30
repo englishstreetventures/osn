@@ -26,7 +26,7 @@ product. `amount_spec.bend` says what a typed amount is and what it is worth;
 `amount_proof.bend` has the lemmas, with the ones a law set calls marked
 `# Theorem:`. A set about money imports them by relative path, as it imports
 `kit.bend`, and states its own laws in its `LAWS.bend`
-(`cire/api/laws/gift-amount` does). No set is checked for these files
+(`cire/api/laws/gift-amount` and `cire/vendor/laws/package-price` do). No set is checked for these files
 alone: they are checked whenever a set that imports them is.
 
 `prove` and `check` also run `bend PROOF.bend --verdict` after each set when

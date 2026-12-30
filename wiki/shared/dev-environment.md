@@ -80,7 +80,7 @@ Backing resources, all in the dev account:
 | D1 | `musubi-ai-db-dev` | none |
 | R2 | `cire-sheets-dev`, `cire-assets-dev` | `cire-sheets`, `cire-assets` |
 | R2, deletion records ([[backup-dr#Deletion records outside the databases]]) | `osn-deletion-records-dev`, `cire-deletion-records-dev`, `zap-deletion-records-dev` | `osn-deletion-records`, `cire-deletion-records`, `zap-deletion-records` |
-| Rate-limit namespaces | cire `1101`–`1106`, osn `2101`–`2107`, Musubi AI `2108` | cire `1001`–`1006`, osn `2001`–`2007` |
+| Rate-limit namespaces | cire `1101`–`1107`, osn `2101`–`2107`, Musubi AI `2108` | cire `1001`–`1007`, osn `2001`–`2007` |
 | Durable Object namespace | cire-api-dev's own `TopicHub` namespace, which the cire stack declares | the production Worker's |
 | Durable Object namespace | osn-api-dev's own `CoordinationStore` namespace, which the musubi stack declares ([[coordination-store]]) | the production Worker's |
 

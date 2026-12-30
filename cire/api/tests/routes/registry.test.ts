@@ -20,6 +20,7 @@ import { Effect } from "effect";
 import { createApp } from "../../src/app";
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
+import { setExecutionCtx } from "../../src/lib/execution-ctx";
 import { CIRE_METRICS } from "../../src/metrics";
 import { createAssetsStub, MAX_IMAGE_BYTES } from "../../src/services/invite-assets";
 import type {
@@ -36,8 +37,9 @@ import type {
 } from "../../src/services/registry";
 import { StripeError, type StripeClient } from "../../src/services/stripe";
 import type { Tier } from "../../src/services/tiers";
-import { appRequest, jsonBody, recordStatements, setTier } from "../test-helpers";
+import { appRequest, beforeStatement, jsonBody, recordStatements, setTier } from "../test-helpers";
 import type { RecordedStatement } from "../test-helpers";
+import { captureScrubbed } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -2249,6 +2251,87 @@ describe("deleting an item reaps its image", () => {
 
     expect((await req(app, "DELETE", `${base}/items/${items[1]!.id}`, EDITOR)).status).toBe(200);
     expect(assets._store.has(imageKey)).toBe(false);
+  });
+
+  it("answers before the object goes, on a Worker, and logs one that will not go through the redacting logger", async () => {
+    const assets = createAssetsStub();
+    const imageKey = `assets/${BOOTSTRAP_WEDDING_ID}/registry-pan`;
+    const { promise: r2Answers, reject: refuse } = Promise.withResolvers<void>();
+    Object.assign(assets, { delete: () => r2Answers });
+    const now = Temporal.Now.instant();
+    const app = buildApp({
+      tier: "gold",
+      assets,
+      seed: (db) =>
+        db
+          .insert(registryItems)
+          .values({
+            id: "ritem_pan",
+            weddingId: BOOTSTRAP_WEDDING_ID,
+            title: "Pan",
+            imageKey,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run(),
+    });
+    const request = new Request(`http://localhost${base}/items/ritem_pan`, {
+      method: "DELETE",
+      headers: {
+        authorization: `Bearer ${await auth.sign(EDITOR)}`,
+        origin: "http://localhost:4321",
+      },
+    });
+    const handedOver: Promise<unknown>[] = [];
+    setExecutionCtx(request, { waitUntil: (work) => void handedOver.push(work) });
+    const { logs, scrubbed } = await captureScrubbed("reason", async () => {
+      expect((await app.handle(request)).status).toBe(200);
+      expect(handedOver).toHaveLength(1);
+      refuse(new Error("R2 is away"));
+      await Promise.all(handedOver);
+    });
+    expect(logs).toContain("r2 cleanup chunk failed");
+    expect(logs).not.toContain("R2 is away");
+    expect(scrubbed).toBe(1);
+  });
+
+  it("hands a removal to the Worker whole before the item goes, its object included", async () => {
+    const assets = createAssetsStub();
+    const imageKey = `assets/${BOOTSTRAP_WEDDING_ID}/registry-pan`;
+    await assets.put(imageKey, PNG, { httpMetadata: { contentType: "image/png" } });
+    const held: Promise<unknown>[] = [];
+    const { promise: heldAtWrite, resolve: writes } = Promise.withResolvers<number>();
+    const now = Temporal.Now.instant();
+    const app = buildApp({
+      tier: "gold",
+      assets,
+      seed: (db) => {
+        db.insert(registryItems)
+          .values({
+            id: "ritem_pan",
+            weddingId: BOOTSTRAP_WEDDING_ID,
+            title: "Pan",
+            imageKey,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run();
+        beforeStatement(db, /^delete from "registry_items"/i, () => writes(held.length));
+      },
+    });
+    const request = new Request(`http://localhost${base}/items/ritem_pan`, {
+      method: "DELETE",
+      headers: {
+        authorization: `Bearer ${await auth.sign(EDITOR)}`,
+        origin: "http://localhost:4321",
+      },
+    });
+    setExecutionCtx(request, { waitUntil: (work) => void held.push(work) });
+    const answering = app.handle(request);
+    expect(await heldAtWrite).toBe(1);
+    await held[0];
+    expect(assets._store.size).toBe(0);
+    await answering;
   });
 });
 

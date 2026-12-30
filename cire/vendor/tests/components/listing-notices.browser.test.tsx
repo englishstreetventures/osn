@@ -1,0 +1,96 @@
+import { fireEvent, screen, waitFor } from "@tools/solid-testing";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@shared/rp-auth/solid", async () =>
+  (await import("../test-support/listing-page-mocks")).signedIn(),
+);
+vi.mock("../../src/lib/api", async (importOriginal) =>
+  (await import("../test-support/listing-page-mocks")).withNoRedirect(await importOriginal()),
+);
+vi.mock("../../src/lib/vendor-store", async (importOriginal) =>
+  (await import("../test-support/listing-page-mocks")).withDrawnPhotos(await importOriginal()),
+);
+
+import { aPackage, api, photo } from "../test-support/listing-api";
+import { choose, open, outside, settle, shoot, WIDTHS } from "../test-support/listing-page";
+
+const PHOTOS = ["The barn at dusk, doors open", "Long tables under the oaks", ""].map((words, at) =>
+  photo(String(at), words),
+);
+
+const describeFirst = (words: string) => {
+  const field = screen.getAllByLabelText("Describe this photo")[0]!;
+  fireEvent.input(field, { target: { value: words } });
+  fireEvent.blur(field);
+};
+const alerts = (count: number) =>
+  waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(count));
+
+const STATES: Record<string, (width: number) => Promise<unknown>> = {
+  "photos-refused-and-changed": async (width) => {
+    await open(width, { photos: PHOTOS });
+    choose(
+      new File([], "the-long-table-with-every-candle-lit.jpg"),
+      new File([new Uint8Array(5 * 1024 * 1024 + 1)], "barn.jpg"),
+    );
+    await alerts(1);
+    api.refusals = [{ on: "PATCH /photos", status: 409, error: "photos_changed" }];
+    describeFirst("The barn at noon");
+    await alerts(2);
+  },
+  "photos-order-failed": async (width) => {
+    await open(width, { photos: PHOTOS });
+    api.refusals = [{ on: "PUT /photos", status: 500, error: "internal" }];
+    fireEvent.click(screen.getByRole("button", { name: "Move photo 1 down" }));
+    await alerts(1);
+  },
+  "photos-claim-waits": async (width) => {
+    await open(width, { photos: PHOTOS });
+    api.refusals = [{ on: "POST /photos", status: 409, error: "listing_awaiting_confirmation" }];
+    choose(
+      new File(["1"], "arch.jpg", { type: "image/jpeg" }),
+      new File(["2"], "table.jpg", { type: "image/jpeg" }),
+    );
+    await alerts(1);
+  },
+  "listing-gone-while-away": async (width) => {
+    await open(width, { photos: PHOTOS });
+    let land = () => {};
+    api.hold = new Promise((done) => {
+      land = done;
+    });
+    choose(new File(["1"], "arch.jpg", { type: "image/jpeg" }));
+    await waitFor(() => expect(api.uploading).toBe(1));
+    fireEvent.click(screen.getByRole("button", { name: "← All organisations" }));
+    const back = await screen.findByRole("button", { name: /Rosewood Barn/ });
+    api.listing = null;
+    fireEvent.click(back);
+    await alerts(1);
+    land();
+    await settle();
+  },
+  "packages-yen": async (width) => {
+    await open(width, {
+      packages: [
+        aPackage({ price: { amountMinor: 480_000, currency: "JPY", kind: "from" } }),
+        aPackage({
+          name: "Shared table dinner",
+          price: { amountMinor: 12_000, currency: "JPY", kind: "per_person" },
+        }),
+      ],
+    });
+    fireEvent.input(screen.getAllByLabelText("Amount")[1]!, { target: { value: "1200.50" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save listing" }));
+    await screen.findByText("Amounts in JPY have no decimals.");
+  },
+};
+
+describe.each(WIDTHS)("what a listing's page says at %ipx", (width) => {
+  it.each(Object.keys(STATES))("stays inside the page, apart from the rest: %s", async (state) => {
+    await STATES[state]!(width);
+    expect(outside(width)).toEqual([]);
+    const said = screen.getAllByRole("alert").map((one) => one.getBoundingClientRect());
+    said.slice(1).forEach((box, at) => expect(box.top).toBeGreaterThan(said[at]!.bottom));
+    await shoot(state, width);
+  });
+});

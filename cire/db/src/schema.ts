@@ -539,6 +539,70 @@ export const directoryVendorCategories = sqliteTable(
   (t) => [primaryKey({ columns: [t.directoryVendorId, t.category] })],
 );
 
+/**
+ * A photo on a listing, kept as two pictures: `imageKey` names the 1,600-pixel
+ * one and `cardImageKey` the 800-pixel one. The first by position is the cover.
+ */
+export const directoryVendorPhotos = sqliteTable(
+  "directory_vendor_photos",
+  {
+    id: text("id").primaryKey(),
+    directoryVendorId: text("directory_vendor_id")
+      .notNull()
+      .references(() => directoryVendors.id, { onDelete: "cascade" }),
+    imageKey: text("image_key").notNull().unique(),
+    cardImageKey: text("card_image_key").notNull().unique(),
+    altText: text("alt_text").notNull().default(""),
+    position: integer("position").notNull(),
+    createdAt: instant("created_at").notNull(),
+  },
+  (t) => [
+    index("directory_vendor_photos_vendor_position_idx").on(t.directoryVendorId, t.position, t.id),
+  ],
+);
+
+/** How a package's price reads: a starting price, a price a head, or the whole price. */
+export const PACKAGE_PRICE_KINDS = ["from", "per_person", "fixed"] as const;
+export type PackagePriceKind = (typeof PACKAGE_PRICE_KINDS)[number];
+
+/** What a listing sells. The three price columns are all set, or all NULL for no price. */
+export const directoryVendorPackages = sqliteTable(
+  "directory_vendor_packages",
+  {
+    id: text("id").primaryKey(),
+    directoryVendorId: text("directory_vendor_id")
+      .notNull()
+      .references(() => directoryVendors.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description"),
+    priceMinor: integer("price_minor"),
+    currency: text("currency"),
+    priceKind: text("price_kind", { enum: PACKAGE_PRICE_KINDS }),
+    position: integer("position").notNull(),
+  },
+  (t) => [
+    uniqueIndex("directory_vendor_packages_vendor_position_uniq").on(
+      t.directoryVendorId,
+      t.position,
+    ),
+    check(
+      "directory_vendor_packages_price_ck",
+      sql`(price_minor IS NULL AND currency IS NULL AND price_kind IS NULL) OR (price_minor IS NOT NULL AND currency IS NOT NULL AND price_kind IS NOT NULL AND price_minor >= 0 AND price_kind in ('from','per_person','fixed'))`,
+    ),
+  ],
+);
+
+/** Image transformations each organisation's listing photos used in a month, `YYYY-MM` in UTC. */
+export const vendorPhotoTransforms = sqliteTable(
+  "vendor_photo_transforms",
+  {
+    period: text("period").notNull(),
+    orgId: text("org_id").notNull(),
+    used: integer("used").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.period, t.orgId] })],
+);
+
 /** What a vendor says of one day on its calendar; a day with no row is unknown. */
 export const VENDOR_AVAILABILITY_STATUSES = [
   "available",

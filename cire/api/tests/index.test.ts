@@ -547,7 +547,7 @@ describe("money gifts need both Stripe values on the Worker", () => {
 describe("the operator's erasure on the Worker", () => {
   const SECRET = "operator-erasure-".repeat(3);
 
-  async function callThroughWorker(extra: Record<string, unknown>): Promise<number> {
+  async function callThroughWorker(path: string, extra: Record<string, unknown>): Promise<number> {
     const freshBinding = {
       prepare: (query: string) => DB.prepare(query),
       batch: (statements: D1PreparedStatement[]) => DB.batch(statements),
@@ -556,7 +556,7 @@ describe("the operator's erasure on the Worker", () => {
     const env = { ...BASE_ENV, ...extra, DB: freshBinding } as unknown as Parameters<
       NonNullable<typeof handler.fetch>
     >[1];
-    const request = new Request("https://api.example.com/internal/erase-cire-data", {
+    const request = new Request(`https://api.example.com${path}`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -568,10 +568,13 @@ describe("the operator's erasure on the Worker", () => {
     return (await handler.fetch!(request, env, ctx)).status;
   }
 
-  it("answers 503 until a run puts its secret, then checks the bearer", async () => {
-    expect(await callThroughWorker({})).toBe(503);
-    expect(await callThroughWorker({ CIRE_OPERATOR_ERASURE_SECRET: SECRET })).toBe(401);
-  });
+  it.each(["/internal/erase-cire-data", "/internal/delete-vendor-listing"])(
+    "%s answers 503 until a run puts its secret, then checks the bearer",
+    async (path) => {
+      expect(await callThroughWorker(path, {})).toBe(503);
+      expect(await callThroughWorker(path, { CIRE_OPERATOR_ERASURE_SECRET: SECRET })).toBe(401);
+    },
+  );
 });
 
 describe("connecting an existing Stripe account needs the client id on the Worker", () => {
@@ -2009,8 +2012,9 @@ describe("D1 session routing at the entry points", () => {
       }
       return Promise.resolve(Response.json({}, { status: 404 }));
     }) as typeof fetch);
+    let logs = "";
     try {
-      await captureLogs(() =>
+      logs = await captureLogs(() =>
         runCron({ BILLING: billing.binding, RESEND_API_KEY: "re_test", ...env }),
       );
     } finally {
@@ -2035,7 +2039,7 @@ describe("D1 session routing at the entry points", () => {
       (c) => c.method === "check" && c.input.ref.endsWith(`:org_${id}`),
     );
     const coupleLookedUp = lookedUp.some((body) => body.includes(couple));
-    return { checks, toVendor, reminders, row, sent, coupleLookedUp };
+    return { checks, toVendor, reminders, row, sent, coupleLookedUp, logs };
   }
 
   it("sends a free vendor's buffered enquiry as an email from the daily run, without the couple's address", async () => {
@@ -2110,6 +2114,43 @@ describe("D1 session routing at the entry points", () => {
       "https://vendor.example.com/#/enquiries",
     );
     expect(swept.coupleLookedUp).toBe(false);
+  });
+
+  it("hands over and emails no enquiry while sweep/stop stands or a deployed tier binds no bucket, and still reminds the operator", async () => {
+    const id = "cron_stop";
+    const env = {
+      ZAP_API_URL: "https://zap.example.test",
+      CIRE_OPS_EMAIL: "ops@example.test",
+      ...(await osnArc()),
+    };
+    const stopped = memoryDeletionRecordBucket();
+    await stopped.put(SWEEP_STOP_KEY, "restore");
+    const whileStopped = async (row: Record<string, unknown>) => {
+      for (const [bucket, logged] of [
+        [stopped, /WARN[^\n]*vendor enquiries paused by the restore stop\s*\{"age_days":0\}/],
+        [undefined, /ERROR[^\n]*vendor enquiries paused by the restore stop/],
+      ] as const) {
+        // oxlint-disable-next-line no-await-in-loop -- one run at a time
+        const swept = await sweepGatedEnquiryThroughCron(id, { ...env, DELETION_RECORDS: bucket });
+        expect(swept.row).toEqual({ pending_body: "Are you free in March?", ...row } as never);
+        expect(swept.toVendor).toEqual([]);
+        expect(swept.reminders).toHaveLength(1);
+        expect(swept.logs).toMatch(logged);
+      }
+    };
+
+    await whileStopped({ routing: "thread", zap_chat_id: null, email_due_at: null });
+    await DB.prepare(
+      "UPDATE vendor_enquiries SET routing = 'email', email_due_at = 1, email_carries_address = 0 WHERE id = ?",
+    )
+      .bind(`enq_${id}`)
+      .run();
+    await whileStopped({ routing: "email", zap_chat_id: null, email_due_at: 1 });
+
+    const swept = await sweepGatedEnquiryThroughCron(id, env);
+    expect(swept.toVendor).toHaveLength(1);
+    expect(swept.row).toMatchObject({ routing: "email", email_due_at: null });
+    expect(swept.logs).not.toContain("paused by the restore stop");
   });
 
   it("leaves a free vendor's enquiry buffered without Resend, and still asks billing", async () => {
@@ -3598,12 +3639,22 @@ describe("one app per isolate, however requests arrive", () => {
     const SECOND = "second-run-bearer-".repeat(3);
     const now = Temporal.Now.instant().epochMilliseconds;
     const routes = {
-      CIRE_DELETION_REPLAY_SECRET: {
+      replay: {
+        secret: "CIRE_DELETION_REPLAY_SECRET",
         path: "/internal/deletion-records/replay",
         body: { since: now - 7_200_000, restoredAt: now - 60_000, run: now, dryRun: true },
       },
-      CIRE_OPERATOR_ERASURE_SECRET: { path: "/internal/erase-cire-data", body: {} },
-      CIRE_AI_PROBE_SECRET: { path: "/internal/ai/probe", body: {} },
+      erasure: {
+        secret: "CIRE_OPERATOR_ERASURE_SECRET",
+        path: "/internal/erase-cire-data",
+        body: {},
+      },
+      listing: {
+        secret: "CIRE_OPERATOR_ERASURE_SECRET",
+        path: "/internal/delete-vendor-listing",
+        body: {},
+      },
+      probe: { secret: "CIRE_AI_PROBE_SECRET", path: "/internal/ai/probe", body: {} },
     };
     let calls = 0;
     const call = async (
@@ -3612,7 +3663,7 @@ describe("one app per isolate, however requests arrive", () => {
       presented: string,
     ): Promise<string> => {
       calls += 1;
-      const { path, body } = routes[name];
+      const { secret, path, body } = routes[name];
       const sent = new Request(`https://api.example.com${path}`, {
         method: "POST",
         headers: {
@@ -3622,7 +3673,7 @@ describe("one app per isolate, however requests arrive", () => {
         },
         body: JSON.stringify(body),
       }) as unknown as Parameters<NonNullable<typeof handler.fetch>>[0];
-      const response = await fresh.fetch!(sent, envOn(bindingOn(), { [name]: held }), ctx);
+      const response = await fresh.fetch!(sent, envOn(bindingOn(), { [secret]: held }), ctx);
       return `${response.status} ${((await response.json()) as { error: string }).error}`;
     };
     const run = async (name: keyof typeof routes) => [
@@ -3636,10 +3687,18 @@ describe("one app per isolate, however requests arrive", () => {
     const logs = await captureLogs(async () => {
       await fresh.fetch!(request(), envOn(bindingOn()), ctx);
       hasProgram.mockImplementation((id) => id instanceof Elysia);
-      answers.replay = await run("CIRE_DELETION_REPLAY_SECRET");
-      answers.erasure = await run("CIRE_OPERATOR_ERASURE_SECRET");
-      answers.probe = await run("CIRE_AI_PROBE_SECRET");
+      answers.replay = await run("replay");
+      answers.erasure = await run("erasure");
+      answers.listing = await run("listing");
+      answers.probe = await run("probe");
     }).finally(() => hasProgram.mockRestore());
+    const operator = [
+      "503 unavailable",
+      "400 invalid_request",
+      "401 unauthorised",
+      "400 invalid_request",
+      "503 unavailable",
+    ];
     expect(answers).toEqual({
       replay: [
         "501 The deletion replay is off on this instance",
@@ -3648,13 +3707,8 @@ describe("one app per isolate, however requests arrive", () => {
         "501 no_bucket",
         "501 The deletion replay is off on this instance",
       ],
-      erasure: [
-        "503 unavailable",
-        "400 invalid_request",
-        "401 unauthorised",
-        "400 invalid_request",
-        "503 unavailable",
-      ],
+      erasure: operator,
+      listing: operator,
       probe: Array.from({ length: 5 }, () => "404 not_found"),
     });
     expect(logs.split(UNNAMED_TIER).length - 1).toBe(1);

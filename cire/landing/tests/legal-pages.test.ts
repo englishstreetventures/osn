@@ -290,6 +290,24 @@ describe("legal pages", () => {
     );
   });
 
+  it.each([
+    ["the overview", privacy],
+    ["the hosts' notice", hosts],
+    ["the guests' notice", guestNotice],
+    ["the vendors' notice", vendors],
+  ])("%s says how a person in a listing's photo asks for it to go", (_name, page) => {
+    const rights = flat(page).split(/Your rights(?:, and who to contact)?<\//)[1]!;
+    expect(rights).toMatch(
+      /in a photo on a vendor(?:’|&rsquo;)s listing[^<]*take it off[^<]*which vendor and which photo[^<]*<a href=\{`mailto:\$\{LEGAL_ENTITY\.privacyEmail\}`\}>/,
+    );
+  });
+
+  it("the vendors' notice says a photo can go because someone in it asked", () => {
+    expect(section(vendors, "Your vendor account", ' id="your-vendor-account"')).toContain(
+      "If someone in one of your photos asks us to, we can take that photo off your listing, and we tell you when we do.",
+    );
+  });
+
   it("the vendors' notice states the age to run a listing", () => {
     expect(flat(vendors)).toMatch(/18 or older/);
   });

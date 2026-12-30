@@ -33,6 +33,11 @@ export interface SortableListOptions {
   ids: Accessor<Id[]>;
   /** A human name for an item, used in labels and announcements. */
   labelFor: (id: Id) => string;
+  /**
+   * What an announcement calls an item just moved, given the index it left.
+   * Without it, `labelFor`, which is read once the item is in its new place.
+   */
+  movedName?: (id: Id, from: number) => string;
   /** What one item is called, for the instructions ("Drag to re-order this event"). */
   noun: string;
   /**
@@ -42,7 +47,11 @@ export interface SortableListOptions {
   across?: boolean;
   /** Commit a move. Called for both pointer drops and keyboard moves. */
   onMove: (from: number, to: number) => void;
-  /** Optional feedback hook — haptics, sound. Kept out of the package. */
+  /**
+   * Optional feedback hook — haptics, sound. Kept out of the package. `pickup`
+   * as a drag begins, `step` as the row reaches another place, its own again
+   * included, and `commit` for a move made, by drag or by key.
+   */
   onPhase?: (phase: DragPhase) => void;
 }
 
@@ -95,12 +104,11 @@ export function createSortableList(options: SortableListOptions) {
     return null;
   }
 
-  function announce(id: Id, to: number) {
+  function announce(id: Id, from: number, to: number) {
     setAnnouncement("");
     flush();
-    setAnnouncement(
-      `${options.labelFor(id)} moved to position ${to + 1} of ${options.ids().length}.`,
-    );
+    const name = options.movedName?.(id, from) ?? options.labelFor(id);
+    setAnnouncement(`${name} moved to position ${to + 1} of ${options.ids().length}.`);
   }
 
   const clearAnnouncement = () => setAnnouncement("");
@@ -112,14 +120,14 @@ export function createSortableList(options: SortableListOptions) {
     if (target < 0 || target >= ids.length) return;
     const id = ids[index]!;
     options.onMove(index, target);
-    announce(id, target);
+    announce(id, index, target);
     options.onPhase?.("commit");
     grips.get(id)?.focus();
   }
 
   const dragHandlers = {
-    onDragStart: () => {
-      lastOverId = null;
+    onDragStart: ({ draggable }: { draggable: { id: Id } }) => {
+      lastOverId = draggable.id;
       options.onPhase?.("pickup");
     },
     onDragOver: ({ droppable }: { droppable: { id: Id } | null }) => {
@@ -143,7 +151,7 @@ export function createSortableList(options: SortableListOptions) {
       if (from === -1 || to === -1 || from === to) return;
       const id = ids[from]!;
       options.onMove(from, to);
-      announce(id, to);
+      announce(id, from, to);
       options.onPhase?.("commit");
     },
   };

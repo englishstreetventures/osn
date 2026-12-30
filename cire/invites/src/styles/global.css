@@ -33,6 +33,15 @@
    `SessionOutage` needs these two lines gone. */
 @source not "../../../ui/src/require-auth.tsx";
 @source not "../../../ui/src/session-outage.tsx";
+/* Nor the portals' drag handle. A page that draws `ReorderControls` needs
+   this line gone. */
+@source not "../../../ui/src/reorder-controls.tsx";
+/* Nor a vendor's photo in its box. A page that draws `PhotoBox` needs this
+   line gone. */
+@source not "../../../ui/src/photo-box.tsx";
+/* Nor the portals' mark of a change saved at once. A page that draws
+   `InstantBadge` needs this line gone. */
+@source not "../../../ui/src/instant-badge.tsx";
 /* Nor the portals' account trigger: the account card draws `PersonAvatar`
    and no trigger. A page that draws `avatarTriggerClass` needs this line
    gone. */

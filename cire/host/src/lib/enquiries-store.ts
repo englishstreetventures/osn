@@ -7,6 +7,21 @@ import { withoutDeleted } from "./deleted-vendors";
 import { createSharedSignal } from "./shared-signal";
 import { isWeddingClosed } from "./wedding-scope";
 
+/**
+ * What became of the couple's message to a listing since deleted: a
+ * conversation holds it, and with `conversation_and_email` the vendor was
+ * emailed it with the couple's address too; the vendor was emailed it, with
+ * that address or without; an email was tried and nobody can say it arrived;
+ * or it never left Cire.
+ */
+export type ClosedAfter =
+  | "conversation"
+  | "conversation_and_email"
+  | "email_with_address"
+  | "email"
+  | "email_unsure"
+  | "nothing";
+
 /** One enquiry row as the organiser API returns it (timestamps are ms-epoch numbers). */
 export interface EnquiryListItem {
   id: string;
@@ -41,6 +56,12 @@ export interface EnquiryListItem {
   senderLeft: boolean;
   /** open | quoted | closed */
   status: "open" | "quoted" | "closed";
+  /**
+   * What became of the message, once the vendor has deleted its listing; `null`
+   * on any other enquiry. Optional because the portal can deploy before the API
+   * that sends it; absent reads as one that still stands.
+   */
+  closedAfter?: ClosedAfter | null;
   createdBy: string;
   quotedMinor: number | null;
   lastMessageAt: number;
@@ -163,19 +184,22 @@ function landPageOne(weddingId: string, page: EnquiryPage): void {
 /**
  * Fold one row the server just returned into the rows loaded, if any are. A
  * held row that the server wrote later stays. Times are whole seconds, so of
- * two rows with one `updatedAt` either may be the later: `next` is taken, and
- * the inbox is stale. A read of page one that is out may have gone before the
+ * two rows with one `updatedAt` either may be the later: a closed one is, since
+ * a closed enquiry never opens again, and otherwise `next` is taken. The inbox
+ * is stale after both. A read of page one that is out may have gone before the
  * write, so it is dropped, and whoever waits for it reads again.
  */
 export function upsertCachedEnquiry(weddingId: string, next: EnquiryListItem): void {
   const cur = peekCachedEnquiries(weddingId);
   const held = cur?.find((e) => e.id === next.id);
   if (held && held.updatedAt > next.updatedAt) return;
-  if (cur != null) {
+  const sameSecond = held?.updatedAt === next.updatedAt;
+  const heldIsLater = sameSecond && held?.status === "closed" && next.status !== "closed";
+  if (cur != null && !heldIsLater) {
     const without = cur.filter((e) => e !== held);
     setCachedEnquiries(weddingId, [next, ...without].toSorted(byNewestFirst));
   }
-  if (inflight.has(weddingId) || held?.updatedAt === next.updatedAt) invalidateEnquiries(weddingId);
+  if (inflight.has(weddingId) || sameSecond) invalidateEnquiries(weddingId);
 }
 
 /**

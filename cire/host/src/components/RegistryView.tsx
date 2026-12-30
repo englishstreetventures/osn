@@ -1,6 +1,7 @@
 import Button, { proseLinkClass } from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
+import ReorderControls, { reorderRowClass } from "@cire/ui/reorder-controls";
 import { useAuth } from "@shared/rp-auth/solid";
 import {
   closestSlot,
@@ -73,7 +74,6 @@ import { CsvExportButton } from "./CsvExportButton";
 import { LinkPill } from "./LinkPill";
 import RegistryAddForm, { type AddRefusal } from "./RegistryAddForm";
 import RegistryEditForm from "./RegistryEditForm";
-import ReorderControls from "./ReorderControls";
 import { createPane, useViewBar, ViewBar } from "./ViewBar";
 
 const giftKey = (itemId: string) => `gift:${itemId}`;
@@ -830,15 +830,16 @@ export default function RegistryView(props: RegistryViewProps) {
                                   ref={sortable.ref}
                                   style={maybeTransformStyle(sortable.transform())}
                                   class={[
-                                    "relative flex flex-col gap-2 rounded-sm border px-3 py-2",
-                                    sortable.isActiveDraggable()
-                                      ? "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)"
-                                      : pick.pane() && pick.id() === id
-                                        ? "border-border bg-brand-wash"
-                                        : "border-border bg-surface/10",
+                                    "flex flex-col gap-2 px-3 py-2",
+                                    reorderRowClass({
+                                      lifted: sortable.isActiveDraggable(),
+                                      dragging: dndState.dragging(),
+                                    }),
                                     {
-                                      "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
-                                        dndState.dragging() && !sortable.isActiveDraggable(),
+                                      "bg-brand-wash":
+                                        !sortable.isActiveDraggable() &&
+                                        pick.pane() &&
+                                        pick.id() === id,
                                       "row-return": isReturning(giftKey(item().id)),
                                     },
                                   ]}

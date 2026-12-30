@@ -428,7 +428,12 @@ cire/invites   worker  240870 15900   # measured shared 241270, atelier 14423, g
 # household codes, the downloads as a card of their own, and the price dialog that starts clean when it opens again. It
 # adds no dependency. The other 1457 B is main's own: its source at c46adc2b0, built beside this one, totals 852087 B.
 # The threshold is the measured total.
-cire/host      static  853692   # measured 853692
+# cire/host is then raised by 4483 B for a vendor's photos and packages (englishstreetventures/osn#3209, 2026-12-30): the
+# cover on a directory card, or its letter, the opened listing's photo strip and packages, what a listing, a composer,
+# a reply, a move and the enquiry inbox say of a vendor who has left Cire, the row of a dragged list as one class in
+# @cire/ui, and @cire/places' price words. It adds no dependency. The increase is against the threshold above, which
+# main at bdce55cec1, merged in, holds; main was not built again. The threshold is the measured total.
+cire/host      static  858175   # measured 858175
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -511,7 +516,23 @@ cire/host      static  853692   # measured 853692
 # dependency added. The threshold is the measured total.
 # cire/vendor is then raised by 112 B (englishstreetventures/osn#3259, 2026-12-30): a currency's decimals come from the
 # list in @cire/places/amount, not from the browser. It adds no dependency. The threshold is the measured total.
-cire/vendor    static  226122   # measured 226122
+# cire/vendor is then raised by 14809 B for a listing's photos, packages and "Delete listing"
+# (englishstreetventures/osn#3209, 2026-12-30): the three parts and their classes, @shared/sortable for the drag, and
+# @cire/places for a currency from the browser's region and the decimals each currency has. The owner has turned down
+# parts that load on demand and can fail in view, so all of it is on the first load. It adds no package from outside
+# this repository. The increase is against the threshold above; main was not built again. The threshold is the measured
+# total with main at 3be4a105c merged in.
+# cire/vendor is then raised by 66 B for the photo box (englishstreetventures/osn#3209, 2026-12-30): its ground, its edge
+# in a contrast theme and the words it keeps for a photo that does not load. It adds no dependency. The increase is
+# against the threshold above; main was not built again. The threshold is the measured total.
+# cire/vendor is then raised by 124 B for a photo or a package put back where it was
+# (englishstreetventures/osn#3209, 2026-12-30): @shared/sortable's closestSlot, which knows a row's own place. Its base,
+# at 06ffa019ce, measured the line above on this machine. The threshold is the measured total.
+# cire/vendor's raises for englishstreetventures/osn#3209 come to 16873 B on main's 226122 with main at 4491b84f3e merged
+# in (2026-12-30). Beside the ones above they hold the read made when a save's answer is lost, the words read out as the
+# photos and packages change, and the "Applies immediately" chip. main was not built again. The threshold is the
+# measured total.
+cire/vendor    static  242995   # measured 242995
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.

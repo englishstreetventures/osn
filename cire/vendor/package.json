@@ -28,6 +28,7 @@
     "@cire/ui": "workspace:*",
     "@shared/design-tokens": "workspace:*",
     "@shared/rp-auth": "workspace:*",
+    "@shared/sortable": "workspace:*",
     "@shared/temporal": "workspace:*",
     "@shared/toast": "workspace:*",
     "@shared/ui": "workspace:*",

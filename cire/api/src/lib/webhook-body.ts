@@ -12,6 +12,31 @@
 export const MAX_EVENT_BYTES = 64 * 1024;
 
 /**
+ * Read a body of at most `max` bytes, or `null` when it is longer.
+ *
+ * The stream is drained a chunk at a time and abandoned the moment the running
+ * count passes `max`, whatever length the request declares. Leaving the loop
+ * cancels the stream, which is what tells the runtime to stop pulling the rest
+ * of the upload. A request with no body answers no bytes.
+ */
+export async function readBoundedBytes(request: Request, max: number): Promise<ArrayBuffer | null> {
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  for await (const chunk of request.body ?? []) {
+    length += chunk.byteLength;
+    if (length > max) return null;
+    chunks.push(chunk);
+  }
+  const bytes = new Uint8Array(length);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return bytes.buffer;
+}
+
+/**
  * Read at most `max` BYTES of the body, or give up.
  *
  * Two things the obvious `await request.text()` gets wrong on a public,
@@ -26,23 +51,11 @@ export const MAX_EVENT_BYTES = 64 * 1024;
  *    body of non-Latin text passes a byte bound it is over — twice over for
  *    text outside the BMP.
  *
- * So the stream is drained a chunk at a time and abandoned the moment the
- * running byte count passes the bound. Leaving the loop cancels the stream,
- * which is what tells the runtime to stop pulling the rest of the upload.
+ * So the bytes come from {@link readBoundedBytes}, which stops at the bound.
  *
  * Returns the decoded text, or `null` when the body was too big.
  */
 export async function readBoundedText(request: Request, max: number): Promise<string | null> {
-  const body = request.body;
-  if (!body) return "";
-
-  const decoder = new TextDecoder();
-  let bytes = 0;
-  let text = "";
-  for await (const chunk of body) {
-    bytes += chunk.byteLength;
-    if (bytes > max) return null;
-    text += decoder.decode(chunk, { stream: true });
-  }
-  return text + decoder.decode();
+  const bytes = await readBoundedBytes(request, max);
+  return bytes === null ? null : new TextDecoder().decode(bytes);
 }

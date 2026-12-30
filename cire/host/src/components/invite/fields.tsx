@@ -2,7 +2,6 @@ import type { SectionState } from "@cire/theme";
 import Button from "@cire/ui/button";
 import Eyebrow from "@cire/ui/eyebrow";
 import { Checkbox } from "@shared/ui/ui/checkbox";
-import { Chip } from "@shared/ui/ui/chip";
 import { Input } from "@shared/ui/ui/input";
 import { Select } from "@shared/ui/ui/select";
 import { Textarea } from "@shared/ui/ui/textarea";
@@ -220,32 +219,6 @@ function VisibilityReason(props: { visibility: SectionVisibility }) {
           : (props.visibility.offNote ?? DEFAULT_OFF_NOTE)}
       </p>
     </Show>
-  );
-}
-
-const INSTANT = "Applies immediately";
-
-/** A small "applies immediately" marker for the controls that bypass the save
- *  bar (image upload/remove/crop, design selection) — the one visual cue that
- *  separates the two persistence models the builder mixes. In a frame under
- *  12rem its small caps are wider than the card, so it is set as a tag there. */
-export function InstantBadge() {
-  return (
-    <>
-      <Chip
-        variant="outline"
-        class="@max-[20rem]/frame:max-w-full @max-[20rem]/frame:whitespace-normal @max-[12rem]/frame:hidden"
-      >
-        {INSTANT}
-      </Chip>
-      <Chip
-        variant="outline"
-        treatment="tag"
-        class="hidden max-w-full @max-[12rem]/frame:inline-flex"
-      >
-        {INSTANT}
-      </Chip>
-    </>
   );
 }
 

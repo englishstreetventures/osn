@@ -1275,7 +1275,6 @@ describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () 
           email: "toclaim@vendor.test",
           name: "To Claim Florals",
           phone: null,
-          claimedByProfileId: null,
           leadForwardEmail: null,
         })
         .pipe(Effect.provideService(DbService, db)),

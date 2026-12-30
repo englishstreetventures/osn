@@ -124,6 +124,7 @@ import {
   createVendorDirectoryWriteRoutes,
 } from "./routes/vendor-directory";
 import { createVendorEnquiriesRoutes } from "./routes/vendor-enquiries";
+import { createVendorPhotoServeRoutes, createVendorPhotoWriteRoutes } from "./routes/vendor-photos";
 import { createVendorPortalRoutes } from "./routes/vendor-portal";
 import { createVendorReadRoutes, createVendorWriteRoutes } from "./routes/vendors";
 import { createWeddingArchiveRoutes } from "./routes/wedding-archive";
@@ -180,6 +181,7 @@ const defaultAccountRemovalLimiter = createRateLimiter({ maxRequests: 10, window
 
 const defaultHandleSearchLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 const defaultVendorPortalLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
+const defaultVendorPhotoLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 const defaultVendorBillingLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultCspReportLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
 const defaultRealtimeFallbackLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
@@ -318,6 +320,14 @@ export interface AppOptions {
   cspReportLimiter?: RateLimiterBackend;
   /** Override the vendor portal rate limiter (useful for testing). */
   vendorPortalLimiter?: RateLimiterBackend;
+  /** Override the per-person limiter on writes to a listing's photos (useful for testing). */
+  vendorPhotoLimiter?: RateLimiterBackend;
+  /**
+   * True in a deployed tier. Adding a listing photo then answers 503 when there
+   * is no Images binding, rather than store the file as it came. False (the
+   * default) is the local path, which has no binding.
+   */
+  vendorPhotoRequireTransform?: boolean;
   /** Override the vendor directory browse per-user rate limiter (useful for testing). */
   directoryLimiter?: RateLimiterBackend;
   /** Override the My vendors write rate limiter (useful for testing). */
@@ -426,10 +436,11 @@ export interface AppOptions {
   internalRevokeLimiter?: RateLimiterBackend;
   /**
    * The bearer an operator presents to erase a payout account holder's Cire
-   * data, all but the held seat (`POST /internal/erase-cire-data`). Built
-   * from `CIRE_OPERATOR_ERASURE_SECRET`, which the operator puts on the Worker
-   * for a run and deletes after. Absent, or shorter than 32 characters ⇒ the
-   * route answers 503.
+   * data, all but the held seat (`POST /internal/erase-cire-data`), or to delete
+   * a vendor's listing (`POST /internal/delete-vendor-listing`). Built from
+   * `CIRE_OPERATOR_ERASURE_SECRET`, which the operator puts on the Worker
+   * for a run and deletes after. Absent, or shorter than 32 characters ⇒ both
+   * answer 503.
    */
   operatorErasureSecret?: RunSecret;
   /** Override the operator erasure's rate limiter (useful for testing). */
@@ -775,6 +786,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     handleSearchLimiter = defaultHandleSearchLimiter,
     cspReportLimiter = defaultCspReportLimiter,
     vendorPortalLimiter = defaultVendorPortalLimiter,
+    vendorPhotoLimiter = defaultVendorPhotoLimiter,
+    vendorPhotoRequireTransform = false,
     directoryLimiter = defaultDirectoryLimiter,
     vendorWriteLimiter = defaultVendorWriteLimiter,
     vendorListingLimiter = defaultVendorListingLimiter,
@@ -1014,6 +1027,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         deletionRecords,
         signals: weddingSignals,
         aiExpected: ai.expected,
+        directoryService: vendorDirectoryService,
+        assets,
       }),
     )
     .use(
@@ -1302,11 +1317,27 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
           directoryService: vendorDirectoryService,
           orgMembership: resolveOrgRole,
           profileOrgs: vendorProfileOrgs,
+          deletionRecords,
+          assets,
         },
         osnAuthOptions,
         vendorPortalLimiter,
       ),
     )
+    .use(
+      createVendorPhotoWriteRoutes(
+        db,
+        {
+          orgMembership: resolveOrgRole,
+          limiter: vendorPhotoLimiter,
+          assets,
+          images,
+          requireTransform: vendorPhotoRequireTransform,
+        },
+        osnAuthOptions,
+      ),
+    )
+    .use(createVendorPhotoServeRoutes(db, osnAuthOptions, { assets }))
     .use(
       vendorBillingCheckoutEnabled && billingClient
         ? createVendorBillingRoutes(osnAuthOptions, {

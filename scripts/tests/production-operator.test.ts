@@ -1995,6 +1995,7 @@ describe("check-replay and replay-deletions", () => {
     guest_unlinked: cell(2, 1),
     household_code_replaced: cell(0),
     household_codes_reminted: cell(0),
+    vendor_listing_deleted: cell(1, 2),
   });
   const answer = (extra: Record<string, unknown>) =>
     json(200, {
@@ -2329,6 +2330,7 @@ describe("check-replay and replay-deletions", () => {
     expect(text).toContain("guest_links_removed: applied 0, unchanged 2");
     expect(text).toContain("rsvp_digest_stopped: applied 2, unchanged 0");
     expect(text).toContain("guest_unlinked: applied 4, unchanged 2");
+    expect(text).toContain("vendor_listing_deleted: applied 2, unchanged 4");
     expect(text).toContain("Holds placed: 2. Weddings held now: 1.");
     expect(text).toContain("Wedding purge, guest emails and RSVP digest stopped: yes.");
     expect(text).toContain(

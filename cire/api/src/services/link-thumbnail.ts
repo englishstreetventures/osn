@@ -9,7 +9,7 @@ import { getWaitUntil } from "../lib/execution-ctx";
 import { metricRegistryLinkThumb } from "../metrics";
 import type { RegistryLinkThumbResult } from "../metrics";
 import { detectImageType, MAX_IMAGE_BYTES } from "./invite-assets";
-import { buildTransformCacheKey, transformAsset } from "./invite-image-transform";
+import { buildTransformCacheKey, isInputRejection, transformAsset } from "./invite-image-transform";
 import type { ImagesBindingLike, OutputFormat } from "./invite-image-transform";
 import {
   createDohResolver,
@@ -184,10 +184,6 @@ export function createTransformBreakers(
       return created;
     },
   };
-}
-
-function isInputRejection(cause: unknown): boolean {
-  return typeof cause === "object" && cause !== null && "code" in cause && cause.code === 9412;
 }
 
 function thumbHeaders(contentType: string) {

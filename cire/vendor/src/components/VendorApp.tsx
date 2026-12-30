@@ -20,6 +20,7 @@ import { reloadOnRestore } from "../lib/bfcache";
 import { takeBillingTrip } from "../lib/billing-trip";
 import { listEnquiries, type VendorEnquiryListItem } from "../lib/enquiries-store";
 import { createEnquiryInbox } from "../lib/enquiry-inbox";
+import type { ListingPhotos } from "../lib/listing-photos";
 import { createOrgAvailability } from "../lib/org-availability";
 import { createOrgBilling, isReturning, type Returning } from "../lib/org-billing";
 import { CIRE_API_URL } from "../lib/osn";
@@ -249,6 +250,8 @@ function Dashboard() {
     void loadBillingPanel();
   });
 
+  const photosKept = new Map<string, ListingPhotos>();
+
   if (start) void findOrg(start.orgId);
 
   function onHashChange() {
@@ -337,6 +340,7 @@ function Dashboard() {
                           pane={pane()}
                           billing={orgBilling()!}
                           availability={orgAvailability()!}
+                          photosKept={photosKept}
                           onPane={goPane}
                           onBack={clearSelection}
                         />

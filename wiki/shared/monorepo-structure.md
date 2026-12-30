@@ -147,7 +147,7 @@ cire/
   envelope/            # @cire/envelope — the envelope opening: its catalog (`.`, no DOM, read by cire-api; every envelope premium), the head boot script (`./boot`) and the Three.js scene and wax seal (`./scene`)
   dietary/             # @cire/dietary — the dietary-requirement vocabulary (`.`) and what a couple can send with a vendor enquiry (`./enquiry-details`), shared by cire-api, cire's sites and @cire/ui; no dependencies
   guest-email/         # @cire/guest-email — the one rule for a guest's email address and its consent wordings, shared by cire-api, the portal and the invite; no dependencies
-  places/              # @cire/places — the countries a couple can be based in, by name, code and other names, and the currencies a wedding can use, each country with its own; `/cities`, the list of towns and its search, which only the portal reads; `/country-name`, a country's name alone, for the portal's first load; `/amount`, a currency's decimals and rounding, and `/gift-amount`, what a money gift can be and Stripe's figure for it; read by cire-api, both portals and the guest site; no dependencies
+  places/              # @cire/places — the countries a couple can be based in, by name, code and other names, and the currencies a wedding can use, each country with its own, and a vendor package's price in words (`priceWords`); `/cities`, the list of towns and its search, which only the portal reads; `/country-name`, a country's name alone, for the portal's first load; `/amount`, a currency's decimals (ISO 4217's, never the engine's) and rounding, and `/gift-amount`, what a money gift can be and Stripe's figure for it; read by cire-api, both portals and the guest site; no dependencies
   build-tools/         # @cire/build-tools — build code for the Astro apps: the integration that points each build's `_headers` CSP at its own cire-api, and the Chrome origin-trial tokens the apps serve
   landing/             # @cire/landing — Astro + Solid marketing site for the apex (port 4323; prod cireweddings.com)
   billing/             # @cire/billing — Cire's billing Worker: the vendor plans, the catalogue and the entry that deploys @shared/billing-worker
@@ -171,7 +171,7 @@ shared/
   rate-limit/          # @shared/rate-limit — per-IP / per-user fixed-window limiter primitives, getClientIp trust policy
   realtime/            # @shared/realtime — invalidation signals over WebSocket: the per-topic Durable Object hub, publish/subscribe helpers, the browser client and useTopic
   rp-auth/             # @shared/rp-auth — browser half of an OSN relying party: the redirect sign-in flow and its cookie contract
-  sortable/            # @shared/sortable — drag for SolidJS: re-order lists (pointer sensor, closestCenter, the whole keyboard / screen-reader path) and drop zones for moving an item between containers
+  sortable/            # @shared/sortable — drag for SolidJS: re-order lists (pointer sensor, `closestSlot` or `closestCenter`, the whole keyboard / screen-reader path) and drop zones for moving an item between containers
   temporal/            # @shared/temporal — Temporal on every runtime: the runtime's own, else temporal-polyfill's side-effect-free build; writes no global
   toast/               # @shared/toast — SolidJS toasts themed through --toast-* custom properties
   turnstile/           # @shared/turnstile — key-optional, fail-closed Turnstile verifier
@@ -191,7 +191,7 @@ tools/                 # local-only developer tooling, never shipped
   pr-metrics/          # @tools/pr-metrics — the session-performance cards themselves
   oxlint/house/        # @tools/oxlint-house — this repo's own lint rules (oxlint/anti-slop beside it is a vendored upstream copy)
   stryker/             # @tools/stryker — runs Stryker mutation testing for a cire package (`test:mutation`)
-  bend/                # not a workspace — the Bend toolchain every law set shares: the pins (bend.env for Bend, lean.env for the Lean that builds its BendTT kernel), their installers, the proof kit and bend.sh; the law sets live in <workspace>/laws/<topic>/ (osn/api/laws/account-deletion/, cire/api/laws/account-deletion/)
+  bend/                # not a workspace — the Bend toolchain every law set shares: the pins (bend.env for Bend, lean.env for the Lean that builds its BendTT kernel), their installers, the proof kit and bend.sh; the law sets live in <workspace>/laws/<topic>/, for example cire/vendor/laws/package-price/ (layout: wiki/osn/account-deletion-laws.md)
 ```
 
 ## Where to find things

@@ -504,6 +504,34 @@ CREATE TABLE IF NOT EXISTS directory_vendor_categories (
   category TEXT NOT NULL,
   PRIMARY KEY (directory_vendor_id, category)
 );
+CREATE TABLE IF NOT EXISTS directory_vendor_photos (
+  id TEXT PRIMARY KEY,
+  directory_vendor_id TEXT NOT NULL REFERENCES directory_vendors(id) ON DELETE CASCADE,
+  image_key TEXT NOT NULL UNIQUE,
+  card_image_key TEXT NOT NULL UNIQUE,
+  alt_text TEXT NOT NULL DEFAULT '',
+  position INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS directory_vendor_photos_vendor_position_idx ON directory_vendor_photos(directory_vendor_id, position, id);
+CREATE TABLE IF NOT EXISTS directory_vendor_packages (
+  id TEXT PRIMARY KEY,
+  directory_vendor_id TEXT NOT NULL REFERENCES directory_vendors(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  description TEXT,
+  price_minor INTEGER,
+  currency TEXT,
+  price_kind TEXT,
+  position INTEGER NOT NULL,
+  CONSTRAINT directory_vendor_packages_price_ck CHECK ((price_minor IS NULL AND currency IS NULL AND price_kind IS NULL) OR (price_minor IS NOT NULL AND currency IS NOT NULL AND price_kind IS NOT NULL AND price_minor >= 0 AND price_kind in ('from','per_person','fixed')))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS directory_vendor_packages_vendor_position_uniq ON directory_vendor_packages(directory_vendor_id, position);
+CREATE TABLE IF NOT EXISTS vendor_photo_transforms (
+  period TEXT NOT NULL,
+  org_id TEXT NOT NULL,
+  used INTEGER NOT NULL,
+  PRIMARY KEY (period, org_id)
+);
 CREATE TABLE IF NOT EXISTS vendor_availability (
   directory_vendor_id TEXT NOT NULL REFERENCES directory_vendors(id) ON DELETE CASCADE,
   date TEXT NOT NULL,
@@ -1116,6 +1144,26 @@ CREATE TRIGGER IF NOT EXISTS tasks_status_value_update BEFORE UPDATE OF status O
 WHEN NEW.status NOT IN ('open', 'done') AND NEW.status IS NOT OLD.status
 BEGIN
   SELECT RAISE(ABORT, 'task status is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS directory_vendors_listed_value BEFORE INSERT ON directory_vendors
+WHEN NEW.listed NOT IN ('draft', 'live')
+BEGIN
+  SELECT RAISE(ABORT, 'listing state is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS directory_vendors_listed_value_update BEFORE UPDATE OF listed ON directory_vendors
+WHEN NEW.listed NOT IN ('draft', 'live') AND NEW.listed IS NOT OLD.listed
+BEGIN
+  SELECT RAISE(ABORT, 'listing state is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS vendor_enquiries_status_value BEFORE INSERT ON vendor_enquiries
+WHEN NEW.status NOT IN ('open', 'quoted', 'closed')
+BEGIN
+  SELECT RAISE(ABORT, 'enquiry status is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS vendor_enquiries_status_value_update BEFORE UPDATE OF status ON vendor_enquiries
+WHEN NEW.status NOT IN ('open', 'quoted', 'closed') AND NEW.status IS NOT OLD.status
+BEGIN
+  SELECT RAISE(ABORT, 'enquiry status is not a known value');
 END;
 CREATE TRIGGER IF NOT EXISTS rsvps_status_value BEFORE INSERT ON rsvps
 WHEN NEW.status NOT IN ('attending', 'declined', 'maybe')

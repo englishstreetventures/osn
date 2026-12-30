@@ -9,6 +9,7 @@ import {
   weddings,
 } from "@cire/db";
 import { epochSecondsToInstant } from "@cire/db/instant";
+import { memoryDeletionRecordBucket, SWEEP_STOP_KEY } from "@shared/db-utils/deletion-replay";
 import type { SendEmailInput } from "@shared/email";
 import { Temporal } from "@shared/temporal";
 import { and, eq, sql } from "drizzle-orm";
@@ -190,6 +191,29 @@ describe("claimReviewService.sweep", () => {
     expect(zap.sides).toEqual(["consumer"]);
     expect(enquiry(db, id!).zapChatId).toBe("chat_1");
     expect(enquiry(db, id!).pendingBody).toBeNull();
+  });
+
+  it("hands nothing over while a restore's stop stands, still counts the claims that wait, and hands over once it lifts", async () => {
+    const db = db0();
+    listing(db, "dv_confirmed", VENDOR, null);
+    listing(db, "dv_waiting", null, "org_waiting");
+    db.update(directoryVendors)
+      .set({ reviewRequestedAt: Temporal.Now.instant() })
+      .where(eq(directoryVendors.id, "dv_waiting"))
+      .run();
+    const [id] = buffer(db, "dv_confirmed", 1);
+    const zap = fakeZap();
+    const bucket = memoryDeletionRecordBucket();
+    const run = () => sweepWith(db, zap.client, { restoreStop: { bucket, deployed: true } });
+
+    await bucket.put(SWEEP_STOP_KEY, "restore");
+    expect(await run()).toEqual({ handedOff: 0, pending: 1 });
+    expect(zap.sent).toEqual([]);
+    expect(enquiry(db, id!).pendingBody).toBe("body dv_confirmed 0");
+
+    await bucket.delete(SWEEP_STOP_KEY);
+    expect(await run()).toEqual({ handedOff: 1, pending: 1 });
+    expect(zap.sent).toEqual(["body dv_confirmed 0"]);
   });
 
   it("leaves a soft-deleted wedding's enquiry buffered, and hands it off once restored", async () => {
@@ -705,6 +729,23 @@ describe("claimReviewService.sweep: the vendor gate", () => {
 
     await sweepWith(db, zap.client, { gate, emailOnly: mail.emailOnly });
     expect(mail.sent).toHaveLength(1);
+  });
+
+  it("counts a waiting enquiry's own emails from its first, whatever was sent before its listing had an owner", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    const [id] = buffer(db, "dv_free", 1);
+    db.update(vendorEnquiries).set({ emailAttempts: 1 }).where(eq(vendorEnquiries.id, id!)).run();
+    const { gate } = gated("no");
+    const mail = delivery("address", true);
+    await captureLogs(() => sweepWith(db, fakeZap().client, { gate, emailOnly: mail.emailOnly }));
+    expect(mail.refused).toHaveLength(1);
+    expect(enquiry(db, id!)).toMatchObject({
+      routing: "email",
+      emailAttempts: 1,
+      emailFailedAt: null,
+    });
+    expect(enquiry(db, id!).emailDueAt).not.toBeNull();
   });
 
   it("hands a subscriber's buffered enquiry to its vendor", async () => {

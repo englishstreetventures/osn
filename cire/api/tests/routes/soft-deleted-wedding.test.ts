@@ -439,6 +439,8 @@ const NOT_WEDDING_SCOPED: Record<string, string> = {
     "osn-api's ARC call: lists the seats an account's profiles hold, by profile, never by a wedding id it is given",
   "POST /internal/erase-cire-data":
     "an operator's erasure of an account's seats and attribution across weddings, deleted ones included, by profile, never by a wedding id it is given",
+  "POST /internal/delete-vendor-listing":
+    "an operator's delete of a vendor's listing, by the listing's id; closes its enquiries on every wedding, deleted ones included, by design, never a wedding id it is given",
   "POST /internal/deletion-records/replay":
     "an operator's replay of the deletion records after a restore: reaches the weddings the records list, deleted ones included, by design, never a wedding id the body gives",
   "POST /internal/ai/probe":
@@ -466,6 +468,12 @@ const NOT_WEDDING_SCOPED: Record<string, string> = {
   "GET /api/vendor/orgs": "a vendor's own orgs",
   "GET /api/vendor/orgs/:orgId/listing": "a vendor org's own listing",
   "PUT /api/vendor/orgs/:orgId/listing": "a vendor org's own listing",
+  "DELETE /api/vendor/orgs/:orgId/listing/:listingId": "a vendor org's own listing",
+  "POST /api/vendor/orgs/:orgId/listing/photos": "a vendor org's own listing",
+  "PUT /api/vendor/orgs/:orgId/listing/photos": "a vendor org's own listing",
+  "PATCH /api/vendor/orgs/:orgId/listing/photos/:photoId": "a vendor org's own listing",
+  "DELETE /api/vendor/orgs/:orgId/listing/photos/:photoId": "a vendor org's own listing",
+  "GET /api/vendor/photos/:photoId": "a live listing's photo; names no wedding",
   "GET /api/vendor/orgs/:orgId/availability": "a vendor org's own calendar",
   "PATCH /api/vendor/orgs/:orgId/availability": "a vendor org's own calendar",
   "POST /api/stripe/webhook":

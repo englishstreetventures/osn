@@ -163,6 +163,7 @@ const BEFORE_GUARD = new Set([
   "POST /api/csp-report/",
   "POST /internal/revoke-organiser-sessions",
   "POST /internal/erase-cire-data",
+  "POST /internal/delete-vendor-listing",
   "POST /internal/deletion-records/replay",
   "POST /internal/ai/probe",
   "POST /internal/account-deletion-preview",

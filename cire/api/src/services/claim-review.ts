@@ -40,6 +40,7 @@ import {
   routesByEmail,
   senderSeated,
   senderSeatedOn,
+  takesAcceptedEmail,
   timedSender,
   vendorGate,
   type VendorGateAnswer,
@@ -56,6 +57,7 @@ import {
   senderMade,
 } from "./enquiry-limit";
 import type { OsnProfileDisplayResolver } from "./osn-bridge";
+import { type PurgeStopOptions, restoreStopState } from "./purge-stop";
 import type { ZapChatClient } from "./zap-bridge";
 
 class ClaimReviewSweepError extends Data.TaggedError("ClaimReviewSweepError")<{
@@ -122,6 +124,8 @@ export interface ClaimReviewSweepOptions {
    * only for one who does, so while this is absent or does not answer, none is.
    */
   resolveDisplays?: OsnProfileDisplayResolver | undefined;
+  /** Where the restore's stop is read. Absent, as for a local run that binds no bucket, none stands. */
+  restoreStop?: Pick<PurgeStopOptions, "bucket" | "deployed">;
 }
 
 interface DueEnquiry extends DetailColumns {
@@ -515,7 +519,7 @@ const sendAsEmail = (
             .where(
               and(
                 inArray(vendorEnquiries.id, jsonEachIn(accepted)),
-                eq(vendorEnquiries.emailDueAt, claimUntil),
+                takesAcceptedEmail(claimUntil),
               ),
             )
             .run(),
@@ -743,6 +747,11 @@ export const claimReviewService = {
   /**
    * `zap` null (vendor chat not configured) skips the hand-off and leaves
    * every enquiry buffered for a run that has it.
+   *
+   * While the restore's stop stands or cannot be read (`restoreStop`), the run
+   * hands over and emails no enquiry: until the replay has run, a restored
+   * enquiry can be to a listing that was deleted. The operators are still told
+   * of the claims that wait.
    */
   sweep(
     zap: ZapChatClient | null,
@@ -806,6 +815,19 @@ export const claimReviewService = {
             undefined,
           ).pipe(Effect.withSpan("cire.claimReview.alertOperator"));
         }
+      }
+
+      const stop = yield* restoreStopState({
+        ...(options.restoreStop ?? { bucket: undefined, deployed: false }),
+        nowMs: now.epochMilliseconds,
+      });
+      if (stop.stopped) {
+        yield* stop.ageDays === null
+          ? Effect.logError("vendor enquiries paused by the restore stop")
+          : Effect.logWarning("vendor enquiries paused by the restore stop", {
+              age_days: stop.ageDays,
+            });
+        return { handedOff: 0, pending };
       }
 
       const seated = waiting.filter((row) => row.senderSeated);

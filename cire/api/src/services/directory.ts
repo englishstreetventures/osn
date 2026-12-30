@@ -1,5 +1,7 @@
 import {
   directoryVendorCategories,
+  directoryVendorPackages,
+  directoryVendorPhotos,
   directoryVendors,
   vendorClaims,
   vendorEnquiries,
@@ -14,6 +16,7 @@ import {
   count,
   eq,
   exists,
+  getTableColumns,
   gt,
   gte,
   inArray,
@@ -21,13 +24,17 @@ import {
   notExists,
   or,
   sql,
+  type SQL,
 } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
-import { bound, commitBatchResults, DbService, dbQuery } from "../db";
+import { bound, commitBatchResults, type Db, DbService, dbQuery } from "../db";
 import { metricVendorClaimReview } from "../metrics";
 import { eventAvailability, type EventAvailabilityDto } from "./couple-availability";
+import { type PackageDto, packagesColumn, toPackageDto } from "./listing-packages";
+import { coversOf, type ListingPhotoDto, photosColumn } from "./listing-photos";
 import { invitable, linkedListing } from "./vendor-invitable";
 import { VendorNotInWedding } from "./vendors";
 
@@ -75,6 +82,15 @@ export class VendorInviteLimitReached extends Data.TaggedError("VendorInviteLimi
  */
 export class ListingAwaitingConfirmation extends Data.TaggedError("ListingAwaitingConfirmation") {}
 
+/**
+ * The listing that was named has been deleted: a save filled in for it, or a
+ * reply to an enquiry sent to it. 409 `listing_gone`.
+ */
+export class ListingGone extends Data.TaggedError("ListingGone") {}
+
+/** A save that takes the org to have no listing, when it has one. 409 `listing_exists`. */
+export class ListingExists extends Data.TaggedError("ListingExists") {}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const CLAIM_TTL_MS = 7 * DAY_MS;
 const CLAIM_BINDING_MS = 60 * 1000;
@@ -93,7 +109,6 @@ export interface DirectoryVendorRow {
   email: string | null;
   name: string;
   phone: string | null;
-  claimedByProfileId: string | null;
   leadForwardEmail: string | null;
   /** `live` when the directory shows it; a new enquiry goes to no other. */
   listed: string;
@@ -107,7 +122,6 @@ export const directoryVendorColumns = {
   email: directoryVendors.email,
   name: directoryVendors.name,
   phone: directoryVendors.phone,
-  claimedByProfileId: directoryVendors.claimedByProfileId,
   leadForwardEmail: directoryVendors.leadForwardEmail,
   listed: directoryVendors.listed,
 };
@@ -116,7 +130,6 @@ export const directoryVendorColumns = {
 export interface ListingReach {
   id: string;
   ownerOrgId: string | null;
-  claimedByProfileId: string | null;
   email: string | null;
   listed: string;
 }
@@ -141,11 +154,17 @@ export interface ListingDto {
    */
   awaitingConfirmation: boolean;
   categories: string[];
+  /** In their order; the first is the cover. */
+  photos: ListingPhotoDto[];
+  /** In their order. */
+  packages: PackageDto[];
   createdAt: number;
   updatedAt: number;
 }
 
-interface LiveListingInWeddingDto extends ListingDto {
+type ListingSummary = Omit<ListingDto, "photos" | "packages">;
+
+interface LiveListingInWeddingDto extends ListingSummary {
   inWedding: boolean;
 }
 
@@ -161,9 +180,11 @@ interface UpsertListingBody {
   priceMinMinor: number | null;
   priceMaxMinor: number | null;
   categories: string[];
+  packages?: readonly Omit<PackageDto, "id">[] | undefined;
+  listingId?: string | null | undefined;
 }
 
-interface SeedFromCrmBody extends UpsertListingBody {
+interface SeedFromCrmBody extends Omit<UpsertListingBody, "packages" | "listingId"> {
   email: string;
 }
 
@@ -187,6 +208,8 @@ export interface BrowseListingDto {
   enquired: boolean;
   /** The couple's coming events on days this vendor has marked; none when it has marked none of them. */
   availability: EventAvailabilityDto[];
+  /** The listing's first photo; null when it has none. */
+  cover: ListingPhotoDto | null;
 }
 
 /**
@@ -198,10 +221,14 @@ export interface BrowsePage {
   total: number | null;
 }
 
-/** How to reach a live listing outside Cire. */
-export interface ListingContact {
-  email: string | null;
-  phone: string | null;
+/** What a couple sees when it opens a live listing. */
+export interface ListingDetails {
+  /** How to reach the vendor outside Cire. */
+  contact: { email: string | null; phone: string | null };
+  /** In their order; the first is the cover. */
+  photos: ListingPhotoDto[];
+  /** In their order. */
+  packages: PackageDto[];
 }
 
 interface BrowseFilter {
@@ -241,7 +268,7 @@ function hashToken(raw: string): Effect.Effect<string> {
   });
 }
 
-function listingColumns(fields: Omit<UpsertListingBody, "categories">) {
+function listingColumns(fields: Omit<UpsertListingBody, "categories" | "packages">) {
   return {
     name: bound(fields.name, directoryVendors.name),
     description: bound(fields.description, directoryVendors.description),
@@ -301,7 +328,7 @@ function generateToken(): string {
     .replace(/=+$/, "");
 }
 
-function toDto(row: DvRow, categories: string[]): ListingDto {
+function toDto(row: DvRow, categories: string[]): ListingSummary {
   return {
     id: row.id,
     ownerOrgId: row.ownerOrgId,
@@ -327,6 +354,88 @@ function toDto(row: DvRow, categories: string[]): ListingDto {
 export const ownedOrPending = (orgId: string) =>
   or(eq(directoryVendors.ownerOrgId, orgId), eq(directoryVendors.reviewOrgId, orgId));
 
+/**
+ * The two statements that delete a listing, for a caller's batch: every enquiry
+ * to it closes, with no email owed and no hand-off held, then its row goes and
+ * answers its id. Its photos, packages, categories, calendar and claims go with
+ * the row. Both hold that the listing is there and, when it is given, `still`.
+ * The images are the caller's.
+ */
+export const closeAndDeleteListing = (
+  db: Db,
+  listingId: string,
+  now: Temporal.Instant,
+  still?: SQL,
+) => {
+  const listing = and(eq(directoryVendors.id, listingId), still);
+  return [
+    db
+      .update(vendorEnquiries)
+      .set({ status: "closed", emailDueAt: null, handoffUntil: null, updatedAt: now })
+      .where(
+        and(
+          eq(vendorEnquiries.directoryVendorId, listingId),
+          exists(
+            db
+              .select({ one: sql`1` })
+              .from(directoryVendors)
+              .where(listing),
+          ),
+        ),
+      ),
+    db.delete(directoryVendors).where(listing).returning({ id: directoryVendors.id }),
+  ] as const;
+};
+
+/** What a listing's delete is about to do: its record's time and id. */
+export interface ListingDeletion {
+  readonly at: number;
+  readonly listingId: string;
+}
+
+/** A deleted listing, and the keys of its images, which the caller deletes. */
+export interface DeletedListing {
+  readonly listingId: string;
+  readonly imageKeys: string[];
+}
+
+interface ListingDeleteOptions<E> {
+  readonly beforeWrite?: (deletion: ListingDeletion) => Effect.Effect<void, E>;
+}
+
+function deleteWhile<E>(
+  listingId: string,
+  still: SQL,
+  { beforeWrite }: ListingDeleteOptions<E>,
+): Effect.Effect<DeletedListing, ListingNotFound | E, DbService> {
+  return Effect.gen(function* () {
+    const db = yield* DbService;
+    const now = Temporal.Now.instant();
+    if (beforeWrite) yield* beforeWrite({ at: now.epochMilliseconds, listingId });
+    const [images, , deleted] = (yield* dbQuery(() =>
+      commitBatchResults(db, [
+        db
+          .select({
+            imageKey: directoryVendorPhotos.imageKey,
+            cardImageKey: directoryVendorPhotos.cardImageKey,
+          })
+          .from(directoryVendorPhotos)
+          .innerJoin(
+            directoryVendors,
+            eq(directoryVendors.id, directoryVendorPhotos.directoryVendorId),
+          )
+          .where(and(eq(directoryVendors.id, listingId), still)),
+        ...closeAndDeleteListing(db, listingId, now, still),
+      ]),
+    )) as [{ imageKey: string; cardImageKey: string }[], unknown, { id: string }[]];
+    if (deleted.length === 0) return yield* Effect.fail(new ListingNotFound());
+    return {
+      listingId,
+      imageKeys: images.flatMap(({ imageKey, cardImageKey }) => [imageKey, cardImageKey]),
+    };
+  });
+}
+
 function bindRefused(
   orgId: string,
   error: unknown,
@@ -344,6 +453,27 @@ function bindRefused(
     if (owned) return yield* Effect.fail(new OrgAlreadyHasListing());
     return yield* Effect.die(error);
   });
+}
+
+const whySaveRefused = (
+  claimWaits: boolean,
+  listingId: string | null | undefined,
+): ListingAwaitingConfirmation | ListingGone | ListingExists => {
+  if (claimWaits) return new ListingAwaitingConfirmation();
+  return listingId === null ? new ListingExists() : new ListingGone();
+};
+
+const wellFormed = (text: string) => text.replace(/\p{Surrogate}/gu, "\ufffd");
+
+function packagesJson(packages: NonNullable<UpsertListingBody["packages"]>): string {
+  return JSON.stringify(
+    packages.map((one) => ({
+      id: `dvk_${crypto.randomUUID()}`,
+      name: wellFormed(one.name),
+      description: one.description === null ? null : wellFormed(one.description),
+      price: one.price,
+    })),
+  );
 }
 
 function fetchCategories(dvId: string): Effect.Effect<string[], never, DbService> {
@@ -370,78 +500,199 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
       return Effect.gen(function* () {
         const db = yield* DbService;
         const [row] = yield* dbQuery(() =>
-          db.select().from(directoryVendors).where(ownedOrPending(orgId)).all(),
+          db
+            .select({
+              ...getTableColumns(directoryVendors),
+              photos: photosColumn,
+              packages: packagesColumn,
+            })
+            .from(directoryVendors)
+            .where(ownedOrPending(orgId))
+            .all(),
         );
         if (!row) return null;
-        const dvRow = row as DvRow;
-        const categories = yield* fetchCategories(dvRow.id);
-        return toDto(dvRow, categories);
+        const categories = yield* fetchCategories(row.id);
+        return { ...toDto(row, categories), photos: row.photos, packages: row.packages };
       }).pipe(Effect.withSpan("cire.directory.getListingByOrg"));
     },
 
     upsertListingForOrg(
       orgId: string,
       body: UpsertListingBody,
-    ): Effect.Effect<ListingDto, ListingAwaitingConfirmation, DbService> {
+    ): Effect.Effect<
+      ListingDto,
+      ListingAwaitingConfirmation | ListingGone | ListingExists,
+      DbService
+    > {
       return Effect.gen(function* () {
         const db = yield* DbService;
         const now = Temporal.Now.instant();
-        const { categories: named, ...fields } = body;
+        const { categories: named, packages, listingId, ...fields } = body;
+        const newId = `dv_${crypto.randomUUID()}`;
         const categories = [...new Set(named)].toSorted();
-        const noClaimWaits = notExists(
+        const waitingClaim = db
+          .select({ one: sql`1` })
+          .from(directoryVendors)
+          .where(eq(directoryVendors.reviewOrgId, orgId));
+        const noClaimWaits = notExists(waitingClaim);
+        const owned = eq(directoryVendors.ownerOrgId, orgId);
+        const ownedListing = (id?: string) =>
           db
             .select({ one: sql`1` })
             .from(directoryVendors)
-            .where(eq(directoryVendors.reviewOrgId, orgId)),
+            .where(and(owned, id === undefined ? undefined : eq(directoryVendors.id, id)));
+        const asItSays =
+          listingId === undefined
+            ? undefined
+            : listingId === null
+              ? notExists(ownedListing())
+              : exists(ownedListing(listingId));
+        const saveable = and(
+          owned,
+          noClaimWaits,
+          listingId === undefined ? undefined : eq(directoryVendors.id, listingId ?? newId),
         );
-        const saveable = and(eq(directoryVendors.ownerOrgId, orgId), noClaimWaits);
+        const saveableListing = db
+          .select({ id: directoryVendors.id })
+          .from(directoryVendors)
+          .where(saveable);
 
-        const [[saved]] = (yield* dbQuery(() =>
-          commitBatchResults(db, [
-            db
-              .insert(directoryVendors)
-              .select(
-                db
-                  .select({
-                    id: bound(`dv_${crypto.randomUUID()}`, directoryVendors.id),
-                    ownerOrgId: bound(orgId, directoryVendors.ownerOrgId),
-                    ...listingColumns(fields),
-                    listed: bound("live", directoryVendors.listed),
-                    createdAt: bound(now, directoryVendors.createdAt),
-                    updatedAt: bound(now, directoryVendors.updatedAt),
-                  })
-                  .from(sql`(select 1)`)
-                  .where(noClaimWaits),
-              )
-              .onConflictDoUpdate({
-                target: directoryVendors.ownerOrgId,
-                set: { ...fields, listed: "live", updatedAt: now },
-              })
-              .returning(),
-            db
-              .delete(directoryVendorCategories)
-              .where(
-                inArray(
-                  directoryVendorCategories.directoryVendorId,
-                  db.select({ id: directoryVendors.id }).from(directoryVendors).where(saveable),
-                ),
-              ),
-            db.insert(directoryVendorCategories).select(
+        const insertPackages =
+          packages &&
+          db
+            .insert(directoryVendorPackages)
+            .select(
               db
                 .select({
+                  id: sql`json_extract(value, '$.id')`.as("id"),
                   directoryVendorId: directoryVendors.id,
-                  category: sql`value`.as("category"),
+                  name: sql`json_extract(value, '$.name')`.as("name"),
+                  description: sql`json_extract(value, '$.description')`.as("description"),
+                  priceMinor: sql`json_extract(value, '$.price.amountMinor')`.as("price_minor"),
+                  currency: sql`json_extract(value, '$.price.currency')`.as("currency"),
+                  priceKind: sql`json_extract(value, '$.price.kind')`.as("price_kind"),
+                  position: sql`key`.as("position"),
                 })
                 .from(directoryVendors)
-                .crossJoin(sql`json_each(${JSON.stringify(categories)})`)
+                .crossJoin(sql`json_each(${packagesJson(packages)})`)
                 .where(saveable),
-            ),
-          ]),
-        )) as [DvRow[], unknown, unknown];
-        if (!saved) return yield* Effect.fail(new ListingAwaitingConfirmation());
+            )
+            .returning();
+        const statements: BatchItem<"sqlite">[] = [
+          db
+            .insert(directoryVendors)
+            .select(
+              db
+                .select({
+                  id: bound(newId, directoryVendors.id),
+                  ownerOrgId: bound(orgId, directoryVendors.ownerOrgId),
+                  ...listingColumns(fields),
+                  listed: bound("live", directoryVendors.listed),
+                  createdAt: bound(now, directoryVendors.createdAt),
+                  updatedAt: bound(now, directoryVendors.updatedAt),
+                })
+                .from(sql`(select 1)`)
+                .where(and(noClaimWaits, asItSays)),
+            )
+            .onConflictDoUpdate({
+              target: directoryVendors.ownerOrgId,
+              set: { ...fields, listed: "live", updatedAt: now },
+            })
+            .returning({
+              ...getTableColumns(directoryVendors),
+              photos: photosColumn,
+              packages: packagesColumn,
+            }),
+          db
+            .delete(directoryVendorCategories)
+            .where(inArray(directoryVendorCategories.directoryVendorId, saveableListing)),
+          db.insert(directoryVendorCategories).select(
+            db
+              .select({
+                directoryVendorId: directoryVendors.id,
+                category: sql`value`.as("category"),
+              })
+              .from(directoryVendors)
+              .crossJoin(sql`json_each(${JSON.stringify(categories)})`)
+              .where(saveable),
+          ),
+          ...(insertPackages
+            ? [
+                db
+                  .delete(directoryVendorPackages)
+                  .where(inArray(directoryVendorPackages.directoryVendorId, saveableListing)),
+                insertPackages,
+              ]
+            : []),
+          waitingClaim,
+        ];
+        const results = yield* dbQuery(() => commitBatchResults(db, statements));
+        const [saved] = results[0] as (DvRow & Pick<ListingDto, "photos" | "packages">)[];
+        if (!saved) {
+          return yield* Effect.fail(
+            whySaveRefused((results.at(-1) as unknown[]).length > 0, listingId),
+          );
+        }
 
-        return toDto(saved, categories);
+        return {
+          ...toDto(saved, categories),
+          photos: saved.photos,
+          packages: insertPackages
+            ? (
+                results[
+                  statements.indexOf(insertPackages)
+                ] as (typeof directoryVendorPackages.$inferSelect)[]
+              )
+                .toSorted((a, b) => a.position - b.position)
+                .map(toPackageDto)
+            : saved.packages,
+        };
       }).pipe(Effect.withSpan("cire.directory.upsertListingForOrg"));
+    },
+
+    deleteListingForOrg<E = never>(
+      orgId: string,
+      listingId: string,
+      options: ListingDeleteOptions<E> = {},
+    ): Effect.Effect<DeletedListing, ListingNotFound | ListingAwaitingConfirmation | E, DbService> {
+      return Effect.gen(function* () {
+        const db = yield* DbService;
+        const listings = yield* dbQuery(() =>
+          db
+            .select({ id: directoryVendors.id, reviewOrgId: directoryVendors.reviewOrgId })
+            .from(directoryVendors)
+            .where(ownedOrPending(orgId))
+            .all(),
+        );
+        if (listings.some((one) => one.reviewOrgId === orgId)) {
+          return yield* Effect.fail(new ListingAwaitingConfirmation());
+        }
+        if (!listings.some((one) => one.id === listingId)) {
+          return yield* Effect.fail(new ListingNotFound());
+        }
+        return yield* deleteWhile(listingId, eq(directoryVendors.ownerOrgId, orgId), options);
+      }).pipe(Effect.withSpan("cire.directory.deleteListingForOrg"));
+    },
+
+    deleteListingForOperator<E = never>(
+      listingId: string,
+      options: ListingDeleteOptions<E> = {},
+    ): Effect.Effect<DeletedListing, ListingNotFound | ListingAwaitingConfirmation | E, DbService> {
+      return Effect.gen(function* () {
+        const db = yield* DbService;
+        const [listing] = yield* dbQuery(() =>
+          db
+            .select({ reviewOrgId: directoryVendors.reviewOrgId })
+            .from(directoryVendors)
+            .where(eq(directoryVendors.id, listingId))
+            .all(),
+        );
+        if (!listing) return yield* Effect.fail(new ListingNotFound());
+        if (listing.reviewOrgId !== null) {
+          return yield* Effect.fail(new ListingAwaitingConfirmation());
+        }
+        return yield* deleteWhile(listingId, isNull(directoryVendors.reviewOrgId), options);
+      }).pipe(Effect.withSpan("cire.directory.deleteListingForOperator"));
     },
 
     seedFromCrm(
@@ -828,7 +1079,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
         yield* Effect.logWarning("vendor claim awaiting operator review").pipe(
           Effect.annotateLogs({ directoryVendorId: held.id }),
         );
-        return toDto(held, categories);
+        return { ...toDto(held, categories), photos: [], packages: [] };
       }).pipe(Effect.withSpan("cire.directory.consumeClaim"));
     },
 
@@ -911,9 +1162,9 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
         }[];
 
         const ids = pageRows.map((r) => r.id);
-        const [catRows, availabilityById] =
+        const [catRows, availabilityById, coverById] =
           ids.length === 0
-            ? [[], new Map<string, EventAvailabilityDto[]>()]
+            ? [[], new Map<string, EventAvailabilityDto[]>(), new Map<string, ListingPhotoDto>()]
             : yield* Effect.all(
                 [
                   dbQuery(() =>
@@ -935,8 +1186,9 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
                       ),
                     ),
                   ),
+                  coversOf(ids),
                 ],
-                { concurrency: 2 },
+                { concurrency: 3 },
               );
         const catsById = new Map<string, string[]>();
         for (const r of catRows) {
@@ -959,6 +1211,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
           inWedding: Boolean(r.inWedding),
           enquired: Boolean(r.enquired),
           availability: availabilityById.get(r.id) ?? [],
+          cover: coverById.get(r.id) ?? null,
         }));
 
         return { listings, total };
@@ -1006,18 +1259,25 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
       }).pipe(Effect.withSpan("cire.directory.getLiveListingById"));
     },
 
-    getLiveContact(id: string): Effect.Effect<ListingContact | null, never, DbService> {
+    getLiveDetails(id: string): Effect.Effect<ListingDetails | null, never, DbService> {
       return Effect.gen(function* () {
         const db = yield* DbService;
-        const [contact] = yield* dbQuery(() =>
+        const [found] = yield* dbQuery(() =>
           db
-            .select({ email: directoryVendors.email, phone: directoryVendors.phone })
+            .select({
+              email: directoryVendors.email,
+              phone: directoryVendors.phone,
+              photos: photosColumn,
+              packages: packagesColumn,
+            })
             .from(directoryVendors)
             .where(and(eq(directoryVendors.id, id), eq(directoryVendors.listed, "live")))
             .all(),
         );
-        return contact ?? null;
-      }).pipe(Effect.withSpan("cire.directory.getLiveContact"));
+        if (!found) return null;
+        const { photos, packages, ...contact } = found;
+        return { contact, photos, packages };
+      }).pipe(Effect.withSpan("cire.directory.getLiveDetails"));
     },
 
     getListingReach(id: string): Effect.Effect<ListingReach | null, never, DbService> {
@@ -1028,7 +1288,6 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
             .select({
               id: directoryVendors.id,
               ownerOrgId: directoryVendors.ownerOrgId,
-              claimedByProfileId: directoryVendors.claimedByProfileId,
               email: directoryVendors.email,
               listed: directoryVendors.listed,
             })

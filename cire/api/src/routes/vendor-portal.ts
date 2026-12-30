@@ -1,3 +1,7 @@
+import {
+  type DeletionRecordStore,
+  missingDeletionRecordStore,
+} from "@shared/db-utils/deletion-records";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect, Schema } from "effect";
 import { Elysia } from "elysia";
@@ -5,12 +9,15 @@ import { Elysia } from "elysia";
 import { DbService } from "../db";
 import type { Db } from "../db";
 import { PAYLOAD_TOO_LARGE, readBoundedJson } from "../lib/bounded-json";
+import { runToTheEnd } from "../lib/deletion-records";
+import { deleteRecordedListing } from "../lib/listing-delete";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddleware } from "../middleware/rate-limit";
 import { runCire } from "../observability";
 import { ConsumeClaimBody, SetAvailabilityBody, UpsertListingBody } from "../schemas/vendors";
 import type { createDirectoryService } from "../services/directory";
+import type { AssetsBucket } from "../services/invite-assets";
 import type { OsnOrgMembershipResolver, OsnProfileOrgsResolver } from "../services/osn-bridge";
 import { saveVendorCalendar, vendorCalendar } from "../services/vendor-availability";
 
@@ -46,6 +53,24 @@ const listingNotFound = (set: { status?: number | string }) =>
     return { error: "listing_not_found" };
   });
 
+const listingGone = (set: { status?: number | string }) =>
+  Effect.sync(() => {
+    set.status = 409;
+    return { error: "listing_gone" };
+  });
+
+const listingExists = (set: { status?: number | string }) =>
+  Effect.sync(() => {
+    set.status = 409;
+    return { error: "listing_exists" };
+  });
+
+const notDeleted = (set: { status?: number | string }, status: 500 | 503, error: string) =>
+  Effect.sync(() => {
+    set.status = status;
+    return { error };
+  });
+
 const internal = (set: { status?: number | string }) =>
   Effect.sync(() => {
     set.status = 500;
@@ -78,6 +103,34 @@ function forbidden(set: { status?: number | string }) {
   return { error: "forbidden" };
 }
 
+type OrgRole = "admin" | "member";
+
+/** What {@link orgGate} found: the caller's role, or the refusal to answer with. */
+type OrgGate =
+  | { readonly role: OrgRole; readonly refused?: undefined }
+  | { readonly refused: { readonly error: string } };
+
+/**
+ * The organisation part of a vendor route's gate. Sets the status and answers
+ * the refusal for a caller with no session (401 `unauthorised`), one outside
+ * the organisation (403 `not_org_member`), and a member who is not an admin
+ * where the route needs one (403 `forbidden`). It asks osn-api over ARC, so a
+ * per-person limiter goes before it.
+ */
+export async function orgGate(
+  orgMembership: OsnOrgMembershipResolver,
+  orgId: string,
+  profileId: string | undefined,
+  needs: OrgRole,
+  set: { status?: number | string },
+): Promise<OrgGate> {
+  if (!profileId) return { refused: unauthorisedSync(set) };
+  const role = await orgMembership(orgId, profileId);
+  if (!role) return { refused: notMember(set) };
+  if (needs === "admin" && role !== "admin") return { refused: forbidden(set) };
+  return { role };
+}
+
 export interface VendorPortalDeps {
   directoryService: ReturnType<typeof createDirectoryService>;
   orgMembership: OsnOrgMembershipResolver;
@@ -87,6 +140,10 @@ export interface VendorPortalDeps {
    * `GET /orgs` proxies this.
    */
   profileOrgs: OsnProfileOrgsResolver;
+  /** Where a listing's deletion is recorded. Without it no listing can be deleted. */
+  deletionRecords?: DeletionRecordStore | undefined;
+  /** `cire-assets` R2 binding, which holds a listing's photos. */
+  assets?: AssetsBucket | undefined;
 }
 
 /**
@@ -96,7 +153,8 @@ export interface VendorPortalDeps {
  *   POST /api/vendor/claims/:token/consume      — consume claim; held for an operator (osnAuth + org admin gate)
  *   GET  /api/vendor/orgs                       — the caller's OSN orgs (osnAuth)
  *   GET  /api/vendor/orgs/:orgId/listing        — read listing, with `canEdit` for an admin (osnAuth + org member gate)
- *   PUT  /api/vendor/orgs/:orgId/listing        — upsert listing; 409 while a claim is held (osnAuth + org admin gate)
+ *   PUT  /api/vendor/orgs/:orgId/listing        — upsert listing; 409 while a claim is held, or when the listing its `listingId` says is not the one there (osnAuth + org admin gate)
+ *   DELETE /api/vendor/orgs/:orgId/listing/:listingId — delete the listing for good, once its record is written; its enquiries close (osnAuth + org admin gate)
  *   GET  /api/vendor/orgs/:orgId/availability   — the listing's calendar, null with no listing (osnAuth + org member gate)
  *   PATCH /api/vendor/orgs/:orgId/availability  — mark or clear days; any member may (osnAuth + org member gate)
  *
@@ -123,7 +181,8 @@ export function createVendorPortalRoutes(
   osnAuthOptions: OsnAuthOptions,
   limiter: RateLimiterBackend,
 ) {
-  const { directoryService, orgMembership, profileOrgs } = deps;
+  const { directoryService, orgMembership, profileOrgs, assets } = deps;
+  const deletionRecords = deps.deletionRecords ?? missingDeletionRecordStore();
 
   return new Elysia({ prefix: "/api/vendor" })
     .use(rateLimitMiddleware(limiter))
@@ -157,9 +216,10 @@ export function createVendorPortalRoutes(
             const body = yield* Schema.decodeUnknownEffect(ConsumeClaimBody)(raw.value);
             const { orgId } = body;
 
-            const role = yield* Effect.promise(() => orgMembership(orgId, profileId));
-            if (!role) return notMember(set);
-            if (role !== "admin") return forbidden(set);
+            const gate = yield* Effect.promise(() =>
+              orgGate(orgMembership, orgId, profileId, "admin", set),
+            );
+            if (gate.refused) return gate.refused;
 
             const listing = yield* directoryService.consumeClaim(params.token, orgId, profileId);
             return { listing };
@@ -180,15 +240,13 @@ export function createVendorPortalRoutes(
       return { organisations };
     })
     .get("/orgs/:orgId/listing", async ({ params, set, osnProfileId: profileId }) => {
-      if (!profileId) return unauthorisedSync(set);
-
-      const role = await orgMembership(params.orgId, profileId);
-      if (!role) return notMember(set);
+      const gate = await orgGate(orgMembership, params.orgId, profileId, "member", set);
+      if (gate.refused) return gate.refused;
 
       return runCire(
         directoryService.getListingByOrg(params.orgId).pipe(
           Effect.provideService(DbService, db),
-          Effect.map((listing) => ({ listing, canEdit: role === "admin" })),
+          Effect.map((listing) => ({ listing, canEdit: gate.role === "admin" })),
           Effect.catchDefect(() => internal(set)),
         ),
       );
@@ -197,11 +255,8 @@ export function createVendorPortalRoutes(
       "/orgs/:orgId/listing",
       manualParse,
       async ({ params, request, set, osnProfileId: profileId }) => {
-        if (!profileId) return unauthorisedSync(set);
-
-        const role = await orgMembership(params.orgId, profileId);
-        if (!role) return notMember(set);
-        if (role !== "admin") return forbidden(set);
+        const gate = await orgGate(orgMembership, params.orgId, profileId, "admin", set);
+        if (gate.refused) return gate.refused;
 
         const raw = await readBoundedJson(request, MAX_BODY_BYTES);
         if (raw === null) return tooLarge(set);
@@ -221,22 +276,54 @@ export function createVendorPortalRoutes(
               priceMinMinor: body.priceMinMinor ?? null,
               priceMaxMinor: body.priceMaxMinor ?? null,
               categories: [...body.categories],
+              packages: body.packages,
+              listingId: body.listingId,
             });
             return { listing };
           }).pipe(
             Effect.provideService(DbService, db),
             Effect.catchTag("SchemaError", () => badRequest(set)),
             Effect.catchTag("ListingAwaitingConfirmation", () => awaitingConfirmation(set)),
+            Effect.catchTag("ListingGone", () => listingGone(set)),
+            Effect.catchTag("ListingExists", () => listingExists(set)),
             Effect.catchDefect(() => internal(set)),
           ),
         );
       },
     )
-    .get("/orgs/:orgId/availability", async ({ params, set, osnProfileId: profileId }) => {
-      if (!profileId) return unauthorisedSync(set);
+    .delete(
+      "/orgs/:orgId/listing/:listingId",
+      manualParse,
+      async ({ params, request, set, osnProfileId: profileId }) => {
+        const gate = await orgGate(orgMembership, params.orgId, profileId, "admin", set);
+        if (gate.refused) return gate.refused;
 
-      const role = await orgMembership(params.orgId, profileId);
-      if (!role) return notMember(set);
+        return runToTheEnd(
+          request,
+          deleteRecordedListing(request, { deletionRecords, assets }, (beforeWrite) =>
+            directoryService.deleteListingForOrg(params.orgId, params.listingId, { beforeWrite }),
+          ).pipe(
+            Effect.as({ deleted: true }),
+            Effect.provideService(DbService, db),
+            Effect.catchTags({
+              ListingNotFound: () => listingNotFound(set),
+              ListingAwaitingConfirmation: () => awaitingConfirmation(set),
+              DeletionRecordWriteError: () =>
+                notDeleted(set, 503, "Could not delete listing, try again"),
+              DeletionRecordRefused: () => notDeleted(set, 500, "Could not delete listing"),
+            }),
+            Effect.catchDefect((defect) =>
+              Effect.logError("vendor listing delete failed", { reason: String(defect) }).pipe(
+                Effect.andThen(internal(set)),
+              ),
+            ),
+          ),
+        );
+      },
+    )
+    .get("/orgs/:orgId/availability", async ({ params, set, osnProfileId: profileId }) => {
+      const gate = await orgGate(orgMembership, params.orgId, profileId, "member", set);
+      if (gate.refused) return gate.refused;
 
       return runCire(
         vendorCalendar(params.orgId).pipe(
@@ -250,10 +337,8 @@ export function createVendorPortalRoutes(
       "/orgs/:orgId/availability",
       manualParse,
       async ({ params, request, set, osnProfileId: profileId }) => {
-        if (!profileId) return unauthorisedSync(set);
-
-        const role = await orgMembership(params.orgId, profileId);
-        if (!role) return notMember(set);
+        const gate = await orgGate(orgMembership, params.orgId, profileId, "member", set);
+        if (gate.refused) return gate.refused;
 
         const raw = await readBoundedJson(request, MAX_AVAILABILITY_BYTES);
         if (raw === null) return tooLarge(set);

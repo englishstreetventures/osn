@@ -1316,6 +1316,7 @@ export const REPLAY = {
         "guest_unlinked",
         "household_code_replaced",
         "household_codes_reminted",
+        "vendor_listing_deleted",
       ],
       held: "wedding",
       stopped: "Wedding purge, guest emails and RSVP digest",

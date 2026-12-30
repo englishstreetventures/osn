@@ -25,6 +25,7 @@ import {
   enquiryUrl,
   fetchEnquiries,
   fetchMessages,
+  listingIsGone,
   movedWords,
   postEnquiryToBudget,
   replyEnquiry,
@@ -48,7 +49,12 @@ import { createLinePanel, type LineAction } from "../lib/line-panel";
 import { haptic } from "../lib/touch-feedback";
 import { deleteWithUndo } from "../lib/undo-delete";
 import { inBudgetText, linesByVendor, linkableLines, saidOfAdd } from "../lib/vendor-budget";
-import { enquiryKey, noteEnquiryDelete, readVendors } from "../lib/vendor-writes";
+import {
+  enquiryKey,
+  noteEnquiryDelete,
+  noteVendorLeftCire,
+  readVendors,
+} from "../lib/vendor-writes";
 import { invalidateVendors } from "../lib/vendors-store";
 import { RETURN_FRESH_MS } from "../lib/wedding-cache";
 import { needsSignIn } from "../lib/wedding-read";
@@ -97,6 +103,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     clearsOnError: (err: unknown) => boolean,
   ): Promise<InboxRefresh> => {
     const { weddingId } = props;
+    const before = new Map(peekCachedEnquiries(weddingId)?.map(({ id, status }) => [id, status]));
     const outcome = await refreshEnquiries(weddingId, () => fetchPage(), {
       olderThanMs,
       clearsOnError,
@@ -105,7 +112,13 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     if (outcome === "dropped" && !isWeddingClosed(weddingId)) {
       return readInbox(olderThanMs, clearsOnError);
     }
-    if (outcome === "read" && focusAsReadEnds) focusIfLost(focusAsReadEnds);
+    if (outcome === "read") {
+      for (const { id, status, directoryVendorId } of peekCachedEnquiries(weddingId) ?? []) {
+        const wasOpen = (before.get(id) ?? "closed") !== "closed";
+        if (wasOpen && status === "closed") noteVendorLeftCire(weddingId, directoryVendorId);
+      }
+      if (focusAsReadEnds) focusIfLost(focusAsReadEnds);
+    }
     return outcome;
   };
   const sayIfEmptied = () => {
@@ -150,8 +163,9 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     return enquiries().find((e) => e.id === id) ?? null;
   });
 
-  type Thread = { enquiryId: string } & (
-    | { items: EnquiryMessage[]; ended: { justNow: boolean } | null }
+  type ThreadEnded = { justNow: boolean } | null;
+  type Thread = { enquiryId: string; ended: ThreadEnded } & (
+    | { items: EnquiryMessage[] }
     | { error: unknown }
   );
   const [messages, setMessages] = createSignal<Thread | null>(null);
@@ -192,7 +206,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
         if (mine === readSeq) setMessagesLoading(false);
         return;
       }
-      next = { enquiryId: id, error };
+      next = { enquiryId: id, error, ended: null };
     }
     if (mine !== readSeq) return;
     const held = why === "again" ? heldItems(id) : null;
@@ -210,7 +224,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
 
   const endedFor = (enquiryId: string) => {
     const loaded = messages();
-    return loaded && "items" in loaded && loaded.enquiryId === enquiryId ? loaded.ended : null;
+    return loaded?.enquiryId === enquiryId ? loaded.ended : null;
   };
 
   const messagesError = () => {
@@ -225,6 +239,18 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     const held = heldRow(id);
     if (held) upsertCachedEnquiry(props.weddingId, { ...held, ...answer(held) });
     return held !== undefined;
+  };
+
+  const vendorLeft = (enquiry: EnquiryListItem, answer: Partial<EnquiryListItem>) => {
+    const { id } = enquiry;
+    landAnswer(id, () => answer);
+    noteVendorLeftCire(props.weddingId, enquiry.directoryVendorId);
+    if (selectedId() !== id) return;
+    const error = messagesError();
+    const ended = { justNow: true };
+    setMessages(
+      error ? { enquiryId: id, error, ended } : { enquiryId: id, items: messagesFor(id), ended },
+    );
   };
 
   const handleSend = async (message: string, key: string) => {
@@ -244,19 +270,30 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
         });
         setMessagesLoading(false);
       }
+      if (listingIsGone(err)) {
+        vendorLeft(row, { status: "closed", closedAfter: "conversation" });
+      }
       if (enquiryIsGone(err)) enquiryGone(row);
       if (isAuthExpired(err) || enquirySignedOut(err)) redirectToLogin();
       throw err;
     }
     const sent = reply.message;
-    landAnswer(
-      id,
-      (held) => reply.enquiry ?? { lastMessageAt: Math.max(held.lastMessageAt, sent.createdAt) },
-    );
+    const closed = reply.enquiry?.status === "closed";
+    if (closed && reply.enquiry) vendorLeft(row, reply.enquiry);
+    else {
+      landAnswer(
+        id,
+        (held) => reply.enquiry ?? { lastMessageAt: Math.max(held.lastMessageAt, sent.createdAt) },
+      );
+    }
     const items = heldItems(id);
     if (items) {
       const withSent = [sent, ...items.filter((m) => m.id !== sent.id)];
-      setMessages({ enquiryId: id, items: withSent, ended: endedFor(id) });
+      setMessages({
+        enquiryId: id,
+        items: withSent,
+        ended: closed ? { justNow: true } : endedFor(id),
+      });
     }
     if ((!items || messagesLoading()) && selectedId() === id) await readThread(id, "again");
   };
@@ -283,6 +320,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
 
   const open = (id: string | null) => {
     choice.drop(selectedId() ?? "");
+    setMessages((held) => (held?.ended ? { ...held, ended: { justNow: false } } : held));
     setArrived("");
     setSelectedId(id);
   };
@@ -472,6 +510,10 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
         if (selectedId() !== from.id) return;
         void readThread(from.id);
         focusIfLost(() => inThread("textarea") ?? inThread("button"));
+      },
+      onClosed: (from, now) => {
+        if (!isEnquiryDeleted(from.id)) haptic("reject");
+        vendorLeft(from, now);
       },
       onUnchanged: (enquiry) => {
         if (isEnquiryDeleted(enquiry.id)) return;

@@ -5,11 +5,12 @@ import type { InviteImageSlot } from "../schemas/invite";
 /**
  * The label that namespaces an R2 image key: each wedding-level invite slot
  * (`InviteImageSlot`), plus `event` (one optional image per event, keyed by
- * event id in `events.event_image_key`) and `registry` (one optional image per
- * gift item, keyed in `registry_items.image_key`). It only affects the readable
- * key prefix — the uuid suffix is what guarantees per-upload uniqueness — so a
- * closed union is enough; it never has to mirror an `:slot` route param like
- * `InviteImageSlot`.
+ * event id in `events.event_image_key`), `registry` (one optional image per
+ * gift item, keyed in `registry_items.image_key`) and `photo` (the two pictures
+ * of a directory listing's photo, keyed in `directory_vendor_photos.image_key`
+ * and `.card_image_key`). It only affects the readable key prefix — the uuid
+ * suffix is what guarantees per-upload uniqueness — so a closed union is enough;
+ * it never has to mirror an `:slot` route param like `InviteImageSlot`.
  *
  * A slot's key column is read from `SLOT_COLUMNS` by
  * `services/asset-reconcile.ts::loadReferencedKeys`, so a new slot needs no edit
@@ -17,7 +18,7 @@ import type { InviteImageSlot } from "../schemas/invite";
  * the same change. That set is what marks an object LIVE; a label whose column
  * is missing there looks orphaned and gets swept once past the grace window.
  */
-export type AssetSlotLabel = InviteImageSlot | "event" | "registry";
+export type AssetSlotLabel = InviteImageSlot | "event" | "registry" | "photo";
 
 export interface AssetObjectBody {
   arrayBuffer(): Promise<ArrayBuffer>;
@@ -45,8 +46,8 @@ export class AssetR2Error extends Data.TaggedError("AssetR2Error")<{
   readonly cause?: unknown;
 }> {}
 
-function assetKey(weddingId: string, slot: AssetSlotLabel): string {
-  return `assets/${weddingId}/${slot}-${crypto.randomUUID()}`;
+function assetKey(ownerId: string, slot: AssetSlotLabel): string {
+  return `assets/${ownerId}/${slot}-${crypto.randomUUID()}`;
 }
 
 const REGISTRY_IMAGE_NAME_PATTERN = "registry-[A-Za-z0-9-]{1,64}";
@@ -65,19 +66,20 @@ export interface StoredAsset {
 }
 
 /**
- * Store an image for a wedding's slot and return its freshly-minted R2 key.
- * Keys carry a uuid suffix so a re-upload to the same slot never collides and
- * the previous object can be deleted independently (see `invite.ts`).
+ * Store an image and return its freshly-minted R2 key. `ownerId` is the wedding
+ * or, for `photo`, the directory listing the object belongs to. Keys carry a
+ * uuid suffix so a re-upload to the same slot never collides and the previous
+ * object can be deleted independently (see `invite.ts`).
  */
 export function storeAsset(
-  weddingId: string,
+  ownerId: string,
   slot: AssetSlotLabel,
   bytes: ArrayBuffer,
   contentType: string,
 ): Effect.Effect<string, AssetR2Error, AssetsR2Service> {
   return Effect.gen(function* () {
     const bucket = yield* AssetsR2Service;
-    const key = assetKey(weddingId, slot);
+    const key = assetKey(ownerId, slot);
     yield* Effect.tryPromise({
       try: async () => {
         await bucket.put(key, bytes, { httpMetadata: { contentType } });
@@ -85,7 +87,7 @@ export function storeAsset(
       catch: (cause) => new AssetR2Error({ reason: "store failed", key, cause }),
     });
     return key;
-  }).pipe(Effect.withSpan("cire.invite.storeAsset"));
+  }).pipe(Effect.withSpan("cire.assets.store"));
 }
 
 /** Fetch image bytes + content type for serving. Fails when the key is absent. */
@@ -105,7 +107,7 @@ export function fetchAsset(key: string): Effect.Effect<StoredAsset, AssetR2Error
       return yield* Effect.fail(new AssetR2Error({ reason: "key not found", key }));
     }
     return result;
-  }).pipe(Effect.withSpan("cire.invite.fetchAsset"));
+  }).pipe(Effect.withSpan("cire.assets.fetch"));
 }
 
 /**
@@ -148,7 +150,7 @@ export function fetchAssetStream(
       return yield* Effect.fail(new AssetR2Error({ reason: "key not found", key }));
     }
     return result;
-  }).pipe(Effect.withSpan("cire.invite.fetchAsset"));
+  }).pipe(Effect.withSpan("cire.assets.fetch"));
 }
 
 /**
@@ -165,7 +167,7 @@ export function deleteAsset(key: string): Effect.Effect<void, AssetR2Error, Asse
       },
       catch: (cause) => new AssetR2Error({ reason: "delete failed", key, cause }),
     });
-  }).pipe(Effect.withSpan("cire.invite.deleteAsset"));
+  }).pipe(Effect.withSpan("cire.assets.delete"));
 }
 
 /** Allowlisted image content types — also the only types the builder serves. */

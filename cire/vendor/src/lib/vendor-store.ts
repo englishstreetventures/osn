@@ -1,6 +1,10 @@
+import type { PackagePrice } from "@cire/places";
+import { isAuthExpired } from "@shared/rp-auth";
+
 import { apiUrl } from "./api";
 
-type AuthFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+/** `useAuth().authFetch`: a request with the session on it. */
+export type AuthFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 export interface OrgSummary {
   id: string;
@@ -11,6 +15,20 @@ export interface OrgSummary {
   ownerId: string;
   createdAt: string;
   updatedAt: string;
+}
+
+/** One photo of a listing. The first is its cover. */
+export interface ListingPhoto {
+  id: string;
+  /** Empty when the vendor has not described it. */
+  altText: string;
+}
+
+/** A package as a save sends it. */
+export interface ListingPackage {
+  name: string;
+  description: string | null;
+  price: PackagePrice | null;
 }
 
 export interface Listing {
@@ -34,6 +52,10 @@ export interface Listing {
    */
   awaitingConfirmation?: boolean;
   categories: string[];
+  /** In order. Absent from an API that knows no photos: the portal can deploy first. */
+  photos?: ListingPhoto[];
+  /** In order. Absent from an API that knows no packages. */
+  packages?: ListingPackage[];
   createdAt: number;
   updatedAt: number;
 }
@@ -55,6 +77,10 @@ export interface ListingInput {
   priceBand?: string | null;
   priceMinMinor?: number | null;
   priceMaxMinor?: number | null;
+  /** All of them, in order. Left out, the API leaves the saved ones alone. */
+  packages?: ListingPackage[];
+  /** The listing this save is for, or `null` to make a new one. */
+  listingId?: string | null;
 }
 
 async function safeJson<T>(res: Response): Promise<(T & { error?: string }) | null> {
@@ -65,14 +91,53 @@ async function safeJson<T>(res: Response): Promise<(T & { error?: string }) | nu
   }
 }
 
+class RefusedError extends Error {
+  readonly status: number;
+  readonly isTheApis: boolean;
+  constructor(message: string, status: number, isTheApis: boolean) {
+    super(message);
+    this.name = "RefusedError";
+    this.status = status;
+    this.isTheApis = isTheApis;
+  }
+}
+
+class UnreadableAnswerError extends Error {}
+
+/**
+ * Whether a write that threw this may have been stored all the same: no answer
+ * came, or none that could be read, or the API answered with a fault.
+ */
+export const mayBeStored = (err: unknown): boolean =>
+  !isAuthExpired(err) && !(err instanceof RefusedError && err.status < 500);
+
+/**
+ * Whether the API may still be at work on a write that threw this: no answer of
+ * its own came, not even a fault. A read that finds the change proves that it
+ * was stored, and one that does not find it proves nothing.
+ */
+export const mayStillLand = (err: unknown): boolean =>
+  mayBeStored(err) &&
+  !(err instanceof UnreadableAnswerError) &&
+  !(err instanceof RefusedError && err.isTheApis);
+
+/**
+ * A write's answer was lost, and no read has shown whether it was stored: none
+ * could be made, or the write may still be on its way.
+ */
+export class AnswerLostError extends Error {
+  constructor() {
+    super("answer_lost");
+    this.name = "AnswerLostError";
+  }
+}
+
 async function ensureOk(res: Response): Promise<void> {
   if (res.ok) return;
   const body = await safeJson<{ error?: string }>(res);
-  const msg =
-    typeof body?.error === "string" && body.error.length > 0
-      ? body.error
-      : `Request failed: ${res.status}`;
-  throw new Error(msg.length > 200 ? `${msg.slice(0, 200)}…` : msg);
+  const isTheApis = typeof body?.error === "string" && body.error.length > 0;
+  const msg = isTheApis ? body.error! : `Request failed: ${res.status}`;
+  throw new RefusedError(msg.length > 200 ? `${msg.slice(0, 200)}…` : msg, res.status, isTheApis);
 }
 
 export async function listMyOrgs(authFetch: AuthFetch): Promise<OrgSummary[]> {
@@ -89,6 +154,14 @@ export const needsAdmin = (err: unknown): boolean =>
 /** Whether the API said that a claim's link is spent, expired or unknown, so it will never work. */
 export const claimIsDead = (err: unknown): boolean =>
   err instanceof Error && err.message === "claim_invalid";
+
+/** Whether the API refused with this code. */
+export const refusedAs = (err: unknown, code: string): boolean =>
+  err instanceof Error && err.message === code;
+
+/** Whether the API refused a write because a claim on the listing waits to be confirmed. */
+export const claimIsWaiting = (err: unknown): boolean =>
+  refusedAs(err, "listing_awaiting_confirmation");
 
 /** An organisation's listing, if it has one, and whether the reader may change it. */
 export interface OrgListing {
@@ -116,9 +189,72 @@ export async function putListing(
   });
   await ensureOk(res);
   const body = await safeJson<{ listing: Listing }>(res);
-  if (!body?.listing) throw new Error("Invalid response saving listing");
+  if (!body?.listing) throw new UnreadableAnswerError("Invalid response saving listing");
   return body.listing;
 }
+
+const listingPath = (orgId: string, rest: string) =>
+  apiUrl(`/api/vendor/orgs/${encodeURIComponent(orgId)}/listing/${rest}`);
+
+/** Delete an organisation's listing: its photos, packages, calendar and details. */
+export async function deleteListing(
+  authFetch: AuthFetch,
+  orgId: string,
+  listingId: string,
+): Promise<void> {
+  const res = await authFetch(listingPath(orgId, encodeURIComponent(listingId)), {
+    method: "DELETE",
+  });
+  await ensureOk(res);
+}
+
+/** Where a live listing's photo is read from, at the size of a card. */
+export const photoUrl = (photoId: string): string =>
+  apiUrl(`/api/vendor/photos/${encodeURIComponent(photoId)}?size=card`);
+
+async function photosOf(res: Response): Promise<ListingPhoto[]> {
+  await ensureOk(res);
+  const body = await safeJson<{ photos: ListingPhoto[] }>(res);
+  if (!Array.isArray(body?.photos))
+    throw new UnreadableAnswerError("Invalid response changing photos");
+  return body.photos;
+}
+
+const sendJson = (
+  method: string,
+  body: { photoIds: string[] } | { altText: string },
+): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+/** The four ways to change a listing's photos. Each answers with all of them, as they now are. */
+export const photoApi = {
+  add: async (authFetch: AuthFetch, orgId: string, file: File) =>
+    photosOf(
+      await authFetch(listingPath(orgId, "photos"), {
+        method: "POST",
+        headers: { "Content-Type": file.type || "application/octet-stream" },
+        body: file,
+      }),
+    ),
+  order: async (authFetch: AuthFetch, orgId: string, photoIds: string[]) =>
+    photosOf(await authFetch(listingPath(orgId, "photos"), sendJson("PUT", { photoIds }))),
+  describe: async (authFetch: AuthFetch, orgId: string, photoId: string, altText: string) =>
+    photosOf(
+      await authFetch(
+        listingPath(orgId, `photos/${encodeURIComponent(photoId)}`),
+        sendJson("PATCH", { altText }),
+      ),
+    ),
+  remove: async (authFetch: AuthFetch, orgId: string, photoId: string) =>
+    photosOf(
+      await authFetch(listingPath(orgId, `photos/${encodeURIComponent(photoId)}`), {
+        method: "DELETE",
+      }),
+    ),
+};
 
 /**
  * The listing an invite's link names, or `null` once the API says that it knows

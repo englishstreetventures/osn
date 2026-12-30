@@ -896,6 +896,32 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries/:id/messages (reply)
     expect(enquiry as unknown).toEqual(listed);
   });
 
+  it("answers with a closed enquiry, as the inbox lists it, when the vendor deletes its listing while the reply is on its way", async () => {
+    const { app, db, fakeZap } = buildApp();
+    const { id } = await openClaimed(app);
+    const { sendC2bMessage } = fakeZap.client;
+    fakeZap.client.sendC2bMessage = async (chatId, input) => {
+      db.update(vendorEnquiries).set({ status: "closed" }).where(eq(vendorEnquiries.id, id)).run();
+      return sendC2bMessage(chatId, input);
+    };
+    const reply = () =>
+      req(app, `${enquiriesPath}/${id}/messages`, {
+        method: "POST",
+        profileId: BOOTSTRAP_OWNER,
+        body: JSON.stringify({ message: "Following up!" }),
+      });
+    const res = await reply();
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({
+      message: { body: "Following up!" },
+      enquiry: { id, status: "closed", closedAfter: "conversation" },
+    });
+    const posted = fakeZap.posted.length;
+    const again = await reply();
+    expect([again.status, await again.json()]).toEqual([409, { error: "listing_gone" }]);
+    expect(fakeZap.posted).toHaveLength(posted);
+  });
+
   it("is 404 when a co-host deletes the enquiry while the reply is on its way", async () => {
     const { app, db, fakeZap } = buildApp();
     const { id } = await openClaimed(app);

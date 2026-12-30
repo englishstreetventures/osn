@@ -22,6 +22,7 @@ import { ownerNoticeMarkersFor } from "./lib/owner-notice-markers";
 import { registryOutboundLimiters } from "./lib/registry-limiters";
 import { resendEmailConfig, workerEmailLayer } from "./lib/resend-email";
 import { runSecretOf } from "./lib/run-secret";
+import { vendorPhotoLimiter } from "./lib/vendor-limiters";
 import { siteOriginOptions } from "./lib/web-origin";
 import { runCire } from "./observability";
 import { createRealtimeRoute, type RealtimeRoute } from "./routes/realtime";
@@ -82,6 +83,7 @@ export interface Env {
   REGISTRY_IMAGE_RATE_LIMITER?: WorkersRateLimitBinding;
   REGISTRY_THUMB_RATE_LIMITER?: WorkersRateLimitBinding;
   REGISTRY_GUEST_RATE_LIMITER?: WorkersRateLimitBinding;
+  VENDOR_PHOTO_RATE_LIMITER?: WorkersRateLimitBinding;
   REALTIME_HUB?: DurableObjectNamespace<TopicHub>;
   TURNSTILE_SECRET_KEY?: string;
   STRIPE_SECRET_KEY?: string;
@@ -265,6 +267,7 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
       env.CIRE_OWNER_NOTICE_MARK_SECRET,
     ),
     registryThumbRequireTransform: isDeployedTier(env),
+    vendorPhotoRequireTransform: isDeployedTier(env),
     osnJwksUrl: env.OSN_JWKS_URL,
     osnIssuerUrl: env.OSN_ISSUER_URL,
     osnAudience: env.OSN_AUDIENCE,
@@ -319,6 +322,7 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
   Object.assign(appOptions, siteOriginOptions(origins));
   if (sessionEdgeLimiter) appOptions.claimSessionLimiter = sessionEdgeLimiter;
   Object.assign(appOptions, registryLimiters);
+  Object.assign(appOptions, vendorPhotoLimiter(env, isDeployedTier(env)));
   if (registryGuestEdgeLimiter) appOptions.registryGuestLimiter = registryGuestEdgeLimiter;
   if (env.REALTIME_HUB) appOptions.realtimeHub = env.REALTIME_HUB;
   if (!env.REALTIME_HUB && isDeployedTier(env)) {

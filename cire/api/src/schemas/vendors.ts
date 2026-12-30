@@ -1,8 +1,9 @@
-import { VENDOR_AVAILABILITY_STATUSES, VENDOR_STATUSES } from "@cire/db";
+import { PACKAGE_PRICE_KINDS, VENDOR_AVAILABILITY_STATUSES, VENDOR_STATUSES } from "@cire/db";
 import { Schema } from "effect";
 
 import { SERVICE_CATEGORIES } from "../lib/service-categories";
-import { CalendarDate } from "./settings";
+import { noHiddenCharacter } from "./no-hidden-character";
+import { CalendarDate, Currency } from "./settings";
 
 /** One of the service categories, by its key. */
 export const CategoryKey = Schema.Literals(SERVICE_CATEGORIES.map((c) => c.key));
@@ -95,7 +96,29 @@ export const SeedListingBody = Schema.Struct({
 /** Organiser sends a listed vendor's claim invite again. */
 export const InviteAgainBody = Schema.Struct({ email: Email });
 
-/** Vendor create/update of their own listing (one per org). */
+/** The most packages one listing holds. */
+export const MAX_LISTING_PACKAGES = 6;
+
+const ListingPackage = Schema.Struct({
+  name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100), noHiddenCharacter),
+  description: Schema.Union([Schema.String.check(Schema.isMaxLength(1000)), Schema.Null]),
+  price: Schema.Union([
+    Schema.Struct({
+      amountMinor: Minor,
+      currency: Currency,
+      kind: Schema.Literals(PACKAGE_PRICE_KINDS),
+    }),
+    Schema.Null,
+  ]),
+});
+
+/**
+ * Vendor create/update of their own listing (one per org). `packages` replaces
+ * every package of the listing, in the order given; without it they stay.
+ * `listingId` is the listing the form was filled in for, or null when the
+ * portal knew of none: the save is refused once that is no longer so. A portal
+ * that sends no `listingId` saves whichever listing there is.
+ */
 export const UpsertListingBody = Schema.Struct({
   name: NonEmpty,
   categories: Schema.Array(CategoryKey).check(Schema.isMinLength(1)),
@@ -108,6 +131,32 @@ export const UpsertListingBody = Schema.Struct({
   priceBand: PriceBand,
   priceMinMinor: OptMinor,
   priceMaxMinor: OptMinor,
+  packages: Schema.optional(
+    Schema.Array(ListingPackage).check(Schema.isMaxLength(MAX_LISTING_PACKAGES)),
+  ),
+  listingId: Schema.optional(Schema.NullOr(Id)),
+});
+
+/** The most photos one listing holds. */
+export const MAX_LISTING_PHOTOS = 12;
+
+/** The most characters a photo's description holds. */
+export const MAX_PHOTO_ALT = 200;
+
+/** Vendor says what a photo of its listing shows; empty takes the words away. */
+export const DescribePhotoBody = Schema.Struct({
+  altText: Schema.String.check(Schema.isMaxLength(MAX_PHOTO_ALT), noHiddenCharacter),
+});
+
+/** Vendor orders its listing's photos by naming every one, each once. */
+export const OrderPhotosBody = Schema.Struct({
+  photoIds: Schema.Array(Id).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MAX_LISTING_PHOTOS),
+    Schema.makeFilter((ids) =>
+      new Set(ids).size === ids.length ? undefined : "a photo is named twice",
+    ),
+  ),
 });
 
 /** Vendor consumes a claim token, binding the listing to their chosen org. */

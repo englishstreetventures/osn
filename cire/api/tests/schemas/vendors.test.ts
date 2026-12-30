@@ -49,6 +49,25 @@ describe("vendor schemas", () => {
     expect(dec(UpsertListingBody, { name: "Bloom", categories: ["bad"] })._tag).toBe("Failure");
   });
 
+  it.each([
+    ["a line break", "Full\nday"],
+    ["a zero-width space", "Full\u200Bday"],
+    ["a right-to-left override", "Full \u202Eyad"],
+    ["a letter that draws as blank", "\u3164"],
+  ])("UpsertListingBody refuses a package name that holds %s", (_what, name) => {
+    const listing = (packages: unknown) => ({ name: "Bloom", categories: ["florals"], packages });
+    const pack = { name: "Full day", description: null, price: null };
+    expect(dec(UpsertListingBody, listing([pack]))._tag).toBe("Success");
+    expect(dec(UpsertListingBody, listing([{ ...pack, name }]))._tag).toBe("Failure");
+  });
+
+  it("UpsertListingBody keeps the line breaks of what a package includes", () => {
+    const pack = { name: "Family 👨\u200D👩\u200D👧", description: "Chairs\nTables", price: null };
+    expect(
+      dec(UpsertListingBody, { name: "Bloom", categories: ["florals"], packages: [pack] })._tag,
+    ).toBe("Success");
+  });
+
   it("ReorderVendorsBody requires a status + id list", () => {
     expect(dec(ReorderVendorsBody, { status: "booked", orderedIds: ["ven_1"] })._tag).toBe(
       "Success",

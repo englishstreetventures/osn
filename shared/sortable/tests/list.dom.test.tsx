@@ -3,10 +3,15 @@ import { createSignal, flush, For, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createSortableList } from "../src/list";
+import type { Id } from "../src/types";
 
 afterEach(() => cleanup());
 
-function setup(initial = ["Ceremony", "Reception", "Brunch"], labels: Record<string, string> = {}) {
+function setup(
+  initial = ["Ceremony", "Reception", "Brunch"],
+  labels: Record<string, string> = {},
+  movedName?: (id: Id, from: number) => string,
+) {
   const [ids, setIds] = createSignal(initial);
   const onPhase = vi.fn();
   let list!: ReturnType<typeof createSortableList>;
@@ -23,6 +28,7 @@ function setup(initial = ["Ceremony", "Reception", "Brunch"], labels: Record<str
         setIds(next);
       },
       onPhase,
+      ...(movedName && { movedName }),
     });
     return (
       <div>
@@ -142,6 +148,13 @@ describe("announcements", () => {
     expect(list().announcement()).toBe("Ceremony moved to position 2 of 3.");
   });
 
+  it("announces a move under the name the list gives a moved item, by where it was", () => {
+    const { list } = setup(undefined, {}, (id, from) => `${id}, once at ${from + 1},`);
+    fireEvent.keyDown(grip("Ceremony"), { key: "ArrowDown" });
+    expect(list().announcement()).toBe("Ceremony, once at 1, moved to position 2 of 3.");
+    expect(grip("Ceremony").getAttribute("aria-label")).toBe("Reorder Ceremony, position 2 of 3");
+  });
+
   it("re-announces an identical consecutive move", () => {
     setup(["x", "y", "z"], { x: "Reception", y: "Reception", z: "Brunch" });
     const region = document.querySelector('[aria-live="polite"]')!;
@@ -200,5 +213,34 @@ describe("phase callbacks", () => {
     const { onPhase } = setup();
     fireEvent.keyDown(grip("Ceremony"), { key: "ArrowUp" });
     expect(onPhase).not.toHaveBeenCalled();
+  });
+
+  const row = (id: string) => ({ id, node: document.createElement("li") });
+  const phases = (onPhase: ReturnType<typeof vi.fn>) => onPhase.mock.calls.map(([phase]) => phase);
+
+  it("steps for each place a dragged row passes, and not for the one it starts in", () => {
+    const { list, onPhase } = setup();
+    const { onDragStart, onDragOver, onDragEnd } = list().dragHandlers;
+    const draggable = row("Ceremony");
+    onDragStart({ draggable });
+    onDragOver({ droppable: draggable });
+    expect(phases(onPhase)).toEqual(["pickup"]);
+    onDragOver({ droppable: row("Reception") });
+    onDragOver({ droppable: row("Brunch") });
+    onDragEnd({ draggable, droppable: row("Brunch") });
+    expect(phases(onPhase)).toEqual(["pickup", "step", "step", "commit"]);
+  });
+
+  it("steps as a row comes back to where it started, and commits nothing there", () => {
+    const { ids, list, onPhase } = setup();
+    const { onDragStart, onDragOver, onDragEnd } = list().dragHandlers;
+    const draggable = row("Ceremony");
+    onDragStart({ draggable });
+    onDragOver({ droppable: draggable });
+    onDragOver({ droppable: row("Reception") });
+    onDragOver({ droppable: draggable });
+    onDragEnd({ draggable, droppable: draggable });
+    expect(phases(onPhase)).toEqual(["pickup", "step", "step"]);
+    expect(ids()).toEqual(["Ceremony", "Reception", "Brunch"]);
   });
 });

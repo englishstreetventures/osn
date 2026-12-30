@@ -147,6 +147,8 @@ export const CIRE_METRICS = {
   enquiryDisclosureRefused: "cire.enquiry.disclosure_refused.count",
   enquiryRefused: "cire.enquiry.refused.count",
   enquiryDetails: "cire.enquiry.details.count",
+  vendorPhoto: "cire.vendor.photo.count",
+  vendorListingDeleted: "cire.vendor.listing_deleted.count",
 } as const;
 
 /** Outcome of a guest claim attempt. `rate_limited` is gated upstream by the
@@ -255,12 +257,14 @@ export type GuestRemovalResult =
   | "unavailable"
   | "error";
 /**
- * How an operator's call to erase a payout account holder's Cire data ended:
- * all erased but the held seats, part erased (the operator calls again),
- * refused for an unanswered wedding, for a profile osn-api does not know or
- * for profiles of two accounts, refused a caller without the secret, off with
- * no secret set, osn-api unavailable, a bad body, the record not written, or
- * failed.
+ * How an operator's call to erase a payout account holder's Cire data, or to
+ * delete a vendor's listing, ended. `done`, `unauthorised` (a caller without the
+ * secret), `disabled` (no secret set), `invalid` (a bad body), `not_recorded`
+ * and `error` are either's. An erasure alone ends part done, with the operator
+ * to call again (`not_finished`), refused for an unanswered wedding
+ * (`open_actions`), for a profile osn-api does not know or for profiles of two
+ * accounts, or with osn-api `unavailable`; a listing's delete alone for a
+ * listing that is not there or whose claim waits.
  */
 export type OperatorErasureResult =
   | "done"
@@ -268,6 +272,8 @@ export type OperatorErasureResult =
   | "open_actions"
   | "unknown_account"
   | "several_accounts"
+  | "unknown_listing"
+  | "claim_waiting"
   | "unauthorised"
   | "disabled"
   | "unavailable"
@@ -1558,7 +1564,7 @@ const guestRemovalRequests = createCounter<GuestRemovalAttrs>({
 const operatorErasureRequests = createCounter<OperatorErasureAttrs>({
   name: CIRE_METRICS.operatorErasureRequests,
   description:
-    "Operators' calls to erase a payout account holder's Cire data, all but the held seat, by outcome",
+    "Operators' calls to erase a payout account holder's Cire data, all but the held seat, or to delete a vendor's listing, by outcome",
   unit: "{request}",
 });
 
@@ -2396,6 +2402,37 @@ const enquiryRefused = createCounter<{ reason: EnquiryRefusedReason }>({
 
 export const metricEnquiryRefused = (reason: EnquiryRefusedReason): void =>
   enquiryRefused.inc({ reason });
+
+/** A vendor's write to the photos of its listing. */
+export type VendorPhotoAction = "add" | "describe" | "order" | "remove";
+
+/**
+ * How it ended. `budget_spent` is a month's transformations gone: the
+ * organisation's, every vendor's or the account's.
+ */
+export type VendorPhotoResult = "ok" | "refused" | "budget_spent" | "error";
+
+const vendorPhoto = createCounter<{ action: VendorPhotoAction; result: VendorPhotoResult }>({
+  name: CIRE_METRICS.vendorPhoto,
+  description: "Writes to a listing's photos past the vendor's gate, by what they did and how",
+  unit: "{write}",
+});
+
+export const metricVendorPhoto = (action: VendorPhotoAction, result: VendorPhotoResult): void =>
+  vendorPhoto.inc({ action, result });
+
+/** How a vendor's delete of its own listing ended, past the vendor's gate. */
+export type VendorListingDeletedResult = "ok" | "refused" | "error";
+
+const vendorListingDeleted = createCounter<{ result: VendorListingDeletedResult }>({
+  name: CIRE_METRICS.vendorListingDeleted,
+  description:
+    "Deletes of a listing by its organisation or an operator, past the gate, by how they ended",
+  unit: "{delete}",
+});
+
+export const metricVendorListingDeleted = (result: VendorListingDeletedResult): void =>
+  vendorListingDeleted.inc({ result });
 
 /** A kind of detail a couple sent with an enquiry: which, never what it said. */
 export type EnquiryDetailKind = "event" | "event_name" | "area" | "guests";

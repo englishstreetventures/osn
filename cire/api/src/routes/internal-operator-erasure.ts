@@ -15,8 +15,10 @@ import { getClientIp, isUnresolvedIp } from "../lib/client-ip";
 import {
   erasureOutcome,
   instrumentDeletionRecords,
+  runToTheEnd,
   settleDeletionRecord,
 } from "../lib/deletion-records";
+import { deleteRecordedListing } from "../lib/listing-delete";
 import { type RunSecret, runSecretFor } from "../lib/run-secret";
 import { metricOperatorErasure } from "../metrics";
 import type { OperatorErasureResult } from "../metrics";
@@ -29,6 +31,8 @@ import {
 } from "../services/account-erasure";
 import { linkOrigin } from "../services/account-export";
 import { accountRemovalService, MAX_LISTED_HOLDS } from "../services/account-removal";
+import type { createDirectoryService } from "../services/directory";
+import type { AssetsBucket } from "../services/invite-assets";
 import type { OsnAccountResolution, OsnRemovalBridge } from "../services/osn-bridge";
 import type { WeddingSignals } from "../services/realtime";
 
@@ -61,6 +65,10 @@ const EraseBody = Schema.Struct({
   deleteEverything: Schema.optional(Schema.Boolean),
 });
 
+const DeleteListingBody = Schema.Struct({
+  listingId: Schema.String.check(Schema.isPattern(/^dv_[A-Za-z0-9_-]{1,124}$/)),
+});
+
 const MAX_CHOICES = 101;
 const MAX_ACTION_ID = 128;
 
@@ -70,7 +78,7 @@ const answersInBounds = (choices: Readonly<Record<string, "delete">> | undefined
 };
 
 export interface OperatorErasureRouteOptions {
-  /** The bearer the operator presents; absent, or too short, the route answers 503. */
+  /** The bearer the operator presents; absent, or too short, both routes answer 503. */
   readonly secret: RunSecret;
   /** Per-IP limiter for refused callers (fail-closed on an unresolved IP). */
   readonly limiter: RateLimiterBackend;
@@ -84,6 +92,9 @@ export interface OperatorErasureRouteOptions {
   readonly signals?: WeddingSignals;
   /** Whether the Musubi AI Worker is expected here (`aiExpected`), so each seat that goes is queued for it. */
   readonly aiExpected: boolean;
+  readonly directoryService: ReturnType<typeof createDirectoryService>;
+  /** `cire-assets` R2 binding, which holds a listing's photos. */
+  readonly assets?: AssetsBucket | undefined;
 }
 
 type SetStatus = { status?: number | string; headers: HTTPHeaders };
@@ -128,6 +139,17 @@ async function accountOf(
   }
 }
 
+/**
+ * What an operator does in Cire at a person's written request, under one bearer
+ * the operator puts on the Worker for a run and deletes after:
+ *
+ *   POST /internal/erase-cire-data        — a payout account holder's data, all but the held seat
+ *   POST /internal/delete-vendor-listing  — a listing, as its own organisation's delete takes it
+ *
+ * Both check the bearer before they read a body, and record the deletion before
+ * they write it. A listing goes whoever owns it, or nobody; one whose claim waits
+ * is refused, since an operator settles that first.
+ */
 export const createInternalOperatorErasureRoutes = (
   db: Db,
   {
@@ -138,9 +160,12 @@ export const createInternalOperatorErasureRoutes = (
     deletionRecords,
     signals,
     aiExpected,
+    directoryService,
+    assets,
   }: OperatorErasureRouteOptions,
 ) => {
-  const records = instrumentDeletionRecords(deletionRecords ?? missingDeletionRecordStore());
+  const store = deletionRecords ?? missingDeletionRecordStore();
+  const records = instrumentDeletionRecords(store);
   const origin = linkOrigin(organiserOrigin);
 
   const answer = <A>(set: SetStatus, status: number, result: OperatorErasureResult, body: A): A => {
@@ -149,23 +174,27 @@ export const createInternalOperatorErasureRoutes = (
     return body;
   };
 
-  return new Elysia({ prefix: PREFIX }).post(
+  const refusedCaller = async (request: Request, set: SetStatus) => {
+    const secret = runSecretFor(runSecret, request);
+    if (!secret || secret.length < MIN_OPERATOR_ERASURE_SECRET_LENGTH) {
+      return answer(set, 503, "disabled", { error: "unavailable" });
+    }
+    const presented = bearer(request.headers.get("authorization"));
+    if (presented && timingSafeEqualString(secret, presented)) return null;
+    const ip = getClientIp(request.headers);
+    if (isUnresolvedIp(ip) || !(await limiter.check(ip))) {
+      set.headers["retry-after"] = "60";
+      return answer(set, 429, "unauthorised", { error: "Too many requests" });
+    }
+    return answer(set, 401, "unauthorised", { error: "unauthorised" });
+  };
+
+  const eraseRoutes = new Elysia({ prefix: PREFIX }).post(
     "/erase-cire-data",
     { parse: () => ({}) },
     async ({ request, set }) => {
-      const secret = runSecretFor(runSecret, request);
-      if (!secret || secret.length < MIN_OPERATOR_ERASURE_SECRET_LENGTH) {
-        return answer(set, 503, "disabled", { error: "unavailable" });
-      }
-      const presented = bearer(request.headers.get("authorization"));
-      if (!presented || !timingSafeEqualString(secret, presented)) {
-        const ip = getClientIp(request.headers);
-        if (isUnresolvedIp(ip) || !(await limiter.check(ip))) {
-          set.headers["retry-after"] = "60";
-          return answer(set, 429, "unauthorised", { error: "Too many requests" });
-        }
-        return answer(set, 401, "unauthorised", { error: "unauthorised" });
-      }
+      const refused = await refusedCaller(request, set);
+      if (refused) return refused;
 
       const raw: unknown = await request.json().catch(() => null);
       const decoded = Schema.decodeUnknownOption(EraseBody)(raw);
@@ -290,6 +319,47 @@ export const createInternalOperatorErasureRoutes = (
           Effect.catchDefect(() =>
             Effect.logError("operator erasure failed").pipe(Effect.andThen(failed)),
           ),
+        ),
+      );
+    },
+  );
+
+  return eraseRoutes.post(
+    "/delete-vendor-listing",
+    { parse: () => ({}) },
+    async ({ request, set }) => {
+      const refused = await refusedCaller(request, set);
+      if (refused) return refused;
+
+      const raw: unknown = await request.json().catch(() => null);
+      const decoded = Schema.decodeUnknownOption(DeleteListingBody)(raw);
+      if (Option.isNone(decoded)) {
+        return answer(set, 400, "invalid", { error: "invalid_request" });
+      }
+      const { listingId } = decoded.value;
+      const refuse = (status: number, result: OperatorErasureResult, error: string) =>
+        Effect.sync(() => answer(set, status, result, { error }));
+      const failed = (cause: unknown) =>
+        Effect.logError("operator listing delete failed", { reason: String(cause) }).pipe(
+          Effect.andThen(refuse(500, "error", "internal_error")),
+        );
+
+      return runToTheEnd(
+        request,
+        deleteRecordedListing(request, { deletionRecords: store, assets }, (beforeWrite) =>
+          directoryService.deleteListingForOperator(listingId, { beforeWrite }),
+        ).pipe(
+          Effect.andThen(Effect.sync(() => answer(set, 200, "done", { deleted: true }))),
+          Effect.provideService(DbService, db),
+          Effect.withSpan("cire.operator_erasure.delete_listing"),
+          Effect.catchTags({
+            ListingNotFound: () => refuse(404, "unknown_listing", "listing_not_found"),
+            ListingAwaitingConfirmation: () =>
+              refuse(409, "claim_waiting", "listing_awaiting_confirmation"),
+            DeletionRecordWriteError: () => refuse(503, "not_recorded", "deletion_not_recorded"),
+            DeletionRecordRefused: failed,
+          }),
+          Effect.catchDefect(failed),
         ),
       );
     },

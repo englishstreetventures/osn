@@ -8,6 +8,7 @@ related:
   - "[[access-control]]"
   - "[[cire-billing]]"
   - "[[cire-vendor-billing]]"
+  - "[[cire-package-price-laws]]"
   - "[[toast]]"
 last-reviewed: 2026-12-30
 ---
@@ -19,7 +20,7 @@ The Vendors slice introduces a **three-tier principal model** (guests / organise
 
 ---
 
-## Database — six tables
+## Database — nine tables
 
 The schema lives in [`cire/db/src/schema.ts`](../../cire/db/src/schema.ts). The enquiries' own table, `vendor_enquiries`, is in [[cire#Vendor enquiries (S4)]].
 
@@ -36,7 +37,7 @@ Global directory of vendors. One row per vendor business (not per wedding). A ve
 | `email`, `phone` | Contact details (sole-trader PII — see compliance) |
 | `website`, `instagram`, `location_text` | Optional public details |
 | `price_band`, `price_min_minor`, `price_max_minor` | Optional price guide |
-| `listed` | `'draft'` (seeded, not browsable) or `'live'`; defaults to `'draft'` |
+| `listed` | `'draft'` (seeded, not browsable) or `'live'`; defaults to `'draft'`. The triggers `directory_vendors_listed_value` and `directory_vendors_listed_value_update` refuse any other value on insert and update. A row already holding another value can still be read, and written in its other columns |
 | `lead_forward_email` | Where a new enquiry to an unclaimed listing goes when the listing has no `email`. Nothing in cire-api or the portal writes it — `UpsertListingBody` has no such field — so it is null unless set by hand (englishstreetventures/osn#1622) |
 | `claimed_by_profile_id` | The OSN profile that claimed the listing. It records who claimed and decides nothing else: whether an enquiry opens a chat, and who may reply in it, go by `owner_org_id` ([[#Enquiry conversations]]). Null until an operator confirms the claim; only that confirm writes it, so a listing the vendor creates in the portal never has one. Deleting the claimant's Musubi account clears it |
 | `review_org_id`, `review_profile_id`, `review_requested_at` | A redeemed claim waiting for an operator: the org and profile that redeemed it, and when. Null when no claim waits. `review_org_id` is unique (`directory_vendors_review_org_uniq`), so an org holds at most one pending claim |
@@ -45,6 +46,35 @@ Global directory of vendors. One row per vendor business (not per wedding). A ve
 ### `directory_vendor_categories`
 
 The service categories a listing offers, many per listing: `(directory_vendor_id, category)` is the primary key, and `directory_vendor_id` cascades on delete. `category` is one of the keys in [`cire/api/src/lib/service-categories.ts`](../../cire/api/src/lib/service-categories.ts). The vendor portal keeps its own copy of the list in `cire/vendor/src/lib/service-categories.ts`; change the two together, by hand.
+
+### `directory_vendor_photos`
+
+The photos of a listing, at most 12. The routes that write them, and what is stored, are in [[#Photos and packages]].
+
+| Column | Notes |
+|---|---|
+| `id` | `text PRIMARY KEY` — `dvp_<uuid>` |
+| `directory_vendor_id` | Foreign key to `directory_vendors.id`, cascades on delete |
+| `image_key`, `card_image_key` | The two stored sizes in `cire-assets`, at most 1,600 and 800 pixels wide. Each is unique. No answer carries a key |
+| `alt_text` | What the vendor says the photo shows, up to 200 characters; empty until it says |
+| `position` | Its place, ties broken by `id`. The first photo is the cover |
+| `created_at` | Timestamp |
+
+### `directory_vendor_packages`
+
+What a listing sells, at most 6.
+
+| Column | Notes |
+|---|---|
+| `id` | `text PRIMARY KEY` — `dvk_<uuid>`, new at every save |
+| `directory_vendor_id` | Foreign key to `directory_vendors.id`, cascades on delete |
+| `name`, `description` | The vendor's words; the description may be null |
+| `price_minor`, `currency`, `price_kind` | The price in the currency's minor units, its ISO code, and `from`, `per_person` or `fixed`. All three are set or all are null, by a CHECK: a package with no price has none of them |
+| `position` | Its place, unique within the listing |
+
+### `vendor_photo_transforms`
+
+How many Cloudflare Images transformations listing photos have used this month: `(period, org_id)` is the primary key, `period` is `YYYY-MM` in UTC, and `used` is the count. The next charge in a new month deletes the older months' rows. It names an organisation and no person.
 
 ### `vendor_availability`
 
@@ -118,8 +148,8 @@ Each handler under `/api/vendor` that acts for an org checks the caller itself; 
 | The caller | Is answered |
 |---|---|
 | an admin of the org | everything |
-| a member who is not an admin | the listing, the calendar, billing and the enquiries to read; the calendar to mark; replies and quotes to send. 403 `forbidden` on saving the listing, consuming a claim, checkout and the customer portal |
-| anyone else | 403 `not_org_member` on the listing, claim, availability and billing routes; 404 `enquiry_not_found` on an enquiry, so its id tells nothing |
+| a member who is not an admin | the listing, the calendar, billing and the enquiries to read; the calendar to mark; replies and quotes to send. 403 `forbidden` on saving or deleting the listing, changing its photos, consuming a claim, checkout and the customer portal |
+| anyone else | 403 `not_org_member` on the listing, photo, claim, availability and billing routes; 404 `enquiry_not_found` on an enquiry, so its id tells nothing |
 
 While osn-api cannot be reached or does not answer in time, nobody can be shown to be a member, so every caller is answered as "anyone else", and nothing is written. `GET /api/vendor/orgs` and the enquiry inbox ask for the caller's whole list of orgs instead, and answer an empty list.
 
@@ -127,7 +157,7 @@ While osn-api cannot be reached or does not answer in time, nobody can be shown 
 
 **ARC bridge pattern:** identical to the existing `graph:read` / `graph:resolve-account` bridges (co-host handle resolution, guest account-linking). Key-optional and fail-closed: with no ARC key every caller is refused as above, never let through.
 
-**One listing per org / many categories per listing:** an org owns at most one directory listing, counting a claim it is waiting on. `directory_vendors.owner_org_id` and `review_org_id` each carry a unique index, so a second listing for the same org fails at the database, and `consumeClaim` refuses a claim into an org that already owns a listing or waits on one (409 `org_has_listing`) before it spends the token. `getListingByOrg` relies on this. `upsertListingForOrg` saves the listing and its categories in one batch: an insert that becomes an update when the org owns a listing, then the categories replaced. While the org waits on a claim, each statement of the batch matches nothing, so the save writes nothing and answers 409 `listing_awaiting_confirmation`, even for an org that also owns a listing. Such an org cannot end that state itself: confirm refuses an org that owns a listing, so the operator rejects the claim. Deleting the claimant's OSN account also clears it. A category named twice in one save is stored once. Two saves at once leave one listing, holding the later save whole. An org wanting separate listings per line of business (photo vs video) uses a second OSN org. `directory_vendor_categories` holds many service categories per listing.
+**One listing per org / many categories per listing:** an org owns at most one directory listing, counting a claim it is waiting on. `directory_vendors.owner_org_id` and `review_org_id` each carry a unique index, so a second listing for the same org fails at the database, and `consumeClaim` refuses a claim into an org that already owns a listing or waits on one (409 `org_has_listing`) before it spends the token. `getListingByOrg` relies on this. `upsertListingForOrg` saves the listing, its categories and its packages in one batch: an insert that becomes an update when the org owns a listing, then the categories replaced, and the packages too when the body holds `packages`. While the org waits on a claim, each statement of the batch matches nothing, so the save writes nothing and answers 409 `listing_awaiting_confirmation`, even for an org that also owns a listing. Such an org cannot end that state itself: confirm refuses an org that owns a listing, so the operator rejects the claim. Deleting the claimant's OSN account also clears it. A category named twice in one save is stored once. Two saves at once leave one listing, holding the later save whole. An org wanting separate listings per line of business (photo vs video) uses a second OSN org. `directory_vendor_categories` holds many service categories per listing.
 
 ---
 
@@ -230,7 +260,7 @@ bun scripts/cire-vendor-claim-review.ts reject  dv_… --env production --apply
 
 Every value the script puts in SQL is checked against a strict id pattern first (`wrangler d1 execute --command` takes no bound parameters), and writes use `RETURNING`, so a claim that changed between the check and the write reports zero rows rather than half-applying. Tests run its SQL against SQLite built from the real cire and OSN migrations (`scripts/tests/cire-vendor-claim-review.test.ts`).
 
-**The daily hand-off.** Two kinds of enquiry wait for a chat: one sent while nobody owned the listing, since the confirm is a raw UPDATE and runs no app code, and one Zap did not take as it was sent. The daily cron (04:00 UTC, `claimReviewService.sweep` in [`claim-review.ts`](../../cire/api/src/services/claim-review.ts)) hands them over: every open enquiry with `routing = 'thread'`, no chat and a `pending_body`, on a listing with an `owner_org_id`, gets its chat provisioned and its first message sent (`flushBufferedEnquiry` in [`enquiries.ts`](../../cire/api/src/services/enquiries.ts)). It leaves one whose listing may not be emailed yet for a later run, and takes one enquiry a run for each pair of sender and listing among the weddings that sender made ([[#How many enquiries a wedding may send]]). A waiting enquiry is delivered only for a sender who still has a profile and a seat on the wedding that may read enquiries: an owner's, an editor's or a viewer's, never a helper's. The run reads the seat with the enquiry, asks osn-api for the profiles of the senders who have one before it claims any hand-off, and holds the seat again in the claim. It leaves every other enquiry for a later run, with one warning. An enquiry whose sender has no such seat takes no place in the run's cap from one that has: the run considers up to five of them (`UNSEATED_READ`) beside its cap, in one statement whose two halves each walk the same index, sends those whose vendor takes email as an email within the cap, and moves the rest to the back. Each half reads up to 20 rows past its own number (`READ_PAST_CAP`), so that an enquiry which waits for another of its pair takes no place from anyone else's. **Before each thing it sends**, a chat, the first message in it or an email in place of either, the run reads that its own claim on the enquiry stands (`handoff_until` or `email_due_at` as it wrote it), and sends nothing when it does not, or when that read fails. Once the message is in the chat the vendor is emailed, unless the whole enquiry has already gone to them by email (`emailed_at`) or the listing has no address. The email with a claim link, sent while nobody owned the listing, does not set `emailed_at`, so that vendor gets this one too. The work is read from that state, not from a flag, so a failed hand-off stays buffered and is retried the next day. The queue is the partial index `vendor_enquiries_buffered_idx`, oldest `updated_at` first, and a failure bumps `updated_at`, so an enquiry that keeps failing moves to the back rather than holding every run's slots. A re-open of an email enquiry, by a second send or by the couple's move ([[cire-vendor-billing#Moving to a conversation]]), also hands it off, and only for a sender who still has such a seat and, when someone else asks for it, a profile (see [[cire-vendor-billing#The vendor gate]]); before provisioning, each writer claims the enquiry by setting `handoff_until` 15 minutes ahead, in one UPDATE that matches only an open thread with no chat and no claim held, so two writers never provision a chat for one enquiry. The run claims all its enquiries in one UPDATE, which returns each one's message, the chat an earlier attempt left and `emailed_at`; the hand-off and the email go by what it returned, not by what the run read before it. The record and the failure path clear the claim; one a crashed writer left runs out, and the next run hands the enquiry off.
+**The daily hand-off.** It hands over and emails no enquiry while a restore's stop stands or cannot be read (`restoreStopState`, [[backup-dr]]); it writes one log line, and still tells the operator of waiting claims. Two kinds of enquiry wait for a chat: one sent while nobody owned the listing, since the confirm is a raw UPDATE and runs no app code, and one Zap did not take as it was sent. The daily cron (04:00 UTC, `claimReviewService.sweep` in [`claim-review.ts`](../../cire/api/src/services/claim-review.ts)) hands them over: every open enquiry with `routing = 'thread'`, no chat and a `pending_body`, on a listing with an `owner_org_id`, gets its chat provisioned and its first message sent (`flushBufferedEnquiry` in [`enquiries.ts`](../../cire/api/src/services/enquiries.ts)). It leaves one whose listing may not be emailed yet for a later run, and takes one enquiry a run for each pair of sender and listing among the weddings that sender made ([[#How many enquiries a wedding may send]]). A waiting enquiry is delivered only for a sender who still has a profile and a seat on the wedding that may read enquiries: an owner's, an editor's or a viewer's, never a helper's. The run reads the seat with the enquiry, asks osn-api for the profiles of the senders who have one before it claims any hand-off, and holds the seat again in the claim. It leaves every other enquiry for a later run, with one warning. An enquiry whose sender has no such seat takes no place in the run's cap from one that has: the run considers up to five of them (`UNSEATED_READ`) beside its cap, in one statement whose two halves each walk the same index, sends those whose vendor takes email as an email within the cap, and moves the rest to the back. Each half reads up to 20 rows past its own number (`READ_PAST_CAP`), so that an enquiry which waits for another of its pair takes no place from anyone else's. **Before each thing it sends**, a chat, the first message in it or an email in place of either, the run reads that its own claim on the enquiry stands (`handoff_until` or `email_due_at` as it wrote it), and sends nothing when it does not, or when that read fails. Once the message is in the chat the vendor is emailed, unless the whole enquiry has already gone to them by email (`emailed_at`) or the listing has no address. The email with a claim link, sent while nobody owned the listing, does not set `emailed_at`, so that vendor gets this one too. The work is read from that state, not from a flag, so a failed hand-off stays buffered and is retried the next day. The queue is the partial index `vendor_enquiries_buffered_idx`, oldest `updated_at` first, and a failure bumps `updated_at`, so an enquiry that keeps failing moves to the back rather than holding every run's slots. A re-open of an email enquiry, by a second send or by the couple's move ([[cire-vendor-billing#Moving to a conversation]]), also hands it off, and only for a sender who still has such a seat and, when someone else asks for it, a profile (see [[cire-vendor-billing#The vendor gate]]); before provisioning, each writer claims the enquiry by setting `handoff_until` 15 minutes ahead, in one UPDATE that matches only an open thread with no chat and no claim held, so two writers never provision a chat for one enquiry. The run claims all its enquiries in one UPDATE, which returns each one's message, the chat an earlier attempt left and `emailed_at`; the hand-off and the email go by what it returned, not by what the run read before it. The record and the failure path clear the claim; one a crashed writer left runs out, and the next run hands the enquiry off.
 
 A retry reuses the chat an earlier attempt provisioned:
 
@@ -323,11 +353,59 @@ The claim and listing routes, `createVendorPortalRoutes` in [`vendor-portal.ts`]
 | `POST` | `/api/vendor/claims/:token/consume` | `osnAuth`, then admin of the body's `orgId` | Consume a claim token; record a claim for that org that waits for an operator (409 `org_has_listing` if the org already owns or waits on one) |
 | `GET` | `/api/vendor/orgs` | `osnAuth` | The caller's OSN organisations, over ARC |
 | `GET` | `/api/vendor/orgs/:orgId/listing` | `osnAuth`, then org membership (any role) | Read the org's listing: `{ listing, canEdit }`, `canEdit` true for an admin |
-| `PUT` | `/api/vendor/orgs/:orgId/listing` | `osnAuth`, then admin of the org | Create or update the org's listing; 409 while a claim is held |
+| `PUT` | `/api/vendor/orgs/:orgId/listing` | `osnAuth`, then admin of the org | Create or update the org's listing and its packages; 409 while a claim is held, or when `listingId` does not match ([[#Saving over a listing that has changed]]) |
+| `DELETE` | `/api/vendor/orgs/:orgId/listing/:listingId` | `osnAuth`, then admin of the org | Delete the listing: [[#Deleting a listing]] |
 | `GET` | `/api/vendor/orgs/:orgId/availability` | `osnAuth`, then org membership (any role) | The listing's calendar; `{ "availability": null }` with no listing |
 | `PATCH` | `/api/vendor/orgs/:orgId/availability` | `osnAuth`, then org membership (any role) | Mark or clear 1 to 200 days; 404 with no listing, 409 while a claim is held |
 
-**Every route here shares one per-IP limiter**, 20 requests a minute (`defaultVendorPortalLimiter` in [`app.ts`](../../cire/api/src/app.ts)), which answers 429 with `Retry-After: 60` before `osnAuth`, the org check and the handler run. A limited claim consume therefore spends no claim statement, makes no ARC call, and does not even read the `cire_org_session` cookie's session row or verify a bearer token. `tests/routes/vendor-portal.test.ts` pins both paths: none of the work runs on a limited bearer request or a limited cookie request.
+**Every route in the table shares one per-IP limiter**, 20 requests a minute (`defaultVendorPortalLimiter` in [`app.ts`](../../cire/api/src/app.ts)), which answers 429 with `Retry-After: 60` before `osnAuth`, the org check and the handler run. A limited claim consume therefore spends no claim statement, makes no ARC call, and does not even read the `cire_org_session` cookie's session row or verify a bearer token. `tests/routes/vendor-portal.test.ts` pins both paths: none of the work runs on a limited bearer request or a limited cookie request.
+
+### Saving over a listing that has changed
+
+The `PUT` body may carry `listingId`, the listing its editor was opened on: an id, or `null` for an editor that found none. The save goes through only while that is still true, so a tab left open does not bring back a listing a colleague has deleted, or write over one a colleague has made. An editor on a listing that is gone gets 409 `listing_gone`, and one that found none where there is one now gets 409 `listing_exists`; nothing is written. A body with no `listingId` is not checked, and one with no `packages` leaves the stored packages alone.
+
+### Photos and packages
+
+A listing holds up to 12 photos (`MAX_LISTING_PHOTOS`) and 6 packages (`MAX_LISTING_PACKAGES`), free, whether or not the organisation has Cire Vendor Pro. An admin of the organisation changes them; a member who is not an admin sees them.
+
+A package's price is typed in the listing's form, stored as a whole number of its currency's smallest unit, and printed to couples from that number. Its rules are proved about a model, and tests tie the model to the form and to what couples read: [[cire-package-price-laws]].
+
+Packages are saved with the listing's form, all of them at once, and only when the form changed them: otherwise the save carries none, so a colleague's change to them stands and the form then shows it. Photos are not part of the form: each change is a request of its own, stored as it is made. The photo routes are in [`vendor-photos.ts`](../../cire/api/src/routes/vendor-photos.ts). The four that write each answer `{ photos }`, all of the listing's photos in their order as `{ id, altText }`:
+
+| Method | Route | Does |
+|---|---|---|
+| `POST` | `/api/vendor/orgs/:orgId/listing/photos` | Adds the file that is the request's body, last. Answers 201 |
+| `PUT` | `/api/vendor/orgs/:orgId/listing/photos` | Puts them in the order of `{ photoIds }`, which must name every photo once; else 409 `photos_changed` |
+| `PATCH` | `/api/vendor/orgs/:orgId/listing/photos/:photoId` | Sets `{ altText }` |
+| `DELETE` | `/api/vendor/orgs/:orgId/listing/photos/:photoId` | Removes one, and its two stored objects once the answer has gone |
+| `GET` | `/api/vendor/photos/:photoId?size=card` or `size=full` | The picture, for anyone signed in, while the listing is live |
+
+- **The writes' order of checks** is `osnAuth` (401), a limit of 30 requests a minute for each person (429), membership of the organisation (403 `not_org_member`), admin (403 `forbidden`), then the body. The limit is Cloudflare's rate limiting binding `VENDOR_PHOTO_RATE_LIMITER`, keyed on the profile id. On a deployed tier without the binding these four answer 503 and every other route works.
+- **What a file must be.** At most 5 MB (`MAX_IMAGE_BYTES`; 413 `image_too_large` past it), and a JPEG, PNG or WebP by its own first bytes, whatever its name or `Content-Type` says (415 `unsupported_image_type`).
+- **What words they hold.** A photo's description and a package's name refuse a character that cannot be seen, a line break included (400), by the rule a plus-one's name follows ([`no-hidden-character.ts`](../../cire/api/src/schemas/no-hidden-character.ts)). The portal says so before it sends anything. What a package includes may run over several lines.
+- **What is kept.** Cloudflare Images makes two still WebP pictures from the file, at most 1,600 and 800 pixels wide, and [`webp-metadata.ts`](../../cire/api/src/lib/webp-metadata.ts) drops every metadata chunk from them, so no place, date or camera detail is stored. The file itself is not stored. Local development has no Images binding and keeps the file as it came, as both sizes; a deployed tier with none answers 503 `photo_unavailable`.
+- **What a month may use.** Each photo takes two transformations, counted before they are made. The photos of every listing may use 1,000 in a calendar month (`MONTHLY_PHOTO_TRANSFORMS`) and one organisation 72 of them (`MONTHLY_ORG_PHOTO_TRANSFORMS`), three full sets. Past either, 429 `photo_budget_spent`. One that fails is given back, unless the file is at fault or may be. The account's share is in [[free-tier-limits]].
+- **The picture route checks on every request**, a revalidation included: a photo that was removed, or whose listing is not live or is gone, is 404 `photo_not_found`. Nothing goes in Cloudflare's cache. A browser may keep its own copy for up to an hour. The vendor portal and the cards in Browse ask for `card`; an opened listing in Browse offers the browser both sizes, which takes `full` where the photo's width and the screen's density need it.
+- **A write on a listing that waits for an operator** answers 409 `listing_awaiting_confirmation`, and with no listing 404 `listing_not_found`.
+- **The portal reads the listing again when an answer is lost.** A photo's change, a delete of the listing or a first save with no answer, or a 5xx, may have been stored. It counts as done when the listing read then shows it. What the read does not show failed, if the API itself answered with a fault, since it had finished by then. With no answer of the API's, the Worker may still be at work: the portal says that it can't tell and to reload the page, as it does when the read fails too, and puts what it finds later down to nobody, or, for a delete and a first save, to this vendor. Code: [`listing-photos.ts`](../../cire/vendor/src/lib/listing-photos.ts) and [`first-save.ts`](../../cire/vendor/src/lib/first-save.ts).
+- **A save leaves the packages out only when the form knows what is stored** and shows the same, so a colleague's change to them stands. After a save whose answer was lost, every save carries them, an empty list included, until one is answered; so does the one that makes a listing after the last was found gone. The rule is proved about a model: [[cire-package-price-laws]]. Code: `createPackageDrafts` in [`ListingPackages.tsx`](../../cire/vendor/src/components/ListingPackages.tsx).
+
+**The daily clean-up** ([`asset-reconcile.ts`](../../cire/api/src/services/asset-reconcile.ts)) deletes objects under `assets/` that no row names, so it reads both photo keys of every listing beside the invitation, event and gift pictures. It holds back when the number of rows that name a picture has fallen by more than half since it last counted, for up to 7 runs, and emails the operator ([[backup-dr]]). That is one total across every kind of picture. One deleted listing can cause a hold while Cire stores few pictures.
+
+`cire.vendor.photo.count` counts the writes by action (`add`, `describe`, `order`, `remove`) and result. Tests: `vendor-photos.test.ts` and `vendor-packages.test.ts` in `cire/api/tests/routes/`, and the E2E flow [`cire-vendor-listing`](../../tools/e2e/tests/flows/cire-vendor-listing.flow.ts), which adds, orders and saves both, shows them to a couple, then deletes the listing.
+
+### Deleting a listing
+
+`DELETE /api/vendor/orgs/:orgId/listing/:listingId`, for an admin of the organisation, deletes the listing for good. The path names the listing, so a tab left open cannot delete a newer one.
+
+- **What goes:** the listing with its photos, packages, categories, calendar and claim links, and then the photos' objects in R2. From then on the organisation cannot read or answer its enquiries in the portal, since the listing is what ties them to it.
+- **What stays:** each couple's own vendor row, with the name and contact details copied onto it, their budget lines, their enquiries and the `vendor_enquiry_sends` rows. A chat stays in Zap, and the couple can still read it. Cire Vendor Pro goes on until the vendor cancels it in Billing, and the portal says so before the delete.
+- **The enquiries close.** The batch that deletes the listing first sets `status = 'closed'` on every enquiry to it and clears `email_due_at` and `handoff_until`, so the daily run sends nothing more about it.
+- **A deletion record goes first.** `vendor_listing_deleted`, holding the listing's id and the time, is written to the deletion-record bucket before the database is touched, so a restore can delete the listing again ([[backup-dr]]). When it cannot be written the answer is 503 `Could not delete listing, try again`, and nothing is deleted.
+- **An operator can run it too**, for a vendor who asks by email because they cannot sign in or nobody has claimed the listing: `POST /internal/delete-vendor-listing` ([`internal-operator-erasure.ts`](../../cire/api/src/routes/internal-operator-erasure.ts)), under a secret put on the Worker for one run. It is the same delete, by [`listing-delete.ts`](../../cire/api/src/lib/listing-delete.ts), whoever owns the listing. Steps: [[dsar#Deleting a vendor's listing by email]].
+- **Refusals:** 404 `listing_not_found` when the organisation does not own that listing, and 409 `listing_awaiting_confirmation` while its claim waits for an operator.
+
+`cire.vendor.listing_deleted.count` counts them by result. In the portal it is **Delete listing**, below the form, behind a question ([`DeleteListing.tsx`](../../cire/vendor/src/components/DeleteListing.tsx)).
 
 ---
 
@@ -378,6 +456,27 @@ Each refusal is counted by `cire.enquiry.refused.count`, by `reason` (`limit`, `
 - **At the same moment as the daily run or a move**, the row is gone for whichever comes second. The run reads its claim on the enquiry just before each email, each new chat and each first message ([[#Operator review of claims]]), so a delete answered before that read sends nothing more to the vendor. A chat made before the delete stays in Zap with no message in it. What has gone to Zap or to the mail service by then cannot be called back. A move answers 404.
 
 In the portal it is **Delete enquiry**, in the header of the enquiry's thread. It waits for its undo toast as a vendor's delete does, and [`deleted-enquiries.ts`](../../cire/host/src/lib/deleted-enquiries.ts) holds the ids meanwhile, so no read brings the row back. The toast says what goes and that the vendor keeps any email they already got. Browse offers Enquire on the listing at once ([`directory-store.ts`](../../cire/host/src/lib/directory-store.ts)). A refused `DELETE` puts the enquiry back and says so; a 404 counts as deleted. Tests: `EnquiriesView.delete.dom.test.tsx` and `vendor-tiers.browser.test.tsx` in `cire/host/tests/components/`, and the E2E flow `cire-vendor-every-plan`. How it looks is in [`DESIGN.md`](../../cire/host/DESIGN.md) §7, An enquiry thread.
+
+### When the vendor has deleted its listing
+
+A closed enquiry (`status = 'closed'`) is one whose vendor deleted its listing. Nothing else closes one, and nothing opens it again. The couple keeps it, reads it, and can delete it. A reply answers 409 `listing_gone`.
+
+`closedAfter`, on each row of the couple's inbox, says what became of their message, so that they know whether to expect an answer. It is null on an enquiry that is not closed. The thread's words are `CLOSED_WORDS` in [`enquiries-api.ts`](../../cire/host/src/lib/enquiries-api.ts):
+
+| `closedAfter` | When | The couple reads, for Rosewood Barn |
+|---|---|---|
+| `conversation` | A chat holds the message | "Rosewood Barn has left Cire, so you can't write to them here any more." |
+| `conversation_and_email` | A chat holds it, and it was emailed with the couple's address before that | "Rosewood Barn has left Cire, so you can't write to them here any more. They can still reply to the email we sent them." |
+| `email_with_address` | It was emailed with the couple's address | "We emailed your message to Rosewood Barn. They have since left Cire, but can still reply to that email." |
+| `email` | It was emailed without that address | "We emailed your message to Rosewood Barn. They have since left Cire." |
+| `email_unsure` | An email was tried and nobody can say it arrived | "We tried to email your message to Rosewood Barn, but we can't tell whether it arrived. They have since left Cire." |
+| `nothing` | It never left Cire | "Rosewood Barn left Cire before your message reached them." |
+
+Elsewhere a couple meets a deleted listing in these ways:
+
+- **In Browse**, it is not listed. A page read earlier may still hold its card: opening it answers 404, and the card and the opened listing then say that the vendor has left Cire, with no contact details, packages, Enquire or Add.
+- **In the composer**, Send stores nothing and answers 404, and the composer says that nothing was sent and why.
+- **In My vendors**, `listingGone` on the row is true and the row is marked as gone. Its Enquire goes, and the couple's own copy of the vendor's details stays.
 
 ### Who writes in it
 
@@ -437,7 +536,7 @@ The vendor self-service portal (`vendor.cireweddings.com`) is a static Astro + S
 |---|---|---|
 | Sign-in | `/login` | `@cire/ui`'s `SignInCard`, the host portal's page but for the portal's name ("Cire · Vendor portal"). One button. `SignInPanel` calls `startSignIn` from `@shared/rp-auth` — a top-level navigation to cire-api's `/api/auth/oidc/start` — and the passkey ceremony happens on musubi's own origin. A second "Create account with musubi" button (`startCreateAccount`, the same call plus `prompt=create`) was removed 2026-08-06: only the issuer knows whether this person already has an account, its sign-in screen carries its own "No account yet? Create one", and asking here just made cire guess. On mount the panel also calls `resumeSession`, which asks `GET /api/auth/session` behind the rendered page and sends a vendor who still holds a cire session to the page they were bounced off (`?returnTo`, a same-origin path) or the dashboard — the button shows either way. After the press it reads "Connecting to musubi…", and a declined or failed sign-in comes back to this page with its notice |
 | Org picker | `/` (authenticated, no listing) | `OrgPicker` island — lists the vendor's existing OSN orgs; on pick, transitions to the listing editor. **The portal does NOT create organisations** — an org is an OSN account-level entity created in the OSN app. A vendor with no org sees an `EmptyState` and must create one in Musubi first, as their main profile, the one Cire signs them in as; its button opens Musubi's Organisations page, `PUBLIC_OSN_ACCOUNT_URL`/organisations, in a new tab. |
-| Listing editor | `/` (authenticated, listing found) | `ListingEditor` island — loads the organisation's listing via `GET /api/vendor/orgs/:orgId/listing`; an admin of the organisation can change it, saved via `PUT` on the same path |
+| Listing editor | `/` (authenticated, listing found) | `ListingEditor` island — loads the organisation's listing via `GET /api/vendor/orgs/:orgId/listing`; an admin of the organisation can change it, saved via `PUT` on the same path, with its packages in the form, its photos below it and Delete listing last ([[#Photos and packages]]) |
 | Availability | `/#/orgs/<id>/availability` (authenticated) | `AvailabilityPanel`, between Listing and Billing in the organisation's strip: pick a status, press days or a weekday heading, and save them together. See [[#Availability]] |
 | Organisation billing | `/#/orgs/<id>/billing` (authenticated) | `BillingPanel`, the open organisation's Billing view beside its listing, picked from a strip: Vendor Pro's state, its plans and "Manage billing", and where Stripe sends the vendor back. See [[cire-vendor-billing#What the vendor sees]] |
 | Claim landing | `/claim/?token=<raw>` | `ClaimApp` island: takes the token out of the URL with `history.replaceState` as it mounts (**token-strip**) and shows the listing's name from `GET /api/vendor/claims/:token`. A signed-in vendor picks an organisation, which calls `POST /api/vendor/claims/:token/consume` with `{ orgId }`. Sign-in is a redirect to musubi and back, which unloads the page, so the token waits in `sessionStorage`. It goes when the claim lands, when the API answers `claim_invalid` or `claim_not_found`, and when the person signs out, and stays after any other failure, since the link may still work. When the name cannot be read, the page says so with "Try again"; only a 404 `claim_not_found`, or a visit with no token, reads as a dead link |
@@ -457,7 +556,7 @@ The portal now shares `cire/host`'s design system: the two OKLCH ramps
 `data-theme`), self-hosted Schibsted Grotesk + Cormorant Garamond, the shared
 `ui/` primitives, and one sticky top bar in place of the old masthead-plus-nav-row.
 
-The deltas — narrower measure, no italic, a three-name haptics vocabulary,
+The deltas — narrower measure, no italic, a four-name haptics vocabulary,
 `cire.vendor.*` storage keys, a two-tab strip instead of a command palette, and
 account management as a link out rather than an in-portal panel — are recorded
 in **`cire/vendor/DESIGN.md`**, which is deliberately a delta document: the
@@ -521,7 +620,7 @@ Returns **live-only** (`listed = 'live'`) directory listings. Filters:
 | `location` | Case-insensitive substring match on `location_text` |
 | `limit` / `offset` | Pagination (`limit` clamped 1..50 default 24; `offset` ≥0). `total`, how many listings the filter matches, is a number at `offset` 0 and `null` on a later page, which counts nothing; the portal keeps the first page's number for "Load more" |
 
-Each listing in the response includes an `inWedding` boolean — `true` if a `vendors` CRM row already links this listing to the requesting wedding (it was added via the `/add` endpoint below, or by an enquiry). `enquired` is `true` if the wedding has an enquiry with the listing, which one that was only added does not. No page carries a listing's email or phone: the portal asks for them when a host opens the listing (`contact`, below).
+Each listing in the response includes an `inWedding` boolean — `true` if a `vendors` CRM row already links this listing to the requesting wedding (it was added via the `/add` endpoint below, or by an enquiry). `enquired` is `true` if the wedding has an enquiry with the listing, which one that was only added does not. No page carries a listing's email or phone: the portal asks for them when a host opens the listing (`contact`, below). `cover` is the listing's first photo, `{ id, altText }`, or null, and no page carries the others or the packages.
 
 Each listing also carries `availability`: the couple's coming events on days this vendor has marked ([[#Availability]]).
 
@@ -529,9 +628,9 @@ Service: `directoryService.browse` in `cire/api/src/services/directory.ts`. Fail
 
 ### `GET /api/organiser/weddings/:weddingId/directory/:directoryVendorId/contact`
 
-Gate: as browse, with the same limiter, on every plan. Answers `{ contact: { email, phone } }`, each null when the listing has none. A listing that is missing or not live is 404 `listing_not_found`. Service: `directoryService.getLiveContact`.
+Gate: as browse, with the same limiter, on every plan. Answers `{ contact: { email, phone }, photos, packages }`: the address and the phone number are null when the listing has none, `photos` holds `{ id, altText }` for each photo in order, and `packages` holds `{ id, name, description, price }` in order, with `price` as `{ amountMinor, currency, kind }` or null. A listing that is missing or not live is 404 `listing_not_found`. Service: `directoryService.getLiveDetails`.
 
-The portal asks as a host opens the listing, and keeps the answer while the page's cache is fresh, so opening it again asks nothing ([`ListingContact.tsx`](../../cire/host/src/components/ListingContact.tsx), `readListingContact` in [`directory-store.ts`](../../cire/host/src/lib/directory-store.ts)). A failure is not kept.
+The portal asks once as a host opens the listing, and keeps the answer while the page's cache is fresh, so opening it again asks nothing (`createListingRead` in [`listing-read.ts`](../../cire/host/src/lib/listing-read.ts), `readOpenedListing` in [`directory-store.ts`](../../cire/host/src/lib/directory-store.ts)). [`ListingShowcase.tsx`](../../cire/host/src/components/ListingShowcase.tsx) draws the photos and packages, [`ListingContact.tsx`](../../cire/host/src/components/ListingContact.tsx) the address and phone number. A failure is not kept.
 
 ### `POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/add`
 

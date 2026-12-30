@@ -16,6 +16,7 @@ import {
 } from "solid-js";
 
 import { billingState } from "../lib/billing-store";
+import type { ListingPhotos } from "../lib/listing-photos";
 import { needsDays, type OrgAvailability } from "../lib/org-availability";
 import type { OrgBilling } from "../lib/org-billing";
 import type { OrgSummary } from "../lib/vendor-store";
@@ -140,7 +141,8 @@ function BillingBanner(props: { billing: OrgBilling; onOpen: () => void }) {
  * shows, so a switch never drops an unsaved edit, the picked status or the
  * month; each mounts the first time its view shows. A saved listing reads the
  * calendar again unless it was live already: a first save makes one, and any
- * save takes a draft live.
+ * save takes a draft live. So does a listing that has gone, and its calendar
+ * with it.
  * After the first switch each view fades up as it shows (`panel-in`),
  * as a swap in the dashboard's frame does, while the frame animates to its
  * height; the view the organisation opens on does not fade twice.
@@ -150,6 +152,8 @@ export default function OrgView(props: {
   pane: OrgPane;
   billing: OrgBilling;
   availability: OrgAvailability;
+  /** Each organisation's photos, kept for the visit (`ListingEditor`). */
+  photosKept?: Map<string, ListingPhotos>;
   onPane: (next: OrgPane) => void;
   onBack: () => void;
 }) {
@@ -196,6 +200,8 @@ export default function OrgView(props: {
             onSaved={() => {
               if (props.availability.read()?.listed !== "live") props.availability.refresh();
             }}
+            onGone={() => props.availability.refresh()}
+            photosKept={props.photosKept}
           />
         </div>
       </Show>

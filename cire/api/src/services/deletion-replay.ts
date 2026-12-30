@@ -1,4 +1,5 @@
 import {
+  directoryVendors,
   families,
   guestAccountLinks,
   guests,
@@ -68,6 +69,7 @@ import {
   releaseWeddingHolds,
   type WeddingHoldError,
 } from "./deletion-replay-holds";
+import { closeAndDeleteListing } from "./directory";
 import {
   keptSpellings,
   keptSpellingsQuery,
@@ -95,6 +97,7 @@ export const CIRE_REPLAY_KINDS = [
   "guest_unlinked",
   "household_code_replaced",
   "household_codes_reminted",
+  "vendor_listing_deleted",
 ] as const;
 export type CireReplayKind = (typeof CIRE_REPLAY_KINDS)[number];
 type CireRecord = Extract<DeletionRecord, { readonly kind: CireReplayKind }>;
@@ -109,6 +112,7 @@ type UnsubscribeRecord = Extract<CireRecord, { readonly kind: "guest_unsubscribe
 type DigestStopRecord = Extract<CireRecord, { readonly kind: "rsvp_digest_stopped" }>;
 type UnlinkRecord = Extract<CireRecord, { readonly kind: "guest_unlinked" }>;
 type RemintRecord = Extract<CireRecord, { readonly kind: "household_codes_reminted" }>;
+type ListingRecord = Extract<CireRecord, { readonly kind: "vendor_listing_deleted" }>;
 type CodeRecord = RemintRecord | Extract<CireRecord, { readonly kind: "household_code_replaced" }>;
 
 /**
@@ -156,12 +160,15 @@ export const CIRE_REPLAY_COST = {
   unlink: 2,
   /** The read of a wedding's households and code style, then the style and the new codes. */
   codes: 3,
+  /** The close of a listing's enquiries, and its row. */
+  listing: 2,
 } as const;
 
 /**
  * What a dry call charges a subject: the reads it sends. A wedding, a guest, a
- * digest stop, an unlink and a wedding's codes each read their rows once, and
- * an unsubscribe its wedding's; an account reads once for each stage it has, and places no hold.
+ * digest stop, an unlink, a wedding's codes and a listing each read their rows
+ * once, and an unsubscribe its wedding's; an account reads once for each stage
+ * it has, and places no hold.
  * An account's sessions stage reads only its profiles' revoke marks (`osr_`):
  * the run's sign-out ends every other session first, and a dry run cannot see
  * a sign-in made later.
@@ -174,6 +181,7 @@ export const CIRE_REPLAY_DRY_COST = {
   digestStop: 1,
   unlink: 1,
   codes: 1,
+  listing: 1,
 } as const;
 
 /**
@@ -190,6 +198,7 @@ export const CIRE_REPLAY_BUDGET_FLOOR = Math.max(
   CIRE_REPLAY_COST.digestStop,
   CIRE_REPLAY_COST.unlink,
   CIRE_REPLAY_COST.codes,
+  CIRE_REPLAY_COST.listing,
 );
 
 /**
@@ -253,6 +262,7 @@ export class CireReplayDbError extends Data.TaggedError("CireReplayDbError")<{
     | "digest_stop"
     | "unlink"
     | "codes"
+    | "listing"
     | "seats_left"
     | "sign_out";
 }> {}
@@ -321,6 +331,7 @@ const SUBJECT = {
   digest: "digest:",
   unlink: "unlink:",
   codes: "codes:",
+  listing: "listing:",
 } as const;
 
 const subjectOf = (record: CireRecord): string => {
@@ -339,6 +350,8 @@ const subjectOf = (record: CireRecord): string => {
     case "household_code_replaced":
     case "household_codes_reminted":
       return `${SUBJECT.codes}${record.weddingId}`;
+    case "vendor_listing_deleted":
+      return `${SUBJECT.listing}${record.listingId}`;
     default:
       return `${SUBJECT.account}${record.accountId}`;
   }
@@ -1060,6 +1073,41 @@ const applyDigestStop = (subject: ReplaySubject<DigestStopRecord>, step: Subject
     }),
   );
 
+const listingQuery = <A>(query: () => A | Promise<A>) =>
+  Effect.tryPromise({
+    try: () => Promise.resolve(query()),
+    catch: () => new CireReplayDbError({ step: "listing" }),
+  });
+
+const applyListing = (subject: ReplaySubject<ListingRecord>, step: SubjectStep) =>
+  Effect.gen(function* () {
+    const charge = step.dryRun ? CIRE_REPLAY_DRY_COST.listing : CIRE_REPLAY_COST.listing;
+    if (charge > step.budgetLeft) return { spent: 0, stoppedAt: subject.records[0]!.key };
+    const { listingId, at } = subject.records[subject.records.length - 1]!.record;
+    const db = yield* DbService;
+    const deleted = yield* listingQuery(async () => {
+      if (step.dryRun) {
+        return db
+          .select({ id: directoryVendors.id })
+          .from(directoryVendors)
+          .where(eq(directoryVendors.id, listingId))
+          .all();
+      }
+      const [, gone] = await commitBatchResults(db, [
+        ...closeAndDeleteListing(db, listingId, Temporal.Instant.fromEpochMilliseconds(at)),
+      ]);
+      return gone as { id: string }[];
+    });
+    for (const { key, record } of subject.records) {
+      step.record(applied(key, record.kind, deleted.length > 0));
+    }
+    return { spent: charge, stoppedAt: null };
+  }).pipe(
+    Effect.withSpan("cire.deletion_replay.listing", {
+      attributes: { dry_run: step.dryRun, records: subject.records.length },
+    }),
+  );
+
 const unlinkQuery = <A>(query: () => A | Promise<A>) =>
   Effect.tryPromise({
     try: () => Promise.resolve(query()),
@@ -1458,6 +1506,9 @@ const cireReplay = (
       }
       if (subject.id.startsWith(SUBJECT.codes)) {
         return applyCodes(subject as ReplaySubject<CodeRecord>, step);
+      }
+      if (subject.id.startsWith(SUBJECT.listing)) {
+        return applyListing(subject as ReplaySubject<ListingRecord>, step);
       }
       return applyAccount(subject as ReplaySubject<AccountRecord>, step);
     },

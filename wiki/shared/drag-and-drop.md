@@ -78,9 +78,14 @@ swap and the existing 18 reorder tests stayed a true regression net.
 </DragDropProvider>
 ```
 
-`closestCenter` is the right detector for a single-column list, and
-`closestSlot` for one that can stand more than one across
-([[#A list more than one across]]). Inside a row:
+The detector says which place a dragged row is over. `closestSlot` takes the one
+nearest the middle of the dragged row, its own place among them, so a row dragged
+and put back stays where it was. It is the one for a list that can stand more
+than one across ([[#A list more than one across]]), and works as well for a
+single column: the vendor portal's photos and packages use it. `closestCenter`
+is for a single column alone and never answers with the row's own place: the
+nearest neighbour gives way as soon as the drag begins, and letting go there
+moves the row. Inside a row:
 
 ```tsx
 const sortable = createSortable(props.row.key);
@@ -166,7 +171,9 @@ is a different gesture from re-ordering, and has its own two primitives:
 
 ```tsx
 const zone = createDroppable(table.id); // on the container
-<section ref={zone.ref} data-over={zone.isOver()}>…</section>;
+<section ref={zone.ref} data-over={zone.isOver()}>
+  …
+</section>;
 
 const item = createDraggable(guest.id); // on the thing dragged
 <li ref={item.ref} style={maybeTransformStyle(item.transform())}>
@@ -229,7 +236,9 @@ exactly why they belong in a package:
 4. **Every move is announced** through a polite `role="status"` live region
    ("Ceremony moved to position 2 of 3"), and each grip's `aria-label` carries its
    current position with an `aria-describedby` hint pointing at the shared
-   instructions. The announcement **clears before it sets** — a live region only
+   instructions. An item is announced by its label, read in its new place; a list
+   whose labels are places gives `movedName`, which also gets the index the item
+   left. The announcement **clears before it sets** — a live region only
    speaks when its text changes, and walking one row down the list repeatedly
    produces the same sentence every time, so setting it straight would make the
    second press silent. `clearAnnouncement()` is for undo/discard, which rewind
@@ -262,11 +271,13 @@ which no jsdom-tier assertion can see.
 ### What stays with the consumer
 
 Haptics. The package reports drag **phases** (`pickup`, `step`, `commit`) through
-`onPhase`; what they feel like is the host portal's vocabulary
-(`cire/host/src/lib/touch-feedback.ts`, over `@cire/ui/lib/haptics`), not the
-package's. `onDragOver` reports only a
-_change_ of slot, so a consumer ticking per phase buzzes once per row crossed
-rather than continuously.
+`onPhase`; what they feel like is each portal's vocabulary
+(`src/lib/touch-feedback.ts` in `cire/host` and `cire/vendor`, over
+`@cire/ui/lib/haptics`), not the package's. `onDragOver` reports only a
+_change_ of slot, and the place a row starts in is not one, so a consumer
+ticking per phase buzzes once per row crossed rather than continuously, and
+nothing cuts the pick-up short: a phone drops a buzz that is still playing when
+the next begins.
 
 ### Geometry is measured once, at drag start
 
@@ -425,7 +436,7 @@ size), and three tests pin it. A bench would have caught it in a second.
 
 ## Scope + open follow-ups
 
-Current adopters, all in `@cire/host`:
+Current adopters, in `@cire/host` but for the last two, which are in `@cire/vendor`:
 
 - **Seating** (`SeatingView`) — guests dragged onto tables (drop zones), and the
   plan's tables re-ordered in a uniform "Arrange tables" list, via
@@ -444,11 +455,19 @@ Current adopters, all in `@cire/host`:
 - **Guests → Questions** (`QuestionsView`) — one list per event of the couple's
   questions, at most six, via `PUT rsvp-questions/order`. Moves made while one
   is being saved go out together in the next request. See [[cire-rsvp-questions]].
+- **A listing's packages** (`ListingPackages`) — one list of up to six, in the
+  listing's form. A move changes the form alone, and Save listing sends it.
+- **A listing's photos** (`ListingPhotos`) — one list of up to 12, via `PUT listing/photos`.
+  The first is the cover. See [[cire-vendors#Photos and packages]].
 
-Seating's "Arrange tables", the gift list, the invite FAQ and the Questions tab of Guests draw their grip and screen-reader move buttons through
-`cire/host/src/components/ReorderControls.tsx`; `ReorderControls.browser.test.tsx`
-mounts it in a narrow flex row beside a greedy sibling and measures the 24 px
-floor.
+Seating's "Arrange tables", the gift list, the invite FAQ, the Questions tab of
+Guests, and the vendor portal's packages and photos draw their grip and
+screen-reader move buttons through `@cire/ui/reorder-controls`, and all but Seating their
+rows' look with its `reorderRowClass`: at rest, lifted while dragged, and gliding
+aside while another row is
+([[component-library#cire's `ReorderControls` — the start of a row that can be moved]]).
+`cire/ui/tests/reorder-controls.browser.test.tsx` mounts the controls in a narrow
+flex row beside a greedy sibling and measures the 24 px floor.
 
 Two rules every consumer follows, both found converting those three:
 

@@ -30,6 +30,8 @@ interface EnquiryMoveOptions {
   enquiry: () => EnquiryListItem | null;
   /** The enquiry is a conversation now. */
   onMoved: (from: EnquiryListItem, now: WrittenEnquiry) => void;
+  /** The vendor has left Cire, so the enquiry is closed, whatever became of the move. */
+  onClosed: (from: EnquiryListItem, now: WrittenEnquiry) => void;
   /** The move changed nothing. */
   onUnchanged: (enquiry: EnquiryListItem) => void;
   /** The wedding has no such enquiry any more. */
@@ -98,7 +100,10 @@ export function createEnquiryMove(options: EnquiryMoveOptions) {
           options.weddingId,
           enquiry.id,
         );
-        if (outcome === "moved") {
+        if (now.status === "closed") {
+          set(enquiry.id, null);
+          options.onClosed(enquiry, now);
+        } else if (outcome === "moved") {
           set(enquiry.id, null);
           options.onMoved(enquiry, now);
         } else {

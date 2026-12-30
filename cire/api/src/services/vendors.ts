@@ -26,10 +26,12 @@ export interface VendorDto {
   updatedAt: number;
 }
 
-/** A vendor as `GET …/vendors` answers it. No write answers `inviteEmail`. */
+/** A vendor as `GET …/vendors` answers it. No write answers `inviteEmail` or `listingGone`. */
 export interface VendorListItemDto extends VendorDto {
   /** The listing's address, while its claim invite can be sent again; null when it cannot. Never says why. */
   inviteEmail: string | null;
+  /** Whether the vendor was linked to a listing that has since been deleted. */
+  listingGone: boolean;
 }
 
 interface CreateVendorInput {
@@ -96,7 +98,7 @@ export const vendorsService = {
       const db = yield* DbService;
       const rows = yield* dbQuery(() =>
         db
-          .select({ vendor: vendors, inviteEmail })
+          .select({ vendor: vendors, inviteEmail, listingId: directoryVendors.id })
           .from(vendors)
           .leftJoin(directoryVendors, linkedListing)
           .where(eq(vendors.weddingId, weddingId))
@@ -104,7 +106,10 @@ export const vendorsService = {
           .all(),
       );
       return rows.map((row) =>
-        Object.assign(toVendorDto(row.vendor), { inviteEmail: row.inviteEmail }),
+        Object.assign(toVendorDto(row.vendor), {
+          inviteEmail: row.inviteEmail,
+          listingGone: row.vendor.directoryVendorId !== null && row.listingId === null,
+        }),
       );
     }).pipe(Effect.withSpan("cire.vendors.list"));
   },

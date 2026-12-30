@@ -527,14 +527,17 @@ export default function VendorsView(props: VendorsViewProps) {
           : undefined
       }
       invite={
-        !v().directoryVendorId || v().inviteEmail
+        !v().listingGone && (!v().directoryVendorId || v().inviteEmail)
           ? {
               open: invites.of(v().id) !== null,
               onToggle: () => (invites.of(v().id) ? invites.close() : invites.open(v())),
             }
           : undefined
       }
-      onEnquire={v().directoryVendorId ? () => setEnquireVendor(v()) : undefined}
+      leftCire={v().listingGone === true}
+      onEnquire={
+        v().directoryVendorId && !v().listingGone ? () => setEnquireVendor(v()) : undefined
+      }
       onDelete={(click) => deleteVendor(v(), click)}
     >
       <Reveal when={panel.isOpen(v().id) && budget()?.vendorLinks === true}>
@@ -753,7 +756,16 @@ export default function VendorsView(props: VendorsViewProps) {
             directoryVendorId={v().directoryVendorId!}
             category={v().category}
             vendorName={v().name}
-            onClose={() => setEnquireVendor(null)}
+            onClose={() => {
+              const key = vendorKey(v().id);
+              setEnquireVendor(null);
+              flush();
+              if (document.activeElement === document.body) {
+                document
+                  .querySelector<HTMLElement>(`[data-edit-key="${CSS.escape(key)}"]`)
+                  ?.focus();
+              }
+            }}
           />
         )}
       </Show>

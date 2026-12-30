@@ -1,5 +1,6 @@
-import { hasHiddenCharacter } from "@cire/dietary";
 import { Effect, Schema } from "effect";
+
+import { noHiddenCharacter } from "./no-hidden-character";
 
 /**
  * Longest first or last name a household may give its plus-one. Generous for
@@ -10,12 +11,7 @@ export const PLUS_ONE_NAME_MAX = 100;
 
 const isVisible = (value: string): boolean => /[\p{L}\p{N}]/u.test(value);
 
-const nameChecks = [
-  Schema.isMaxLength(PLUS_ONE_NAME_MAX),
-  Schema.makeFilter((value: string) =>
-    hasHiddenCharacter(value) ? "Must not contain invisible or control characters" : undefined,
-  ),
-] as const;
+const nameChecks = [Schema.isMaxLength(PLUS_ONE_NAME_MAX), noHiddenCharacter] as const;
 
 const FirstName = Schema.String.check(
   ...nameChecks,

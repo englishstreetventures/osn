@@ -8,12 +8,12 @@ import { WebHaptics } from "web-haptics";
  * rather than a duration scattered across the call sites.
  *
  * Five names in all, and each portal takes only the ones it has a use for
- * (`names`): the host portal all five, since it drags to reorder; the vendor
- * portal three. A small vocabulary is the whole point — haptics stop meaning
- * anything the moment every tap has its own flavour, and a phone in a pocket
- * buzzing through a seating chart is worse than no feedback at all. Module
- * switches, sub-tab switches and card taps are silent by design: they are
- * navigation, and navigation already answers with the screen.
+ * (`names`): the host portal all five; the vendor portal all but `dismiss`,
+ * since it has no dialog to put away. A small vocabulary is the whole point —
+ * haptics stop meaning anything the moment every tap has its own flavour, and a
+ * phone in a pocket buzzing through a seating chart is worse than no feedback
+ * at all. Module switches, sub-tab switches and card taps are silent by design:
+ * they are navigation, and navigation already answers with the screen.
  *
  * Not gated on `prefers-reduced-motion`. That setting is about vestibular
  * discomfort from things moving on screen; some of the same people rely on

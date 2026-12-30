@@ -2,7 +2,7 @@
 
 Date: 2026-12-24 · Status: approved by the owner on 2026-12-24 · Epics: englishstreetventures/osn#453, englishstreetventures/osn#2674 · Closes englishstreetventures/osn#1621, englishstreetventures/osn#1987
 
-This is step 1 of the vendor and planner work. The next step, linking a booked vendor to a wedding, has its own design. Section 1 is built; sections 2 and 3 are not.
+This is step 1 of the vendor and planner work. The next step, linking a booked vendor to a wedding, has its own design. Sections 1 and 2 are built, and section 3 but for the public page, which is phase 4.
 
 ## Goal
 

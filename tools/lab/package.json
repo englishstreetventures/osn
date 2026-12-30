@@ -29,6 +29,7 @@
     "@osn/client": "workspace:*",
     "@shared/color": "workspace:*",
     "@shared/design-tokens": "workspace:*",
+    "@shared/sortable": "workspace:*",
     "@shared/ui": "workspace:*",
     "@solidjs/web": "^2.0.5",
     "@tailwindcss/vite": "^4.3.5",

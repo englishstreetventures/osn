@@ -442,7 +442,7 @@ describe("a listing's contact details, painted", () => {
     await waitFor(() => expect(getComputedStyle(wait).opacity).toBe("1"));
     await picture("contact-loading", look);
     land(json({ error: "x" }, 500));
-    const failed = await barn.findByText("This vendor's contact details didn't load.");
+    const failed = await barn.findByText("The rest of this listing didn't load.");
     const again = barn.getByRole("button", { name: "Try again" });
     expectRead(failed, again);
     await picture("contact-failed", look);
@@ -709,12 +709,12 @@ describe("the keyboard and the page around the vendors", () => {
     const pairs = [
       [ours.getByText("My vendors"), theirs.getByText("Planning checklist")],
       [ours.getByText("Included with Crimson"), theirs.getByText("Included with Gold")],
-      [
-        ours.getByRole("button", { name: "Upgrade to Crimson" }),
-        theirs.getByRole("button", { name: "Upgrade to Gold" }),
-      ],
     ] as const;
     for (const [mine, rails] of pairs) expect(look(mine)).toEqual(look(rails));
+    const { color: _gold, ...word } = look(
+      ours.getByRole("button", { name: "Upgrade to Crimson" }),
+    );
+    expect(look(theirs.getByRole("button", { name: "Upgrade to Gold" }))).toMatchObject(word);
   });
 
   it("gives focus back to Enquire in the listing when the composer is dismissed", async () => {
