@@ -961,7 +961,7 @@ invalid: hold its message until blur or submit before passing it.
 | Value | Looks like | For |
 |---|---|---|
 | `caps` (default) | `font-ui-body`, the secondary ink, `text-ui-xs`, `tracking-ui-wider`, upper case | cire's portals and `@cire/ui`, every `Field` cire draws (`cire/host/DESIGN.md`) |
-| `plain` | `Label`'s default: weight 500, the full ink, `text-ui-base`, line height 1; family and tracking inherited; the words as written | Musubi and `@osn/auth-ui`: every form field in both but those `Field` cannot hold (an `InfoPopover` beside the label, the `OtpInput` code boxes) (`musubi/social/DESIGN.md` §Form fields) |
+| `plain` | `Label`'s default: weight 500, the full ink, `text-ui-base`, line height 1; family and tracking inherited; the words as written | Musubi and `@osn/auth-ui`: every form field in both but those `Field` cannot hold (an `InfoPopover` beside the label, the `OtpInput` code boxes) (`musubi/social/DESIGN.md` §Form fields); Pulse's create form (`pulse/DESIGN.md` §Create form) |
 
 Only the label changes; the hint, the errors, the gaps and the wiring are the
 same code in both. `labelHidden` wins over either: the label becomes `sr-only`,
@@ -1786,8 +1786,8 @@ A file picker in cire is `@cire/ui`'s `FileInput`, whose button is cire's `quiet
 
 Cire, Musubi and `@osn/auth-ui` put each labelled form control in a `Field`
 (§`Field`, above), which names it, describes it and marks it wrong; Musubi and
-`@osn/auth-ui` with the `plain` label. Pulse does not use `Field` yet: its forms
-put a bare `Label` over each control. A bare `Label` is also the label half of
+`@osn/auth-ui` with the `plain` label, as Pulse's create form does. Pulse's
+other forms put a bare `Label` over each control. A bare `Label` is also the label half of
 a label/value pair (`tone="muted"`, as on Musubi's Settings cards), and the
 label of a field `Field` cannot hold, such as one with an `InfoPopover` beside
 it.

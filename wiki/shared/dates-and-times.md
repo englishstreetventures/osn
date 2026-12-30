@@ -115,7 +115,7 @@ The type is a `customType` in [shared/db-utils/src/instant.ts](../../shared/db-u
 - **A monthly series skips a month that lacks its day**, as RFC 5545 says, and a skipped month uses up none of `COUNT`: a series from 31 January goes on to 31 March (`expandRRule` in [series.ts](../../pulse/api/src/services/series.ts)). A weekly rule that names a day twice has one instance on it.
 - **`zapBridge.ts` still hands `zap/db` a `Date`**, one directive a line, because that schema is on `mode: "timestamp"`.
 
-`pulse/web` holds a moment as epoch milliseconds and ships no polyfill, by the same two guards as Cire's apps ([[#In Cire's web apps]]). [local-time.ts](../../pulse/web/src/lib/local-time.ts) gives the reader's day, clock and midnight, and every label it writes is blank for `NaN`. Its API client passes `parseDate: false`: without it Eden turns every string in an answer that looks like a date into a `Date`, an event's title included.
+`pulse/web` holds a moment as epoch milliseconds and ships no polyfill, by the same two guards as Cire's apps ([[#In Cire's web apps]]). [local-time.ts](../../pulse/web/src/lib/local-time.ts) gives the reader's day, clock and midnight, and every label it writes is blank for `NaN`. Write a label with its `timeLabel`, never a formatter of your own: it keeps one `Intl.DateTimeFormat` for each locale and set of options, and a kept formatter keeps the zone it was built in, so `timeLabel` reads the reader's clock on each call and writes it with a formatter on UTC. A label drawn after the reader changes zone is then on the new clock. Its API client passes `parseDate: false`: without it Eden turns every string in an answer that looks like a date into a `Date`, an event's title included.
 
 ### In Cire's API
 
