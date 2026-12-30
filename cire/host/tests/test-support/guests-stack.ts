@@ -13,7 +13,7 @@ import {
   routeFetch,
   topBar,
 } from "./organiser-page";
-import { revealWhere } from "./reveal";
+import { frames } from "./reveal";
 
 export const SIZES = [
   [1280, 800],
@@ -111,12 +111,7 @@ export function useGuestsStack(part: string, authFetch: Mock): void {
 
 export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export const frames = (n = 2) =>
-  new Promise<void>((resolve) => {
-    const step = (left: number) =>
-      requestAnimationFrame(() => (left <= 1 ? resolve() : step(left - 1)));
-    step(n);
-  });
+export { frames };
 
 export function everyFrame(read: () => number): () => number[] {
   const seen: number[] = [];
@@ -179,19 +174,34 @@ export const cardFor = (n: number) => cards().find((c) => cardNumber(c) === n);
 export const editLine = (scope: Element) =>
   cssPx("calc(var(--chrome-h) + var(--bar-h, 0px))", scope);
 
-export async function bringCard(n: number, above = 0): Promise<HTMLElement> {
-  for (let i = 0; i < 60 && cardFor(n) === undefined; i += 1) {
-    const drawnNow = cards().toSorted((a, b) => rect(a).top - rect(b).top);
-    const numbers = drawnNow.map(cardNumber);
-    const lo = Math.min(...numbers);
-    const hi = Math.max(...numbers);
-    const each = (rect(drawnNow.at(-1)!).bottom - rect(drawnNow[0]!).top) / drawnNow.length;
-    const by = n < lo ? (n - lo) * each : (n - hi) * each;
-    window.scrollBy(0, Math.sign(by) * Math.max(innerHeight / 2, Math.abs(by)));
+async function jumpTo(
+  n: number,
+  parts: () => HTMLElement[],
+  number: (part: Element) => number,
+): Promise<HTMLElement> {
+  const find = () => parts().find((part) => number(part) === n);
+  for (let i = 0; i < 60 && find() === undefined; i += 1) {
+    const all = parts();
+    const first = all
+      .filter((part) => rect(part).bottom > 0 && rect(part).top < innerHeight)
+      .toSorted((a, b) => rect(a).top - rect(b).top)[0];
+    if (first) {
+      const across = new Set(all.map((part) => Math.round(rect(part).left))).size;
+      const each = all.reduce((sum, part) => sum + rect(part).height, 0) / all.length / across;
+      const by = rect(first).top + (n - number(first)) * each;
+      window.scrollBy(0, Math.sign(by) * Math.max(innerHeight / 2, Math.abs(by)));
+    }
     await frames(2);
   }
-  const found = cardFor(n);
-  if (!found) throw new Error(`card ${n} is not drawn`);
+  const found = find();
+  if (!found)
+    throw new Error(`number ${n} is not drawn after 60 tries: is the list whole and in order?`);
+  return found;
+}
+
+/** Scroll to card `n`. The list must be whole and in number order, not searched. */
+export async function bringCard(n: number, above = 0): Promise<HTMLElement> {
+  const found = await jumpTo(n, cards, cardNumber);
   window.scrollTo(0, scrollY + rect(found).top - editLine(found) + above);
   await whenStill();
   return cardFor(n)!;
@@ -202,8 +212,9 @@ export const saveBar = () =>
     .queryByRole("button", { name: /^(Save changes|Working…)$/ })
     ?.closest<HTMLElement>(".fixed") ?? null;
 
+/** Scroll to household `n`. The list must be whole and in number order, not searched. */
 export async function bringHousehold(n: number, below = 0): Promise<HTMLElement> {
-  const group = await revealWhere((g) => numberOf(g) === n, "[role=group][aria-labelledby]");
+  const group = await jumpTo(n, drawn, numberOf);
   window.scrollTo(0, scrollY + rect(group).top - rowLine(group) + below);
   await whenStill();
   return household(n)!;
