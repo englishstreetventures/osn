@@ -23,7 +23,7 @@ import {
   type EnquiryMessage,
   peekCachedEnquiries,
 } from "../../src/lib/enquiries-store";
-import { REPLIES_FOCUS_FRESH_MS } from "../../src/lib/rsvps-store";
+import { RETURN_FRESH_MS } from "../../src/lib/wedding-cache";
 import { enquiryRow, NO_BUDGET } from "../test-support/vendor-budget-server";
 
 const NOW = 1_800_000_000_000;
@@ -181,7 +181,7 @@ describe("EnquiriesView: a reply's time", () => {
     await send("Lovely!");
     const quoted = { quotedMinor: 480_000, lastMessageAt: NOW + 5_000, updatedAt: 3 };
     rows = [{ ...roses, status: "quoted", ...quoted }, strings];
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     await waitFor(() => expect(cached("enq_roses")?.quotedMinor).toBe(480_000));
     await settledBut("POST");
     const { vendorName: _name, category: _category, ...stored } = roses;
@@ -216,7 +216,7 @@ describe("EnquiriesView: coming back to the tab", () => {
     show();
     await row(/^Southbank Strings/);
     rows = [quoted, strings];
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     await waitFor(async () => expect(await row(/^Blue Roses/)).toHaveTextContent("$4,800"));
     expect(screen.getAllByRole("button")[0]).toHaveTextContent("Blue Roses");
     expect(listReads()).toBe(2);
@@ -236,7 +236,7 @@ describe("EnquiriesView: coming back to the tab", () => {
       message({ id: "msg_2", body: "Here is our quote.", createdAt: NOW + 5_000 }),
       message(),
     ];
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
 
     expect(await screen.findByText("Here is our quote.")).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/write a reply/i)).toBe(box);
@@ -252,7 +252,7 @@ describe("EnquiriesView: coming back to the tab", () => {
     fireEvent.click(await row(/^Blue Roses/));
     await screen.findByText("We are free that day.");
     messages = [message({ id: "msg_2", body: "Shall we call?" }), message()];
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     expect(await screen.findByText("Shall we call?")).toBeInTheDocument();
     expect(listReads()).toBe(2);
     expect(threadReads()).toBe(2);
@@ -262,7 +262,7 @@ describe("EnquiriesView: coming back to the tab", () => {
     show();
     await row(/^Blue Roses/);
     const land = holdList();
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     fireEvent.click(await row(/^Blue Roses/));
     await screen.findByText("We are free that day.");
     land(rows);
@@ -275,7 +275,7 @@ describe("EnquiriesView: coming back to the tab", () => {
     fireEvent.click(await row(/^Blue Roses/));
     await screen.findByText("We are free that day.");
     rows = [strings];
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     await waitFor(() => expect(threadReads()).toBe(2));
     await settled();
     expect(screen.getByText("We are free that day.")).toBeInTheDocument();
@@ -286,7 +286,7 @@ describe("EnquiriesView: coming back to the tab", () => {
   it("reads nothing when the list was read moments ago", async () => {
     show();
     await row(/^Blue Roses/);
-    awayFor(REPLIES_FOCUS_FRESH_MS - 1);
+    awayFor(RETURN_FRESH_MS - 1);
     await settled();
     expect(listReads()).toBe(1);
   });
@@ -316,7 +316,7 @@ describe("EnquiriesView: coming back to the tab", () => {
     let land: (res: Response) => void = () => {};
     thread = () => new Promise<Response>((resolve) => (land = resolve));
     for (const reads of [2, 3, 4]) {
-      awayFor(REPLIES_FOCUS_FRESH_MS);
+      awayFor(RETURN_FRESH_MS);
       await waitFor(() => expect(listReads()).toBe(reads));
       await waitFor(() => expect(threadReads()).toBe(2));
       for (let i = 0; i < 20; i += 1) await Promise.resolve();
@@ -332,7 +332,7 @@ describe("EnquiriesView: coming back to the tab", () => {
     await screen.findByText("We are free that day.");
     rows = [quoted, strings];
     thread = () => Response.json({ error: "vendor_chat_unavailable" }, { status: 503 });
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     await waitFor(() => expect(threadReads()).toBe(2));
     await settled();
     expect(screen.getByText("We are free that day.")).toBeInTheDocument();
@@ -343,7 +343,7 @@ describe("EnquiriesView: coming back to the tab", () => {
       message(),
     ];
     thread = () => Response.json({ messages, ended: false });
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     expect(await screen.findByText("Here is our quote.")).toBeInTheDocument();
   });
 
@@ -352,7 +352,7 @@ describe("EnquiriesView: coming back to the tab", () => {
     fireEvent.click(await row(/^Blue Roses/));
     await screen.findByText("We are free that day.");
     thread = () => new Promise<Response>(() => {});
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     await waitFor(() => expect(threadReads()).toBe(2));
     thread = () => Response.json({ error: "vendor_chat_unavailable" }, { status: 503 });
     await send("Lovely!");
@@ -368,7 +368,7 @@ describe("EnquiriesView: coming back to the tab", () => {
     (await screen.findByPlaceholderText(/write a reply/i)).focus();
     rows = [strings];
     thread = gone;
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     expect(await screen.findByText(/pick an enquiry/i)).toBeInTheDocument();
     expect(toast.error).toHaveBeenCalledExactlyOnceWith(ROSES_GONE);
     expect(screen.queryByRole("button", { name: /^Blue Roses/ })).not.toBeInTheDocument();
@@ -384,7 +384,7 @@ describe("EnquiriesView: coming back to the tab", () => {
     const land = holdList();
     let landThread: (res: Response) => void = () => {};
     thread = () => new Promise<Response>((resolve) => (landThread = resolve));
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     fireEvent.click(await row(/^Blue Roses/));
     await waitFor(() => expect(threadReads()).toBe(1));
     land([strings]);
@@ -407,7 +407,7 @@ describe("EnquiriesView: coming back to the tab", () => {
     fireEvent.click(await row(/^Blue Roses/));
     await screen.findByText("We are free that day.");
     thread = () => Response.json({ error: code }, { status });
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(screen.queryByText("We are free that day.")).not.toBeInTheDocument();
   });
@@ -416,7 +416,7 @@ describe("EnquiriesView: coming back to the tab", () => {
     show();
     await row(/^Blue Roses/);
     list = () => Response.json({ error: "internal" }, { status: 500 });
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     await waitFor(() => expect(listReads()).toBe(2));
     await settled();
     expect(await row(/^Blue Roses/)).toBeInTheDocument();
@@ -429,7 +429,7 @@ describe("EnquiriesView: coming back to the tab", () => {
     fireEvent.click(await row(/^Blue Roses/));
     await screen.findByText("We are free that day.");
     list = () => Response.json({ error: "forbidden" }, { status: 403 });
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load your enquiries.");
     expect(screen.queryByText("We are free that day.")).not.toBeInTheDocument();
     expect(screen.getByText(/pick an enquiry/i)).toBeInTheDocument();
@@ -439,7 +439,7 @@ describe("EnquiriesView: coming back to the tab", () => {
     show();
     await row(/^Blue Roses/);
     list = () => Response.json({ error: "unauthorised" }, { status: 401 });
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     await waitFor(() => expect(redirectToLogin).toHaveBeenCalled());
   });
 
@@ -449,7 +449,7 @@ describe("EnquiriesView: coming back to the tab", () => {
     await screen.findByText("We are free that day.");
     let land: (res: Response) => void = () => {};
     list = () => new Promise<Response>((resolve) => (land = resolve));
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     await waitFor(() => expect(listReads()).toBe(2));
     const before = rows;
     messages = [sentReply, message()];
@@ -472,7 +472,7 @@ describe("EnquiriesView: focus after a return to the tab", () => {
     show();
     (await row(/^Blue Roses/)).focus();
     rows = [strings];
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     await waitFor(() => expect(cached("enq_roses")).toBeUndefined());
     await settled();
     expect(inboxList()).toHaveFocus();
@@ -483,7 +483,7 @@ describe("EnquiriesView: focus after a return to the tab", () => {
     show();
     (await screen.findByRole("button", { name: "Load more enquiries" })).focus();
     list = () => Response.json({ enquiries: rows, nextCursor: null });
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     await waitFor(() => expect(inboxList()).toHaveFocus());
   });
 
@@ -500,7 +500,7 @@ describe("EnquiriesView: focus after a return to the tab", () => {
     fireEvent.click(await row(/^Blue Roses/));
     (await screen.findByRole("button", { name: "Move to a conversation" })).focus();
     rows = [strings, { ...roses, updatedAt: 9 }];
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     expect(await screen.findByPlaceholderText(/write a reply/i)).toBeInTheDocument();
     await settled();
     expect(screen.getByPlaceholderText(/write a reply/i)).toHaveFocus();
@@ -511,7 +511,7 @@ describe("EnquiriesView: focus after a return to the tab", () => {
     fireEvent.click(await row(/^Blue Roses/));
     (await screen.findByPlaceholderText(/write a reply/i)).focus();
     thread = () => Response.json({ messages: [], ended: true });
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     await waitFor(() =>
       expect(screen.queryByPlaceholderText(/write a reply/i)).not.toBeInTheDocument(),
     );
@@ -523,7 +523,7 @@ describe("EnquiriesView: focus after a return to the tab", () => {
     show();
     await row(/^Blue Roses/);
     rows = [strings];
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     await waitFor(() => expect(cached("enq_roses")).toBeUndefined());
     await settled();
     expect(document.body).toHaveFocus();
@@ -550,7 +550,7 @@ describe("EnquiriesView: what a return to the tab says", () => {
     expect(said()).toEqual([]);
     const regions = screen.getAllByRole("status");
     vendorWrites("msg_2", "Here is our quote.");
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     await waitFor(() => expect(said()).toEqual(["New message from Blue Roses"]));
     const region = regions.find((status) => status.textContent)!;
     expect(region).toBeInTheDocument();
@@ -562,9 +562,9 @@ describe("EnquiriesView: what a return to the tab says", () => {
     await open();
     vendorWrites("msg_2", "Here is our quote.");
     vendorWrites("msg_3", "It holds until May.");
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     await waitFor(() => expect(said()).toEqual(["2 new messages from Blue Roses"]));
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     await waitFor(() => expect(threadReads()).toBe(3));
     await settled();
     expect(said()).toEqual([]);
@@ -573,7 +573,7 @@ describe("EnquiriesView: what a return to the tab says", () => {
   it("says nothing of a co-host's reply", async () => {
     await open();
     messages = [{ ...sentReply, body: "From my co-host" }, ...messages];
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     expect(await screen.findByText("From my co-host")).toBeInTheDocument();
     expect(said()).toEqual([]);
   });
@@ -601,7 +601,7 @@ describe("EnquiriesView: Load more", () => {
     fireEvent.click(await row(/^Blue Roses/));
     await screen.findByText("We are free that day.");
     const land = holdList();
-    awayFor(REPLIES_FOCUS_FRESH_MS);
+    awayFor(RETURN_FRESH_MS);
     await waitFor(() => expect(listReads()).toBe(2));
     await send("Lovely!");
     await waitFor(() => expect(cached("enq_roses")?.lastMessageAt).toBe(sentReply.createdAt));

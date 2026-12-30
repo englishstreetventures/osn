@@ -45,12 +45,12 @@ import {
 } from "../lib/enquiries-store";
 import { createEnquiryMove } from "../lib/enquiry-move";
 import { createLinePanel, type LineAction } from "../lib/line-panel";
-import { REPLIES_FOCUS_FRESH_MS } from "../lib/rsvps-store";
 import { haptic } from "../lib/touch-feedback";
 import { deleteWithUndo } from "../lib/undo-delete";
 import { inBudgetText, linesByVendor, linkableLines, saidOfAdd } from "../lib/vendor-budget";
 import { enquiryKey, noteEnquiryDelete, readVendors } from "../lib/vendor-writes";
 import { invalidateVendors } from "../lib/vendors-store";
+import { RETURN_FRESH_MS } from "../lib/wedding-cache";
 import { needsSignIn } from "../lib/wedding-read";
 import { isWeddingClosed } from "../lib/wedding-scope";
 import EnquiryInbox from "./EnquiryInbox";
@@ -109,7 +109,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     if (outcome === "read" && focusAsPageLands) focusIfLost(focusAsPageLands);
     return outcome;
   };
-  const refreshInbox = () => readInbox(REPLIES_FOCUS_FRESH_MS, enquiriesLostAccess);
+  const refreshInbox = () => readInbox(RETURN_FRESH_MS, enquiriesLostAccess);
   const loadInbox = () =>
     readInbox(Number.POSITIVE_INFINITY, () => true).catch((err: unknown) => {
       if (isAuthExpired(err)) redirectToLogin();

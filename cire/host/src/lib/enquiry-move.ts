@@ -3,9 +3,9 @@ import { createEffect, createSignal, untrack } from "solid-js";
 import {
   enquiryIsGone,
   fetchEnquiryReach,
-  type WrittenEnquiry,
   moveEnquiry,
   type MoveOutcome,
+  type WrittenEnquiry,
 } from "./enquiries-api";
 import type { EnquiryListItem } from "./enquiries-store";
 
