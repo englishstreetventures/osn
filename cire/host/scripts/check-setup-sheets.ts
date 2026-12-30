@@ -14,23 +14,19 @@ const read = (ending: string) =>
   );
 const [sheets, pages, scripts] = await Promise.all([read(".css"), read(".html"), read(".js")]);
 
-const problems = Object.entries(ONLY_IN).flatMap(([source, marker]) => {
+const problems: string[] = [];
+for (const [source, marker] of Object.entries(ONLY_IN)) {
   const holders = sheets.filter(({ text }) => text.includes(marker));
-  if (holders.length === 0) return [`no built stylesheet holds ${marker}, from ${source}`];
-  return holders.flatMap(({ file }) => [
-    ...pages
-      .filter(({ text }) => text.includes(file))
-      .map((page) => `${page.file} links ${file}, which holds ${source}`),
-    ...(scripts.some(({ text }) => text.includes(file)) ? [] : [`no script links ${file}`]),
-  ]);
-});
-problems.push(
-  ...pages.flatMap(({ file, text }) =>
-    Object.entries(ONLY_IN)
-      .filter(([, marker]) => text.includes(marker))
-      .map(([source]) => `${file} holds ${source} inline`),
-  ),
-);
+  if (holders.length === 0) problems.push(`no built stylesheet holds ${marker}, from ${source}`);
+  for (const { file } of holders) {
+    for (const page of pages)
+      if (page.text.includes(file))
+        problems.push(`${page.file} links ${file}, which holds ${source}`);
+    if (!scripts.some(({ text }) => text.includes(file))) problems.push(`no script links ${file}`);
+  }
+  for (const page of pages)
+    if (page.text.includes(marker)) problems.push(`${page.file} holds ${source} inline`);
+}
 
 if (problems.length > 0) {
   process.stderr.write(
