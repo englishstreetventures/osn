@@ -208,7 +208,7 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
                 body="Pick a rough length so we can show guests when it wraps. You can also set an exact end time above, or leave it open if you're not sure."
               />
             </div>
-            <div role="group" aria-labelledby={`${formId}-duration`} class="flex flex-wrap gap-2">
+            <fieldset aria-labelledby={`${formId}-duration`} class="flex min-w-0 flex-wrap gap-2">
               <For each={DURATION_PRESETS}>
                 {(preset) => (
                   <Button
@@ -221,7 +221,7 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
                   </Button>
                 )}
               </For>
-            </div>
+            </fieldset>
             <p class="text-muted-foreground text-xs">
               If you're not sure, your event will be marked as{" "}
               <span class="font-medium">maybe finished</span> after 8 hours and{" "}
@@ -398,11 +398,10 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
               body="The channels you'll use to send reminders and announcements (blasts) to guests. Pick one or both — actual sending lands later; for now you can preview how blasts will appear on the event page."
             />
           </div>
-          <div
-            role="group"
+          <fieldset
             aria-labelledby={`${formId}-comms`}
             aria-describedby={commsError() ? `${formId}-comms-error` : undefined}
-            class="flex flex-wrap gap-x-4 gap-y-2"
+            class="flex min-w-0 flex-wrap gap-x-4 gap-y-2"
           >
             <Checkbox
               checked={commsChannels().has("email")}
@@ -414,7 +413,7 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
               onChange={() => toggleChannel("sms")}
               label="SMS"
             />
-          </div>
+          </fieldset>
           <Show when={commsError()}>
             {(err) => (
               <p id={`${formId}-comms-error`} role="alert" class="text-destructive text-ui-sm">
