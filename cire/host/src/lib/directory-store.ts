@@ -102,12 +102,20 @@ export function freshDirectoryPage(weddingId: string): DirectoryPage | null {
   return cache.has(weddingId) ? cache.peek(weddingId) : null;
 }
 
-/** The unfiltered first page, just read. */
-export const setFreshDirectoryPage = (weddingId: string, page: DirectoryPage) =>
+const placeOf = (weddingId: string, listingId: string) => `${weddingId}:${listingId}`;
+
+let gone: ReadonlyMap<string, symbol> = new Map();
+
+/**
+ * The unfiltered first page, just read. One that was out when a listing on it
+ * was found gone is not held, so Browse reads again when it next opens.
+ */
+export function setFreshDirectoryPage(weddingId: string, page: DirectoryPage): void {
+  if (gone.size > 0 && page.listings.some(({ id }) => gone.has(placeOf(weddingId, id)))) return;
   cache.setFresh(weddingId, page);
+}
 
 const [left, setLeft] = createSharedSignal<ReadonlyMap<string, symbol>>(new Map());
-const placeOf = (weddingId: string, listingId: string) => `${weddingId}:${listingId}`;
 
 /**
  * Whether the wedding deleted this listing's vendor in this tab. A Browse page
@@ -185,6 +193,12 @@ function landOnListing(
 /** What the page says of the wedding is out of date. */
 export const invalidateDirectoryPage = (weddingId: string) => cache.invalidate(weddingId);
 
+/** The listing is no longer on Cire, and an answer has just said so. */
+export function markDirectoryListingGone(weddingId: string, listingId: string): void {
+  gone = new Map(gone).set(placeOf(weddingId, listingId), Symbol());
+  invalidateDirectoryPage(weddingId);
+}
+
 /** A vendor left the wedding, and with it its listing, when it has one. */
 export function markDirectoryListingLeft(weddingId: string, listingId: string | null): void {
   if (listingId) {
@@ -202,7 +216,8 @@ export function markDirectoryListingLeft(weddingId: string, listingId: string | 
  * back as out of the wedding, so no copy of it outlives the mark. Nor is one
  * that was out when an enquiry was sent or deleted: its listing comes back as
  * written to, or not. The mark of an enquiry whose delete the server has not
- * answered stays, since any read may still find the enquiry there.
+ * answered stays, since any read may still find the enquiry there. The mark of
+ * a listing found gone stays until a read made after it brings that listing.
  */
 export function beginDirectoryRead(
   weddingId: string,
@@ -210,8 +225,12 @@ export function beginDirectoryRead(
   const before = untrack(left);
   const sentBefore = untrack(sent);
   const unsentBefore = untrack(unsent);
+  const goneBefore = gone;
   return (listings) => {
     const brought = new Set(listings.map(({ id }) => placeOf(weddingId, id)));
+    gone = new Map(
+      [...gone].filter(([place, mark]) => !brought.has(place) || mark !== goneBefore.get(place)),
+    );
     const marks = untrack(left);
     const leftSince = (place: string) => marks.has(place) && marks.get(place) !== before.get(place);
     setLeft(
@@ -302,6 +321,7 @@ export const __resetDirectoryCache = () => {
   setLeft(new Map<string, symbol>());
   setSent(new Map<string, symbol>());
   setUnsent(new Map<string, Unsent>());
+  gone = new Map();
   openedListings.clear();
   cache.reset();
 };
