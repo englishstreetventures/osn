@@ -104,7 +104,7 @@ export const listAllVenues = (
  * type (someone scraping handles).
  *
  * `recordMetric` defaults to false because this is also an internal
- * building block (`listVenueEvents`, the lineup gate) — only the
+ * building block (`listVenueEvents`) — only the
  * detail route passes true, so `pulse.venue.detail.*` counts page
  * views, not sub-queries. Internal callers stay observable via the
  * `pulse.venue.get` span.

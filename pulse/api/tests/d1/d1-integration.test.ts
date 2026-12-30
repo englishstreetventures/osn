@@ -33,6 +33,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { Miniflare } from "miniflare";
 
+import * as metrics from "../../src/metrics";
 import {
   cancelErasure,
   getDeletionStatus,
@@ -47,6 +48,7 @@ import { completeOnboarding } from "../../src/services/onboarding";
 import { inviteGuests, upsertRsvp } from "../../src/services/rsvps";
 import { cancelSeries, createSeries } from "../../src/services/series";
 import { webSessionService, type WebIdentity } from "../../src/services/webSession";
+import { holdQueries } from "../helpers/held-query";
 import { iso, moment, nowMs } from "../helpers/time";
 
 /* eslint-disable no-await-in-loop */
@@ -571,8 +573,23 @@ describe("pulse/api writes that share one batch over real D1 (Miniflare)", () =>
 
   it("stores a derived status once however many reads derive it", async () => {
     await add("evt_started", { startTime: moment(nowMs() - 60_000) });
-    const read = () => run(listEvents({}));
-    await Promise.all([read(), read()]);
+    const counted = spyOn(metrics, "metricEventStatusTransitionBatch");
+    const h = holdQueries(rawDb);
+    const read = async () => {
+      const list = listEvents({}).pipe(Effect.provide(Layer.succeed(Db, { db: h.db })));
+      return (await Effect.runPromise(list)).map((e) => e.status);
+    };
+    try {
+      const write = h.hold(/^update "events"/);
+      const late = read();
+      await write.reached;
+      expect(await read()).toEqual(["ongoing"]);
+      write.release();
+      expect(await late).toEqual(["ongoing"]);
+      expect(counted.mock.calls).toEqual([["upcoming", "ongoing", 1]]);
+    } finally {
+      counted.mockRestore();
+    }
     const [stored] = await rawDb.select().from(events).where(only("evt_started")).all();
     expect(stored!.status).toBe("ongoing");
   });
