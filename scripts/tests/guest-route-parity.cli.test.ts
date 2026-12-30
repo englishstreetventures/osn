@@ -61,6 +61,7 @@ const MANIFEST = [
   "/_server-islands/[name]",
   "/cire/invite",
   "/cire/registry",
+  "/cire/visits-off",
   "/privacy",
   "/terms",
 ]
