@@ -59,6 +59,15 @@ const anotherVendor = (set: { status?: number | string }) =>
     return { error: "line_has_another_vendor" };
   });
 
+const budgetCurrencyChanged = (
+  set: { status?: number | string },
+  { currency, budgetTotalMinor }: { currency: string; budgetTotalMinor: number | null },
+) =>
+  Effect.sync(() => {
+    set.status = 409;
+    return { error: "budget_currency_changed", currency, budgetTotalMinor };
+  });
+
 const weddingNotFound = (set: { status?: number | string }) =>
   Effect.sync(() => {
     set.status = 404;
@@ -131,7 +140,9 @@ export const createBudgetReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =
  * `PUT /budget/total` (owner-only, matching the Settings save it replaces). The
  * service re-scopes every write by wedding_id (payments via their parent item),
  * so a cross-tenant id 404s. `PUT /budget/total` delegates to the settings
- * service so `weddings.budget_total_minor` keeps ONE writer.
+ * service so `weddings.budget_total_minor` keeps ONE writer. Its `currency` is
+ * the one the total was typed in: a wedding in another keeps its total and
+ * answers 409 `budget_currency_changed` with the currency and total it holds.
  */
 export const createBudgetWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
   new Elysia({ prefix: "/api/organiser" })
@@ -306,7 +317,7 @@ export const createBudgetWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) 
               const body = yield* Schema.decodeUnknownEffect(SetBudgetTotalBody)(raw);
               const settings = yield* weddingSettingsService.update(
                 weddingId,
-                { budgetTotalMinor: body.budgetTotalMinor },
+                { budgetTotalMinor: body.budgetTotalMinor, onlyWhileCurrencyIs: body.currency },
                 osnProfileId,
               );
               return { budgetTotalMinor: settings.budgetTotalMinor };
@@ -322,6 +333,7 @@ export const createBudgetWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) 
               Effect.catchTag("WeddingMonthInPast", () => internal(set)),
               Effect.catchTag("RsvpDeadlineMoved", () => internal(set)),
               Effect.catchTag("CurrencyLockedByCashGifts", () => internal(set)),
+              Effect.catchTag("BudgetCurrencyChanged", (held) => budgetCurrencyChanged(set, held)),
               Effect.catchDefect(() => internal(set)),
             ),
           );

@@ -56,6 +56,16 @@ export function patchBudgetTotal(weddingId: string, budgetTotalMinor: number | n
   if (settings) cache.setCached(weddingId, { ...settings, budgetTotalMinor });
 }
 
+/** The wedding's currency, and its budget total where that is known too. */
+export type CurrencyAndTotal = Pick<WeddingSettings, "currency"> &
+  Partial<Pick<WeddingSettings, "budgetTotalMinor">>;
+
+/** The currency, and the total if given, onto a loaded profile. */
+export function patchCurrencyAndTotal(weddingId: string, held: CurrencyAndTotal): void {
+  const settings = cache.peek(weddingId);
+  if (settings) cache.setCached(weddingId, { ...settings, ...held });
+}
+
 export const dropSettings = (weddingId: string) => cache.drop(weddingId);
 /** Test-only. */
 export const __resetSettingsCache = () => cache.reset();

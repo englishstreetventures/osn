@@ -96,7 +96,7 @@ Budget card — see [[cire-entitlements]].
 - `POST .../vendors/:vendorId/budget-lines` — `{ name? }` puts a vendor in the budget; 201 `{ item, created: true }`, or 200 `{ item, created: false }` with the line that was there
 
 ### Owner cap gate (owner role only)
-- `PUT /api/organiser/weddings/:weddingId/budget/total` — update `weddings.budget_total_minor` (moved from Settings module)
+- `PUT /api/organiser/weddings/:weddingId/budget/total` — `{ budgetTotalMinor, currency }` sets `weddings.budget_total_minor`, or clears it with `null`. `currency` is the one the number was typed in, and a wedding in another keeps its total; see [[#The total]]
 
 ### Downloading the budget
 
@@ -239,6 +239,17 @@ An amount or a note saves as its field is left. The vendor has its own Save, bec
 ## The total
 
 The owner sets the wedding's one budget total on the Budget page, or on setup's size page before that ([[cire-organiser#Setup]]), not in Settings. `PUT .../budget/total` sits behind `weddingOwner()`; an editor sees the total and no control for it.
+
+**A total is saved only in the currency it was typed in.** The body names that currency, and a body without one is a 400. When the wedding's differs, the route answers 409 `budget_currency_changed` with the `currency` and `budgetTotalMinor` the wedding holds, and saves nothing. The check is in the UPDATE's own `WHERE` (`onlyWhileCurrencyIs` in [`wedding-settings.ts`](../../cire/api/src/services/wedding-settings.ts)), so a co-owner's change that lands between the read and the write is refused too. Clearing the total is held to the same rule: the figure the owner cleared is not the one the wedding holds.
+
+The page then takes the wedding's currency and total from the answer, and reads the budget again. A total saved since the refused one was sent stays as it is. What becomes of the typed total depends on the form:
+
+- **The form is closed:** it opens with the last total typed that was not saved, exactly as typed and not converted. The older of two refused totals does not come back.
+- **The form is open again:** it keeps what is in it.
+- **The page has gone:** a toast says the total was not saved, and the number is not kept.
+- **The last total was sent in the new currency:** the form stays closed and nothing is said of the older one.
+
+A notice below the form says why, and the field names it in `aria-describedby`. The next Save reads the number in the new currency. If a re-read changes the currency while the form is open, the first Save says the same and sends nothing. The refusal also puts the new currency on the settings profile and has the gift list read again (`takeCurrencyFromRefusal` in `settings-saved.ts`). A 409 with any other code is a failed save like the rest.
 
 ## End to end
 

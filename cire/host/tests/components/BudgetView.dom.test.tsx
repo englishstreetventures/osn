@@ -568,7 +568,7 @@ describe("BudgetView — amounts in the wedding's currency", () => {
       fireEvent.input(total, { target: { value: typed } });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
-      expect(sentBody(0)).toEqual({ budgetTotalMinor: minor });
+      expect(sentBody(0)).toEqual({ budgetTotalMinor: minor, currency });
     });
   });
 
@@ -646,7 +646,7 @@ describe("BudgetView — amounts in the wedding's currency", () => {
       fireEvent.input(total, { target: { value: "" } });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
-      expect(sentBody(0)).toEqual({ budgetTotalMinor: null });
+      expect(sentBody(0)).toEqual({ budgetTotalMinor: null, currency: "AUD" });
     });
 
     it("writes a saved total onto the cached wedding profile the Overview reads", async () => {
