@@ -199,8 +199,8 @@ describe("who holds a task", () => {
     await waitFor(() => expect(heldBy("Book venue")).toBe("Held by 3 people"));
     expect(heldBy("Carry the rings")).toBe("Held by 1 person");
     expect(faces("Book venue")).toEqual(["whost_sam", "whost_jo", "whost_anon"]);
-    expect(face("Book venue", "whost_sam")).not.toHaveAttribute("title");
-    expect(rowOf("Mind the cake").querySelector("[data-more]")).toHaveAttribute("title", "");
+    expect(face("Book venue", "whost_sam")).not.toHaveAttribute("data-tip");
+    expect(rowOf("Mind the cake").querySelector("[data-more]")).not.toHaveAttribute("data-tip");
     seats.answer(hostsAnswer([SAM, JO, ANON])());
 
     await waitFor(() =>
@@ -264,11 +264,12 @@ describe("who holds a task", () => {
     );
     expect(faces("Book venue")).toEqual(["whost_sam", "whost_jo", "whost_anon"]);
     expect(more("Book venue")).toBe("+2");
-    expect(face("Book venue", "whost_sam")).toHaveAttribute("title", "Sam Lee");
+    expect(face("Book venue", "whost_sam")).toHaveAttribute("data-tip", "Sam Lee");
     expect(rowOf("Book venue").querySelector("[data-more]")).toHaveAttribute(
-      "title",
+      "data-tip",
       "Kim Park, Robin Hart",
     );
+    expect(rowOf("Book venue").querySelector("[title]")).toBeNull();
     expect(faces("Carry the rings")).toEqual(["whost_sam", "whost_jo", "whost_anon"]);
     expect(more("Carry the rings")).toBeNull();
   });

@@ -28,13 +28,16 @@ describe("LinkPill", () => {
     },
   );
 
-  it("names a marked pill under the pointer by its word, since a narrow row shows the mark alone", () => {
-    render(() => <LinkPill href="https://acme.example/" mark={Globe} label="Website" />);
-    expect(screen.getByRole("link").getAttribute("title")).toBe("Website");
-  });
-
-  it("gives a pill with no mark no title, since its word always shows", () => {
-    render(() => <LinkPill href="https://acme.example/" label="Website" />);
-    expect(screen.getByRole("link").hasAttribute("title")).toBe(false);
+  it("is named by its word, once, with a mark and without", () => {
+    render(() => (
+      <>
+        <LinkPill href="https://acme.example/" mark={Globe} label="Website" />
+        <LinkPill href="https://acme.example/napkins" label="Link" />
+      </>
+    ));
+    for (const name of ["Website (opens in a new tab)", "Link (opens in a new tab)"]) {
+      expect(screen.getByRole("link", { name, description: "" })).toBeTruthy();
+    }
+    expect(document.querySelector("[title]")).toBeNull();
   });
 });

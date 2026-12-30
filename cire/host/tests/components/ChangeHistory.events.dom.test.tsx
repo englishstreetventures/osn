@@ -139,8 +139,12 @@ describe("the revert question", () => {
 });
 
 it("says which restore points are kept", async () => {
-  await history([change("old", { revertable: false })]);
-  expect(screen.getByText("Restore point no longer available").getAttribute("title")).toBe(
-    "Restore points are kept for the last ten changes to your events, and the last ten of everything else.",
-  );
+  const [row] = await history([change("old", { revertable: false })]);
+  expect(row!.textContent).toContain("Restore point no longer available");
+  expect(
+    screen.getAllByText(
+      "You can revert the last ten changes to your events, and the last ten of everything else.",
+    ),
+  ).toHaveLength(1);
+  expect(document.querySelector("[title]")).toBeNull();
 });

@@ -74,6 +74,7 @@ import { normaliseWeddingRole, surfacesFor } from "../lib/wedding-roles";
 import type { WeddingRole } from "../lib/wedding-roles";
 import type { DeletedWeddingSummary, WeddingSummary } from "../lib/wedding-summary";
 import { whenNoModalOpen } from "../lib/when-no-modal";
+import { TipLayer } from "./ActionTip";
 import FinishSetupLink from "./FinishSetupLink";
 import { GuestDataBoundBanner } from "./GuestDataBoundNotice";
 import LeaveWedding from "./LeaveWedding";
@@ -267,6 +268,7 @@ function RunSheetSeat(props: {
             <LeaveWedding weddingId={props.weddingId} onLeft={props.onLeft} />
           </div>
         </div>
+        <TipLayer />
       </div>
     </WeddingCacheScope>
   );

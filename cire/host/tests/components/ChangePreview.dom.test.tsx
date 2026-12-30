@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ChangePreview, { type ChangePlan } from "../../src/components/ChangePreview";
@@ -92,6 +93,44 @@ describe("ChangePreview", () => {
     expect(document.getElementById(describedBy!)?.textContent).toMatch(
       /deletes every household \(12\)/i,
     );
+  });
+
+  it.each([
+    [1, "This deletes 1 household, with its guests, RSVPs and invite code."],
+    [2, "This deletes 2 households, with their guests, RSVPs and invite codes."],
+  ])("says once what deleting %i of the households takes with it", (count, says) => {
+    render(() => (
+      <ChangePreview
+        plan={plan({ familyRemoves: Array.from({ length: count }, () => ({})) })}
+        warnings={[]}
+        clears={null}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    ));
+    expect(screen.getAllByText(says)).toHaveLength(1);
+    const confirm = screen.getByRole("button", { name: /Apply changes/i });
+    const describedBy = confirm.getAttribute("aria-describedby")!;
+    expect(document.getElementById(describedBy)!.textContent).toContain(says);
+  });
+
+  it("says a list being emptied once, and the households beside an emptied schedule", () => {
+    const removes = { familyRemoves: [{}, {}], eventRemoves: [{}] };
+    const [clears, setClears] = createSignal({ events: 1, households: 2 });
+    render(() => (
+      <ChangePreview
+        plan={plan(removes)}
+        warnings={[]}
+        clears={clears()}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    ));
+    expect(screen.queryByText(/^This deletes 2 households/)).toBeNull();
+    setClears({ events: 1, households: 0 });
+    flush();
+    expect(screen.getByText(/^This deletes 2 households/)).toBeTruthy();
+    expect(screen.getByText(/deletes every event \(1\)/i)).toBeTruthy();
   });
 
   it("names only the list that is actually emptied", () => {

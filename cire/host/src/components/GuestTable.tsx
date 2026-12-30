@@ -156,20 +156,12 @@ function GuestEmailLine(props: { member: FamilyMember }) {
       when={props.member.email}
       fallback={
         <Show when={props.member.emailUnsubscribed}>
-          <span
-            class="text-warn text-ui-xs mt-0.5 block truncate"
-            title="unsubscribed from wedding emails"
-          >
-            unsubscribed from wedding emails
-          </span>
+          <span class="text-warn text-ui-xs mt-0.5 block">unsubscribed from wedding emails</span>
         </Show>
       }
     >
       {(email) => (
-        <span
-          class="text-text-muted text-ui-xs mt-0.5 block truncate"
-          title={[held(), email(), source()].filter(Boolean).join(" · ")}
-        >
+        <span class="text-text-muted text-ui-xs mt-0.5 block wrap-anywhere">
           <Show when={held()}>
             <span class="text-warn">{held()}</span>
             {" · "}

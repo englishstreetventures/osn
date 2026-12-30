@@ -24,7 +24,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # Component Library (Zaidan)
@@ -3054,8 +3054,9 @@ do the navigating and leaves a modifier or middle click to the browser; an
 action that goes nowhere stays a `<button>`, outside the sentence. A link that stands alone is not this either: it is a pill,
 `buttonClass({ variant: "outline" })`. The organiser portal draws its pills through `LinkPill`
 (`cire/host/src/components/LinkPill.tsx`): `sm` at 28px, a destination's 14px mark before the word, and a 28px circle
-with the word in its name and its title in a row under 14rem (`cire/host/DESIGN.md` §7). The guest site's pills are `md` at its 44px
-floor.
+with the word in its name, and in the shell's tooltip on hover and keyboard
+focus, in a row under 14rem (`cire/host/DESIGN.md` §7). The guest site's pills
+are `md` at its 44px floor.
 
 ### `@osn/auth-ui`'s `CheckEmailView` — the wait after a flow emails a link
 

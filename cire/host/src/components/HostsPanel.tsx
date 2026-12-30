@@ -686,11 +686,9 @@ export default function HostsPanel(props: HostsPanelProps) {
                           {host.handle ? (
                             <span class="text-gold-ink min-w-0 wrap-anywhere">@{host.handle}</span>
                           ) : (
-                            <span
-                              class="text-text-muted text-ui-sm tracking-ui-wide font-ui-mono"
-                              title="Musubi profile id"
-                            >
-                              {host.osnProfileId}
+                            <span class="text-text-muted text-ui-sm min-w-0 wrap-anywhere">
+                              Musubi profile id{" "}
+                              <span class="tracking-ui-wide font-ui-mono">{host.osnProfileId}</span>
                             </span>
                           )}
                           <Show when={isMe(host)}>
