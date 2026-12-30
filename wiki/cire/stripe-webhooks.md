@@ -8,7 +8,7 @@ related:
   - "[[cire-registry]]"
   - "[[cire-entitlements]]"
   - "[[subprocessors]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-30
 ---
 
 # Stripe webhooks (cire-api)
@@ -118,7 +118,8 @@ finishes within Stripe's retry window for the new endpoint's first
 deliveries, and the old endpoint is deleted only after that deploy has
 finished. A repeat can arrive hours after a later event for the same gift: a
 late `charge.dispute.created` after a won dispute's close leaves the gift
-`succeeded`.
+`succeeded`, as long as cire recorded the win and can read the late event's
+`created` ([[cire-registry#Giving money (built)]]).
 
 The nightly Stripe test-mode run needs its sandbox's default version to equal
 the pin ([[testing-patterns#A gift against Stripe's test mode]]).
