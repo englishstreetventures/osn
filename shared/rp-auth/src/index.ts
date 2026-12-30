@@ -367,7 +367,8 @@ export function createAuthFetch(config: RpAuthConfig): AuthFetch {
 
 /**
  * The failure marker the API appends to `return_to` when sign-in did not
- * happen (`sign_in_declined`, `sign_in_failed`). Read once on page load.
+ * happen (`sign_in_declined`, `sign_in_failed`, `sign_in_unavailable`). Read
+ * once on page load.
  */
 export function readAuthError(search: string = window.location.search): string | null {
   return new URLSearchParams(search).get("auth_error");
