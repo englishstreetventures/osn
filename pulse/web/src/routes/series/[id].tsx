@@ -2,8 +2,9 @@ import { useAuth } from "@shared/rp-auth/solid";
 import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { Badge } from "@shared/ui/ui/badge";
 import { Card } from "@shared/ui/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@shared/ui/ui/tabs";
 import { useParams } from "@solidjs/router";
-import { createSignal, For, latest, Show } from "solid-js";
+import { For, latest, Show } from "solid-js";
 
 import { localClock, timeLabel } from "../../lib/local-time";
 import { createRead } from "../../lib/read";
@@ -49,6 +50,8 @@ function summariseRRule(rrule: string): string {
   return base;
 }
 
+type Scope = "upcoming" | "past";
+
 function statusColour(status: SeriesInstance["status"]): string {
   if (status === "ongoing") return "font-semibold text-success";
   if (status === "cancelled") return "text-destructive";
@@ -57,10 +60,11 @@ function statusColour(status: SeriesInstance["status"]): string {
 
 function InstanceRow(props: { instance: SeriesInstance }) {
   const i = props.instance;
+  const time = formatTime(i.startTime);
   return (
     <a
       href={`/events/${i.id}`}
-      class="hover:bg-muted/40 border-border/50 flex items-center gap-4 rounded-lg border p-3 transition"
+      class="hover:bg-muted/40 border-border/50 flex items-center gap-4 rounded-lg border p-3 transition-[background-color] duration-(--ui-dur-fast) ease-(--ui-ease-out)"
     >
       <div class="flex min-w-14 flex-col items-center">
         <span
@@ -83,12 +87,62 @@ function InstanceRow(props: { instance: SeriesInstance }) {
           </Show>
         </div>
         <h3 class="text-foreground truncate text-sm font-semibold">{i.title}</h3>
-        <p class="text-muted-foreground truncate text-xs">
-          {formatTime(i.startTime)}
-          <Show when={i.venue}> · {i.venue}</Show>
+        <p class="text-muted-foreground line-clamp-2 text-xs">
+          <Show when={time}>
+            <span class="font-mono whitespace-nowrap">{time}</span>
+          </Show>
+          <Show when={time && i.venue}>{"\u00A0"}· </Show>
+          {i.venue}
         </p>
       </div>
     </a>
+  );
+}
+
+interface NightsSource {
+  readonly id: string;
+  readonly viewer: string | null;
+}
+
+const readNights = (source: () => NightsSource, scope: Scope) =>
+  createRead(source, async ({ id }) => ({ id, rows: await fetchSeriesInstances(id, scope) }));
+
+function PastNights(props: { seriesId: string; viewer: string | null }) {
+  const past = readNights(() => ({ id: props.seriesId, viewer: props.viewer }), "past");
+  return <Nights seriesId={props.seriesId} scope="past" read={past} />;
+}
+
+function Nights(props: { seriesId: string; scope: Scope; read: ReturnType<typeof readNights> }) {
+  const rows = () => {
+    const answer = props.read();
+    return answer?.id === props.seriesId ? answer.rows : undefined;
+  };
+  const view = () => {
+    if (props.read.state() === "errored") return "failed";
+    const found = rows();
+    if (found) return found.length === 0 ? "empty" : "shown";
+    return props.read.loading() ? "loading" : "none";
+  };
+
+  return (
+    <>
+      <Show when={view() === "loading"}>
+        <p class="text-muted-foreground py-8 text-center text-sm">Loading…</p>
+      </Show>
+      <Show when={view() === "failed"}>
+        <p class="text-destructive py-8 text-center text-sm">
+          Couldn't load {props.scope} instances.
+        </p>
+      </Show>
+      <Show when={view() === "empty"}>
+        <p class="text-muted-foreground py-8 text-center text-sm">No {props.scope} instances.</p>
+      </Show>
+      <Show when={view() === "shown"}>
+        <div class="flex flex-col gap-2">
+          <For each={rows() ?? []}>{(i) => <InstanceRow instance={i} />}</For>
+        </div>
+      </Show>
+    </>
   );
 }
 
@@ -96,17 +150,13 @@ function SeriesDetailPage() {
   const params = useParams<{ id: string }>();
   const { session } = useAuth();
   const viewer = () => session()?.osnProfileId ?? null;
-  const [scope, setScope] = createSignal<"upcoming" | "past">("upcoming");
 
   const series = createRead(
     () => ({ id: params.id, viewer: viewer() }),
     ({ id }): Promise<SeriesSummary | null> => fetchSeries(id),
   );
-  const instances = createRead(
-    () => ({ id: params.id, viewer: viewer(), s: scope() }),
-    async ({ id, s }) => ({ scope: s, rows: await fetchSeriesInstances(id, s) }),
-  );
-  const tab = () => latest(scope);
+
+  const upcoming = readNights(() => ({ id: params.id, viewer: viewer() }), "upcoming");
 
   const shown = () => {
     const found = series();
@@ -119,17 +169,6 @@ function SeriesDetailPage() {
     return series() === null ? "missing" : "none";
   };
   const article = () => (view() === "shown" ? shown() : undefined);
-
-  const rows = () => {
-    const answer = instances();
-    return answer && answer.scope === tab() ? answer.rows : undefined;
-  };
-  const nights = () => {
-    if (instances.state() === "errored") return "failed";
-    const found = rows();
-    if (found) return found.length === 0 ? "empty" : "shown";
-    return instances.loading() ? "loading" : "none";
-  };
 
   return (
     <main class="mx-auto max-w-2xl px-4 py-6">
@@ -163,16 +202,10 @@ function SeriesDetailPage() {
                   <span class="text-destructive text-xs">Cancelled</span>
                 </Show>
               </div>
-              <h1
-                class="text-foreground mb-2 text-3xl leading-tight"
-                style='font-family: "Instrument Serif", serif; font-weight: 400;'
-              >
+              <h1 class="text-foreground mb-2 font-serif text-3xl leading-tight font-normal">
                 {s.title}
               </h1>
-              <p
-                class="text-muted-foreground mb-3 text-xs tracking-wide uppercase"
-                style='font-family: "Geist Mono", ui-monospace, monospace;'
-              >
+              <p class="text-muted-foreground mb-3 font-mono text-xs tracking-wide uppercase">
                 {summariseRRule(s.rrule)} · {s.timezone}
               </p>
               <Show when={s.createdByName}>
@@ -188,49 +221,18 @@ function SeriesDetailPage() {
               </Show>
             </Card>
 
-            <div role="tablist" class="border-border/50 flex gap-2 border-b">
-              <button
-                role="tab"
-                aria-selected={tab() === "upcoming" ? "true" : "false"}
-                onClick={() => setScope("upcoming")}
-                class={`-mb-px border-b-2 px-3 py-2 text-sm transition ${
-                  tab() === "upcoming"
-                    ? "border-primary text-foreground font-medium"
-                    : "text-muted-foreground border-transparent"
-                }`}
-              >
-                Upcoming
-              </button>
-              <button
-                role="tab"
-                aria-selected={tab() === "past" ? "true" : "false"}
-                onClick={() => setScope("past")}
-                class={`-mb-px border-b-2 px-3 py-2 text-sm transition ${
-                  tab() === "past"
-                    ? "border-primary text-foreground font-medium"
-                    : "text-muted-foreground border-transparent"
-                }`}
-              >
-                Past
-              </button>
-            </div>
-
-            <Show when={nights() === "loading"}>
-              <p class="text-muted-foreground py-8 text-center text-sm">Loading…</p>
-            </Show>
-            <Show when={nights() === "failed"}>
-              <p class="text-destructive py-8 text-center text-sm">
-                Couldn't load {tab()} instances.
-              </p>
-            </Show>
-            <Show when={nights() === "empty"}>
-              <p class="text-muted-foreground py-8 text-center text-sm">No {tab()} instances.</p>
-            </Show>
-            <Show when={nights() === "shown"}>
-              <div class="flex flex-col gap-2">
-                <For each={rows() ?? []}>{(i) => <InstanceRow instance={i} />}</For>
-              </div>
-            </Show>
+            <Tabs defaultValue="upcoming">
+              <TabsList aria-label="Nights">
+                <TabsTrigger value="upcoming">Upcoming</TabsTrigger>
+                <TabsTrigger value="past">Past</TabsTrigger>
+              </TabsList>
+              <TabsContent value="upcoming" class="mt-4">
+                <Nights seriesId={s.id} scope="upcoming" read={upcoming} />
+              </TabsContent>
+              <TabsContent value="past" class="mt-4">
+                <PastNights seriesId={s.id} viewer={viewer()} />
+              </TabsContent>
+            </Tabs>
           </article>
         )}
       </Show>

@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SeriesInstance, SeriesSummary } from "../../src/lib/series";
 import { renderRouted } from "../helpers/router";
 
+vi.hoisted(() => vi.stubEnv("TZ", "America/Los_Angeles"));
+
 const route = vi.hoisted(() => ({ setId: (_id: string) => {} }));
 
 vi.mock("@solidjs/router", async () => {
@@ -136,6 +138,52 @@ describe("SeriesDetailPage", () => {
     expect(await findByText("Couldn't load past instances.")).toBeTruthy();
     expect(queryByText("No past instances.")).toBeNull();
     expect(queryByText("Loading…")).toBeNull();
+  });
+
+  it("dates a night on the reader's calendar, with its venue after the time", async () => {
+    mockInstances.mockResolvedValue([
+      {
+        ...night("evt_next", "Next Night"),
+        startTime: "2030-12-01T03:00:00.000Z",
+        venue: "Public Records",
+      },
+    ]);
+    const { findByRole } = renderRouted(() => <SeriesDetailPage />);
+    const row = await findByRole("link", { name: /Next Night/ });
+    expect(row.firstElementChild?.textContent).toBe("Nov30");
+    expect(row.querySelector("p")?.textContent).toMatch(/7:00.*\s· Public Records$/);
+  });
+
+  it("starts a night's line with its venue when its time cannot be read", async () => {
+    mockInstances.mockResolvedValue([
+      { ...night("evt_next", "Next Night"), startTime: "nope", venue: "Public Records" },
+    ]);
+    const { findByRole } = renderRouted(() => <SeriesDetailPage />);
+    const row = await findByRole("link", { name: /Next Night/ });
+    expect(row.querySelector("p")?.textContent).toBe("Public Records");
+  });
+
+  it("moves between the nights with the arrow keys, one tab stop for the pair", async () => {
+    mockInstances.mockImplementation((_id: string, scope: string) =>
+      Promise.resolve([
+        scope === "upcoming" ? night("evt_next", "Next Night") : night("evt_last", "Last Night"),
+      ]),
+    );
+    const { findByText, findByRole, getByRole, getAllByRole } = renderRouted(() => (
+      <SeriesDetailPage />
+    ));
+    await findByText("Next Night");
+    expect(getByRole("tablist", { name: "Nights" })).toBeTruthy();
+    expect(getAllByRole("tab").map((tab) => tab.tabIndex)).toEqual([0, -1]);
+    expect(getByRole("tabpanel", { name: "Upcoming" }).textContent).toContain("Next Night");
+
+    const upcoming = getByRole("tab", { name: "Upcoming" });
+    upcoming.focus();
+    fireEvent.keyDown(upcoming, { key: "ArrowRight" });
+    const past = await findByRole("tabpanel", { name: "Past" });
+    await waitFor(() => expect(past.textContent).toContain("Last Night"));
+    expect(getByRole("tab", { name: "Past" }).getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(getByRole("tab", { name: "Past" }));
   });
 
   it("draws no part of the last series while the next one is read", async () => {
