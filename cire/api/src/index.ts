@@ -421,11 +421,11 @@ const handler: ExportedHandler<Env> = {
       ),
     );
 
-    runSweep("refund record id sweep", () =>
+    runSweep("refund record sweep", () =>
       runCire(
-        refundRecordSweep.removeExpiredStripeIds(Temporal.Now.instant()).pipe(
+        refundRecordSweep.deleteExpiredRecords(Temporal.Now.instant()).pipe(
           Effect.catch((err) =>
-            Effect.logError("scheduled refund record id sweep failed", { reason: err.reason }),
+            Effect.logError("scheduled refund record sweep failed", { reason: err.reason }),
           ),
           Effect.provide(dbLayer),
         ),

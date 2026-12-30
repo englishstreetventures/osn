@@ -6853,14 +6853,12 @@ describe("cire/api over real D1 (Miniflare)", () => {
     MF_TIMEOUT_MS,
   );
 
-  it("clears the Stripe ids of a finished refund record seven years old, once, on D1", async () => {
+  it("deletes a finished refund record seven years old, once, on D1", async () => {
     const at = Temporal.Instant.from("2040-03-15T04:00:00Z");
     const record = (id: string, status: "refunded" | "refunding", createdAt: string) => ({
       id: `rfd_${id}`,
       purchaseId: `upg_${id}`,
       entitlement: "gold",
-      paymentIntentId: `pi_${id}`,
-      refundId: `re_${id}`,
       reason: "already_held" as const,
       status,
       createdAt: Temporal.Instant.from(createdAt),
@@ -6874,18 +6872,12 @@ describe("cire/api over real D1 (Miniflare)", () => {
         record("d1_owed", "refunding", "2000-01-01T00:00:00Z"),
       ]);
 
-    expect(await run(refundRecordSweep.removeExpiredStripeIds(at))).toBe(1);
-    expect(await run(refundRecordSweep.removeExpiredStripeIds(at))).toBe(0);
+    expect(await run(refundRecordSweep.deleteExpiredRecords(at))).toBe(1);
+    expect(await run(refundRecordSweep.deleteExpiredRecords(at))).toBe(0);
     const { results } = await d1
-      .prepare(
-        "SELECT id, payment_intent_id, refund_id FROM platform_refunds WHERE id LIKE 'rfd_d1_%' ORDER BY id",
-      )
+      .prepare("SELECT id FROM platform_refunds WHERE id LIKE 'rfd_d1_%' ORDER BY id")
       .all();
-    expect(results).toEqual([
-      { id: "rfd_d1_aged", payment_intent_id: null, refund_id: null },
-      { id: "rfd_d1_owed", payment_intent_id: "pi_d1_owed", refund_id: "re_d1_owed" },
-      { id: "rfd_d1_young", payment_intent_id: "pi_d1_young", refund_id: "re_d1_young" },
-    ]);
+    expect(results).toEqual([{ id: "rfd_d1_owed" }, { id: "rfd_d1_young" }]);
   });
 
   it.each([

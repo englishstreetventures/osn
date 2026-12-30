@@ -36,7 +36,7 @@ export const CIRE_METRICS = {
   giftSummaryWritten: "cire.gift_summary.written",
   giftSummaryUnmailed: "cire.gift_summary.unmailed",
   vendorClaimsSwept: "cire.vendor_claims.swept",
-  refundIdsRemoved: "cire.upgrade.refund_ids.removed",
+  refundRecordsDeleted: "cire.upgrade.refund_records.deleted",
   vendorClaimReview: "cire.vendor_claim_review.events",
   vendorAvailabilitySaves: "cire.vendor_availability.saves",
   vendorBookings: "cire.vendors.bookings",
@@ -452,7 +452,7 @@ type SessionCreatedAttrs = { result: "ok" | "error" };
 type SessionSweptAttrs = { result: "ok" | "error" };
 
 type VendorClaimsSweptAttrs = { result: "ok" | "error" };
-type RefundIdsRemovedAttrs = { result: "ok" | "error" };
+type RefundRecordsDeletedAttrs = { result: "ok" | "error" };
 
 /** What happened to a vendor claim held for operator review, or to an enquiry the daily run delivers. */
 type VendorClaimReviewEvent =
@@ -1030,10 +1030,10 @@ const giftSummaryUnmailed = createCounter<GiftSummaryUnmailedAttrs>({
   unit: "{wedding}",
 });
 
-const refundIdsRemoved = createCounter<RefundIdsRemovedAttrs>({
-  name: CIRE_METRICS.refundIdsRemoved,
+const refundRecordsDeleted = createCounter<RefundRecordsDeletedAttrs>({
+  name: CIRE_METRICS.refundRecordsDeleted,
   description:
-    "Upgrade refund records whose Stripe ids the daily sweep removed after their retention period — increment is the record count, or one on a failed run",
+    "Finished upgrade refund records the daily sweep deleted after their retention period — increment is the record count, or one on a failed run",
   unit: "{record}",
 });
 
@@ -1733,8 +1733,8 @@ export const metricVendorAvailabilitySave = (outcome: VendorAvailabilitySaveOutc
 export const metricVendorBooking = (attrs: VendorBookingAttrs): void => vendorBookings.inc(attrs);
 
 /** Same shape as `metricSessionSwept`, for expired vendor-claim tokens. */
-export const metricRefundIdsRemoved = (result: "ok" | "error", count = 1): void =>
-  refundIdsRemoved.add(count, { result });
+export const metricRefundRecordsDeleted = (result: "ok" | "error", count = 1): void =>
+  refundRecordsDeleted.add(count, { result });
 
 export const metricVendorClaimsSwept = (result: "ok" | "error", count = 1): void =>
   vendorClaimsSwept.add(count, { result });

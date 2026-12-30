@@ -15,7 +15,7 @@ import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
 
 const NOW = Temporal.Instant.from("2040-03-15T04:00:00.000Z");
-const METRIC = CIRE_METRICS.refundIdsRemoved;
+const METRIC = CIRE_METRICS.refundRecordsDeleted;
 
 type Status = (typeof platformRefunds.$inferInsert)["status"];
 
@@ -53,39 +53,31 @@ function seed(
     .run();
 }
 
-const ids = (db: TestDb) =>
-  Object.fromEntries(
-    db
-      .select({
-        id: platformRefunds.id,
-        paymentIntentId: platformRefunds.paymentIntentId,
-        refundId: platformRefunds.refundId,
-      })
-      .from(platformRefunds)
-      .all()
-      .map((row) => [row.id.slice("rfd_".length), [row.paymentIntentId, row.refundId]]),
-  );
-
-const kept = (id: string) => [`pi_secret_${id}`, `re_secret_${id}`];
-const GONE = [null, null];
+const left = (db: TestDb) =>
+  db
+    .select({ id: platformRefunds.id })
+    .from(platformRefunds)
+    .all()
+    .map((row) => row.id.slice("rfd_".length))
+    .toSorted();
 
 const sweep = (db: TestDb, now: Temporal.Instant = NOW) =>
-  runCire(refundRecordSweep.removeExpiredStripeIds(now).pipe(Effect.provideService(DbService, db)));
+  runCire(refundRecordSweep.deleteExpiredRecords(now).pipe(Effect.provideService(DbService, db)));
 
-describe("the refund record id sweep", () => {
+describe("the refund record sweep", () => {
   it.each(["refunded", "auto_refunded"] as const)(
-    "removes both ids of a %s record seven years and a day old, and none six years eleven months old",
+    "deletes a %s record seven years and a day old, and keeps one six years eleven months old",
     async (status) => {
       const db = createDb();
       seed(db, "old", { status, createdAt: SEVEN_YEARS_AND_A_DAY });
       seed(db, "young", { status, createdAt: SIX_YEARS_ELEVEN_MONTHS });
 
       expect(await sweep(db)).toBe(1);
-      expect(ids(db)).toEqual({ old: GONE, young: kept("young") });
+      expect(left(db)).toEqual(["young"]);
     },
   );
 
-  it("counts seven calendar years, and leaves a record exactly that old", async () => {
+  it("counts seven calendar years, and keeps a record exactly that old", async () => {
     const db = createDb();
     seed(db, "over", { createdAt: "2033-03-15T03:59:59Z" });
     seed(db, "exact", { createdAt: "2033-03-15T04:00:00Z" });
@@ -93,77 +85,73 @@ describe("the refund record id sweep", () => {
 
     await sweep(db);
 
-    expect(ids(db)).toEqual({ over: GONE, exact: kept("exact"), under: kept("under") });
+    expect(left(db)).toEqual(["exact", "under"]);
   });
 
   it.each(["refunding", "refund_failed"] as const)(
-    "never touches a %s record, however old",
+    "never deletes a %s record, however old",
     async (status) => {
       const db = createDb();
       seed(db, "owed", { status, createdAt: "1990-01-01T00:00:00Z" });
 
       expect(await sweep(db)).toBe(0);
-      expect(ids(db)).toEqual({ owed: kept("owed") });
+      expect(left(db)).toEqual(["owed"]);
     },
   );
 
-  it("removes whichever one id a record holds", async () => {
+  it("deletes a record whose Stripe ids are NULL", async () => {
     const db = createDb();
-    seed(db, "intent", { refundId: null });
-    seed(db, "refund", { paymentIntentId: null });
+    seed(db, "worker", { paymentIntentId: null, refundId: null });
 
-    expect(await sweep(db)).toBe(2);
-    expect(ids(db)).toEqual({ intent: GONE, refund: GONE });
+    expect(await sweep(db)).toBe(1);
+    expect(left(db)).toEqual([]);
   });
 
-  it("keeps the row and every other column as it was", async () => {
+  it("leaves the sales as they were", async () => {
     const db = createDb();
     seed(db, "old");
-    const before = db.select().from(platformRefunds).all();
+    db.$client.exec(
+      "INSERT INTO platform_sales (id, purchase_id, entitlement, amount_minor, currency, settled_at) VALUES ('sal_old', 'upg_old', 'gold', 7900, 'AUD', 1)",
+    );
 
     await sweep(db);
 
-    expect(db.select().from(platformRefunds).all()).toEqual(
-      before.map((row) => Object.assign(row, { paymentIntentId: null, refundId: null })),
-    );
+    expect(db.$client.query("SELECT id FROM platform_sales").all()).toEqual([{ id: "sal_old" }]);
   });
 
-  it("takes at most its cap a run, the rest the next, and then changes nothing", async () => {
+  it("takes at most its cap a run, the rest the next, and then nothing", async () => {
     const db = createDb();
     db.transaction(() => {
       for (let i = 0; i < SWEEP_CHUNK_ROWS + 1; i++) seed(db, `n${i}`);
     });
-    const holding = () => Object.values(ids(db)).filter(([intent]) => intent !== null).length;
 
     const full = await captureLogs(async () => {
       expect(await sweep(db)).toBe(SWEEP_CHUNK_ROWS);
     });
     expect(full).toContain("scheduled sweep hit its per-run cap");
-    expect(holding()).toBe(1);
+    expect(left(db)).toHaveLength(1);
     const short = await captureLogs(async () => {
       expect(await sweep(db)).toBe(1);
     });
     expect(short).not.toContain("per-run cap");
-    expect(holding()).toBe(0);
-    const after = db.select().from(platformRefunds).all();
     expect(await sweep(db)).toBe(0);
-    expect(db.select().from(platformRefunds).all()).toEqual(after);
+    expect(left(db)).toEqual([]);
   });
 
-  it("is one statement, which checks the status as it writes", async () => {
+  it("is one statement, which checks the status as it deletes", async () => {
     const db = createDb();
     seed(db, "moved", { status: "auto_refunded" });
     const statements = recordStatements(db);
-    beforeStatement(db, /^update "platform_refunds"/i, () => {
+    beforeStatement(db, /^delete from "platform_refunds"/i, () => {
       db.$client.exec("UPDATE platform_refunds SET status = 'refund_failed'");
     });
 
     expect(await sweep(db)).toBe(0);
-    expect(statements.map(({ sql }) => sql.split(" ")[0])).toEqual(["update"]);
-    expect(ids(db)).toEqual({ moved: kept("moved") });
+    expect(statements.map(({ sql }) => sql.split(" ")[0])).toEqual(["delete"]);
+    expect(left(db)).toEqual(["moved"]);
   });
 
-  it("logs and counts how many records it cleared, and names no id", async () => {
+  it("logs and counts how many records it deleted, and names no id", async () => {
     const db = createDb();
     seed(db, "one");
     seed(db, "two");
@@ -171,8 +159,8 @@ describe("the refund record id sweep", () => {
 
     const logs = await captureLogs(() => sweep(db));
 
-    expect(logs).toContain("refund record id sweep complete");
-    expect(logs).toContain('"cleared":2');
+    expect(logs).toContain("refund record sweep complete");
+    expect(logs).toContain('"deleted":2');
     expect(logs).not.toMatch(/secret|rfd_|upg_/);
     expect((await counterValue(METRIC, { result: "ok" })) - before).toBe(2);
   });
@@ -181,13 +169,13 @@ describe("the refund record id sweep", () => {
     const db = createDb();
     seed(db, "one");
     const before = await counterValue(METRIC, { result: "error" });
-    const broken = failStatements(db, (sql) => sql.startsWith('update "platform_refunds"'));
+    const broken = failStatements(db, (sql) => sql.startsWith('delete from "platform_refunds"'));
 
     let exit: Exit.Exit<number, unknown> | undefined;
     const logs = await captureLogs(async () => {
       exit = await runCire(
         Effect.exit(
-          refundRecordSweep.removeExpiredStripeIds(NOW).pipe(Effect.provideService(DbService, db)),
+          refundRecordSweep.deleteExpiredRecords(NOW).pipe(Effect.provideService(DbService, db)),
         ),
       );
     });
@@ -196,6 +184,6 @@ describe("the refund record id sweep", () => {
     expect(Exit.isFailure(exit!)).toBe(true);
     expect(logs).not.toMatch(/secret|rfd_|upg_/);
     expect((await counterValue(METRIC, { result: "error" })) - before).toBe(1);
-    expect(ids(db)).toEqual({ one: kept("one") });
+    expect(left(db)).toEqual(["one"]);
   });
 });

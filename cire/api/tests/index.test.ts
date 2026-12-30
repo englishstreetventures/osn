@@ -1107,7 +1107,7 @@ describe("D1 session routing at the entry points", () => {
         "cire.rsvp_changes.sweepExpired",
         "cire.session.sweepExpired",
         "cire.sheets.reconcileOrphans",
-        "cire.upgrade.removeExpiredRefundIds",
+        "cire.upgrade.deleteExpiredRefundRecords",
         "cire.upgrade.reportRefundsWaiting",
         "cire.upgrade.reportTiersStillHeld",
       ].toSorted(),
@@ -1165,21 +1165,18 @@ describe("D1 session routing at the entry points", () => {
     }
   });
 
-  it("removes the Stripe ids from a refund record seven years old", async () => {
+  it("deletes a refund record seven years old", async () => {
     await DB.prepare(
       `INSERT INTO platform_refunds
-         (id, purchase_id, entitlement, payment_intent_id, reason, status, refund_id, created_at,
-          updated_at, billing_shape)
-       VALUES ('rfd_cron_aged', 'upg_cron_aged', 'gold', 'pi_cron_aged', 'already_held', 'refunded',
-         're_cron_aged', 1, 1, 'stripe_platform')`,
+         (id, purchase_id, entitlement, reason, status, created_at, updated_at, billing_shape)
+       VALUES ('rfd_cron_aged', 'upg_cron_aged', 'gold', 'already_held', 'refunded', 1, 1,
+         'billing_worker')`,
     ).run();
     try {
       await runCron({ STRIPE_SECRET_KEY: undefined });
       expect(
-        await DB.prepare(
-          "SELECT payment_intent_id, refund_id FROM platform_refunds WHERE id = 'rfd_cron_aged'",
-        ).first(),
-      ).toEqual({ payment_intent_id: null, refund_id: null });
+        await DB.prepare("SELECT id FROM platform_refunds WHERE id = 'rfd_cron_aged'").first(),
+      ).toBeNull();
     } finally {
       await DB.prepare("DELETE FROM platform_refunds WHERE id = 'rfd_cron_aged'").run();
     }
@@ -1280,8 +1277,8 @@ describe("D1 session routing at the entry points", () => {
       spyOn(maintenanceSweeps, "sweepDeclinedDietary").mockImplementation(
         refuse("declined dietary sweep"),
       ),
-      spyOn(refundRecordSweep, "removeExpiredStripeIds").mockImplementation(
-        refuse("refund record id sweep"),
+      spyOn(refundRecordSweep, "deleteExpiredRecords").mockImplementation(
+        refuse("refund record sweep"),
       ),
       spyOn(rsvpDigestService, "sendDailyDigests").mockImplementation(refuse("rsvp digest")),
       spyOn(assetReconcileService, "reconcileOrphans").mockImplementation(
