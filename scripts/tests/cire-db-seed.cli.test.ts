@@ -35,17 +35,19 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+const binDir = (dir: string) => join(dir, "cire", "api", "node_modules", ".bin");
+
 function tree(): string {
   const dir = mkdtempSync(join(root, "tree-"));
   mkdirSync(join(dir, "scripts"));
   copyFileSync(SCRIPT, join(dir, "scripts", "cire-db-seed.sh"));
   mkdirSync(join(dir, "cire", "db"), { recursive: true });
-  mkdirSync(join(dir, "cire", "api", "node_modules", ".bin"), { recursive: true });
-  const stub = join(dir, "cire", "api", "node_modules", ".bin", "wrangler");
+  mkdirSync(binDir(dir), { recursive: true });
+  const stub = join(binDir(dir), "wrangler");
   writeFileSync(
     stub,
     `#!/usr/bin/env bash
-printf '%s' "$CIRE_DEV_OWNER_PROFILE_ID" > ${JSON.stringify(join(dir, "received"))}
+printf '%s' "$CIRE_DEV_OWNER_PROFILE_ID" > ${JSON.stringify(join(dir, "receivedProfileId"))}
 printf '%s\\0' "$#" "$@" >> ${JSON.stringify(join(dir, "calls.log"))}
 `,
   );
@@ -67,15 +69,16 @@ function calls(dir: string): string[][] {
 async function seed(profileId: string) {
   const dir = tree();
   const proc = Bun.spawn(["bash", join(dir, "scripts", "cire-db-seed.sh")], {
-    env: { PATH: process.env.PATH, CIRE_DEV_OWNER_PROFILE_ID: profileId },
-    stdout: "pipe",
+    env: { PATH: `${binDir(dir)}:${process.env.PATH}`, CIRE_DEV_OWNER_PROFILE_ID: profileId },
+    stdout: "ignore",
     stderr: "pipe",
   });
   const [stderr, exitCode] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
+  const received = join(dir, "receivedProfileId");
   return {
     exitCode,
     stderr,
-    received: readFileSync(join(dir, "received"), "utf8"),
+    receivedProfileId: existsSync(received) ? readFileSync(received, "utf8") : undefined,
     calls: calls(dir),
   };
 }
@@ -86,17 +89,19 @@ describe.concurrent("CIRE_DEV_OWNER_PROFILE_ID", () => {
     ["a profile id followed by more text on its line", "usr_abc'; SELECT 1; --"],
     ["the prefix alone", "usr_"],
     ["a profile id with a trailing newline", "usr_abc\n"],
+    ["text before a profile id", "'; SELECT 1; --usr_abc"],
+    ["a profile id followed by an apostrophe", "usr_abc'"],
   ])("%s is refused after the seed file, with no owner statement", async (_, value) => {
     const run = await seed(value);
-    expect(run.received).toBe(value);
     expect(run.stderr).toContain("Refusing.");
     expect(run.exitCode).toBe(1);
     expect(run.calls).toEqual([SEED_CALL]);
+    expect(run.receivedProfileId).toBe(value);
   });
 
   test("a profile id is written to the owner seat in a second call", async () => {
     const run = await seed("usr_Ab3-x_9");
-    expect(run.exitCode).toBe(0);
+    expect({ stderr: run.stderr, exitCode: run.exitCode }).toEqual({ stderr: "", exitCode: 0 });
     expect(run.calls).toEqual([
       SEED_CALL,
       [
