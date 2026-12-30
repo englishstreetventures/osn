@@ -101,16 +101,25 @@ describe("what is read out as the photos change", () => {
     expect(heard()).toBe("");
   });
 
-  it("is a description saved, each time, and nothing for one left as it was", async () => {
+  it("is a description saved, each time", async () => {
     await open(three());
-    const words = everyWord();
     describeAs(1, "The barn");
     await waitFor(() => expect(heard()).toBe("Description of photo 2 saved."));
-    describeAs(1, "The barn ");
-    await waitFor(() => expect(words).toHaveLength(1));
+    pick(file("empty.jpg", 0));
+    await waitFor(() => expect(heard()).toBe(""));
     describeAs(1, "The barn at noon");
-    await waitFor(() => expect(sentTo("PATCH /photos")).toHaveLength(2));
     await waitFor(() => expect(heard()).toBe("Description of photo 2 saved."));
+    expect(sentTo("PATCH /photos")).toHaveLength(2);
+  });
+
+  it("is nothing for a description left as it was", async () => {
+    await open([photo("a"), photo("b", "The barn"), photo("c")]);
+    const words = everyWord();
+    describeAs(1, "The barn ");
+    describeAs(2, "Long tables");
+    await waitFor(() => expect(heard()).toBe("Description of photo 3 saved."));
+    expect(words).toEqual(["Description of photo 3 saved."]);
+    expect(sentTo("PATCH /photos")).toHaveLength(1);
   });
 
   it("is said beside the files still on their way", async () => {

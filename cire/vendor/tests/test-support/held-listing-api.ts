@@ -12,7 +12,8 @@ interface Held {
 
 const held = new Map<string, Held[]>();
 const refused = new Map<string, Answer[]>();
-const lost = new Set<string>();
+const lost = new Map<string, "fault" | "drop">();
+const dropped = new Map<string, ((land: () => Promise<unknown>) => void)[]>();
 
 function signal() {
   let resolve = () => {};
@@ -32,6 +33,7 @@ export function resetHeld(): void {
   held.clear();
   refused.clear();
   lost.clear();
+  dropped.clear();
 }
 
 /**
@@ -55,9 +57,26 @@ export function refuseNext(route: string, status: number, error: string): void {
   push(refused, route, { status, error });
 }
 
-/** Do what the next request on a route asks, and answer it with a fault. */
-export function loseNext(route: string): void {
-  lost.add(route);
+/** Do what the next request on a route asks, and answer it with a fault or not at all. */
+export function loseNext(route: string, how: "fault" | "drop" = "fault"): void {
+  lost.set(route, how);
+}
+
+/**
+ * Drop the connection under the next request on a route, so that no answer
+ * comes. The API does what was asked when the returned function is called.
+ */
+export function dropNext(route: string): () => Promise<void> {
+  let give: (land: () => Promise<unknown>) => void = () => {};
+  const asked = new Promise<() => Promise<unknown>>((resolve) => {
+    give = resolve;
+  });
+  push(dropped, route, give);
+  return async () => {
+    await (
+      await asked
+    )();
+  };
 }
 
 /** `listingFetch`, with the answers held or refused as a test asked. */
@@ -66,12 +85,20 @@ export async function heldListingFetch(
   init?: RequestInit,
 ): Promise<Response> {
   const route = routeOf(input, init);
+  const drop = dropped.get(route)?.shift();
+  if (drop) {
+    drop(() => listingFetch(input, init));
+    throw new TypeError("Failed to fetch");
+  }
   const wait = held.get(route)?.shift();
   const refusal = refused.get(route)?.shift();
   let answer = refusal
     ? Response.json({ error: refusal.error }, { status: refusal.status })
     : await listingFetch(input, init);
-  if (!refusal && lost.delete(route)) {
+  const how = refusal ? undefined : lost.get(route);
+  if (how !== undefined) {
+    lost.delete(route);
+    if (how === "drop") throw new TypeError("Failed to fetch");
     answer = Response.json({ error: "Internal error" }, { status: 500 });
   }
   if (!wait) return answer;

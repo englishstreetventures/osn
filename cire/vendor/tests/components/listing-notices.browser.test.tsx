@@ -1,119 +1,23 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
+import { fireEvent, screen, waitFor } from "@tools/solid-testing";
+import { describe, expect, it, vi } from "vitest";
 
-import "../../src/styles/global.css";
+vi.mock("@shared/rp-auth/solid", async () =>
+  (await import("../test-support/listing-page-mocks")).signedIn(),
+);
+vi.mock("../../src/lib/api", async (importOriginal) =>
+  (await import("../test-support/listing-page-mocks")).withNoRedirect(await importOriginal()),
+);
+vi.mock("../../src/lib/vendor-store", async (importOriginal) =>
+  (await import("../test-support/listing-page-mocks")).withDrawnPhotos(await importOriginal()),
+);
 
-vi.mock("@shared/rp-auth/solid", async () => {
-  const { SESSION, dashboardFetch } = await import("../test-support/dashboard");
-  const { listingFetch } = await import("../test-support/listing-api");
-  return {
-    AuthProvider: (props: { children: unknown }) => props.children,
-    useAuth: () => ({
-      session: () => SESSION,
-      activeProfileId: () => SESSION.osnProfileId,
-      authFetch: (input: RequestInfo | URL, init?: RequestInit) =>
-        /\/listing(\/|$)/.test(new URL(String(input)).pathname)
-          ? listingFetch(input, init)
-          : dashboardFetch(input),
-      logout: async () => {},
-      sessionError: () => null,
-      refresh: async () => SESSION,
-    }),
-  };
-});
-vi.mock("../../src/lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/lib/api")>()),
-  redirectToLogin: () => {},
-  signOutToLogin: async () => {},
-}));
-vi.mock("../../src/lib/vendor-store", async (importOriginal) => {
-  const { drawnPhoto } = await import("../test-support/drawn-photos");
-  return {
-    ...(await importOriginal<typeof import("../../src/lib/vendor-store")>()),
-    photoUrl: (id: string) =>
-      id === "dvp_unread" ? "data:image/webp,none" : drawnPhoto(Number(/\d+/.exec(id)?.[0] ?? 0)),
-  };
-});
+import { aPackage, api, photo } from "../test-support/listing-api";
+import { choose, open, outside, settle, shoot, WIDTHS } from "../test-support/listing-page";
 
-import VendorApp from "../../src/components/VendorApp";
-import { setThemePreference } from "../../src/lib/preferences";
-import { useFallbackFonts } from "../test-support/fonts";
-import {
-  aPackage,
-  api,
-  photo,
-  resetApi,
-  stored,
-  type StoredListing,
-} from "../test-support/listing-api";
-
-const SHOTS = "../../../../e2e-artifacts/cire-vendor/listing";
-const WIDTHS = [390, 834, 1440] as const;
-const THEMES = ["light", "dark"] as const;
 const PHOTOS = ["The barn at dusk, doors open", "Long tables under the oaks", ""].map((words, at) =>
   photo(String(at), words),
 );
 
-beforeAll(() => {
-  const still = document.createElement("style");
-  still.textContent = "*, *::before, *::after { transition: none !important }";
-  document.head.append(still);
-});
-beforeEach(resetApi);
-afterEach(() => {
-  cleanup();
-  setThemePreference("system");
-  localStorage.clear();
-  document.documentElement.removeAttribute("style");
-  history.replaceState(null, "", "/");
-});
-
-const settle = async () => {
-  await document.fonts.ready;
-  await Promise.all(document.getAnimations().map((one) => one.finished.catch(() => {})));
-};
-
-async function open(width: number, listing: Partial<StoredListing> | null, canEdit = true) {
-  useFallbackFonts();
-  await page.viewport(width, 900);
-  api.listing = listing === null ? null : stored(listing);
-  api.canEdit = canEdit;
-  history.replaceState(null, "", "/#/orgs/org_rosewood");
-  render(() => (
-    <div class="@container/frame">
-      <VendorApp />
-    </div>
-  ));
-  await screen.findByText(canEdit ? "Save listing" : "Name", {}, { timeout: 5_000 });
-  await waitFor(() => expect(document.querySelector("[aria-busy]")).toBeNull());
-  await settle();
-}
-
-async function shoot(name: string, width: number) {
-  await page.viewport(width, Math.max(900, document.documentElement.scrollHeight));
-  await Promise.all([...document.images].map((image) => image.decode().catch(() => {})));
-  await settle();
-  for (const theme of THEMES) {
-    setThemePreference(theme);
-    // oxlint-disable-next-line no-await-in-loop -- one page, one theme at a time
-    await page.viewport(width, Math.max(900, document.documentElement.scrollHeight));
-    // oxlint-disable-next-line no-await-in-loop -- as above
-    await settle();
-    // oxlint-disable-next-line no-await-in-loop -- as above
-    await page.screenshot({ path: `${SHOTS}/${name}-${width}-${theme}.png` });
-  }
-}
-
-function outside(width: number): string[] {
-  const parts = document.querySelectorAll("main :is(input, textarea, select, button, img, p)");
-  const past = [...parts].filter((part) => part.getBoundingClientRect().right > width);
-  if (document.documentElement.scrollWidth > width) past.push(document.documentElement);
-  return past.map((part) => part.outerHTML.slice(0, 120));
-}
-
-const choose = (...files: File[]) =>
-  fireEvent.change(screen.getByLabelText("Add photos"), { target: { files } });
 const describeFirst = (words: string) => {
   const field = screen.getAllByLabelText("Describe this photo")[0]!;
   fireEvent.input(field, { target: { value: words } });

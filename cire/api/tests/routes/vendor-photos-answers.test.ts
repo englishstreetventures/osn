@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, setSystemTime } from "bun:test";
 
 import { directoryVendorPhotos, directoryVendors, vendorPhotoTransforms } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
@@ -58,6 +58,13 @@ function imagesStub(
 let auth: OsnTestAuth;
 beforeAll(async () => {
   auth = await makeOsnTestAuth();
+});
+
+beforeEach(() => {
+  setSystemTime(NOW.epochMilliseconds);
+});
+afterEach(() => {
+  setSystemTime();
 });
 
 const addListing = (db: TestDb, id: string, ownerOrgId = ORG) =>
@@ -169,7 +176,7 @@ describe("what a write to a listing's photos answers and counts", () => {
 
     built.db
       .insert(vendorPhotoTransforms)
-      .values({ period: Temporal.Now.instant().toString().slice(0, 7), orgId: ORG, used: 72 })
+      .values({ period: "2026-06", orgId: ORG, used: 72 })
       .run();
     const spent = await countedBy("add", "budget_spent", async () => {
       const answer = await answerOf(ask(built, "POST", PHOTOS, PNG));
@@ -379,7 +386,7 @@ describe("what a write to a listing's photos answers and counts", () => {
     expect(built.assets._store.size).toBe(0);
   });
 
-  it("finishes a removal whose caller hangs up, on a Worker, its objects included", async () => {
+  it("hands a removal to the Worker whole before the photo goes, its objects included", async () => {
     const built = setup();
     addListing(built.db, LISTING);
     const photo = addPhoto(built);
@@ -402,7 +409,7 @@ describe("what a write to a listing's photos answers and counts", () => {
       meanwhile: (db: TestDb) => void db.delete(directoryVendors).run(),
     },
   ])(
-    "finishes an upload whose caller hangs up, on a Worker, while the listing $change",
+    "hands an upload to the Worker whole before its first object, and settles it when the listing $change",
     async ({ photos, meanwhile }) => {
       const built = setup();
       addListing(built.db, LISTING);

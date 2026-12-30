@@ -9,6 +9,7 @@ import {
   fetchListing,
   type ListingPhoto,
   mayBeStored,
+  mayStillLand,
   needsAdmin,
   photoApi,
   refusedAs,
@@ -72,7 +73,8 @@ export interface ListingPhotos {
   readonly type: (id: string, text: string) => void;
   /**
    * Save what was typed for a photo. False when it could not be, and what is
-   * saved shows again; or when nobody can tell, and what was typed stays.
+   * saved shows again; or when nobody can tell, and what was typed stays. Words
+   * that are saved already are not sent, unless what is saved is in doubt.
    */
   readonly describe: (photo: ListingPhoto) => Promise<boolean>;
   readonly remove: (id: string) => Promise<boolean>;
@@ -181,9 +183,11 @@ interface Change {
  * that fails gives way to the order the API holds.
  *
  * A write whose answer is lost may have been stored, so the photos are read
- * before anything is said of it, and what they show decides. When they cannot
- * be read, the words say that nobody can tell, and until they are, a change
- * found in them is put down to nobody.
+ * before anything is said of it, and finding the change decides. Not finding it
+ * does too, after a fault: the API has finished. When no answer came the write
+ * may still be on its way, and then, as when the photos cannot be read, the
+ * words say that nobody can tell, and a change found later is put down to
+ * nobody.
  *
  * An upload names the organisation, not the listing, so one on its way as this
  * listing ended may land on the next: the photos that take this one's place
@@ -215,6 +219,9 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
   let deleteUnsure = false;
   let isUnsure = false;
   let unsureUploads = 0;
+  let deleteOnItsWay = false;
+  let isOnItsWay = false;
+  let uploadsOnTheirWay = 0;
 
   const photos = () => inOrder(saved(), wanted());
   const hold = (next: readonly ListingPhoto[]) => {
@@ -240,8 +247,9 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
     if (screen !== null) screen.ended(how);
     else unsaid = how !== "deleted";
   };
+  const mayBeOurs = () => deleteUnsure || deleteOnItsWay;
   const foundGone = () => {
-    if (deletion === null) end(deleteUnsure ? "deleted" : "gone");
+    if (deletion === null) end(mayBeOurs() ? "deleted" : "gone");
     else goneMeanwhile = true;
   };
 
@@ -261,19 +269,20 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
       return true;
     } catch (err) {
       if (refusedAs(err, "listing_not_found")) {
-        how = deleteUnsure ? "deleted" : "deletedFirst";
-        return deleteUnsure;
+        how = mayBeOurs() ? "deleted" : "deletedFirst";
+        return mayBeOurs();
       }
       if (mayBeStored(err)) {
         const gone = await isGone();
-        deleteUnsure = gone === null;
-        if (gone === null) throw new AnswerLostError();
         if (gone) {
           how = "deleted";
           return true;
         }
+        deleteUnsure = gone === null;
+        deleteOnItsWay ||= mayStillLand(err);
+        if (gone === null || mayStillLand(err)) throw new AnswerLostError();
       }
-      if (goneMeanwhile) how = deleteUnsure ? "deleted" : "gone";
+      if (goneMeanwhile) how = mayBeOurs() ? "deleted" : "gone";
       throw err;
     } finally {
       deletion = null;
@@ -317,7 +326,8 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
     return true;
   }
 
-  const changedWords = () => (isUnsure ? CHANGED_BY_ANYONE : CHANGED);
+  const isInDoubt = () => isUnsure || isOnItsWay;
+  const changedWords = () => (isInDoubt() ? CHANGED_BY_ANYONE : CHANGED);
   async function readAgain() {
     const changed = changedWords();
     try {
@@ -332,7 +342,10 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
   const stray = options.before?.stray() ?? null;
   if (stray !== null) void inTurn(() => stray.then(read)).catch(() => {});
 
-  async function settle({ what, landed, failed: whyNot, unsure }: Change): Promise<boolean> {
+  async function settle(
+    { what, landed, failed: whyNot, unsure }: Change,
+    err: unknown,
+  ): Promise<boolean> {
     const changed = changedWords();
     const tell = (words: string | null) => {
       if (words !== null) failed(what, [words]);
@@ -341,6 +354,7 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
       if (!(await read())) return false;
     } catch {
       isUnsure = true;
+      isOnItsWay ||= mayStillLand(err);
       tell(unsure());
       return false;
     }
@@ -349,7 +363,8 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
       failed(what, null);
       return true;
     }
-    if (isThere === false) tell(whyNot());
+    isOnItsWay ||= mayStillLand(err);
+    if (isThere === false) tell(mayStillLand(err) ? unsure() : whyNot());
     else {
       want(null);
       setNews(`${changed} Here they are now.`);
@@ -364,7 +379,7 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
       failed(what, null);
       return true;
     } catch (err) {
-      if (mayBeStored(err)) return settle(one);
+      if (mayBeStored(err)) return settle(one, err);
       const words = one.failed();
       const why = stopWords(err);
       if (refusedAs(err, "listing_not_found")) foundGone();
@@ -391,19 +406,25 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
   const stop = (words: string, files: readonly File[]) =>
     stops.set(words, [...(stops.get(words) ?? []), ...files]);
 
-  async function hasArrived(): Promise<boolean | null | undefined> {
+  async function hasArrived(err: unknown): Promise<boolean | null | undefined> {
     const before = new Set(idsOf(known));
-    const others = unsureUploads;
+    const others = unsureUploads + uploadsOnTheirWay;
+    const keepInMind = () => {
+      if (!mayStillLand(err)) return false;
+      isOnItsWay = true;
+      uploadsOnTheirWay++;
+      return true;
+    };
     try {
       if (!(await read())) return undefined;
     } catch {
       isUnsure = true;
-      unsureUploads = others + 1;
+      if (!keepInMind()) unsureUploads++;
       return null;
     }
     const arrived = known.filter(({ id }) => !before.has(id)).length;
-    if (arrived === 0) return false;
-    return arrived > others ? true : null;
+    if (arrived > others) return true;
+    return keepInMind() || arrived > 0 ? null : false;
   }
 
   async function add(files: readonly File[]) {
@@ -441,7 +462,7 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
             }
             const words = stopWords(err);
             if (mayBeStored(err)) {
-              const isThere = await hasArrived();
+              const isThere = await hasArrived(err);
               if (isThere === undefined) return false;
               if (isThere === true) landed++;
               else if (isThere === false) refused.push(fileWords(err, file.name));
@@ -514,7 +535,7 @@ export function createListingPhotos(options: ListingPhotosOptions): ListingPhoto
     const words = text.trim();
     const out = describing.get(id);
     if (out?.text === words) return out.done;
-    if (out === undefined && words === altText) {
+    if (out === undefined && words === altText && !isInDoubt()) {
       letGo();
       return true;
     }

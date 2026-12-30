@@ -65,13 +65,13 @@ describe("a listing deleted here", () => {
     fireEvent.input(await nameField(), { target: { value: "Rosewood Garden" } });
     fireEvent.click(screen.getByLabelText("Venue"));
     fireEvent.click(await button("Save listing"));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Listing saved"));
+    await screen.findByLabelText("Add photos");
 
     expect(sentTo("PUT /listing").at(-1)).toMatchObject({
       name: "Rosewood Garden",
       listingId: null,
     });
-    expect(toast.success).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(toast.success).mock.calls).toEqual([["Listing deleted"], ["Listing saved"]]);
   });
 
   it("has its calendar read again", async () => {

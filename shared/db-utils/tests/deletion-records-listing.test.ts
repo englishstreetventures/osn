@@ -14,7 +14,7 @@ const listingDeleted = (over: Record<string, unknown> = {}): DeletionRecord =>
     at: 1_764_000_000_000,
     listingId: "dv_0f8fad5b-d9cb-469f-a165-70867728950e",
     ...over,
-  }) as unknown as DeletionRecord;
+  }) as DeletionRecord;
 
 describe("the record of a deleted listing", () => {
   it("keeps the kind, the time and the listing's id", async () => {

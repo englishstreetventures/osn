@@ -98,16 +98,21 @@ export interface PackageDrafts {
   readonly move: (from: number, to: number) => void;
   /**
    * The packages as the form holds them: `null` when a name is missing or
-   * cannot be stored or an amount cannot be read, and `undefined` while no
-   * answer of the API's has carried packages and none has been written here.
+   * cannot be stored or an amount cannot be read, and `undefined` while none
+   * is written here and the listing is not known to have had any.
    */
   readonly read: () => ListingPackage[] | null | undefined;
   /**
-   * Whether these differ from the ones the form was made from: those it opened
-   * with, or a save's answer since. A save leaves out packages that do not, so
-   * a colleague's change to them stands.
+   * Whether these differ from the ones the form knows to be stored: those it
+   * opened with, or a save's answer since. A save leaves out packages that do
+   * not, so a colleague's change to them stands. While the form does not know,
+   * always.
    */
   readonly changed: (packages: readonly ListingPackage[]) => boolean;
+  /** Nobody can tell what is stored, until an answer carries packages: a save's answer was lost. */
+  readonly forget: () => void;
+  /** The next save makes a listing, which holds none yet. */
+  readonly startAnew: () => void;
   /**
    * Take the packages a save answered with, unless the form has moved on from
    * what it held as the save went.
@@ -125,6 +130,7 @@ export interface PackageDrafts {
  */
 export function createPackageDrafts(from: readonly ListingPackage[] | undefined): PackageDrafts {
   let base = from;
+  let isUnsure = false;
   const first = currencyIn(from) ?? regionsCurrency();
   const [rows, setRows] = createSignal<readonly Draft[]>(
     (from ?? []).map((one) => draftOf(one, first)),
@@ -134,7 +140,7 @@ export function createPackageDrafts(from: readonly ListingPackage[] | undefined)
 
   const read = (): ListingPackage[] | null | undefined => {
     const all = rows();
-    if (base === undefined && all.length === 0) return undefined;
+    if (base === undefined && !isUnsure && all.length === 0) return undefined;
     const packages: ListingPackage[] = [];
     for (const row of all) {
       const name = row.name().trim();
@@ -152,13 +158,20 @@ export function createPackageDrafts(from: readonly ListingPackage[] | undefined)
   };
 
   const changed = (packages: readonly ListingPackage[]) =>
-    base === undefined || !samePackages(packages, base);
+    isUnsure || base === undefined || !samePackages(packages, base);
 
   return {
     rows,
     currency,
     setCurrency,
     changed,
+    forget: () => {
+      isUnsure = true;
+    },
+    startAnew: () => {
+      base = undefined;
+      isUnsure = false;
+    },
     checked: (id) => checked().has(id),
     add: () => {
       const row = draftOf(null, currency());
@@ -182,7 +195,10 @@ export function createPackageDrafts(from: readonly ListingPackage[] | undefined)
       const sent = changed(held ?? []);
       const now = read();
       const movedOn = now === null || !samePackages(now ?? [], held ?? []);
-      if (sent || !movedOn) base = answer;
+      if (sent || !movedOn) {
+        base = answer;
+        isUnsure = false;
+      }
       if (movedOn || samePackages(answer, held ?? [])) return;
       const theirs = currencyIn(answer) ?? currency();
       setRows(answer.map((one) => draftOf(one, theirs)));

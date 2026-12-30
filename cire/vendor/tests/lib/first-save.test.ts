@@ -82,10 +82,29 @@ describe("a first save", () => {
     await expect(save(TYPED)).rejects.toThrow("Internal error");
   });
 
+  it.each<[string, Partial<ListingInput>]>([
+    ["no packages", { packages: undefined }],
+    ["an empty list of them", { packages: [] }],
+  ])("with %s is told apart from a colleague's by the packages found", async (_, over) => {
+    const typed = { ...TYPED, ...over };
+    const own = setup(fault(), listed(made(typed, { packages: [] })));
+    expect(await own.save(typed)).toMatchObject({ id: "dv_made" });
+    const theirs = setup(fault(), listed(made(typed, { packages: TYPED.packages })));
+    await expect(theirs.save(typed)).rejects.toThrow("listing_exists");
+  });
+
   it.each<[string, Partial<Listing>]>([
     ["name", { name: "Rosewood" }],
     ["categories", { categories: ["venue"] }],
-    ["price", { priceMinMinor: 1 }],
+    ["description", { description: "A barn by the road" }],
+    ["email address", { email: "hello@rosewood-barn.example" }],
+    ["phone number", { phone: "+61 2 5550 0100" }],
+    ["website", { website: "https://rosewood-barn.example" }],
+    ["Instagram name", { instagram: "rosewoodbarn" }],
+    ["location", { locationText: "Berry, New South Wales" }],
+    ["price band", { priceBand: "$$" }],
+    ["lowest price", { priceMinMinor: 1 }],
+    ["highest price", { priceMaxMinor: 900_000 }],
     ["packages", { packages: [] }],
   ])("that finds a listing with another %s is told a colleague made one", async (_, over) => {
     const { save } = setup(fault(), listed(made(TYPED, over)));
@@ -164,6 +183,52 @@ describe("a first save nobody can tell of", () => {
     await expect(save(LATER)).rejects.toThrow("Internal error");
     expect(await save(TYPED)).toMatchObject({ name: "Rosewood Barn" });
     expect(asked.at(-1)).toEqual(["PUT", "dv_made"]);
+  });
+
+  it.each<[string, () => Answer]>([
+    ["no answer came", () => DROPPED],
+    ["something before the API answered", () => new Response("Bad gateway", { status: 502 })],
+  ])(
+    "may be on its way when %s and there is no listing yet, and is known once it lands",
+    async (_, lost) => {
+      const { save, asked } = setup(
+        lost(),
+        listed(null),
+        refuses(409, "listing_exists"),
+        listed(made(TYPED)),
+        listed(made(LATER)),
+      );
+      await expect(save(TYPED)).rejects.toBeInstanceOf(AnswerLostError);
+      expect(await save(LATER)).toMatchObject({ name: "Rosewood Barn and Garden" });
+      expect(asked).toEqual([PUT, GET, PUT, GET, ["PUT", "dv_made"]]);
+    },
+  );
+
+  it("stays known past a later one that the API could not store", async () => {
+    const { save } = setup(
+      DROPPED,
+      listed(null),
+      fault(),
+      listed(null),
+      refuses(409, "listing_exists"),
+      listed(made(TYPED)),
+      listed(made(LATER)),
+    );
+    await expect(save(TYPED)).rejects.toBeInstanceOf(AnswerLostError);
+    await expect(save(LATER)).rejects.toThrow("Internal error");
+    expect(await save(LATER)).toMatchObject({ id: "dv_made" });
+  });
+
+  it("is done with once a save is answered", async () => {
+    const { save } = setup(
+      DROPPED,
+      listed(null),
+      listed(made(LATER)),
+      refuses(409, "listing_exists"),
+    );
+    await expect(save(TYPED)).rejects.toBeInstanceOf(AnswerLostError);
+    expect(await save(LATER)).toMatchObject({ id: "dv_made" });
+    await expect(save(TYPED)).rejects.toThrow("listing_exists");
   });
 
   it("stays so while the listing cannot be read", async () => {

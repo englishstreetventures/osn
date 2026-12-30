@@ -11,6 +11,14 @@ export type Read =
 export type PriceKind = { $: "From" } | { $: "PerPerson" } | { $: "Fixed" };
 export type Price = { $: "Price"; minor: number; currency: number; kind: PriceKind };
 export type Entry = { $: "Entry"; currency: number; decimals: number };
+export type Packages = List<Maybe<Price>>;
+export type Form = { $: "Form"; shown: Packages; known: Maybe<Packages>; stored: Packages };
+export type Step =
+  | { $: "Edit"; to: Packages }
+  | { $: "Answered" }
+  | { $: "LostStored" }
+  | { $: "LostUnstored" }
+  | { $: "Gone" };
 
 declare const model: {
   readonly "../../../../tools/bend/amount:read": (
@@ -25,7 +33,9 @@ declare const model: {
     limit: number,
     table: List<Entry>,
     region: number,
-    packages: List<Maybe<Price>>,
-  ) => Maybe<List<Maybe<Price>>>;
+    packages: Packages,
+  ) => Maybe<Packages>;
+  readonly "saving:sends": (shown: Packages, known: Maybe<Packages>) => boolean;
+  readonly "saving:step": (step: Step, form: Form) => Form;
 };
 export default model;

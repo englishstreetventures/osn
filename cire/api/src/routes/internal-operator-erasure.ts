@@ -339,9 +339,10 @@ export const createInternalOperatorErasureRoutes = (
       const { listingId } = decoded.value;
       const refuse = (status: number, result: OperatorErasureResult, error: string) =>
         Effect.sync(() => answer(set, status, result, { error }));
-      const failed = Effect.logError("operator listing delete failed").pipe(
-        Effect.andThen(refuse(500, "error", "internal_error")),
-      );
+      const failed = (cause: unknown) =>
+        Effect.logError("operator listing delete failed", { reason: String(cause) }).pipe(
+          Effect.andThen(refuse(500, "error", "internal_error")),
+        );
 
       return runToTheEnd(
         request,
@@ -356,9 +357,9 @@ export const createInternalOperatorErasureRoutes = (
             ListingAwaitingConfirmation: () =>
               refuse(409, "claim_waiting", "listing_awaiting_confirmation"),
             DeletionRecordWriteError: () => refuse(503, "not_recorded", "deletion_not_recorded"),
-            DeletionRecordRefused: () => failed,
+            DeletionRecordRefused: failed,
           }),
-          Effect.catchDefect(() => failed),
+          Effect.catchDefect(failed),
         ),
       );
     },

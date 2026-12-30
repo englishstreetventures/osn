@@ -36,6 +36,7 @@ import {
   fetchListing,
   type Listing,
   type ListingInput,
+  mayBeStored,
   needsAdmin,
   type OrgListing,
   photoUrl,
@@ -189,6 +190,7 @@ interface Outgoing {
 
 function ListingForm(props: {
   listing: ListingValues | null;
+  listingId: string | null;
   send: (typed: TypedListing) => Outgoing;
 }) {
   const from = untrack(() => props.listing);
@@ -210,6 +212,7 @@ function ListingForm(props: {
 
   const packages = createPackageDrafts(from?.packages);
   const offersPackages = from === null || from.packages !== undefined;
+  let packagesOf = from?.id ?? null;
 
   let form: HTMLFormElement | undefined;
   const [saving, setSaving] = createSignal(false);
@@ -233,7 +236,12 @@ function ListingForm(props: {
     e.preventDefault();
     if (saveDisabled()) return;
 
-    const held = packages.read();
+    if (props.listingId !== packagesOf) {
+      packagesOf = props.listingId;
+      if (packagesOf === null) packages.startAnew();
+      else packages.forget();
+    }
+    const held = offersPackages ? packages.read() : undefined;
     if (held === null) {
       haptic("reject");
       flush();
@@ -265,10 +273,12 @@ function ListingForm(props: {
     try {
       const saved = await outgoing.answer;
       if (!outgoing.landed(saved)) return;
+      packagesOf = saved.id;
       packages.take(saved.packages, held);
       haptic("commit");
       toast.success("Listing saved");
     } catch (err) {
+      if (mayBeStored(err)) packages.forget();
       const words = outgoing.refused(err);
       if (words !== null) haptic("reject");
       setSaveError(words);
@@ -487,7 +497,7 @@ const unsent = (): Outgoing => ({
  * form's own, so Save is at full strength and no box is ticked.
  */
 export function ListingFormOutline() {
-  return <ListingForm listing={SAMPLE_LISTING} send={unsent} />;
+  return <ListingForm listing={SAMPLE_LISTING} listingId={null} send={unsent} />;
 }
 
 interface ListingEditorProps {
@@ -713,7 +723,11 @@ export default function ListingEditor(props: ListingEditorProps) {
         </Show>
 
         <Show when={edits() && sheet()} keyed>
-          <ListingForm listing={untrack(listing) ?? null} send={send} />
+          <ListingForm
+            listing={untrack(listing) ?? null}
+            listingId={listing()?.id ?? null}
+            send={send}
+          />
         </Show>
       </Card>
 

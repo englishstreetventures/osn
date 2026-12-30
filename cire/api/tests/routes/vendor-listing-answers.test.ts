@@ -23,8 +23,10 @@ import type { AppOptions } from "../../src/app";
 import { DbService } from "../../src/db";
 import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
+import { setExecutionCtx } from "../../src/lib/execution-ctx";
 import { createDirectoryService } from "../../src/services/directory";
-import { afterBatch, appRequest } from "../test-helpers";
+import { createAssetsStub } from "../../src/services/invite-assets";
+import { afterBatch, appRequest, beforeStatement, TEST_CF_IP, TEST_ORIGIN } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -35,6 +37,8 @@ const ADMIN = "usr_admin";
 const COUPLE = "usr_couple";
 const ORG = "org_fern";
 const LISTING = "dv_fern";
+const LISTING_PATH = `/api/vendor/orgs/${ORG}/listing/${LISTING}`;
+const IMAGE_KEYS = ["assets/full", "assets/card"] as const;
 const WEDDING = "wed_mine";
 const COUNTER = "cire.vendor.listing_deleted.count";
 const NOW = Temporal.Instant.from("2026-06-20T04:00:00.000Z");
@@ -54,6 +58,20 @@ const addListing = (db: TestDb, row: Partial<typeof directoryVendors.$inferInser
       createdAt: NOW,
       updatedAt: NOW,
       ...row,
+    })
+    .run();
+
+const addPhoto = (db: TestDb) =>
+  db
+    .insert(directoryVendorPhotos)
+    .values({
+      id: "dvp_1",
+      directoryVendorId: LISTING,
+      imageKey: IMAGE_KEYS[0],
+      cardImageKey: IMAGE_KEYS[1],
+      altText: "",
+      position: 0,
+      createdAt: NOW,
     })
     .run();
 
@@ -86,12 +104,7 @@ function setup(options: Partial<AppOptions> = {}) {
     });
     return { status: response.status, body: (await response.json()) as unknown };
   };
-  return {
-    db,
-    written,
-    send,
-    remove: () => send("DELETE", `/api/vendor/orgs/${ORG}/listing/${LISTING}`),
-  };
+  return { app, db, written, send, remove: () => send("DELETE", LISTING_PATH) };
 }
 
 type Built = ReturnType<typeof setup>;
@@ -175,22 +188,46 @@ describe("what deleting a listing answers and counts", () => {
   });
 });
 
+describe("a listing's delete on a Worker", () => {
+  it("is handed over whole before the listing goes, and settles with no row and no object left", async () => {
+    const assets = createAssetsStub();
+    const { app, db, written } = setup({ assets });
+    addListing(db, { ownerOrgId: ORG });
+    addPhoto(db);
+    await Promise.all(
+      IMAGE_KEYS.map((key) =>
+        assets.put(key, new Uint8Array([1]), { httpMetadata: { contentType: "image/webp" } }),
+      ),
+    );
+    const request = new Request(`http://localhost${LISTING_PATH}`, {
+      method: "DELETE",
+      headers: {
+        authorization: `Bearer ${await auth.sign(ADMIN)}`,
+        origin: TEST_ORIGIN,
+        "cf-connecting-ip": TEST_CF_IP,
+      },
+    });
+    const held: Promise<unknown>[] = [];
+    setExecutionCtx(request, { waitUntil: (work) => void held.push(work) });
+    const { promise: heldAtWrite, resolve: writes } = Promise.withResolvers<number>();
+    beforeStatement(db, /^delete from "directory_vendors"/i, () => writes(held.length));
+    const answering = app.handle(request);
+    expect(await heldAtWrite).toBe(1);
+    await held[0];
+    expect(written).toHaveLength(1);
+    expect(db.select().from(directoryVendors).all()).toEqual([]);
+    expect(db.select().from(directoryVendorPhotos).all()).toEqual([]);
+    expect(assets._store.size).toBe(0);
+    expect((await answering).status).toBe(200);
+  });
+});
+
 describe("a listing that changes hands while it is deleted", () => {
   it("stays, with its enquiries open and its photos, and none of its objects are named", async () => {
     const { db } = setup();
     insertWedding(db, { id: WEDDING, slug: "mine", displayName: "Mine", owners: [COUPLE] });
     addListing(db, { ownerOrgId: ORG });
-    db.insert(directoryVendorPhotos)
-      .values({
-        id: "dvp_1",
-        directoryVendorId: LISTING,
-        imageKey: "assets/full",
-        cardImageKey: "assets/card",
-        altText: "",
-        position: 0,
-        createdAt: NOW,
-      })
-      .run();
+    addPhoto(db);
     db.insert(vendors)
       .values({
         id: "ven_1",
@@ -234,7 +271,7 @@ describe("a listing that changes hands while it is deleted", () => {
     own(ORG);
     expect(await remove()).toEqual({
       listingId: LISTING,
-      imageKeys: ["assets/full", "assets/card"],
+      imageKeys: [...IMAGE_KEYS],
     });
     expect(db.select().from(vendorEnquiries).get()?.status).toBe("closed");
   });

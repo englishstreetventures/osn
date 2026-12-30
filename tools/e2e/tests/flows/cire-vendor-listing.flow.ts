@@ -5,6 +5,7 @@ import type { APIResponse, Locator, Page, Response } from "@playwright/test";
 import { subscribe } from "../../src/billing";
 import { billingRef, DB_FILES, DELETION_PERSON, MUSUBI_ORG, ORIGINS } from "../../src/config";
 import { shoot } from "../support/cire-fund-gift";
+import { openVendor } from "../support/cire-vendor-budget";
 import {
   FROM_THE_OTHER_SIDE,
   FROM_THE_READERS_SIDE,
@@ -299,17 +300,16 @@ test("cire-vendor-listing", async ({ page, context, browser, flow }) => {
   );
 
   const added = await flow.step("add two pictures and a text file named third.png", async () => {
-    const statuses: string[] = [];
-    const uploads: Promise<unknown>[] = [];
+    const uploads: Promise<string>[] = [];
     vendor.on("response", (response) => {
       if (response.request().method() !== "POST" || response.url() !== PHOTOS_API) return;
-      uploads.push(answerOf(response).then((answer) => statuses.push(answer)));
+      uploads.push(answerOf(response));
     });
     await vendor.getByLabel("Add photos").setInputFiles([TEAL, AMBER, TEXT]);
     const refused = vendor.getByRole("alert").filter({ hasText: TEXT.name });
     await expect(refused).toBeVisible();
     await expect(vendor.locator("[data-photo]")).toHaveCount(2);
-    await Promise.all(uploads);
+    const statuses = await Promise.all(uploads);
     const widths = await vendor.locator("[data-photo] img").evaluateAll(async (all) => {
       const pictures = all as HTMLImageElement[];
       for (const picture of pictures) picture.loading = "eager";
@@ -428,6 +428,33 @@ test("cire-vendor-listing", async ({ page, context, browser, flow }) => {
     opened.sells,
   );
 
+  const removed = await flow.step("vendor portal: remove the second photo", async () => {
+    const answer = answers(vendor, "DELETE", /\/listing\/photos\/[^/]+$/);
+    await vendor.getByRole("button", { name: "Remove photo 2", exact: true }).click();
+    const response = await answer;
+    await expect(vendor.locator("[data-photo]")).toHaveCount(1);
+    await expect(vendor.getByRole("group", { name: "Photo 1 of 1", exact: true })).toBeVisible();
+    return { status: response.status(), left: await photosOf(response) };
+  });
+  flow.check("cire-api removes it", 200, removed.status);
+  flow.check("the described photo is the one left", `1: ${WORDS}`, inWords(removed.left));
+
+  const reopened = await flow.step("the couple read Browse and the listing again", async () => {
+    await page.reload();
+    const cover = page.locator("[data-cover]");
+    await expect(pictureIn(cover, WORDS)).toBeVisible({ timeout: 60_000 });
+    await pictureIn(cover, WORDS).click();
+    await expect(dialog.getByRole("list", { name: "Packages", exact: true })).toBeVisible();
+    const photos = dialog.getByRole("list", { name: "Photos", exact: true });
+    const inView = await widthOf(photos, WORDS);
+    const count = await photos.getByRole("listitem").count();
+    const turns = await dialog.getByRole("button", { name: "Next photo", exact: true }).count();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    return `${count} photo, ${inView} px, ${turns} buttons to the next`;
+  });
+  flow.check("the couple see that photo alone", "1 photo, 600 px, 0 buttons to the next", reopened);
+
   const sent = await flow.step("write to the vendor", async () => {
     await page.getByRole("button", { name: `Enquire with ${LISTING.name}`, exact: true }).click();
     const composer = page.getByRole("dialog", { name: `Enquire with ${LISTING.name}` });
@@ -471,7 +498,7 @@ test("cire-vendor-listing", async ({ page, context, browser, flow }) => {
   await flow.step("write a spent claim and a marked day beside the listing", async () =>
     writeClaimAndDay(listingId),
   );
-  const EVERY_ROW = "1 listing, 2 photos, 1 packages, 1 categories, 1 claims, 1 days";
+  const EVERY_ROW = "1 listing, 1 photos, 1 packages, 1 categories, 1 claims, 1 days";
   flow.check("the listing has a row of every kind", EVERY_ROW, rowsOf(listingId));
 
   const refused = await flow.step("cire-api: a member deletes it and adds a photo", async () => {
@@ -588,6 +615,21 @@ test("cire-vendor-listing", async ({ page, context, browser, flow }) => {
     return listing.count();
   });
   flow.check("the listing is not there", 0, left);
+
+  const kept = await flow.step(
+    "the wedding moves to a plan with My vendors, and the couple open the vendor there",
+    async () => {
+      writeRow(DB_FILES.cire, "UPDATE weddings SET tier = 'gold' WHERE id = ?", WEDDING.id);
+      const tasks = answers(page, "GET", /\/tasks$/);
+      await page.reload();
+      await tasks;
+      await views.getByRole("tab", { name: "My vendors" }).click();
+      const details = await openVendor(page, LISTING.name);
+      await expect(details.getByText("No longer on Cire", { exact: true })).toBeVisible();
+      return details.getByRole("button", { name: /^Enquire/ }).count();
+    },
+  );
+  flow.check("the vendor is marked as gone, and there is no Enquire", 0, kept);
 
   await flow.step("the vendor's organisation goes", async () => {
     await admins.close();
