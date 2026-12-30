@@ -110,6 +110,7 @@ describe("the month page", () => {
     const offered = months().filter((one) => !one.disabled);
     expect(offered.map((one) => one.value)).toEqual(["03", ""]);
     expect(tile("April, has passed").disabled).toBe(true);
+    expect(document.querySelector("[title]")).toBeNull();
     pickYear(NEXT);
     expect(months().every((one) => !one.disabled)).toBe(true);
   });

@@ -738,9 +738,12 @@ describe("ModuleSidebar", () => {
 
       setTier("gold");
       flush();
-      const row = within(rail()).getByRole("button", { name: /Registry/ });
+      const row = within(rail()).getByRole("button", {
+        name: "Registry",
+        description: "Your gift list and what has arrived",
+      });
       expect(row.getAttribute("aria-label")).toBeNull();
-      expect(row.getAttribute("title")).toBe("Your gift list and what has arrived");
+      expect(rail().querySelector("[title]")).toBeNull();
     });
 
     it("locks only the modules the tier does not include", () => {

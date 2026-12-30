@@ -552,6 +552,15 @@ describe("GuestsEditor", () => {
       );
     });
 
+    it("names a household's code in text, and leaves no hover title on its card", async () => {
+      primeTwoGuests();
+      render(() => <GuestsEditor weddingId="wed_a" />);
+      const code = await screen.findByText("SHARMA-KITE-77Q2");
+      expect(code.parentElement!.textContent).toBe("Code SHARMA-KITE-77Q2");
+      expect(screen.getByRole("button", { name: "Delete household" })).toBeTruthy();
+      expect(document.querySelector("[title]")).toBeNull();
+    });
+
     it("removing a household drops it from the wire", async () => {
       primeTwoGuests();
       render(() => <GuestsEditor weddingId="wed_a" />);

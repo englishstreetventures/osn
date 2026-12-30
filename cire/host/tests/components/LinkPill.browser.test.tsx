@@ -2,12 +2,14 @@ import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { cardClass } from "@cire/ui/card";
 import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { createSignal } from "solid-js";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { Globe } from "../../src/components/icons";
+import { TipLayer } from "../../src/components/ActionTip";
 
 import "../../src/styles/global.css";
+import { Globe } from "../../src/components/icons";
 import { InstagramMark, LINK_PILL_ROW, LinkPill } from "../../src/components/LinkPill";
 
 afterEach(() => {
@@ -76,6 +78,32 @@ describe("LinkPill", () => {
       name: "Link to the shop page for Napkins (opens in a new tab)",
     });
     expect(word(plain).width).toBeGreaterThan(10);
+  });
+
+  it("shows a circle's word on hover and on keyboard focus, and no tip while the word is on the pill", async () => {
+    const [width, setWidth] = createSignal("12rem");
+    render(() => (
+      <div style={{ padding: "80px" }}>
+        <Row width={width()}>{pills()}</Row>
+        <TipLayer />
+      </div>
+    ));
+    const tip = () => document.querySelector("[data-tip-panel]")?.textContent ?? null;
+    const website = screen.getByRole("link", { name: /^Website/ });
+    await vi.waitFor(() => expect(website.dataset.tip).toBe("Website"));
+    await userEvent.hover(website);
+    await vi.waitFor(() => expect(tip()).toBe("Website"));
+    await userEvent.unhover(website);
+    await vi.waitFor(() => expect(tip()).toBeNull());
+    await userEvent.tab();
+    expect(document.activeElement).toBe(website);
+    await vi.waitFor(() => expect(tip()).toBe("Website"));
+    expect(screen.getByRole("link", { name: /^Link/ }).dataset.tip).toBeUndefined();
+
+    website.blur();
+    setWidth("40rem");
+    await vi.waitFor(() => expect(website.dataset.tip).toBeUndefined());
+    expect(word(website).width).toBeGreaterThan(10);
   });
 
   for (const theme of ["light", "dark"] as const) {

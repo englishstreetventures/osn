@@ -4,6 +4,7 @@ import { page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 import { expectCopyGlyph } from "../test-support/copy-glyph";
+import { lettersOf, lettersShown } from "../test-support/cut-text";
 
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
@@ -516,4 +517,23 @@ describe("a household's narrow menu left open", () => {
     );
     expect(untracked).toEqual([]);
   });
+});
+
+it("draws the whole of a guest's email line at 360px, and hides none of it behind a hover", async () => {
+  await page.viewport(360, 800);
+  const email = `${"maximiliana.wolfeschlegelstein.".repeat(3)}hausen@example.test`;
+  const held = { email, emailSource: "guest", emailOptedOut: true };
+  const gone = { emailUnsubscribed: true, email: null, emailSource: null };
+  await mount(true, { guests: [Object.assign({}, ACTIVE, held), { ...DEACTIVATED, ...gone }] });
+  for (const says of [
+    `opted out: no wedding email goes here · ${email} · added by the guest`,
+    "unsubscribed from wedding emails",
+  ]) {
+    const line = [...document.querySelectorAll("span.block")].find(
+      (span) => span.textContent === says,
+    )!;
+    expect(lettersShown(line)).toBe(lettersOf(says));
+  }
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(360);
+  expect(document.querySelector("[title]")).toBeNull();
 });
