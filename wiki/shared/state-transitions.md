@@ -65,9 +65,9 @@ Rules 1 and 6 are the D1 forms of shapes 2 and 3 in the "D1 has no interactive t
   - Every writer of the row first takes the same claim, and the write runs under it.
   - The column read is set when the row is inserted and no code writes it again, as `events.createdByProfileId` is in `pulse/api`.
 
-The usual way to meet it is the condition in the WHERE and a check of the rows matched. Two others are in use: a value that breaks a constraint when the condition fails, so the whole batch rolls back (`commitClaimStatement` in `cire/api/src/services/changes.ts`), and a `SELECT` in the same batch that reads the outcome (`cire/api/src/services/unlock-codes.ts`). A new value computed in SQL from the stored column relies on no earlier read, so it needs no guard.
+The usual way to meet it is the condition in the WHERE and a check of the rows matched. Two others are in use: a value that breaks a constraint when the condition fails, so the whole batch rolls back on D1 and through cire's `commitBatch` (`commitClaimStatement` in `cire/api/src/services/changes.ts`); the shared `commitBatch` has no transaction on bun:sqlite, and a `SELECT` in the same batch that reads the outcome (`cire/api/src/services/unlock-codes.ts`). A new value computed in SQL from the stored column needs no guard for the value itself. A check made before the write still does: a cap read first, then `used + 1`, lets two requests pass the cap.
 
-A value a person typed and the code stores as sent relies on no read either, so the last save wins. A status they chose is different whenever the code first checked the old one.
+A value a person typed and the code stores as sent needs no guard for the value either, so the last save wins. When the code first checked something else, such as that the row is not cancelled, that check goes in the write.
 
 The shape of a written rule is in [[house-lint-rules#When lint cannot decide it]].
 

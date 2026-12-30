@@ -60,7 +60,7 @@ Write a lint rule when the code alone shows every violation: lint is exact, and 
 
 | Part | Says | Test it by |
 | --- | --- | --- |
-| **Subject** | The kind of code the rule governs | A reader can tell whether a given line is in or out |
+| **Subject** | The kind of code, task or screen the rule governs | A reader can tell whether a given case is in or out |
 | **Assertion** | What must be true of it, as one statement | A reader can call it true or false from the files as they stand, without knowing what changed |
 | **Purpose** | What goes wrong without it | It names a consequence, and adds no second requirement |
 | **Exceptions** | The cases it leaves alone | Each names something visible in the code. "Where appropriate" is not an exception |

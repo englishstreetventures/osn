@@ -418,7 +418,7 @@ rest, and say how many you cut. A list of nine is a list nobody reads.
 | A wiki page change | **Make it on this branch**, before the push when the pull request is not open yet, so it rides the same CI run — a plain wiki edit needs no fresh review | — |
 | An `AGENTS.md`, skill or agent-definition change | **Make it on the follow-up pull request** (`prep-pr` Step 6), which gets its own reviews; never on this branch after its reviews have run | — |
 | A missing test, house rule or CI gate | **Make it** on the follow-up pull request when it fits in one package; an issue in `englishstreetventures/osn` only when it is a project of its own | `area:ops` or `area:schema` as it fits, `--type Task` |
-| A correction that applies again | A rule, as the section below says, **on the follow-up pull request** whichever file holds it, a wiki page included, so that it gets a review | — |
+| A correction that applies again | A rule, as the section below says, **on the follow-up pull request** whichever file holds it, a wiki page included. Dispatch `review-docs` on that pull request whatever `review-scope` prints, since a wiki-only diff gets no agent otherwise. A run already on a follow-up branch writes the rule there | — |
 | Anything about the brief | **No issue.** It goes in `RETRO.md` and is said plainly in the reply | — |
 | A security, performance or compliance defect | `englishstreetventures/osn-tracker`, and only if `prep-pr` did not already file it | per `wiki/conventions/review-findings.md` |
 
