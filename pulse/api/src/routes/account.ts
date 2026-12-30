@@ -13,7 +13,8 @@ import { sendPendingEnrollmentNotice } from "../services/enrollmentNotices";
  * Flow B — leave Pulse routes.
  *
  *   DELETE /account             — soft-delete this profile's Pulse data,
- *                                 cancel hosted events for 14 days, schedule
+ *                                 cancel hosted events for 14 days and
+ *                                 their series, schedule
  *                                 hard-delete at +7 days, and, when no other
  *                                 profile of the account uses Pulse, tell
  *                                 osn-api the account left Pulse.

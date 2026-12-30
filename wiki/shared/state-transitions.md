@@ -119,7 +119,7 @@ if (inserted[0]) return inserted[0];
 // Another request inserted the pair first: carry on as an update of its row.
 ```
 
-A bare `onConflictDoNothing()` with no read-back silently drops the loser's values; `pulse/api/src/services/onboarding.ts` re-reads after it so the response matches what was stored. A value the read decided — first-touch attribution, "new" — moves into the write as `CASE WHEN col IS NULL THEN … ELSE col END`, so the request that actually wrote first is the one that sets it.
+A bare `onConflictDoNothing()` with no read-back silently drops the loser's values; `pulse/api/src/services/onboarding.ts` reads the row back as the last statement of the same batch, so the response matches what was stored. A value the read decided — first-touch attribution, "new" — moves into the write as `CASE WHEN col IS NULL THEN … ELSE col END`, so the request that actually wrote first is the one that sets it.
 
 ### Enforce the value set: `check()` on a new table, triggers on an existing one
 

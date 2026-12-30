@@ -87,6 +87,15 @@ inArray(events.id, jsonEachIn(ids))              // 2 params for 1,000 ids
 db.run(insertManyViaJsonEach(events, rows))      // 1 param for 200 rows
 ```
 
+`insertManyViaJsonEach` takes two options for an insert that depends on what is
+stored: `where`, one condition the whole insert runs under, and
+`onConflictDoNothing`, the columns of the unique index whose clashes it skips.
+`rowsChanged` on the result says how many rows it wrote. A condition binds its
+own parameters beside the one for the rows.
+
+On `bun:sqlite`, `db.run(...)` runs when it is called, not when it is awaited,
+so a list of statements handed to `commitBatch` must not hold one there.
+
 SQLite flattens `col IN (SELECT value FROM json_each(?))` into a
 `LIST SUBQUERY` with a Bloom filter, so the outer query keeps its index seek —
 verified with `EXPLAIN QUERY PLAN` at every converted site, against the same

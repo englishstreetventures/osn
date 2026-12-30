@@ -18,7 +18,7 @@ related:
   - "[[event-visibility-bug]]"
 packages:
   - "@pulse/api"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-30
 ---
 # Event Access Control
 
@@ -54,6 +54,8 @@ Routes that must use the gate:
 - `GET /events/:id/rsvps` -- guest list
 - `GET /events/:id/rsvps/counts` -- RSVP counts
 - `GET /events/:id/rsvps/latest` -- latest RSVPs
+
+`GET /venues/:orgHandle/:venueHandle/events/:eventId/lineup` reads its venue and its event in one statement and calls `canViewEvent` itself, for an anonymous viewer ([[venues]]).
 
 When adding a new event-scoped route, **always** load the event via `loadVisibleEvent` instead of `getEvent`.
 
@@ -122,7 +124,7 @@ All three layers must agree on the wire shape. To add a destination (e.g. Zap, f
 - `share_source_first` is **sticky**: set once on the first sourced RSVP and never overwritten. Mirrors first-touch UTM attribution — the discovery channel.
 - `share_source_last` is **overwriting**: updated every time the user re-enters via a sourced link. Most-recent-touch view for the organiser.
 
-Whether first-touch is still empty is decided by the row at write time, not by the copy `upsertRsvp` read earlier, and both columns key on the same test, so they move as a pair.
+Whether first-touch is still empty is decided by the row at write time, not by the copy `upsertRsvp` read earlier, and both columns are written by one statement that matches only a row with no first source, so they move as a pair.
 
 The organiser's own self-RSVP drops `shareSource` server-side so a preview of a self-shared link doesn't pollute the organiser's analytics. The exposure endpoint applies the same exclusion when `claims.profileId === event.createdByProfileId`.
 
@@ -134,7 +136,7 @@ Four bounded-cardinality counters drive the per-platform funnel. Attributes are 
 
 - `pulse.events.share.invoked { source, surface }` -- outbound share clicks
 - `pulse.events.share.exposure { source, surface }` -- inbound sourced page-loads (excludes organiser self-views)
-- `pulse.rsvps.attribution.first { source }` -- ticks once per RSVP when `share_source_first` lands
+- `pulse.rsvps.attribution.first { source }` -- ticks once per RSVP, by the request whose write set `share_source_first`
 - `pulse.rsvps.attribution.last { source }` -- ticks every time `share_source_last` changes
 
 ### Rate limits

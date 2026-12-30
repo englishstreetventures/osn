@@ -9,4 +9,8 @@
 "@tools/e2e": patch
 ---
 
-Pulse reads and stores time through Temporal instead of `Date`. The `instant` column that Cire's schema uses now lives in `@shared/db-utils/instant`, and Pulse's schema uses it too. A monthly series that starts on the 29th, 30th or 31st skips the months without that day, where it used to move the date. An Explore card says "Today" until the reader's midnight. Pulse's API refuses a time past the year 9999, and its web client keeps an answer's text as text.
+Pulse reads and stores time through Temporal instead of `Date`. The `instant` column that Cire's schema uses now lives in `@shared/db-utils/instant`, and Pulse's schema uses it too. A monthly series that starts on the 29th, 30th or 31st skips the months without that day, where it used to move the date. An Explore card says "Today" until the reader's midnight. Pulse's API takes times from the year 0 to 9999, and its web client keeps an answer's text as text.
+
+An event's end must come after its start, and a series cannot run past the year 9999. An organiser can delete an event people have answered, which takes its replies, messages and lineup with it; an event cancelled because its host left Pulse stays for its guests until its own deletion date. Deleting an event and cancelling a series are rate limited like Pulse's other writes. Replies and invites are stored only while the event is live, and an invite answers how many people it added. A series and its events are stored together or not at all. Leaving Pulse cancels the person's series with their events, coming back restores them, and a series is deleted with its last event. An event's chat is made once however many requests ask for it.
+
+`insertManyViaJsonEach` in `@shared/db-utils` takes a condition for the whole insert and the unique index whose clashes it skips.

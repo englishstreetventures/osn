@@ -10,10 +10,11 @@ import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core";
  *
  * Lifecycle:
  *   1. Soft-delete: insert row; hosted events are cancelled with a 14-day
- *      public-cancellation window. RSVPs, close friends, comms and
- *      `pulse_users` stay, so a cancel inside the window loses nothing.
+ *      public-cancellation window, and active series are cancelled. RSVPs,
+ *      close friends, comms and `pulse_users` stay, so a cancel inside the
+ *      window loses nothing.
  *   2. Cancel, only before `hard_delete_at`: the row is deleted; hosted
- *      events the leave cancelled are restored.
+ *      events the leave cancelled are restored, with their series.
  *   3. After `hard_delete_at`, the sweeper purges the person's Pulse data
  *      and removes the deletion_jobs row.
  *

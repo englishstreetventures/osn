@@ -24,7 +24,7 @@ packages:
   - "@shared/rate-limit"
   - "@shared/coordination"
   - "@musubi/ai"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-30
 ---
 # Rate Limiting
 
@@ -178,11 +178,13 @@ work.
 |----------|-------|-----------|
 | `POST /events` (create) | 20 / 5 min | Heaviest write (insert + re-read); covers a power-organiser batching a week of events |
 | `PATCH /events/:id` (update) | 60 / min | Cheap, legitimately bursty (drag-resize, typo fix); matches osn graph-write posture |
+| `DELETE /events/:id` | 60 / min | One batch over the event and its replies, messages and lineup |
 | `POST /events/:id/rsvps` | 30 / min | User-initiated + idempotent; absorbs double-taps |
 | `POST /events/:id/invite` | 10 / min | Organiser-only; fans out to many rows per call |
 | `POST /events/:id/comms/blasts` | 5 / min | Most expensive/abusable write (SMS/email fan-out) |
 | `POST /series` (create) | 10 / hr | Materialises many instances; hourly window |
 | `PATCH /series/:id` | 60 / hr | Re-materialises future instances; generous for iterative editing |
+| `DELETE /series/:id` (cancel) | 60 / hr | Cancels every future instance; the same window as an edit |
 | `POST/DELETE /close-friends/:id` | 60 / min | Tiny list writes; absorbs rapid picker toggling |
 
 The shared `checkWriteRateLimit(limiter, endpoint, profileId)` helper runs the check **after** authentication (so anonymous callers get 401, not 429), is **fail-closed** (a thrown/rejected backend `check()` counts as rate-limited), and records the bounded `pulse.write.rate_limited{ endpoint }` counter on every deny. The `endpoint` attribute is the closed `PulseWriteEndpoint` union — same cardinality discipline as `AuthRateLimitedEndpoint`.

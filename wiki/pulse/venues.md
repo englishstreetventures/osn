@@ -16,7 +16,7 @@ packages:
   - "@pulse/db"
   - "@pulse/api"
   - "@pulse/web"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-30
 ---
 
 # Venues & Event Lineups
@@ -49,9 +49,9 @@ Routes nest under `/venues` (`createVenuesRoutes`, public — no viewer-scoped a
 | `GET /venues` | `listAllVenues` | Feeds the Explore map. At most 100 rows (`VENUES_MAX_LIMIT`), `ORDER BY id`: a `LIMIT` with no order lets SQLite return a different subset on each call, and the map's pins would flicker. A bbox-aware replacement is still to do. |
 | `GET /venues/:orgHandle/:venueHandle` | `getVenue` | 404 via `VenueNotFound` tag. |
 | `GET /venues/:orgHandle/:venueHandle/events` | `listVenueEvents` | `scope=upcoming|past|all` (default upcoming; past reads most-recent-first), `limit` validated 1–200 at the TypeBox boundary. **Public events only** (see [[event-access]]); rows pass through the `toPublicVenueEvent` allowlist serializer so organiser-internal fields (`chatId`, `commsChannels`, `createdByProfileId`, policies) never reach this anonymous surface — new columns are private-by-default. |
-| `GET /venues/:orgHandle/:venueHandle/events/:eventId/lineup` | `listEventLineup` | Gated: the event must pass `loadVisibleEvent(eventId, null)` (anonymous → public only) AND `event.venueId === venue.id`; otherwise 404 + `metricEventAccessDenied("lineup", …)`. |
+| `GET /venues/:orgHandle/:venueHandle/events/:eventId/lineup` | `listEventLineup` | Gated in the service: the event must pass `canViewEvent(event, null)` (anonymous → public only) AND belong to the venue; otherwise 404 (`EventNotFound`) + `metricEventAccessDenied("lineup", …)`. One read takes the venue and the event, and the slots are read beside it and dropped when the gate refuses. A venue nobody has is 404 via `VenueNotFound`. |
 
-Services are Effect-based with `pulse.venue.*` spans. Metrics (`pulse.venue.detail.requests/.duration`, `pulse.venue.events.listed`, `pulse.venue.lineup.listed`) use bounded attributes — `bucketVenueKind()` collapses free-text kinds to a closed union (`club | bar | warehouse | outdoor | theatre | other`) so crafted kind values can't inflate cardinality. `getVenue` records the detail metric only when called with `{ recordMetric: true }` (the detail route) — internal reuse by the programme/lineup paths stays out of the counter so it measures page views.
+Services are Effect-based with `pulse.venue.*` spans. Metrics (`pulse.venue.detail.requests/.duration`, `pulse.venue.events.listed`, `pulse.venue.lineup.listed`) use bounded attributes — `bucketVenueKind()` collapses free-text kinds to a closed union (`club | bar | warehouse | outdoor | theatre | other`) so crafted kind values can't inflate cardinality. `getVenue` records the detail metric only when called with `{ recordMetric: true }` (the detail route) — internal reuse by the programme path stays out of the counter so it measures page views.
 
 ## Frontend (`@pulse/web`)
 
