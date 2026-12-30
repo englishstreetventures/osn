@@ -670,18 +670,17 @@ describe("the code of a household deleted from the restored rows", () => {
     expect(left(db)).toEqual([]);
   });
 
-  it.each([
-    ["with households", () => restored()],
-    [
-      "with none",
-      () => {
-        const db = makeDb();
-        wedding(db, W);
-        return db;
-      },
-    ],
-  ])("R13: stays on a dry run and goes on the live one: %s", async (_, start) => {
-    const db = start();
+  it("R13: stays on a dry run, and goes on the live one, when no household is left", async () => {
+    const db = makeDb();
+    wedding(db, W);
+    gone(db, "gone_old");
+    const bucket = await bucketWith([reminted("secure", at(30))]);
+    expect((await dryThenLive(db, bucket)).dryWrote).toBe(false);
+    expect(left(db)).toEqual([]);
+  });
+
+  it("R13: stays on a dry run", async () => {
+    const db = restored();
     gone(db, "gone_old");
     const bucket = await bucketWith([reminted("secure", at(30))]);
     expect((await dryThenLive(db, bucket)).dryWrote).toBe(false);

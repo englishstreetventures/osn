@@ -690,11 +690,24 @@ describe("a household an upload makes", () => {
     nickname: null,
     eventNames: ["Ceremony"],
   };
+  it("is not stored once the wedding's code style has moved", async () => {
+    const p = portal({ Lee: ["Cy"] });
+    const plan = await p.run(
+      diffAgainstDb([], [...p.current(), { familyName: "Smith", settled: true, guests: [] }], W, {
+        scope: "guests",
+      }),
+    );
+    expect(plan.codeStyle).toBe("secure");
+    p.db.update(weddings).set({ codeStyle: "simple" }).where(eq(weddings.id, W)).run();
+    const failed = await p.run(Effect.flip(applyImport("chg", plan, W)));
+    expect(failed._tag).toBe("ImportError");
+    expect(p.named("Smith")).toBe(0);
+  });
+
   it.each([
-    ["no guest", 0, () => []],
     ["a new guest", 0, () => [newGuest]],
     ["a guest of another household", 1, (g: DesiredGuest) => [{ ...g, moved: true }]],
-  ])("is not stored once the wedding's code style has moved: %s", async (_, moves, people) => {
+  ])("is not stored once the style has moved, when it comes with %s", async (_, moves, people) => {
     const p = portal({ Lee: ["Cy", "Di"] });
     const [lee] = p.current();
     const [first, ...rest] = lee!.guests;

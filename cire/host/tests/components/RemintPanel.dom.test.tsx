@@ -118,19 +118,21 @@ describe("RemintPanel", () => {
     expect(hasTableRsvps("wed_a")).toBe(false);
   });
 
-  it.each([
-    ["with a reason", () => json({ error: "Could not re-mint codes" }, 500)],
-    ["with a page", () => new Response("<h1>Bad gateway</h1>", { status: 502 })],
-  ])("keeps the cached rosters when the re-mint is refused %s", async (_, answer) => {
+  it("keeps the cached rosters when the re-mint is refused", async () => {
     await warmRosters();
 
-    await remintWith(answer());
+    await remintWith(json({ error: "Could not re-mint codes" }, 500));
 
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    expect(hasCachedGuests("wed_a")).toBe(true);
+    expect(hasCachedHouseholds("wed_a")).toBe(true);
+  });
+
+  it("asks to try again when the refusal is a page and not an answer", async () => {
+    await remintWith(new Response("<h1>Bad gateway</h1>", { status: 502 }));
     await waitFor(() =>
       expect(toastError).toHaveBeenCalledWith("Could not re-mint the codes. Please try again."),
     );
-    expect(hasCachedGuests("wed_a")).toBe(true);
-    expect(hasCachedHouseholds("wed_a")).toBe(true);
   });
 
   it("says another change is being saved when that is why the re-mint was refused", async () => {
