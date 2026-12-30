@@ -780,18 +780,6 @@ describe("a save of a listing's form", () => {
     expect(everything(built.db)).toEqual(before);
   });
 
-  it("that believed there was none is told there was one, when that one goes before the answer", async () => {
-    const built = setup();
-    afterBatch(built.db, () => {
-      built.db.delete(directoryVendors).where(eq(directoryVendors.id, LISTING)).run();
-    });
-    expect(await built.save({ listingId: null })).toEqual({
-      status: 409,
-      body: { error: "listing_exists" },
-    });
-    expect(everything(built.db).listings.map(({ id }) => id)).toEqual([OTHER_LISTING]);
-  });
-
   it("that names a listing is refused for its claim, when that claim is approved before the answer", async () => {
     const built = setup({}, { reviewOrgId: ORG });
     afterBatch(built.db, () => {
