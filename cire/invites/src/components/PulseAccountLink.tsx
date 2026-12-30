@@ -78,7 +78,8 @@ type Question =
  *
  * A sign-in that did not happen comes back with `auth_error` in the address.
  * The box takes it out as it first draws, and tells a signed-out guest why,
- * linked or not, in its own words.
+ * linked or not, in one of the invitation's own sentences, never in the
+ * address's text.
  *
  * The picture loads only from musubi's own host: cire-api drops any other
  * avatar URL (the guest site's CSP is report-only and lists no avatar host).
@@ -160,6 +161,7 @@ const UNLINK_FAILED = "Couldn’t unlink. Please try again.";
 const SIGN_IN_FAILED = "Sign-in did not go through. Please try again.";
 const SIGN_IN_ERRORS = new Map([
   ["sign_in_declined", "Sign-in was cancelled."],
+  ["sign_in_failed", SIGN_IN_FAILED],
   ["sign_in_unavailable", "Signing in isn’t available right now. Please try again later."],
 ]);
 const NAMED_ANSWER = "max-w-full wrap-anywhere whitespace-normal";

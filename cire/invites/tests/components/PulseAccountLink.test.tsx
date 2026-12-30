@@ -662,7 +662,7 @@ describe("PulseAccountLink", () => {
       ["a failed sign-in", "sign_in_failed", FAILED],
       ["sign-in being unavailable", "sign_in_unavailable", UNAVAILABLE],
       ["an unknown reason", "Your account is locked. Call 555 0100.", FAILED],
-      ["a reason named like an object's own member", "constructor", FAILED],
+      ["a reason named like a property every object inherits", "constructor", FAILED],
       ["an empty reason", "", FAILED],
     ])("says so for %s, and takes only the reason out of the address", async (_, reason, line) => {
       arrive(reason);
