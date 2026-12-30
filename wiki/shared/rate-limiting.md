@@ -208,7 +208,7 @@ An organiser can preview ten changes a minute to a wedding's guest list or sched
 - **One budget each**, because a save in the portal is a preview and then an apply. One shared budget of ten would refuse the sixth save in a minute.
 - **The check runs after the editor gate and before the body is read**, so a refused change stores no upload and writes no row. Someone who may not edit the wedding gets 403 and spends nothing. A request the route then refuses, such as a sheet with a fault, has spent one.
 - **The answer is 429** `{ "error": "Too many requests" }` with `Retry-After: 60`, from `limitByUser` ([rate-limit.ts](../../cire/api/src/middleware/rate-limit.ts)). The portal keeps the edits, or the chosen sheet, and asks the host to wait a minute ([change-limit.ts](../../cire/host/src/lib/change-limit.ts)).
-- **The counters are in memory**, made with the app in [app.ts](../../cire/api/src/app.ts), like cire's other per-organiser limits on the guest list and the exports. Each Worker isolate counts on its own.
+- **The counters are in memory**, made with the app in [app.ts](../../cire/api/src/app.ts), like cire's other per-organiser limits on the guest list and the exports.
 
 The routes are in [[cire-guest-event-editor#7. API surface]]. The E2E stack turns these three limits off ([[testing-patterns]]).
 

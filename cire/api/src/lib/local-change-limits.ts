@@ -15,10 +15,10 @@ type ChangeLimiterOptions = Pick<
  */
 export function localChangeLimiters(unmetered: boolean): ChangeLimiterOptions {
   if (!unmetered) return {};
-  const everyone = { check: () => true };
+  const admitAll = { check: () => true };
   return {
-    changePreviewLimiter: everyone,
-    changeApplyLimiter: everyone,
-    changeRevertLimiter: everyone,
+    changePreviewLimiter: admitAll,
+    changeApplyLimiter: admitAll,
+    changeRevertLimiter: admitAll,
   };
 }

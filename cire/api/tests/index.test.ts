@@ -3254,6 +3254,58 @@ describe("RSVP CSV export at the Worker entry", () => {
   });
 });
 
+describe("change limits at the Worker entry", () => {
+  it("refuses the eleventh preview in a minute, though the E2E stack's switch is set", async () => {
+    const db = createD1Db(DB_REALTIME);
+    const now = Temporal.Now.instant();
+    await db
+      .insert(weddings)
+      .values({
+        id: "wed_changes",
+        slug: "changes",
+        displayName: "Changes",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing();
+    await db
+      .insert(weddingHosts)
+      .values(ownerSeat("wed_changes", "usr_changes_owner"))
+      .onConflictDoNothing();
+    const token = await seedOrganiserSession(db, "usr_changes_owner");
+    const freshBinding = {
+      prepare: (query: string) => DB_REALTIME.prepare(query),
+      batch: (statements: D1PreparedStatement[]) => DB_REALTIME.batch(statements),
+      withSession: (constraint: string) => DB_REALTIME.withSession(constraint),
+    };
+    const env = {
+      ...BASE_ENV,
+      DB: freshBinding,
+      CIRE_E2E_UNMETERED_CHANGES: "1",
+    } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1];
+
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) {
+      const res = await handler.fetch!(
+        new Request("https://api.example.com/api/organiser/weddings/wed_changes/changes/preview", {
+          method: "POST",
+          headers: {
+            origin: BASE_ENV.WEB_ORIGIN,
+            cookie: `__Host-cire_org_session=${token}`,
+            "content-type": "application/json",
+            "cf-connecting-ip": "203.0.113.40",
+          },
+          body: "{}",
+        }) as Parameters<NonNullable<typeof handler.fetch>>[0],
+        env,
+        ctx,
+      );
+      statuses.push(res.status);
+    }
+    expect(statuses).toEqual([...Array.from({ length: 10 }, () => 400), 429]);
+  });
+});
+
 describe("realtime subscribe at the Worker entry", () => {
   const PORTAL = "https://host.example.com";
   const TOPIC_PATH = `/realtime/${encodeURIComponent("cire:wedding:wed_rt")}`;
