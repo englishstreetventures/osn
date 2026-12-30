@@ -22,6 +22,9 @@ export const MIGRATION_DIRS = [
   "zap/db/drizzle",
 ] as const;
 
+const LIVE = "cire/db/migrations/";
+const CHAIN = "cire/db/migrations-archive/long-lived/";
+
 const NEW_MIGRATION = /^\d{14}_[a-z0-9]+(?:_[a-z0-9]+)*\.sql$/;
 
 export type Change =
@@ -64,25 +67,57 @@ function locate(path: string): { readonly dir: string; readonly rest: string } |
 
 const isHistory = (rest: string): boolean => rest.endsWith(".sql");
 
+/** `git ls-tree -r` output: each path's mode, type and blob hash. */
+export type Tree = ReadonlyMap<string, string>;
+
+function parseTree(output: string): Tree {
+  return new Map(
+    output
+      .split("\0")
+      .filter((entry) => entry !== "")
+      .map((entry) => {
+        const tab = entry.indexOf("\t");
+        return [entry.slice(tab + 1), entry.slice(0, tab)];
+      }),
+  );
+}
+
 export interface Options {
   readonly allowRewrite: boolean;
+  /** The migration files the change merges into. */
+  readonly base: Tree;
+  /** The migration files after it. */
+  readonly head: Tree;
+}
+
+function movedIntoChain(path: string, { base, head }: Options): boolean {
+  const from = `${LIVE}${path.slice(CHAIN.length)}`;
+  return !head.has(from) && base.has(from) && base.get(from) === head.get(path);
 }
 
 /** Why the changes cannot merge, one line each; empty when they can. */
 export function refusals(
   changes: readonly Change[],
   read: (path: string) => string,
-  { allowRewrite }: Options,
+  options: Options,
 ): string[] {
   const reasons: string[] = [];
   const rewrite = (reason: string) => {
-    if (!allowRewrite) reasons.push(`${reason} (only with the migrations:rewrite label)`);
+    if (!options.allowRewrite) reasons.push(`${reason} (only with the migrations:rewrite label)`);
   };
+  const breakChain = (reason: string) => {
+    reasons.push(
+      `${reason}; dev's and production's ledgers hold the long-lived chain by name and hash, so no label allows this`,
+    );
+  };
+  const inChain = (path: string) => path.startsWith(CHAIN) && isHistory(path);
 
   for (const change of changes) {
     if (change.status === "R" || change.status === "C") {
       const from = locate(change.from);
-      if (from && isHistory(from.rest)) rewrite(`${change.from} was renamed to ${change.path}`);
+      const renamed = `${change.from} was renamed to ${change.path}`;
+      if (change.status === "R" && inChain(change.from)) breakChain(renamed);
+      else if (from && isHistory(from.rest)) rewrite(renamed);
     }
     const at = locate(change.path);
     if (!at) continue;
@@ -90,12 +125,17 @@ export function refusals(
     if (!added && !isHistory(at.rest)) continue;
     if (added && !at.rest.includes("/") && !at.rest.endsWith(".sql")) continue;
 
-    if (change.status === "M" || change.status === "T") {
-      rewrite(`${change.path} was edited after it merged`);
+    if (change.status === "M" || change.status === "T" || change.status === "D") {
+      const done = change.status === "D" ? "deleted" : "edited";
+      const refuse = inChain(change.path) ? breakChain : rewrite;
+      refuse(`${change.path} was ${done} after it merged`);
       continue;
     }
-    if (change.status === "D") {
-      rewrite(`${change.path} was deleted after it merged`);
+
+    if (inChain(change.path) && !movedIntoChain(change.path, options)) {
+      reasons.push(
+        `${change.path} does not hold the bytes of a file this change moved out of ${LIVE} under the same name`,
+      );
       continue;
     }
 
@@ -124,23 +164,29 @@ export function refusals(
   return reasons;
 }
 
-if (import.meta.main) {
-  const allowRewrite = Bun.argv.slice(2).includes("--allow-rewrite");
-  const diff = spawnSync(
-    "git",
-    ["diff", "-z", "--name-status", "--find-renames", "HEAD^1", "HEAD"],
-    {
-      encoding: "utf8",
-    },
-  );
-  if (diff.status !== 0) {
+function git(...args: string[]): string {
+  const run = spawnSync("git", args, { encoding: "utf8" });
+  if (run.status !== 0) {
     process.stderr.write(
-      `::error::guard-migration-history: git diff HEAD^1 HEAD failed; the checkout needs fetch-depth: 2. ${diff.stderr.trim()}\n`,
+      `::error::guard-migration-history: git ${args[0]} failed on HEAD^1 or HEAD; the checkout needs fetch-depth: 2. ${run.stderr.trim()}\n`,
     );
     process.exit(1);
   }
-  const reasons = refusals(parseNameStatus(diff.stdout), (path) => readFileSync(path, "utf8"), {
+  return run.stdout;
+}
+
+const treeAt = (rev: string): Tree =>
+  parseTree(git("ls-tree", "-r", "-z", "--full-tree", rev, "--", LIVE, CHAIN));
+
+if (import.meta.main) {
+  const allowRewrite = Bun.argv.slice(2).includes("--allow-rewrite");
+  const changes = parseNameStatus(
+    git("diff", "-z", "--name-status", "--find-renames", "HEAD^1", "HEAD"),
+  );
+  const reasons = refusals(changes, (path) => readFileSync(path, "utf8"), {
     allowRewrite,
+    base: treeAt("HEAD^1"),
+    head: treeAt("HEAD"),
   });
   for (const reason of reasons) {
     process.stderr.write(`::error::guard-migration-history: ${reason}\n`);

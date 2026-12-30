@@ -209,7 +209,10 @@ the long-lived chain, and the next release applies it as it would have.
    this file, `wiki/conventions/bundle-size-guards.md` and
    `wiki/shared/free-tier-limits.md`.
 7. The pull request needs the `migrations:rewrite` label, or the migration
-   history guard refuses the moves and the new baseline.
+   history guard refuses the moves and the new baseline. With it the guard
+   still refuses a move that changes a file's bytes, name or mode, a copy that
+   leaves the original in `migrations/`, and any edit, deletion or rename of a
+   file already in `long-lived/`.
 
 What a squash costs elsewhere:
 
@@ -266,7 +269,7 @@ What proves a migration right, in CI:
 | --- | --- |
 | `cire/api/tests/db/ddl-lockstep.test.ts` | a chain that does not build what `schema.ts` and `setup.ts` declare, or anything in `migrations/` that is not a flat `.sql` with a statement |
 | `scripts/check-migration-orders.ts` | new files that fail, or leave a different schema, when applied in name order (a fresh or production build) and after the base chain (the dev tier); new files that sort before a file already on the base or in the long-lived chain |
-| `scripts/guard-migration-history.ts` | an edited, deleted or renamed migration, a badly named or empty new one, a copy-and-swap rebuild — the `migrations:rewrite` label lifts all but the empty-file rule |
+| `scripts/guard-migration-history.ts` | an edited, deleted or renamed migration, a badly named or empty new one, a copy-and-swap rebuild — the `migrations:rewrite` label lifts all but the empty-file rule and the `long-lived/` rules: there it lets through only a file moved out of `migrations/` under the same name, byte for byte and with the same mode |
 
 **Refresh local data after pulling**
 
