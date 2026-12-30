@@ -184,19 +184,22 @@ function landPageOne(weddingId: string, page: EnquiryPage): void {
 /**
  * Fold one row the server just returned into the rows loaded, if any are. A
  * held row that the server wrote later stays. Times are whole seconds, so of
- * two rows with one `updatedAt` either may be the later: `next` is taken, and
- * the inbox is stale. A read of page one that is out may have gone before the
+ * two rows with one `updatedAt` either may be the later: a closed one is, since
+ * a closed enquiry never opens again, and otherwise `next` is taken. The inbox
+ * is stale after both. A read of page one that is out may have gone before the
  * write, so it is dropped, and whoever waits for it reads again.
  */
 export function upsertCachedEnquiry(weddingId: string, next: EnquiryListItem): void {
   const cur = peekCachedEnquiries(weddingId);
   const held = cur?.find((e) => e.id === next.id);
   if (held && held.updatedAt > next.updatedAt) return;
-  if (cur != null) {
+  const sameSecond = held?.updatedAt === next.updatedAt;
+  const heldIsLater = sameSecond && held.status === "closed" && next.status !== "closed";
+  if (cur != null && !heldIsLater) {
     const without = cur.filter((e) => e !== held);
     setCachedEnquiries(weddingId, [next, ...without].toSorted(byNewestFirst));
   }
-  if (inflight.has(weddingId) || held?.updatedAt === next.updatedAt) invalidateEnquiries(weddingId);
+  if (inflight.has(weddingId) || sameSecond) invalidateEnquiries(weddingId);
 }
 
 /**
