@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { events } from "@pulse/db/schema";
+import { events, eventSeries } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -17,7 +17,12 @@ import {
   parseRRule,
   updateSeries,
 } from "../../src/services/series";
-import { createCapturingTestLayer, createTestLayer, statementKinds } from "../helpers/db";
+import {
+  createCapturingTestLayer,
+  createTestLayer,
+  createTestLayerWithDb,
+  statementKinds,
+} from "../helpers/db";
 import { iso, moment, nowMs } from "../helpers/time";
 
 const ALICE = { createdByProfileId: "usr_alice", createdByName: "Alice", createdByAvatar: null };
@@ -558,5 +563,138 @@ it.effect("updateSeries leaves instances a series cancel reached between its two
     const result = yield* updateSeries(series.id, { title: "Renamed" }, "usr_alice");
     expect(result.updated).toBe(0);
     expect((yield* seriesRows(series.id)).map((r) => r.title)).toEqual(["W", "W"]);
+  }).pipe(Effect.provide(layer));
+});
+
+for (const until of ["nope", "+010000-01-01T00:00:00Z"]) {
+  it.effect(`parseRRule rejects UNTIL=${until}`, () =>
+    Effect.gen(function* () {
+      const rejected = vi.spyOn(metrics, "metricSeriesRruleRejected");
+      const err = yield* Effect.flip(parseRRule(`FREQ=WEEKLY;UNTIL=${until}`));
+      expect(err.reason).toBe("parse_error");
+      expect(rejected).toHaveBeenCalledWith("parse_error");
+      rejected.mockRestore();
+    }),
+  );
+}
+
+for (const [freq, third] of [
+  ["WEEKLY", "2030-06-18T18:00:00.000Z"],
+  ["MONTHLY", "2030-08-04T18:00:00.000Z"],
+] as const) {
+  it.effect(`a ${freq} rule takes an instance at UNTIL, and not one a second after it`, () =>
+    Effect.gen(function* () {
+      const dtstart = moment("2030-06-04T18:00:00.000Z");
+      const last = (until: string) =>
+        Effect.map(parseRRule(`FREQ=${freq};UNTIL=${until}`, dtstart), (rule) =>
+          expandRRule(rule, dtstart, moment("2100-01-01")).map((d) => iso(d)),
+        );
+      const upTo = yield* last(third);
+      expect(upTo).toHaveLength(3);
+      expect(upTo[2]).toBe(third);
+      expect(yield* last(iso(moment(third).epochMilliseconds - 1_000))).toEqual(upTo.slice(0, 2));
+    }),
+  );
+}
+
+it.effect("a day BYDAY names twice makes one instance a week", () =>
+  Effect.gen(function* () {
+    const dtstart = moment("2030-06-03T18:00:00.000Z");
+    const rule = yield* parseRRule("FREQ=WEEKLY;BYDAY=WE,MO,MO;COUNT=4", dtstart);
+    const days = expandRRule(rule, dtstart, moment("2100-01-01")).map((d) => iso(d).slice(0, 10));
+    expect(days).toEqual(["2030-06-03", "2030-06-05", "2030-06-10", "2030-06-12"]);
+  }),
+);
+
+const storedSeries = Effect.gen(function* () {
+  const { db } = yield* Db;
+  return yield* Effect.promise(async () => ({
+    series: await db.select().from(eventSeries),
+    instances: await db.select().from(events).orderBy(events.startTime),
+  }));
+});
+
+it.effect(
+  "createSeries writes the series and its instances in two statements, and answers what it stored",
+  () => {
+    const { layer, captured } = createCapturingTestLayer();
+    return Effect.gen(function* () {
+      const made = yield* createSeries(
+        {
+          title: "Run club",
+          rrule: "FREQ=MONTHLY;COUNT=3",
+          dtstart: "2030-06-04T18:00:00.750Z",
+          durationMinutes: 90,
+        },
+        ALICE,
+      );
+      expect(statementKinds(captured)).toEqual(["insert", "insert"]);
+      const stored = yield* storedSeries;
+      expect(stored.series.map((r) => JSON.stringify(r))).toEqual([JSON.stringify(made.series)]);
+      expect(iso(made.series.materializedThrough)).toBe("2030-08-04T18:00:00.000Z");
+      expect(stored.instances.map((r) => JSON.stringify(r))).toEqual(
+        made.instances.map((r) => JSON.stringify(r)),
+      );
+      expect(stored.instances.map((r) => iso(r.startTime))).toEqual([
+        "2030-06-04T18:00:00.000Z",
+        "2030-07-04T18:00:00.000Z",
+        "2030-08-04T18:00:00.000Z",
+      ]);
+      for (const instance of stored.instances) {
+        const lasts = instance.endTime!.epochMilliseconds - instance.startTime.epochMilliseconds;
+        expect(lasts).toBe(5_400_000);
+      }
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect("createSeries leaves no series when its instances cannot be written", () => {
+  const { layer, db } = createTestLayerWithDb();
+  return Effect.gen(function* () {
+    db.$client.run(
+      "CREATE TRIGGER refuse BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    );
+    const counted = vi.spyOn(metrics, "metricSeriesInstancesMaterialized");
+    const created = vi.spyOn(metrics, "metricSeriesCreated");
+    const err = yield* Effect.flip(
+      createSeries({ title: "S", rrule: "FREQ=WEEKLY;COUNT=2", dtstart: futureIso(7) }, ALICE),
+    );
+    expect(err._tag).toBe("DatabaseError");
+    expect(counted.mock.calls).toEqual([[2, "create", "error"]]);
+    expect(created).not.toHaveBeenCalled();
+    counted.mockRestore();
+    created.mockRestore();
+    expect(yield* storedSeries).toEqual({ series: [], instances: [] });
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect("createSeries stores a series whose rule reaches no date", () =>
+  provide(
+    Effect.gen(function* () {
+      const dtstart = "2030-06-04T18:00:00.000Z";
+      const { series, instances } = yield* createSeries(
+        { title: "S", rrule: `FREQ=WEEKLY;BYDAY=MO;UNTIL=${dtstart}`, dtstart },
+        ALICE,
+      );
+      expect(instances).toEqual([]);
+      expect(iso(series.materializedThrough)).toBe(dtstart);
+      expect((yield* storedSeries).series).toHaveLength(1);
+    }),
+  ),
+);
+
+it.effect("listInstances reads the series only when it finds no instance", () => {
+  const { layer, captured } = createCapturingTestLayer();
+  return Effect.gen(function* () {
+    const { series } = yield* createSeries(
+      { title: "S", rrule: "FREQ=WEEKLY;COUNT=2", dtstart: futureIso(7) },
+      ALICE,
+    );
+    captured.length = 0;
+    expect(yield* listInstances(series.id)).toHaveLength(2);
+    expect(statementKinds(captured)).toEqual(["select"]);
+    captured.length = 0;
+    expect(yield* listInstances(series.id, { scope: "past", viewerId: null })).toEqual([]);
+    expect(statementKinds(captured)).toEqual(["select", "select"]);
   }).pipe(Effect.provide(layer));
 });

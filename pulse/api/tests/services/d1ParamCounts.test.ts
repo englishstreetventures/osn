@@ -1,4 +1,4 @@
-import { events, eventSeries, type EventSeries } from "@pulse/db/schema";
+import { events } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
@@ -10,7 +10,7 @@ import { discoverEvents, type DiscoveryLookups } from "../../src/services/discov
 import { applyTransitions } from "../../src/services/events";
 import { getAttendanceVisibilityBatch } from "../../src/services/pulseUsers";
 import { inviteGuests } from "../../src/services/rsvps";
-import { materializeInstances, parseRRule } from "../../src/services/series";
+import { createSeries } from "../../src/services/series";
 import { type Captured, createCapturingTestLayer, seedEvent } from "../helpers/db";
 import { iso, moment, nowMs } from "../helpers/time";
 
@@ -25,51 +25,18 @@ function findStatement(captured: Captured[], ...needles: string[]): Captured {
   return matches[0]!;
 }
 
-describe("series.ts materializeInstances", () => {
+describe("series.ts createSeries", () => {
   it("inserts 200 instances (31 cols/row, 6200 params if bound per column) with 1 bound param", async () => {
     const { layer, captured } = createCapturingTestLayer();
-    const now = moment();
-    const dtstart = moment(now.epochMilliseconds + 7 * 86_400_000);
-    const series: EventSeries = {
-      id: "srs_test",
-      title: "Weekly Yoga",
-      description: null,
-      location: null,
-      venue: null,
-      latitude: null,
-      longitude: null,
-      category: null,
-      imageUrl: null,
-      durationMinutes: null,
-      visibility: "public",
-      guestListVisibility: "public",
-      joinPolicy: "open",
-      allowInterested: true,
-      commsChannels: '["email"]',
-      rrule: "FREQ=WEEKLY;COUNT=200",
-      chatId: null,
-      dtstart,
-      timezone: "UTC",
-      until: null,
-      materializedThrough: dtstart,
-      status: "active",
-      createdByProfileId: "usr_alice",
-      createdByName: "Alice",
-      createdByAvatar: null,
-      createdAt: now,
-      updatedAt: now,
-    };
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const { db } = yield* Db;
-        yield* Effect.promise(() => db.insert(eventSeries).values(series));
-      }).pipe(Effect.provide(layer)),
-    );
-
-    const parsed = await Effect.runPromise(parseRRule("FREQ=WEEKLY;COUNT=200", dtstart));
-
-    const instances = await Effect.runPromise(
-      materializeInstances(series, parsed, "create").pipe(Effect.provide(layer)),
+    const { instances } = await Effect.runPromise(
+      createSeries(
+        {
+          title: "Weekly Yoga",
+          rrule: "FREQ=WEEKLY;COUNT=200",
+          dtstart: iso(nowMs() + 7 * 86_400_000),
+        },
+        { createdByProfileId: "usr_alice", createdByName: "Alice", createdByAvatar: null },
+      ).pipe(Effect.provide(layer)),
     );
     expect(instances).toHaveLength(200);
 

@@ -220,7 +220,7 @@ type SettingsUpdatedAttrs = {
 type SeriesUpdateScope = "this_only" | "this_and_following" | "all_future";
 
 /** Trigger that caused a materialization batch to run. */
-type SeriesMaterializeTrigger = "create" | "extend_window";
+type SeriesMaterializeTrigger = "create";
 
 /** Bucketed reason an RRULE was rejected. All unknown reasons collapse to `"parse_error"`. */
 type SeriesRruleRejectReason =

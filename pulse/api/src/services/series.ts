@@ -1,10 +1,11 @@
 import { events, eventSeries } from "@pulse/db/schema";
-import type { Event, EventSeries, NewEvent, NewEventSeries } from "@pulse/db/schema";
-import { Db } from "@pulse/db/service";
+import type { Event, EventSeries, NewEventSeries } from "@pulse/db/schema";
+import { Db, type DbService } from "@pulse/db/service";
 import { insertManyViaJsonEach } from "@shared/db-utils";
-import { toEpochSeconds } from "@shared/db-utils/instant";
+import { epochSecondsToInstant, toEpochSeconds } from "@shared/db-utils/instant";
 import type { Temporal } from "@shared/temporal";
 import { and, eq, gt, gte, isNull, lt, ne, or, sql } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { Data, Effect, Schema } from "effect";
 
 import { canBatch } from "../lib/batch";
@@ -143,7 +144,7 @@ export const parseRRule = (
         }
         days.push(idx);
       }
-      byDay = days.toSorted((a, b) => a - b);
+      byDay = [...new Set(days)].toSorted((a, b) => a - b);
     }
 
     const count = kv.COUNT != null ? Number(kv.COUNT) : null;
@@ -226,9 +227,9 @@ export const expandRRule = (
   if (upper < dtstart.epochMilliseconds) return out;
 
   if (rule.freq === "WEEKLY") {
-    const today = first.dayOfWeek % 7;
-    const daysOfWeek = rule.byDay ?? [today];
-    const sunday = first.subtract({ days: today }).round({
+    const startDay = first.dayOfWeek % 7;
+    const daysOfWeek = rule.byDay ?? [startDay];
+    const sunday = first.subtract({ days: startDay }).round({
       smallestUnit: "second",
       roundingMode: "floor",
     });
@@ -343,85 +344,78 @@ const makeSeriesId = (): string => "srs_" + crypto.randomUUID().replace(/-/g, ""
 
 const makeInstanceId = (): string => "evt_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
 
-/**
- * Materializes N concrete instance rows from a series template.
- * Returns the inserted rows. Metered via `pulse.series.instances_materialized`.
- */
-export const materializeInstances = (
+const instancesOf = (
   series: EventSeries,
-  parsed: ParsedRRule,
-  trigger: "create" | "extend_window",
-): Effect.Effect<Event[], DatabaseError, Db> =>
-  Effect.gen(function* () {
-    const { db } = yield* Db;
-    const horizon =
-      trigger === "create"
-        ? after(series.dtstart, CREATE_HORIZON_MS)
-        : after(currentTime(), 90 * 24 * 3_600_000);
-    const starts = expandRRule(parsed, series.dtstart, horizon);
+  starts: readonly Temporal.Instant[],
+  now: Temporal.Instant,
+): Event[] =>
+  starts.map((start) => ({
+    id: makeInstanceId(),
+    title: series.title,
+    description: series.description,
+    location: series.location,
+    venue: series.venue,
+    venueId: null,
+    latitude: series.latitude,
+    longitude: series.longitude,
+    category: series.category,
+    startTime: start,
+    endTime: series.durationMinutes ? after(start, series.durationMinutes * 60_000) : null,
+    status: "upcoming",
+    imageUrl: series.imageUrl,
+    priceAmount: null,
+    priceCurrency: null,
+    visibility: series.visibility,
+    guestListVisibility: series.guestListVisibility,
+    joinPolicy: series.joinPolicy,
+    allowInterested: series.allowInterested,
+    commsChannels: series.commsChannels,
+    chatId: null,
+    seriesId: series.id,
+    instanceOverride: false,
+    createdByProfileId: series.createdByProfileId,
+    createdByName: series.createdByName,
+    createdByAvatar: series.createdByAvatar,
+    cancelledAt: null,
+    hardDeleteAt: null,
+    cancellationReason: null,
+    createdAt: now,
+    updatedAt: now,
+  }));
 
-    if (starts.length === 0) {
-      metricSeriesInstancesMaterialized(0, trigger, "ok");
-      return [];
-    }
+const writeSeries = async (
+  db: DbService["db"],
+  series: EventSeries,
+  instances: readonly Event[],
+): Promise<void> => {
+  const template = db.insert(eventSeries).values(series);
+  if (instances.length === 0) {
+    await template;
+    return;
+  }
+  const rows = insertManyViaJsonEach(events, instances);
+  if (canBatch(db)) {
+    await db.batch([template, db.run(rows) as BatchItem<"sqlite">]);
+    return;
+  }
+  await template;
+  try {
+    await db.run(rows);
+  } catch (cause) {
+    await db.delete(eventSeries).where(eq(eventSeries.id, series.id));
+    throw cause;
+  }
+};
 
-    const now = currentTime();
-    const rows: NewEvent[] = starts.map((start) => ({
-      id: makeInstanceId(),
-      title: series.title,
-      description: series.description,
-      location: series.location,
-      venue: series.venue,
-      venueId: null,
-      latitude: series.latitude,
-      longitude: series.longitude,
-      category: series.category,
-      startTime: start,
-      endTime: series.durationMinutes ? after(start, series.durationMinutes * 60_000) : null,
-      status: "upcoming",
-      imageUrl: series.imageUrl,
-      priceAmount: null,
-      priceCurrency: null,
-      visibility: series.visibility,
-      guestListVisibility: series.guestListVisibility,
-      joinPolicy: series.joinPolicy,
-      allowInterested: series.allowInterested,
-      commsChannels: series.commsChannels,
-      chatId: null,
-      seriesId: series.id,
-      instanceOverride: false,
-      createdByProfileId: series.createdByProfileId,
-      createdByName: series.createdByName,
-      createdByAvatar: series.createdByAvatar,
-      cancelledAt: null,
-      hardDeleteAt: null,
-      cancellationReason: null,
-      createdAt: now,
-      updatedAt: now,
-    }));
+const wholeSecond = (at: Temporal.Instant): Temporal.Instant =>
+  epochSecondsToInstant(toEpochSeconds(at));
 
-    yield* Effect.tryPromise({
-      try: () => Promise.resolve(db.run(insertManyViaJsonEach(events, rows))),
-      catch: (cause) => {
-        metricSeriesInstancesMaterialized(rows.length, trigger, "error");
-        return new DatabaseError({ cause });
-      },
-    }).pipe(Effect.tapError((e) => Effect.logError("series.materialize failed", e)));
-
-    const last = starts[starts.length - 1]!;
-    yield* Effect.tryPromise({
-      try: () =>
-        db
-          .update(eventSeries)
-          .set({ materializedThrough: last, updatedAt: now })
-          .where(eq(eventSeries.id, series.id)),
-      catch: (cause) => new DatabaseError({ cause }),
-    });
-
-    metricSeriesInstancesMaterialized(rows.length, trigger, "ok");
-    return rows as Event[];
-  }).pipe(Effect.withSpan("pulse.series.materialize", { attributes: { trigger } }));
-
+/**
+ * Creates a series and every instance its rule reaches within five years, as
+ * one write: a series is stored with all of its instances or not at all.
+ *
+ * The answer holds the times as the whole seconds the rows store.
+ */
 export const createSeries = (
   data: unknown,
   creator: CreatorInfo,
@@ -448,40 +442,49 @@ export const createSeries = (
 
     const parsed = yield* parseRRule(validated.rrule, validated.dtstart);
 
-    const id = makeSeriesId();
-    const now = currentTime();
-    const { commsChannels, ...rest } = validated;
-    const row: NewEventSeries = {
-      ...rest,
-      id,
-      createdAt: now,
-      updatedAt: now,
-      status: "active",
-      materializedThrough: validated.dtstart,
+    const dtstart = wholeSecond(validated.dtstart);
+    const starts = expandRRule(parsed, dtstart, after(dtstart, CREATE_HORIZON_MS));
+    const now = wholeSecond(currentTime());
+    const series: EventSeries = {
+      id: makeSeriesId(),
+      title: validated.title,
+      description: validated.description ?? null,
+      location: validated.location ?? null,
+      venue: validated.venue ?? null,
+      latitude: validated.latitude ?? null,
+      longitude: validated.longitude ?? null,
+      category: validated.category ?? null,
+      imageUrl: validated.imageUrl ?? null,
+      durationMinutes: validated.durationMinutes ?? null,
+      visibility: validated.visibility ?? "public",
+      guestListVisibility: validated.guestListVisibility ?? "public",
+      joinPolicy: validated.joinPolicy ?? "open",
+      allowInterested: validated.allowInterested ?? true,
+      commsChannels: JSON.stringify(validated.commsChannels ?? ["email"]),
+      rrule: validated.rrule,
+      dtstart,
+      until: parsed.until === null ? null : wholeSecond(parsed.until),
+      materializedThrough: starts.at(-1) ?? dtstart,
       timezone: validated.timezone ?? "UTC",
+      status: "active",
+      chatId: null,
       createdByProfileId: creator.createdByProfileId,
       createdByName: creator.createdByName,
       createdByAvatar: creator.createdByAvatar,
-      until: parsed.until,
+      createdAt: now,
+      updatedAt: now,
     };
-    if (commsChannels) row.commsChannels = JSON.stringify(commsChannels);
+    const instances = instancesOf(series, starts, now);
 
     yield* Effect.tryPromise({
-      try: () => db.insert(eventSeries).values(row),
-      catch: (cause) => new DatabaseError({ cause }),
-    }).pipe(Effect.tapError((e) => Effect.logError("series.create insert failed", e)));
+      try: () => writeSeries(db, series, instances),
+      catch: (cause) => {
+        metricSeriesInstancesMaterialized(instances.length, "create", "error");
+        return new DatabaseError({ cause });
+      },
+    }).pipe(Effect.tapError((e) => Effect.logError("series.create failed", e)));
 
-    const inserted = yield* Effect.tryPromise({
-      try: (): Promise<EventSeries[]> =>
-        db.select().from(eventSeries).where(eq(eventSeries.id, id)).limit(1) as Promise<
-          EventSeries[]
-        >,
-      catch: (cause) => new DatabaseError({ cause }),
-    });
-    const series = inserted[0]!;
-
-    const instances = yield* materializeInstances(series, parsed, "create");
-
+    metricSeriesInstancesMaterialized(instances.length, "create", "ok");
     metricSeriesCreated(series.category, parsed.until !== null);
     return { series, instances };
   }).pipe(Effect.withSpan("pulse.series.create"));
@@ -510,8 +513,6 @@ export const listInstances = (
 ): Effect.Effect<Event[], SeriesNotFound | DatabaseError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-
-    yield* getSeries(seriesId);
 
     const now = currentTime();
     const scope = opts.scope ?? "upcoming";
@@ -542,8 +543,11 @@ export const listInstances = (
       catch: (cause) => new DatabaseError({ cause }),
     }).pipe(Effect.tapError((e) => Effect.logError("series.list_instances failed", e)));
 
-    const transitioned = yield* applyTransitions(rows);
-    return transitioned;
+    if (rows.length === 0) {
+      yield* getSeries(seriesId);
+      return [];
+    }
+    return yield* applyTransitions(rows);
   }).pipe(Effect.withSpan("pulse.series.list_instances"));
 
 export const updateSeries = (
