@@ -233,9 +233,18 @@ describe("POST /api/rsvp-digest/stop", () => {
 
   it("refuses a bad token before touching anything", async () => {
     const { db, app } = build();
-    const res = await call(app, "POST", "not-a-token");
-    expect(res.status).toBe(400);
-    expect(digestSetting(db, OWNER)).toBeUndefined();
+    for (const token of ["not-a-token", await tokenFor(OWNER, "another-secret")]) {
+      let body = "";
+      // oxlint-disable-next-line no-await-in-loop -- one request at a time
+      const logs = await captureLogs(async () => {
+        const res = await call(app, "POST", token);
+        expect(res.status).toBe(400);
+        body = await res.text();
+      });
+      expect(body).toContain("not recognised");
+      expect(logs).toContain('"outcome":"invalid"');
+      expect(noticeRows(db)).toEqual([]);
+    }
   });
 
   it.each(["GET", "POST"] as const)("answers %s with 503 when stop links are off", async (m) => {
@@ -250,7 +259,7 @@ describe("POST /api/rsvp-digest/stop", () => {
     ["stopped", EDITOR],
     ["nothing", VIEWER],
     ["nothing", STRANGER],
-  ])("logs %s for %s, and no id", async (outcome, who) => {
+  ])('logs the outcome "%s" for %s, and no id', async (outcome, who) => {
     const { app } = build();
     const token = await tokenFor(who);
     const logs = await captureLogs(async () => {

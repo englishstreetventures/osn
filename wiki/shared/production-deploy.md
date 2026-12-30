@@ -1030,7 +1030,11 @@ Cire Vendor Pro: the billing routes a vendor admin subscribes through, and the g
 > already mailed.** A Worker built before that migration reads `v1` stop links alone, so
 > it answers a `v2` link in an RSVP digest with a 400, a mail client's one-click stop
 > included. The switch on the wedding's Overview page still turns the digest off. So fix
-> forward rather than roll back past it. See [[cire-rsvp-changes#The daily digest]].
+> forward rather than roll back past it, though a failed smoke check rolls back by itself
+> (§7). A switch-on under the older Worker does not raise the generation, so an earlier
+> link works until the next off and on. The `v1` links it mails to someone above
+> generation 0 stop nothing once the newer Worker is back; the next email's link and the
+> Overview switch both work. See [[cire-rsvp-changes#The daily digest]].
 
 ### 4.1 How a production database is migrated
 
