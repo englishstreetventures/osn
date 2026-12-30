@@ -26,12 +26,14 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 
 import HouseholdCodes from "../../src/components/HouseholdCodes";
 import WeddingPlan from "../../src/components/WeddingPlan";
+import { __resetHostsCache } from "../../src/lib/hosts-store";
 import type { PlanUse } from "../../src/lib/plan-use";
 import type { Tier } from "../../src/lib/tiers";
 import { __resetUpgradeStore } from "../../src/lib/upgrade-store";
 import { setBrowserText } from "../test-support/browser-text";
 import { lettersOf, lettersShown, pastTheScreen } from "../test-support/cut-text";
-import { renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
+import { frames } from "../test-support/guests-stack";
+import { renderOrganiserPage, routeFetch, topBar } from "../test-support/organiser-page";
 import { usePhoneScrollbar } from "../test-support/phone-scrollbar";
 import { pictureEach, settle } from "../test-support/picture-each";
 import { resetViewCaches } from "../test-support/view-caches";
@@ -50,6 +52,24 @@ const PROFILE = {
   rsvpDeadlineTimezone: null,
   codeStyle: "secure",
 };
+const SEATS = [
+  {
+    hostId: "seat_1",
+    osnProfileId: "usr_1",
+    handle: "rosa",
+    displayName: "Rosa Host",
+    role: "owner",
+    createdAt: 1,
+  },
+  {
+    hostId: "seat_2",
+    osnProfileId: "usr_2",
+    handle: "viktor",
+    displayName: "Viktor Shaw",
+    role: "editor",
+    createdAt: 2,
+  },
+];
 const useOf = (tier: Tier, guests: number, people: number): PlanUse => ({
   tier,
   guests,
@@ -84,7 +104,9 @@ async function openSettings(use: PlanUse, canManage = true) {
   authFetch.mockImplementation(async (input: unknown, init?: RequestInit) =>
     String(input).endsWith("/upgrade/catalogue")
       ? Response.json(offered(use.tier))
-      : routed(input, init),
+      : String(input).endsWith("/hosts")
+        ? Response.json({ hosts: SEATS, total: SEATS.length })
+        : routed(input, init),
   );
   renderOrganiserPage({ module: "settings", sub: "wedding", canManage, tier: use.tier });
   await screen.findByDisplayValue("Rosa & Viktor");
@@ -93,12 +115,23 @@ async function openSettings(use: PlanUse, canManage = true) {
 const pictures = (name: string) =>
   pictureEach(name, {
     dir: "../../../../test-artifacts/wedding-plan",
-    setTheme: (theme) => {
-      document.documentElement.dataset.theme = theme;
+    setTheme: (theme) => (document.documentElement.dataset.theme = theme),
+    before: async () => {
       const codes = screen.getByRole("region", { name: "Household codes" });
       const column = screen.getByRole("complementary", { name: /^What guests see/ });
-      column.scrollTop += rect(codes).top - rect(column).top;
-      if (innerWidth < 600) window.scrollBy({ top: rect(codes).top - 120, behavior: "instant" });
+      const form = document.querySelector("form")!;
+      const isDesk = innerWidth > 600;
+      await screen.findByText("Viktor Shaw");
+      await waitFor(() => {
+        expect(rect(column).left > rect(form).right).toBe(isDesk);
+        if (isDesk) {
+          window.scrollTo({ top: topBar().offsetHeight, behavior: "instant" });
+          column.scrollTop += rect(codes).top - rect(column).top;
+        } else window.scrollBy({ top: rect(codes).top - 120, behavior: "instant" });
+        expect(rect(codes).top).toBeGreaterThanOrEqual(0);
+        expect(rect(plan()).top).toBeLessThan(innerHeight - 200);
+      });
+      await frames(3);
     },
   });
 
@@ -121,6 +154,7 @@ describe("Settings, the plan", () => {
     cleanup();
     resetViewCaches();
     __resetUpgradeStore();
+    __resetHostsCache();
     authFetch.mockReset();
     await setBrowserText(16);
     document.documentElement.removeAttribute("style");
