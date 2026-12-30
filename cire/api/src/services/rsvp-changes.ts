@@ -466,6 +466,18 @@ export interface DigestStopBounds {
   readonly keepToS: number;
 }
 
+/** The digest a stop link was sent for: its seat, where the link names one, and its generation. */
+export interface DigestLink {
+  readonly seatId: string | null;
+  readonly generation: number;
+}
+
+const linkStands = (seat: DigestSeat, link: DigestLink): SQL =>
+  sql`${and(
+    link.seatId === null ? undefined : eq(weddingHosts.id, link.seatId),
+    sql`coalesce((SELECT ${hostRsvpNotices.digestGeneration} FROM ${hostRsvpNotices} WHERE ${hostRsvpNotices.weddingId} = ${seat.weddingId} AND ${hostRsvpNotices.osnProfileId} = ${seat.osnProfileId}), 0) = ${link.generation}`,
+  )}`;
+
 const seatOfDigest = (seat: DigestSeat, bounds?: DigestStopBounds): SQL =>
   sql`${and(
     eq(weddingHosts.weddingId, seat.weddingId),
@@ -486,12 +498,18 @@ const digestStops = (bounds?: DigestStopBounds): SQL =>
  */
 export const laterNoticeTime = sql`max(${hostRsvpNotices.updatedAt}, excluded.updated_at)`;
 
+/** What a stop may be limited to: a replay's window, or the digest one link was sent for. */
+export interface DigestStopLimits {
+  readonly bounds?: DigestStopBounds;
+  readonly link?: DigestLink;
+}
+
 const insertNoticeOfSeat = (
   db: Db,
   seat: DigestSeat,
   at: Temporal.Instant,
   marks: { readonly seenSeq?: SQL; readonly digestEnabled?: boolean },
-  bounds?: DigestStopBounds,
+  only: DigestStopLimits = {},
 ) => {
   const columns = {
     weddingId: sql`${weddingHosts.weddingId}`,
@@ -500,6 +518,7 @@ const insertNoticeOfSeat = (
     digestSeq: sql`0`,
     digestEnabled: marks.digestEnabled === false ? sql`0` : sql`1`,
     updatedAt: sql`${hostRsvpNotices.updatedAt.mapToDriverValue(at)}`,
+    digestGeneration: sql`0`,
   } satisfies Record<keyof typeof hostRsvpNotices.$inferSelect, SQL>;
   return db.insert(hostRsvpNotices).select(
     sql`SELECT ${sql.join(
@@ -507,7 +526,7 @@ const insertNoticeOfSeat = (
         (key) => columns[key as keyof typeof columns],
       ),
       sql`, `,
-    )} FROM ${weddingHosts} WHERE ${seatOfDigest(seat, bounds)}`,
+    )} FROM ${weddingHosts} WHERE ${and(seatOfDigest(seat, only.bounds), only.link && linkStands(seat, only.link))}`,
   );
 };
 
@@ -516,18 +535,20 @@ const insertNoticeOfSeat = (
  * replay of one after a restore (`bounds`). It changes a row only when the
  * digest was on, a missing row being one that is on, so the rows changed say
  * whether there was a stop to record; it writes nothing for someone with no
- * seat there, and never moves `updated_at` back or a marker at all.
+ * seat there, and never moves `updated_at` back, or a marker or the generation
+ * at all. With `link` it also writes nothing unless the seat and the generation
+ * are the link's as the statement runs, a missing row being generation 0.
  */
 export function stopDigestStatement(
   db: Db,
   seat: DigestSeat,
   at: Temporal.Instant,
-  bounds?: DigestStopBounds,
+  only: DigestStopLimits = {},
 ) {
-  return insertNoticeOfSeat(db, seat, at, { digestEnabled: false }, bounds).onConflictDoUpdate({
+  return insertNoticeOfSeat(db, seat, at, { digestEnabled: false }, only).onConflictDoUpdate({
     target: [hostRsvpNotices.weddingId, hostRsvpNotices.osnProfileId],
     set: { digestEnabled: false, updatedAt: laterNoticeTime },
-    setWhere: digestStops(bounds),
+    setWhere: digestStops(only.bounds),
   });
 }
 
@@ -631,8 +652,13 @@ export const rsvpChangeService = {
    * Turn the caller's digest on or off for this wedding. Turning it back on
    * moves their digest marker to the newest change, so the next email covers
    * what happens from now, not what happened while it was off. A digest that
-   * was already on keeps its marker. `stopped` says whether this call turned a
-   * digest off that was on ({@link stopDigestStatement}): the caller records it.
+   * was already on keeps its marker. Turning it back on also raises
+   * `digest_generation`, which ends the stop links sent before: to the time in
+   * seconds, or one past the last when that is higher, so a row a restore took
+   * back never gives a number again that a link already carries. A digest that
+   * was on keeps its generation, so of two switch-ons that meet, one raises it.
+   * `stopped` says whether this call turned a digest off that was on
+   * ({@link stopDigestStatement}): the caller records it.
    * Neither way writes a row for someone whose seat has gone.
    */
   setDigest(
@@ -653,6 +679,7 @@ export const rsvpChangeService = {
                     set: {
                       digestSeq: sql`CASE WHEN ${hostRsvpNotices.digestEnabled} = 0 THEN max(${hostRsvpNotices.digestSeq}, ${newestSeq(weddingId)}) ELSE ${hostRsvpNotices.digestSeq} END`,
                       digestEnabled: true,
+                      digestGeneration: sql`CASE WHEN ${hostRsvpNotices.digestEnabled} = 0 THEN max(${hostRsvpNotices.digestGeneration} + 1, excluded.updated_at) ELSE ${hostRsvpNotices.digestGeneration} END`,
                       updatedAt: laterNoticeTime,
                     },
                   })

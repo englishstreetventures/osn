@@ -2,7 +2,9 @@ import { deriveKey } from "./derive-key";
 
 const DIGEST_STOP_HMAC_INFO = "cire-rsvp-digest-stop-v1";
 
-const TOKEN_VERSION = "v1";
+const TOKEN_VERSION = "v2";
+
+const GENERATION = /^(?:0|[1-9]\d{0,14})$/;
 
 const encoder = new TextEncoder();
 
@@ -31,25 +33,45 @@ export function deriveDigestStopKey(secret: string): Promise<CryptoKey> {
   ]);
 }
 
-/** Who a stop link speaks for. */
+/** Who a stop link speaks for, and the digest it stops. */
 export interface DigestStopTarget {
   weddingId: string;
   osnProfileId: string;
+  /** The seat (`wedding_hosts.id`) the email went to; `null` for a v1 token, which names none. */
+  seatId: string | null;
+  /** The digest's `digest_generation` when the email was sent; 0 for a v1 token. */
+  generation: number;
 }
 
-/** `<base64url payload>.<base64url MAC>`. The payload is newline-separated, and
- *  neither id can hold a newline. */
+/** What a new link is signed for: a seat is always known. */
+export interface DigestStopSubject extends DigestStopTarget {
+  seatId: string;
+}
+
+/** `<base64url payload>.<base64url MAC>`. The payload is the version, the
+ *  wedding, the profile, the seat and the generation, newline-separated; no id
+ *  can hold a newline. */
 export async function signDigestStopToken(
   key: CryptoKey,
-  target: DigestStopTarget,
+  target: DigestStopSubject,
 ): Promise<string> {
-  const payload = encoder.encode(`${TOKEN_VERSION}\n${target.weddingId}\n${target.osnProfileId}`);
+  const payload = encoder.encode(
+    [
+      TOKEN_VERSION,
+      target.weddingId,
+      target.osnProfileId,
+      target.seatId,
+      String(target.generation),
+    ].join("\n"),
+  );
   const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, payload));
   return `${bytesToB64url(payload)}.${bytesToB64url(mac)}`;
 }
 
 /** The target a token names, or `null` when it is malformed or its MAC does not
- *  verify. The comparison is the platform's own constant-time verify. */
+ *  verify. The comparison is the platform's own constant-time verify. A `v1`
+ *  token holds the wedding and the profile alone, and reads as generation 0.
+ *  Whether the link still stands is `rsvpDigestService.linkState`'s to say. */
 export async function verifyDigestStopToken(
   key: CryptoKey,
   token: string,
@@ -63,15 +85,21 @@ export async function verifyDigestStopToken(
   const valid = await crypto.subtle.verify("HMAC", key, mac, payload);
   if (!valid) return null;
   const [version, weddingId, osnProfileId, ...rest] = new TextDecoder().decode(payload).split("\n");
-  if (version !== TOKEN_VERSION || !weddingId || !osnProfileId || rest.length > 0) return null;
-  return { weddingId, osnProfileId };
+  if (!weddingId || !osnProfileId) return null;
+  if (version === "v1") {
+    return rest.length === 0 ? { weddingId, osnProfileId, seatId: null, generation: 0 } : null;
+  }
+  const [seatId, generation, ...extraFields] = rest;
+  if (version !== TOKEN_VERSION || extraFields.length > 0) return null;
+  if (!seatId || generation === undefined || !GENERATION.test(generation)) return null;
+  return { weddingId, osnProfileId, seatId, generation: Number(generation) };
 }
 
 /** The stop link for one recipient, on the API's own origin. */
 export async function digestStopUrl(
   apiOrigin: string,
   key: CryptoKey,
-  target: DigestStopTarget,
+  target: DigestStopSubject,
 ): Promise<string> {
   const token = await signDigestStopToken(key, target);
   return `${apiOrigin.replace(/\/+$/, "")}/api/rsvp-digest/stop?t=${encodeURIComponent(token)}`;

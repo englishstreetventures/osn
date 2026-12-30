@@ -250,6 +250,7 @@ CREATE TABLE IF NOT EXISTS host_rsvp_notices (
   digest_seq INTEGER NOT NULL DEFAULT 0,
   digest_enabled INTEGER NOT NULL DEFAULT 1,
   updated_at INTEGER NOT NULL,
+  digest_generation INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (wedding_id, osn_profile_id)
 );
 
