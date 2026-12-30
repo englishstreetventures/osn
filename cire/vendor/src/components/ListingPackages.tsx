@@ -107,15 +107,24 @@ export interface PackageDrafts {
   readonly remove: (id: string) => void;
   readonly move: (from: number, to: number) => void;
   /**
-   * What a save sends: `null` when a name is missing or cannot be stored or an
-   * amount cannot be read, and `undefined`, which leaves the saved ones alone, while no answer
-   * of the API's has carried packages and none has been written here.
+   * The packages as the form holds them: `null` when a name is missing or
+   * cannot be stored or an amount cannot be read, and `undefined` while no
+   * answer of the API's has carried packages and none has been written here.
    */
   readonly read: () => ListingPackage[] | null | undefined;
-  /** Take the packages a save answered with, unless the form has moved on from what was sent. */
+  /**
+   * Whether these differ from the ones the form was made from: those it opened
+   * with, or a save's answer since. A save leaves out packages that do not, so
+   * a colleague's change to them stands.
+   */
+  readonly changed: (packages: readonly ListingPackage[]) => boolean;
+  /**
+   * Take the packages a save answered with, unless the form has moved on from
+   * what it held as the save went.
+   */
   readonly take: (
     answer: readonly ListingPackage[] | undefined,
-    sent: readonly ListingPackage[] | undefined,
+    held: readonly ListingPackage[] | undefined,
   ) => void;
 }
 
@@ -125,17 +134,17 @@ export interface PackageDrafts {
  * again.
  */
 export function createPackageDrafts(from: readonly ListingPackage[] | undefined): PackageDrafts {
-  let known = from !== undefined;
-  const saved = currencyIn(from) ?? regionsCurrency();
+  let base = from;
+  const first = currencyIn(from) ?? regionsCurrency();
   const [rows, setRows] = createSignal<readonly Draft[]>(
-    (from ?? []).map((one) => draftOf(one, saved)),
+    (from ?? []).map((one) => draftOf(one, first)),
   );
-  const [currency, setCurrency] = createSignal(saved);
+  const [currency, setCurrency] = createSignal(first);
   const [checked, setChecked] = createSignal<ReadonlySet<string>>(new Set());
 
   const read = (): ListingPackage[] | null | undefined => {
     const all = rows();
-    if (!known && all.length === 0) return undefined;
+    if (base === undefined && all.length === 0) return undefined;
     const packages: ListingPackage[] = [];
     for (const row of all) {
       const name = row.name().trim();
@@ -152,10 +161,14 @@ export function createPackageDrafts(from: readonly ListingPackage[] | undefined)
     return packages;
   };
 
+  const changed = (packages: readonly ListingPackage[]) =>
+    base === undefined || !same(packages, base);
+
   return {
     rows,
     currency,
     setCurrency,
+    changed,
     checked: (id) => checked().has(id),
     add: () => {
       const row = draftOf(null, currency());
@@ -174,11 +187,13 @@ export function createPackageDrafts(from: readonly ListingPackage[] | undefined)
       setChecked(new Set(packages === null ? rows().map(({ id }) => id) : []));
       return packages;
     },
-    take: (answer, sent) => {
+    take: (answer, held) => {
       if (answer === undefined) return;
-      known = true;
+      const sent = changed(held ?? []);
       const now = read();
-      if (now === null || !same(now ?? [], sent ?? []) || same(answer, sent ?? [])) return;
+      const movedOn = now === null || !same(now ?? [], held ?? []);
+      if (sent || !movedOn) base = answer;
+      if (movedOn || same(answer, held ?? [])) return;
       const theirs = currencyIn(answer) ?? currency();
       setRows(answer.map((one) => draftOf(one, theirs)));
       setCurrency(theirs);
@@ -186,18 +201,28 @@ export function createPackageDrafts(from: readonly ListingPackage[] | undefined)
   };
 }
 
-const names = new Intl.DisplayNames(["en"], { type: "currency" });
-const printable = new Set(Intl.supportedValuesOf("currency"));
-const LISTED = CURRENCY_CODES.filter((code) => printable.has(code))
-  .map((code) => ({ code, name: names.of(code) ?? code }))
-  .toSorted((a, b) => a.name.localeCompare(b.name, "en"));
+interface NamedCurrency {
+  code: string;
+  name: string;
+}
+
+function nameCurrencies(): NamedCurrency[] {
+  const names = new Intl.DisplayNames(["en"], { type: "currency" });
+  const printable = new Set(Intl.supportedValuesOf("currency"));
+  return CURRENCY_CODES.filter((code) => printable.has(code))
+    .map((code) => ({ code, name: names.of(code) ?? code }))
+    .toSorted((a, b) => a.name.localeCompare(b.name, "en"));
+}
+
+let named: NamedCurrency[] | undefined;
+const currencies = () => (named ??= nameCurrencies());
 
 function CurrencyField(props: { drafts: PackageDrafts }) {
   const chosen = () => props.drafts.currency();
   const listed = () =>
-    LISTED.some(({ code }) => code === chosen())
-      ? LISTED
-      : [{ code: chosen(), name: chosen() }, ...LISTED];
+    currencies().some(({ code }) => code === chosen())
+      ? currencies()
+      : [{ code: chosen(), name: chosen() }, ...currencies()];
   return (
     <Field label="Prices in" class="mt-1.5 @2xl/frame:max-w-1/2">
       {(field) => (

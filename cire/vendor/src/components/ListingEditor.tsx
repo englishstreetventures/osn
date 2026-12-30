@@ -227,8 +227,8 @@ function ListingForm(props: {
     e.preventDefault();
     if (saveDisabled()) return;
 
-    const sent = packages.read();
-    if (sent === null) {
+    const held = packages.read();
+    if (held === null) {
       haptic("reject");
       flush();
       form?.querySelector<HTMLElement>("[data-package] [aria-invalid]")?.focus();
@@ -251,7 +251,7 @@ function ListingForm(props: {
       priceMinMinor: minStr !== "" ? Math.round(Number(minStr) * 100) : null,
       priceMaxMinor: maxStr !== "" ? Math.round(Number(maxStr) * 100) : null,
     };
-    if (sent !== undefined) input.packages = sent;
+    if (held !== undefined && packages.changed(held)) input.packages = held;
 
     setSaving(true);
     setSaveError(null);
@@ -259,7 +259,7 @@ function ListingForm(props: {
     try {
       const saved = await outgoing.answer;
       if (!outgoing.landed(saved)) return;
-      packages.take(saved.packages, sent);
+      packages.take(saved.packages, held);
       haptic("commit");
       toast.success("Listing saved");
     } catch (err) {
