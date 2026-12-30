@@ -81,7 +81,12 @@ export const mixedPage = () => [
     }),
   ),
 ];
+/** A listing's row with another first photo, or none. */
+export const withCover = <Row extends object>(row: Row, cover: object | null) => ({
+  ...row,
+  cover,
+});
 /** The same page with no photo on it. */
-export const plainPage = () => mixedPage().map((row) => ({ ...row, cover: null }));
+export const plainPage = () => mixedPage().map((row) => withCover(row, null));
 
 export { calendar, EVENTS, json };

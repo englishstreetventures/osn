@@ -586,17 +586,14 @@ export default function ListingEditor(props: ListingEditorProps) {
     if (isOurs) heading?.focus();
     else refocus(held);
   };
-  const claimWaits = () =>
-    void readListing().then(
-      (value) => {
-        if (!here) return;
-        const held = document.activeElement;
-        setLoaded({ value });
-        flush();
-        refocus(held);
-      },
-      () => {},
-    );
+  const claimWaits = async () => {
+    const value = await readListing().catch(() => null);
+    if (value === null || !here) return;
+    const held = document.activeElement;
+    setLoaded({ value });
+    flush();
+    refocus(held);
+  };
 
   const savedId = createMemo(() =>
     edits() && listing()?.photos !== undefined ? listing()!.id : null,
@@ -640,7 +637,7 @@ export default function ListingEditor(props: ListingEditorProps) {
         return true;
       },
       refused: (err) => {
-        if (claimIsWaiting(err)) claimWaits();
+        if (claimIsWaiting(err)) void claimWaits();
         if (listingId === null || !refusedAs(err, "listing_gone")) return saveProblem(err);
         store?.foundGone();
         if (store?.deletedHere()) return null;
@@ -662,7 +659,7 @@ export default function ListingEditor(props: ListingEditorProps) {
       if (err instanceof AnswerLostError) return DELETE_UNSURE;
       if (needsAdmin(err)) return "Only an admin of this organisation can delete the listing.";
       if (claimIsWaiting(err)) {
-        claimWaits();
+        void claimWaits();
         return CLAIM_WAITS_TO_DELETE;
       }
       return "We couldn't delete your listing. Please try again.";
