@@ -100,11 +100,6 @@
   mix-blend-mode: overlay;
 }
 
-/* Date stamp on card */
-.date-stamp .mo {
-  color: var(--pulse-accent-strong);
-}
-
 /* Custom range slider for time scrubber */
 .explore-slider {
   -webkit-appearance: none;
@@ -112,8 +107,17 @@
   width: 100%;
   height: 4px;
   border-radius: 4px;
-  outline: none;
   cursor: pointer;
+}
+.explore-slider:focus-visible {
+  outline: none;
+}
+.explore-slider:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--ui-focus);
+}
+.explore-slider:focus-visible::-moz-range-thumb {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
 }
 .explore-slider::-webkit-slider-thumb {
   -webkit-appearance: none;

@@ -23,7 +23,7 @@ export function toDatetimeLocal(ms: number): string {
 }
 
 /** The UTC time a `datetime-local` value names on the reader's clock. Throws for text that is no time. */
-export function toIso(local: string): string {
+export function localToIso(local: string): string {
   return epochMillisecondsToIso(isoToEpochMilliseconds(local));
 }
 

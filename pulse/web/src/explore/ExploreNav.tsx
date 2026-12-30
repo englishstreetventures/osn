@@ -38,13 +38,13 @@ export function ExploreNav(props: {
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const timeOfDay =
     hour < 6
-      ? "late"
+      ? "late tonight"
       : hour < 12
-        ? "morning"
+        ? "this morning"
         : hour < 17
-          ? "afternoon"
+          ? "this afternoon"
           : hour < 21
-            ? "evening"
+            ? "this evening"
             : "tonight";
   const greetingName = () => name()?.split(" ")[0] ?? "";
 
@@ -202,7 +202,7 @@ export function ExploreNav(props: {
             <span class="italic" style={{ color: "var(--pulse-accent)" }}>
               pulsing
             </span>{" "}
-            <span>nearby this {timeOfDay}.</span>
+            <span>nearby {timeOfDay}.</span>
           </h1>
         </div>
 

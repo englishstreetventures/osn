@@ -42,7 +42,7 @@ interface DayGroup {
   /** Local YYYY-MM-DD key, stable for keying the <For>. */
   key: string;
   /** Local midnight of the day, in epoch milliseconds. */
-  start: number;
+  midnight: number;
   /** Human label: "Today", "Tomorrow", a weekday, or a full date. */
   label: string;
   entries: CalendarEntry[];
@@ -57,8 +57,8 @@ export function formatDayLabel(ms: number, now: number = epochMilliseconds()): s
   return timeLabel(ms, { weekday: "short", month: "short", day: "numeric" }, "en-US");
 }
 
-/** Date stamp parts: month abbreviation, day-of-month, weekday abbreviation. */
-export function formatRailDate(ms: number) {
+/** The three lines of a date stamp: month, day of the month and weekday. */
+export function formatStampDate(ms: number) {
   return {
     month: timeLabel(ms, { month: "short" }, "en-US").toUpperCase(),
     day: localClock(ms)?.dayOfMonth,
@@ -86,12 +86,12 @@ export function groupEntriesByDay(
   const groups: DayGroup[] = [];
   const index = new Map<string, DayGroup>();
   for (const entry of entries) {
-    const at = isoToEpochMilliseconds(entry.event.startTime);
-    const key = localClock(at)?.day ?? "";
+    const start = isoToEpochMilliseconds(entry.event.startTime);
+    const key = localClock(start)?.day ?? "";
     let group = index.get(key);
     if (!group) {
-      const start = localMidnight(at);
-      group = { key, start, label: formatDayLabel(start, now), entries: [] };
+      const midnight = localMidnight(start);
+      group = { key, midnight, label: formatDayLabel(midnight, now), entries: [] };
       index.set(key, group);
       groups.push(group);
     }

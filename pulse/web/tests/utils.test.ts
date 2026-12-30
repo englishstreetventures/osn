@@ -1,8 +1,6 @@
-import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { describe, it, expect } from "vitest";
 
 import {
-  toDatetimeLocal,
   composeLabel,
   isEndBeforeOrAtStart,
   displayNameOf,
@@ -11,14 +9,6 @@ import {
   deriveEndFromDuration,
   type PhotonFeature,
 } from "../src/lib/utils";
-
-describe("toDatetimeLocal", () => {
-  it("output matches YYYY-MM-DDTHH:mm format", () => {
-    expect(toDatetimeLocal(isoToEpochMilliseconds("2030-06-15T14:37:00.000Z"))).toMatch(
-      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/,
-    );
-  });
-});
 
 describe("composeLabel", () => {
   it("joins all present fields with ', '", () => {

@@ -34,16 +34,39 @@ export function clockLabel(ms: number): string {
   return `${at.hour % 12 || 12}:${minute} ${at.hour >= 12 ? "PM" : "AM"}`;
 }
 
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function formatterFor(options: Intl.DateTimeFormatOptions, locale?: string): Intl.DateTimeFormat {
+  const key = JSON.stringify([locale, options]);
+  let formatter = formatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      ...options,
+      timeZone: options.timeZone || "UTC",
+    });
+    formatters.set(key, formatter);
+  }
+  return formatter;
+}
+
 /**
- * An epoch time in words. Blank for `NaN`, on which `Intl.DateTimeFormat`
+ * An epoch time in words: on the clock of `options.timeZone`, or on the
+ * reader's own without one. Blank for `NaN`, on which `Intl.DateTimeFormat`
  * throws.
+ *
+ * Formatters are kept, one for each locale and set of options, and a kept
+ * formatter keeps its zone. So the reader's own clock is read on each call and
+ * written by a formatter on UTC, and a label follows a reader who changes
+ * zone. A `timeZoneName` with no `timeZone` would name UTC.
  */
 export function timeLabel(
   ms: number,
   options: Intl.DateTimeFormatOptions,
   locale?: string,
 ): string {
-  return Number.isNaN(ms) ? "" : new Intl.DateTimeFormat(locale, options).format(ms);
+  if (Number.isNaN(ms)) return "";
+  const at = options.timeZone ? ms : isoToEpochMilliseconds(`${epochMillisecondsToLocalIso(ms)}Z`);
+  return formatterFor(options, locale).format(at);
 }
 
 const utcMidnight = (day: string): number => isoToEpochMilliseconds(`${day}T00:00:00Z`);

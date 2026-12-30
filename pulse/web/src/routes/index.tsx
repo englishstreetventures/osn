@@ -20,7 +20,7 @@ import { showCreateForm, setShowCreateForm } from "../lib/createEventSignal";
 import { localMidnight } from "../lib/local-time";
 import { createRead } from "../lib/read";
 import type { EventItem } from "../lib/types";
-import { toIso } from "../lib/utils";
+import { localToIso } from "../lib/utils";
 import { fetchVenuePins } from "../lib/venues";
 
 import "../explore/explore.css";
@@ -59,8 +59,8 @@ function chipToQuery(chip: string): DiscoveryQuery {
 
 function mergeAdvanced(base: DiscoveryQuery, v: DiscoveryFilterValues): DiscoveryQuery {
   const merged: DiscoveryQuery = { ...base };
-  if (v.from) merged.from = toIso(v.from);
-  if (v.to) merged.to = toIso(v.to);
+  if (v.from) merged.from = localToIso(v.from);
+  if (v.to) merged.to = localToIso(v.to);
   if (v.priceMin != null) {
     merged.priceMin = v.priceMin;
     merged.currency ??= DEFAULT_CURRENCY;
@@ -275,7 +275,7 @@ export function ExplorePage() {
                     class="text-ui-lg m-0 font-normal"
                     style={{ "font-family": "var(--font-serif)", "letter-spacing": "-0.01em" }}
                   >
-                    More this week
+                    More events
                   </h2>
                   <span
                     class="text-muted-foreground text-xs"

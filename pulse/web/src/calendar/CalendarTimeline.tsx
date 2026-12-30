@@ -1,6 +1,6 @@
 import { For } from "solid-js";
 
-import { type CalendarEntry, formatRailDate, groupEntriesByDay } from "../lib/calendar";
+import { type CalendarEntry, formatStampDate, groupEntriesByDay } from "../lib/calendar";
 import { CalendarEventCard } from "./CalendarEventCard";
 
 /**
@@ -14,7 +14,7 @@ export function CalendarTimeline(props: { entries: CalendarEntry[]; onChanged: (
     <div class="cal-timeline">
       <For each={groups()}>
         {(group) => {
-          const rail = formatRailDate(group.start);
+          const rail = formatStampDate(group.midnight);
           return (
             <div class="cal-day">
               <div class="cal-day__rail">

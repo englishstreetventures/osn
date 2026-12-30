@@ -200,6 +200,20 @@ describe("ExplorePage", () => {
     expect(geolocationSpy).not.toHaveBeenCalled();
   });
 
+  it("heads the rest of the feed with no claim about when it is", async () => {
+    mockGet.mockResolvedValue({
+      data: { events: sampleEvents, nextCursor: null, series: {} },
+      error: null,
+    });
+    const { findByText, getAllByRole } = render(() => <ExplorePage />);
+    await findByText("Run Club");
+    expect(getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+      "Happening now",
+      "On your radar",
+      "More events",
+    ]);
+  });
+
   it("search filters events by venue", async () => {
     mockGet.mockResolvedValue({
       data: { events: sampleEvents, nextCursor: null, series: {} },

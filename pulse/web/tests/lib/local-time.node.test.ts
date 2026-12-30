@@ -3,9 +3,20 @@ import { isMainThread } from "node:worker_threads";
 import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
-import { formatDayLabel, formatRailDate, formatTimeRange } from "../../src/lib/calendar";
-import { clockLabel, localClock, localDaysBetween, localMidnight } from "../../src/lib/local-time";
-import { deriveEndFromDuration, formatTime, toDatetimeLocal, toIso } from "../../src/lib/utils";
+import { formatDayLabel, formatStampDate, formatTimeRange } from "../../src/lib/calendar";
+import {
+  clockLabel,
+  localClock,
+  localDaysBetween,
+  localMidnight,
+  timeLabel,
+} from "../../src/lib/local-time";
+import {
+  deriveEndFromDuration,
+  formatTime,
+  localToIso,
+  toDatetimeLocal,
+} from "../../src/lib/utils";
 
 vi.hoisted(() => vi.stubEnv("TZ", "America/Los_Angeles"));
 
@@ -29,7 +40,7 @@ describe("a time after 5 PM in Los Angeles, already the next day in UTC", () => 
       minute: 30,
     });
     expect(clockLabel(EVENING)).toBe("7:30 PM");
-    expect(formatRailDate(EVENING)).toEqual({ month: "OCT", day: 30, weekday: "FRI" });
+    expect(formatStampDate(EVENING)).toEqual({ month: "OCT", day: 30, weekday: "FRI" });
     expect(formatTimeRange("2026-10-31T02:00:00.000Z", "2026-10-31T07:05:00.000Z")).toBe(
       "7 PM – 12:05 AM",
     );
@@ -60,9 +71,32 @@ describe("a datetime-local field", () => {
   it("holds the reader's clock, rounded up to the minute, and reads back as UTC", () => {
     expect(toDatetimeLocal(at("2026-10-31T02:29:00.001Z"))).toBe("2026-10-30T19:30");
     expect(toDatetimeLocal(EVENING)).toBe("2026-10-30T19:30");
-    expect(toIso("2026-10-30T19:30")).toBe("2026-10-31T02:30:00.000Z");
+    expect(localToIso("2026-10-30T19:30")).toBe("2026-10-31T02:30:00.000Z");
     expect(deriveEndFromDuration("2026-10-30T23:15", 2)).toBe("2026-10-31T01:15");
     expect(deriveEndFromDuration("2026-10-31T23:30", 3)).toBe("2026-11-01T01:30");
+  });
+});
+
+describe("a reader who changes zone with the page open", () => {
+  it.runIf(isMainThread)("reads the next label on the new clock", () => {
+    const label = () =>
+      timeLabel(EVENING, { weekday: "short", hour: "numeric", minute: "2-digit" }, "en-US");
+    expect(label()).toBe("Fri 7:30 PM");
+    vi.stubEnv("TZ", "Asia/Tokyo");
+    try {
+      expect(label()).toBe("Sat 11:30 AM");
+      expect(formatStampDate(EVENING)).toEqual({ month: "OCT", day: 31, weekday: "SAT" });
+    } finally {
+      vi.stubEnv("TZ", "America/Los_Angeles");
+    }
+  });
+
+  it("keeps a label with a zone of its own on that zone", () => {
+    const venue = { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" } as const;
+    expect(timeLabel(EVENING, { ...venue, hour12: false }, "en-GB")).toBe("02:30");
+    expect(timeLabel(EVENING, { ...venue, timeZone: "Asia/Tokyo", hour12: false }, "en-GB")).toBe(
+      "11:30",
+    );
   });
 });
 
@@ -71,7 +105,7 @@ describe("text that is no time", () => {
     expect(formatTime("nope")).toBe("");
     expect(formatTimeRange("nope", null)).toBe("");
     expect(formatDayLabel(Number.NaN)).toBe("");
-    expect(formatRailDate(Number.NaN)).toEqual({ month: "", day: undefined, weekday: "" });
+    expect(formatStampDate(Number.NaN)).toEqual({ month: "", day: undefined, weekday: "" });
     expect(localMidnight(Number.NaN)).toBeNaN();
     expect(toDatetimeLocal(Number.NaN)).toBe("");
   });

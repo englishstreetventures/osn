@@ -44,6 +44,14 @@ describe("ExploreCard", () => {
     expect(label("2030-06-02T00:30")).toContain("Tomorrow");
   });
 
+  it("draws no stamp, clock or separator for a time that cannot be read", () => {
+    const event = { ...baseEvent, startTime: "nope", location: null };
+    const { container, getByText } = render(() => <ExploreCard event={event} />);
+    expect(getByText("Rooftop Jazz Session")).toBeTruthy();
+    expect(container.textContent).not.toContain("·");
+    expect(container.querySelector(".date-stamp")).toBeNull();
+  });
+
   it("omits host row when createdByName is absent", () => {
     const event = { ...baseEvent, createdByName: null };
     const { container } = render(() => <ExploreCard event={event} />);

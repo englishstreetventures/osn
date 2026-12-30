@@ -1,9 +1,12 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { vi, describe, it, expect, afterEach, beforeEach } from "vitest";
 
 import { authState, fakeSession } from "../helpers/auth";
 import { renderRouted } from "../helpers/router";
+
+vi.hoisted(() => vi.stubEnv("TZ", "America/Los_Angeles"));
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { rpAuthSolidMock } = await import("../helpers/auth");
@@ -61,6 +64,30 @@ describe("ExploreNav — unauthenticated", () => {
     const { queryByText } = render(() => <ExploreNav query="" onQueryChange={() => {}} />);
     expect(queryByText("events nearby")).toBeNull();
     expect(queryByText("happening now")).toBeNull();
+  });
+});
+
+describe("ExploreNav — the hero's words, on the reader's clock", () => {
+  beforeEach(() => {
+    authState.session = null;
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ["2026-11-14T11:00:00Z", "Good morning", "Saturday, Nov 14", "nearby late tonight."],
+    ["2026-11-14T17:00:00Z", "Good morning", "Saturday, Nov 14", "nearby this morning."],
+    ["2026-11-14T22:00:00Z", "Good afternoon", "Saturday, Nov 14", "nearby this afternoon."],
+    ["2026-11-15T02:00:00Z", "Good evening", "Saturday, Nov 14", "nearby this evening."],
+    ["2026-11-15T06:00:00Z", "Good evening", "Saturday, Nov 14", "nearby tonight."],
+  ])("at %s says %s, %s, %s", (now, greeting, date, when) => {
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: isoToEpochMilliseconds(now) });
+    const { container, getByRole } = render(() => <ExploreNav query="" onQueryChange={() => {}} />);
+    expect(getByRole("heading", { level: 1 }).textContent).toContain(when);
+    expect(container.textContent).toContain(greeting);
+    expect(container.textContent).toContain(date);
   });
 });
 

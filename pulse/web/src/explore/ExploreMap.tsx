@@ -254,7 +254,7 @@ function TimeScrubber(props: {
 }) {
   const displayHour = () => {
     const h = props.hour % 24;
-    const ampm = h >= 12 ? "pm" : "am";
+    const ampm = h >= 12 ? "PM" : "AM";
     const disp = h % 12 || 12;
     return `${disp}:00 ${ampm}`;
   };
@@ -272,7 +272,7 @@ function TimeScrubber(props: {
   return (
     <div
       ref={props.ref}
-      class="rounded-xl border border-white/60 p-3"
+      class="border-border rounded-xl border p-3"
       style={{
         background: "color-mix(in oklab, var(--card) 92%, transparent)",
         "backdrop-filter": "blur(14px)",
@@ -280,26 +280,10 @@ function TimeScrubber(props: {
       }}
     >
       <div class="text-ui-xs mb-2.5 flex items-center justify-between">
-        <span
-          class="text-muted-foreground tracking-wider uppercase"
-          style={{ "font-family": "var(--font-mono)", "font-size": "11px" }}
-        >
-          HEAT AT
-        </span>
-        <span
-          style={{
-            "font-family": "var(--font-serif)",
-            "font-size": "19px",
-            "letter-spacing": "-0.01em",
-          }}
-        >
+        <span class="text-muted-foreground font-mono tracking-wider uppercase">HEAT AT</span>
+        <span class="text-ui-lg font-serif" style={{ "letter-spacing": "-0.01em" }}>
           {displayHour()}{" "}
-          <span
-            class="text-muted-foreground text-ui-sm italic"
-            style={{ "font-family": "var(--font-sans)" }}
-          >
-            · {label()}
-          </span>
+          <span class="text-muted-foreground text-ui-sm font-sans italic">· {label()}</span>
         </span>
       </div>
       <input
@@ -307,6 +291,8 @@ function TimeScrubber(props: {
         min="0"
         max="23"
         step="1"
+        aria-label="Heat map hour"
+        aria-valuetext={displayHour()}
         value={props.hour}
         onInput={(e) => props.onHourChange(parseInt(e.currentTarget.value))}
         class="explore-slider w-full"
@@ -314,10 +300,7 @@ function TimeScrubber(props: {
           background: `linear-gradient(90deg, var(--foreground) 0%, var(--foreground) ${pct()}%, var(--border) ${pct()}%, var(--border) 100%)`,
         }}
       />
-      <div
-        class="text-muted-foreground text-ui-xs mt-1.5 flex justify-between tracking-wider uppercase"
-        style={{ "font-family": "var(--font-mono)" }}
-      >
+      <div class="text-muted-foreground text-ui-xs mt-1.5 flex justify-between font-mono tracking-wider uppercase">
         <span>12AM</span>
         <span>6</span>
         <span>NOON</span>
@@ -331,7 +314,7 @@ function TimeScrubber(props: {
 function Legend() {
   return (
     <div
-      class="absolute bottom-4 left-4 z-3 min-w-45 rounded-xl border border-white/60 p-2.5"
+      class="border-border absolute bottom-4 left-4 z-3 min-w-45 rounded-xl border p-2.5"
       style={{
         background: "color-mix(in oklab, var(--card) 92%, transparent)",
         "backdrop-filter": "blur(14px)",

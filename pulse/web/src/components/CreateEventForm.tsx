@@ -13,7 +13,12 @@ import { createSignal, createMemo, For, Show } from "solid-js";
 import { api } from "../lib/api";
 import { formatPrice } from "../lib/formatPrice";
 import { LocationInput } from "../lib/LocationInput";
-import { toDatetimeLocal, toIso, isEndBeforeOrAtStart, deriveEndFromDuration } from "../lib/utils";
+import {
+  toDatetimeLocal,
+  localToIso,
+  isEndBeforeOrAtStart,
+  deriveEndFromDuration,
+} from "../lib/utils";
 
 const DURATION_PRESETS: ReadonlyArray<{ label: string; hours: number }> = [
   { label: "1h", hours: 1 },
@@ -95,8 +100,8 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
       const includePrice = p !== null && !Number.isNaN(p) && p > 0;
       const { error } = await api.events.post({
         title: title(),
-        startTime: toIso(startTime()),
-        endTime: endTime() ? toIso(endTime()) : undefined,
+        startTime: localToIso(startTime()),
+        endTime: endTime() ? localToIso(endTime()) : undefined,
         location: location() || undefined,
         latitude: latitude(),
         longitude: longitude(),
