@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 
-import { Miniflare } from "miniflare";
-
+import { Miniflare } from "../test-helpers/miniflare";
 import type { CountryNamesAnswer } from "./fixtures/country-names.worker";
 
 const HOOK_TIMEOUT_MS = 120_000;

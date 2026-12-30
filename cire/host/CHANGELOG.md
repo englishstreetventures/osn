@@ -1,5 +1,44 @@
 # @cire/host
 
+## 0.105.3
+
+### Patch Changes
+
+- 4491b84: In the preview of a WithJoy guest file, the bar that counts your open questions and holds "Update preview" now slides up from the foot of the window. The counts, "Apply import" and the rest of the page stay where they are when it comes and goes. On a computer, that bar and the guests editor's "Unsaved changes" bar start at the edge of the sidebar, so every row of the sidebar stays in view.
+
+## 0.105.2
+
+### Patch Changes
+
+- cc8c5d7: The couple's enquiry inbox shows a vendor's reply or quote when they come back to the tab, with the pages they loaded, the open conversation, their draft and the focus kept, and a screen reader says that the message has arrived. An enquiry open at the time stays open while the wedding has it. After a reply the enquiry takes its date and place from the server: the answer to a couple's reply carries the enquiry beside the message, and a later quote already in the inbox stays. A reply to an enquiry deleted while it was on its way answers 404 `enquiry_not_found`. Load more reads the inbox again first when its rows are out of date, and a server error on it keeps the inbox, the open conversation and the draft. Opening an enquiry redraws only the rows that change.
+
+## 0.105.1
+
+### Patch Changes
+
+- 9badc4c: A money gift charges the amount the guest typed, in every currency. A currency's decimals come from one table in `@cire/places/amount`, not from the browser, which gave the forint, the rupiah and others none in some versions and charged a hundredth of the gift. The guest site sends the text as typed and the API reads it with the same function, sends Stripe the figure Stripe expects for the króna, the Ugandan shilling and the ariary, and records a refund in the gift's own units, never as more than the gift. The amounts on offer, the least and the most suit the size of the currency. Budgets and quotes read the same table, and a budget total goes up to 9,000,000,000,000 minor units.
+- Updated dependencies [9badc4c]
+  - @cire/places@0.3.0
+
+## 0.105.0
+
+### Minor Changes
+
+- cbeec11: Every Cire site draws the designer's final monogram and lettering in place of the ones traced from the brand sheet: the host and vendor top bars, the landing nav, every browser tab icon and the invite site's touch icons.
+
+  The component lab has a `cire/Brand` page with the marks, the tab icon and each site's colours.
+
+### Patch Changes
+
+- Updated dependencies [cbeec11]
+  - @cire/ui@0.20.0
+
+## 0.104.3
+
+### Patch Changes
+
+- 3a9d4f1: Old `#/weddings/<id>` and `#/weddings/<id>/<tab>` dashboard links now open the wedding list.
+
 ## 0.104.2
 
 ### Patch Changes

@@ -1,4 +1,5 @@
 import { toEpochSeconds } from "@cire/db/instant";
+import { readGift, toStripeAmount } from "@cire/places/gift-amount";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
 import { Effect, Schema } from "effect";
@@ -6,6 +7,7 @@ import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
+import { PAYLOAD_TOO_LARGE, readBoundedJson } from "../lib/bounded-json";
 import { sessionAuth } from "../middleware/auth";
 import { rateLimitMiddleware } from "../middleware/rate-limit";
 import { runCire } from "../observability";
@@ -23,6 +25,8 @@ import { registryGuestService, registryService } from "../services/registry";
 import type { StripeClient } from "../services/stripe";
 
 const manualParse = { parse: () => ({}) };
+
+const MAX_GUEST_BODY_BYTES = 8 * 1024;
 
 const notVisible = (set: { status?: number | string }) =>
   Effect.sync(() => {
@@ -235,7 +239,7 @@ function giftIdempotencyKey(input: {
   stripeAccountId: string;
   familyId: string;
   slug: string;
-  amountMinor: number;
+  stripeAmount: number;
   currency: string;
   itemId: string | null;
   message: string | null;
@@ -247,7 +251,7 @@ function giftIdempotencyKey(input: {
       input.stripeAccountId,
       input.familyId,
       input.slug,
-      input.amountMinor,
+      input.stripeAmount,
       input.currency,
       input.itemId,
       input.message,
@@ -313,15 +317,26 @@ export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeD
     .use(rateLimitMiddleware(deps.limiter))
     .post("/:slug/registry/contribute", manualParse, async ({ params, familyId, request, set }) => {
       if (!familyId) return unauthorisedSync(set);
-      const raw: unknown = await request.json().catch(() => null);
+      const sent = await readBoundedJson(request, MAX_GUEST_BODY_BYTES);
+      if (sent === null) {
+        set.status = 413;
+        return PAYLOAD_TOO_LARGE;
+      }
       return runCire(
         Effect.gen(function* () {
-          const body = yield* Schema.decodeUnknownEffect(ContributeBody)(raw);
+          const body = yield* Schema.decodeUnknownEffect(ContributeBody)(sent.value);
+          const gift = readGift(body.amount, body.currency);
+          if (!gift.ok) return yield* badRequest(set);
+          const amountMinor = gift.minor;
           const context = yield* registryService.contributionContext({
             slug: params.slug,
             familyId,
             itemId: body.itemId,
           });
+          if (context.currency !== body.currency) {
+            set.status = 409;
+            return { error: "currency_changed" };
+          }
           const { itemId, itemTitle } = context;
 
           const openAttempt = yield* registryService.findReusableContribution({
@@ -329,7 +344,7 @@ export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeD
             stripeAccountId: context.stripeAccountId,
             familyId,
             itemId,
-            amountMinor: body.amountMinor,
+            amountMinor,
             currency: context.currency,
             message: body.message,
             displayName: body.displayName,
@@ -354,7 +369,7 @@ export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeD
             familyId,
             itemId,
             itemTitle,
-            amountMinor: body.amountMinor,
+            amountMinor,
             currency: context.currency,
             message: body.message,
             displayName: body.displayName,
@@ -364,7 +379,7 @@ export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeD
           const session = yield* deps.stripe
             .createCheckoutSession({
               accountId: context.stripeAccountId,
-              amountMinor: body.amountMinor,
+              amountMinor,
               currency: context.currency,
               productName: "Wedding gift",
               successUrl: `${giftUrl}&gift=thanks`,
@@ -376,7 +391,7 @@ export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeD
                 stripeAccountId: context.stripeAccountId,
                 familyId,
                 slug: params.slug,
-                amountMinor: body.amountMinor,
+                stripeAmount: toStripeAmount(amountMinor, context.currency),
                 currency: context.currency,
                 itemId,
                 message: body.message,
@@ -483,10 +498,14 @@ export const createRegistryGuestClaimRoutes = (db: Db, deps: RegistryGuestClaimD
       manualParse,
       async ({ params, familyId, request, set }) => {
         if (!familyId) return unauthorisedSync(set);
-        const raw: unknown = await request.json().catch(() => null);
+        const sent = await readBoundedJson(request, MAX_GUEST_BODY_BYTES);
+        if (sent === null) {
+          set.status = 413;
+          return PAYLOAD_TOO_LARGE;
+        }
         return runCire(
           Effect.gen(function* () {
-            const body = yield* Schema.decodeUnknownEffect(ClaimItemBody)(raw);
+            const body = yield* Schema.decodeUnknownEffect(ClaimItemBody)(sent.value);
             const weddingId = yield* registryGuestService.visibleWeddingId(params.slug);
             yield* registryService.claim({
               weddingId,

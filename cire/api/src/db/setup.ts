@@ -250,6 +250,7 @@ CREATE TABLE IF NOT EXISTS host_rsvp_notices (
   digest_seq INTEGER NOT NULL DEFAULT 0,
   digest_enabled INTEGER NOT NULL DEFAULT 1,
   updated_at INTEGER NOT NULL,
+  digest_generation INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (wedding_id, osn_profile_id)
 );
 
@@ -703,6 +704,7 @@ CREATE TABLE IF NOT EXISTS registry_contributions (
   stripe_payment_intent_id TEXT,
   stripe_account_id TEXT,
   stripe_account_type TEXT,
+  won_dispute_created_at INTEGER,
   message TEXT,
   display_name TEXT,
   thanked_at INTEGER,

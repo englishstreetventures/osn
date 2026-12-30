@@ -9,355 +9,38 @@ import {
 } from "bun:test";
 import {
   chmodSync,
-  cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
-  realpathSync,
   rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+
+import {
+  buildTemplate,
+  type Desk,
+  desk,
+  type Edit,
+  git,
+  HOUR,
+  MINUTE,
+  NOW,
+  one,
+  removeDesks,
+  removeTemplate,
+  REPO,
+  SCRIPT,
+  type SessionOptions,
+} from "./merge-desk-trees-world";
 
 setDefaultTimeout(60_000);
 
-const SCRIPT = new URL("../merge-desk.ts", import.meta.url).pathname;
-const REPO = "englishstreetventures/osn";
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const NOW = Date.parse("2026-12-23T12:00:00Z");
-
-const GH = `
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-const fix = JSON.parse(readFileSync(process.env.STUBS + "/gh.json", "utf8"));
-const args = process.argv.slice(2);
-appendFileSync(process.env.STUBS + "/gh.log", args.join(" ") + "\\n");
-if (fix.down) { console.error("gh: HTTP 401"); process.exit(1); }
-const path = args.find((a) => a.startsWith("repos/"));
-const url = new URL("https://x/" + path);
-const out = (v) => console.log(JSON.stringify(v));
-if (fix.refuse && url.pathname.includes(fix.refuse)) { console.error("HTTP 502"); process.exit(1); }
-if (url.pathname.endsWith("/contents/scripts/merge-desk.ts")) {
-  if (!fix.script) { console.error("HTTP 404"); process.exit(1); }
-  if (args.includes("-H")) process.stdout.write(fix.script);
-  else out({ sha: fix.scriptSha });
-} else if (url.pathname.includes("/contents/scripts/")) {
-  out({ sha: "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391" });
-} else if (url.pathname.includes("/actions/workflows/")) {
-  out({ workflow_runs: [] });
-} else if (url.pathname.includes("/compare/main...")) {
-  const sha = url.pathname.split("...")[1];
-  const main = Bun.spawnSync(["git", "-C", process.env.MERGE_DESK_BARE + "/main", "rev-parse", "HEAD"]).stdout.toString().trim();
-  out({ status: sha === main || fix.onMain.includes(sha) ? "behind" : "diverged" });
-} else if (url.pathname.includes("/git/trees/")) {
-  out({ truncated: false, tree: [] });
-} else if (args.includes("PATCH")) {
-  if (existsSync(process.env.STUBS + "/on-patch")) {
-    const { path, text } = JSON.parse(readFileSync(process.env.STUBS + "/on-patch", "utf8"));
-    writeFileSync(path, text);
-  }
-  if (fix.refusePatch) { console.error("HTTP 403"); process.exit(1); }
-  out({});
-} else if (url.pathname.endsWith("/pulls")) {
-  const head = url.searchParams.get("head");
-  const page = Number(url.searchParams.get("page") ?? 1);
-  const branch = head?.split(":")[1];
-  out(page > 1 ? [] : fix.pulls.filter((p) => (head ? !branch || p.head.ref === branch : !p.unlisted)));
-} else if (fix.api[url.pathname.slice(1)]) out(fix.api[url.pathname.slice(1)]);
-else { console.error("HTTP 404 " + path); process.exit(1); }
-`;
-
-const CLAUDE = `
-import { appendFileSync, copyFileSync, existsSync } from "node:fs";
-const args = process.argv.slice(2);
-const account = (process.env.CLAUDE_CONFIG_DIR ?? "none").split("/").at(-1);
-appendFileSync(process.env.STUBS + "/claude.log", account + " " + args.join(" ") + "\\n");
-if (args[0] === "stop" && existsSync(process.env.STUBS + "/refuse-stop")) process.exit(1);
-if (args[0] !== "stop") copyFileSync(process.env.HOME + "/Library/Application Support/osn-merge-desk/state.json", process.env.STUBS + "/state-at-wake.json");
-if (args[0] !== "stop" && existsSync(process.env.STUBS + "/refuse-resume")) process.exit(1);
-if (args[0] !== "stop") console.log("backgrounded · abc");
-`;
-
-const roots: string[] = [];
-
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
-const GIT_ENV: Record<string, string> = {
-  PATH: Bun.env.PATH ?? "",
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_CONFIG_NOSYSTEM: "1",
-  GIT_AUTHOR_NAME: "t",
-  GIT_AUTHOR_EMAIL: "t@example.com",
-  GIT_COMMITTER_NAME: "t",
-  GIT_COMMITTER_EMAIL: "t@example.com",
-};
-
-function git(cwd: string, ...args: readonly string[]): string {
-  const r = Bun.spawnSync(["git", ...args], { cwd, env: GIT_ENV, stdout: "pipe", stderr: "pipe" });
-  if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
-  return r.stdout.toString().trim();
-}
-
-let template = "";
-
-beforeAll(() => {
-  template = realpathSync(mkdtempSync(join(tmpdir(), "merge-desk-template-")));
-  const bin = join(template, "bin");
-  mkdirSync(bin);
-  for (const [name, body] of [
-    ["gh", GH],
-    ["claude", CLAUDE],
-  ] as const) {
-    writeFileSync(join(bin, `${name}.ts`), body);
-    writeFileSync(
-      join(bin, name),
-      `#!/bin/sh\nexec "${process.execPath}" "${bin}/${name}.ts" "$@"\n`,
-      { mode: 0o755 },
-    );
-  }
-  for (const name of ["osascript", "launchctl"])
-    writeFileSync(join(bin, name), `#!/bin/sh\nprintf '%s\\n' "$*" >> "$STUBS/${name}.log"\n`, {
-      mode: 0o755,
-    });
-
-  const origin = join(template, "origin.git");
-  const seed = join(template, "seed");
-  const bare = join(template, "osn.git");
-  git(template, "init", "-q", "--bare", "-b", "main", origin);
-  git(template, "clone", "-q", origin, seed);
-  writeFileSync(join(seed, ".gitignore"), "/*.md\nscratch/\n");
-  git(seed, "add", "-A");
-  git(seed, "commit", "-q", "-m", "base");
-  git(seed, "push", "-q", "origin", "HEAD:main");
-  git(template, "clone", "-q", "--bare", origin, bare);
-  git(bare, "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main");
-  git(seed, "checkout", "-q", "--detach");
-  mkdirSync(join(seed, "scripts"));
-  for (const name of ["agent-guard", "stop-check"])
-    writeFileSync(join(seed, `scripts/${name}.ts`), "");
-  git(seed, "add", ".");
-  git(seed, "commit", "-q", "-m", "hooks");
-  git(seed, "push", "-q", "-f", bare, "HEAD:refs/remotes/origin/main");
-});
-
-afterAll(() => rmSync(template, { recursive: true, force: true }));
-
-interface PullOptions {
-  readonly mergedAgo?: number | null;
-  readonly base?: string;
-  readonly body?: string;
-  readonly repo?: string;
-  readonly unlisted?: boolean;
-  readonly author?: string;
-  readonly ref?: string;
-  readonly updatedAgo?: number;
-  readonly sha?: string;
-}
-
-type Edit = (value: Record<string, unknown>) => void;
-
-interface SessionOptions {
-  readonly idleFor: number;
-  readonly status?: string;
-  readonly live?: boolean;
-  readonly opened?: number;
-  readonly cwd?: string;
-  readonly toolCall?: string;
-  readonly tasks?: number;
-  readonly watched?: boolean;
-  readonly selfWake?: boolean;
-  readonly account?: string;
-  readonly outcome?: string;
-}
-
-function desk() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "merge-desk-")));
-  roots.push(root);
-  const bare = join(root, "osn.git");
-  const home = join(root, "home");
-  const stubs = join(root, "stubs");
-  for (const dir of [stubs, join(home, ".claude/sessions"), join(home, ".claude/jobs")])
-    mkdirSync(dir, { recursive: true });
-  const seed = join(root, "seed");
-  for (const name of ["osn.git", "origin.git", "seed"])
-    cpSync(join(template, name), join(root, name), { recursive: true });
-  git(bare, "remote", "set-url", "origin", join(root, "origin.git"));
-  git(seed, "remote", "set-url", "origin", join(root, "origin.git"));
-  git(bare, "worktree", "add", "-q", join(bare, "main"), "main");
-
-  const pulls: unknown[] = [];
-  const api: Record<string, unknown> = {};
-  let down = false;
-  let refusePatch = false;
-  let refuse = "";
-  let script = "";
-  let scriptSha = "";
-  const onMain: string[] = [];
-  const app = join(home, "Library/Application Support/osn-merge-desk");
-  let jobs = 0;
-
-  const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
-  const writeGh = () =>
-    writeFileSync(
-      join(stubs, "gh.json"),
-      JSON.stringify({ pulls, api, down, refusePatch, refuse, onMain, script, scriptSha }),
-    );
-  writeGh();
-  const self = {
-    root,
-    bare,
-    home,
-    stubs,
-    seed,
-    api,
-    dir: (name: string) => join(bare, name),
-    outside: (name: string) => join(root, "osn", name),
-    setDown: (value: boolean) => void (down = value),
-    app,
-    onMain,
-    refusePatch: () => void (refusePatch = true),
-    refuse: (path: string) => void (refuse = path),
-    script: (text: string, sha: string) => {
-      script = text;
-      scriptSha = sha;
-      writeGh();
-    },
-    worktree(name: string, path = join(bare, name), branch = name): string {
-      git(bare, "worktree", "add", "-q", path, "-b", `feat/${branch}`, "main");
-      writeFileSync(join(path, `${name}.txt`), "work\n");
-      git(path, "add", "-A");
-      git(path, "commit", "-q", "-m", name);
-      writeFileSync(join(path, "NEW-FEAT.md"), `notes for ${name}\n`);
-      return git(path, "rev-parse", "HEAD");
-    },
-    pull(number: number, name: string, sha: string, o: PullOptions = {}) {
-      const ago = o.mergedAgo === undefined ? 10 * MINUTE : o.mergedAgo;
-      const at = new Date(NOW - (ago ?? 0)).toISOString();
-      pulls.push({
-        number,
-        body: o.body ?? "",
-        updated_at: o.updatedAgo === undefined ? at : new Date(NOW - o.updatedAgo).toISOString(),
-        merged_at: ago === null ? null : at,
-        merge_commit_sha: o.sha ?? "f".repeat(40),
-        author_association: o.author ?? "MEMBER",
-        head: { ref: o.ref ?? `feat/${name}`, sha, repo: { full_name: o.repo ?? REPO } },
-        base: { ref: o.base ?? "main" },
-        unlisted: o.unlisted,
-      });
-    },
-    issue(repo: string, number: number, value: object, events: readonly [string, number][] = []) {
-      api[`repos/${repo}/issues/${number}`] = { number, state: "open", ...value };
-      api[`repos/${repo}/issues/${number}/events`] = events.map(([event, ago]) => ({
-        event,
-        created_at: new Date(NOW - ago).toISOString(),
-      }));
-    },
-    session(o: SessionOptions): string {
-      jobs += 1;
-      const id = `job${jobs}`;
-      const account = join(home, o.account ?? ".claude");
-      const at = NOW - o.idleFor;
-      const transcript = join(account, "projects/p", `${id}-sid.jsonl`);
-      for (const dir of [dirname(transcript), join(account, "sessions"), join(account, "jobs", id)])
-        mkdirSync(dir, { recursive: true });
-      writeFileSync(
-        transcript,
-        o.toolCall === undefined
-          ? `${JSON.stringify({ type: "user", message: { content: `see ${bare}/one` } })}\n`
-          : `${JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", input: { command: o.toolCall } }] } })}\n`,
-      );
-      writeFileSync(
-        join(account, "jobs", id, "state.json"),
-        JSON.stringify({
-          state: o.outcome ?? "done",
-          sessionId: `${id}-sid`,
-          cwd: o.cwd ?? join(bare, "main"),
-          updatedAt: new Date(at).toISOString(),
-          linkScanPath: transcript,
-          inFlight: { tasks: o.tasks ?? 0 },
-          ...(o.selfWake ? { selfWake: true } : {}),
-          children:
-            o.opened === undefined
-              ? null
-              : [
-                  {
-                    id: String(o.opened),
-                    kind: "pr",
-                    href: `https://github.com/${REPO}/pull/${o.opened}`,
-                  },
-                ],
-        }),
-      );
-      if (o.live !== false)
-        writeFileSync(
-          join(account, "sessions", `${id}.json`),
-          JSON.stringify({
-            pid: process.pid,
-            sessionId: `${id}-sid`,
-            jobId: id,
-            kind: "bg",
-            cwd: o.cwd ?? join(bare, "main"),
-            status: o.status ?? "idle",
-            updatedAt: at,
-            ...(o.watched ? {} : { unwatched: true }),
-          }),
-        );
-      return id;
-    },
-    tick(later = 0, ...flags: readonly string[]): string {
-      writeGh();
-      return self.run(["tick", ...flags], later);
-    },
-    sessionFile: (id: string) => join(home, ".claude/sessions", `${id}.json`),
-    jobFile: (id: string) => join(home, ".claude/jobs", id, "state.json"),
-    edit(path: string, change: Edit) {
-      const value = JSON.parse(readFileSync(path, "utf8"));
-      change(value);
-      writeFileSync(path, JSON.stringify(value));
-    },
-    tickWith: (path: string, later = 0) => self.run(["tick"], later, 0, path),
-    run(args: readonly string[], later = 0, expected = 0, path = SCRIPT): string {
-      const r = Bun.spawnSync([process.execPath, path, ...args], {
-        cwd: root,
-        env: {
-          ...GIT_ENV,
-          PATH: `${join(stubs, "bin")}:${join(template, "bin")}:${Bun.env.PATH}`,
-          HOME: home,
-          TMPDIR: tmpdir(),
-          STUBS: stubs,
-          MERGE_DESK_BARE: bare,
-          MERGE_DESK_NOW: String(NOW + later),
-        },
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      const output = r.stdout.toString() + r.stderr.toString();
-      if (r.exitCode !== expected) throw new Error(`exit ${r.exitCode}: ${output}`);
-      return output;
-    },
-    log: (name: string) => read(join(stubs, `${name}.log`)),
-    list: () => self.run(["status"]),
-    branch: (name: string) =>
-      Bun.spawnSync(["git", "rev-parse", "-q", "--verify", `refs/heads/feat/${name}`], {
-        cwd: bare,
-      }).exitCode === 0,
-  };
-  return self;
-}
-
-type Desk = ReturnType<typeof desk>;
-
-function one(options: PullOptions = {}): Desk {
-  const d = desk();
-  d.pull(1, "one", d.worktree("one"), options);
-  return d;
-}
+beforeAll(buildTemplate);
+afterEach(removeDesks);
+afterAll(removeTemplate);
 
 const stands = (d: Desk) => existsSync(d.dir("one"));
 const TOOL = "cd osn.git/one";
@@ -436,16 +119,10 @@ describe("worktrees", () => {
   });
 
   const holders: readonly [string, SessionOptions][] = [
-    ["idle for an hour", { opened: 1, idleFor: HOUR }],
-    ["retired an hour ago", { opened: 1, idleFor: HOUR, live: false }],
-    [
-      "waiting with a task in flight",
-      { opened: 1, idleFor: 30 * HOUR, status: "waiting", tasks: 1 },
-    ],
-    ["busy", { opened: 1, idleFor: 30 * HOUR, status: "busy" }],
-    ["running a shell", { opened: 1, idleFor: 30 * HOUR, status: "shell" }],
+    ["idle for an hour", { idleFor: HOUR, toolCall: TOOL }],
+    ["retired an hour ago", { idleFor: HOUR, toolCall: TOOL, live: false }],
     ["linked only by a tool call", { idleFor: HOUR, toolCall: "cd ~/.work/osn.git/one && ls" }],
-    ["in another account", { opened: 1, idleFor: HOUR, account: ".claude-two" }],
+    ["in another account", { idleFor: HOUR, toolCall: TOOL, account: ".claude-two" }],
   ];
   for (const [name, options] of holders)
     test(`a session ${name} holds it`, () => {
@@ -474,7 +151,7 @@ describe("worktrees", () => {
   });
 
   const free: readonly [string, SessionOptions][] = [
-    ["idle for 25 hours", { opened: 1, idleFor: 25 * HOUR }],
+    ["idle for 13 hours", { opened: 1, idleFor: 13 * HOUR, toolCall: TOOL }],
     ["that only read about it", { idleFor: HOUR }],
     ["on a worktree whose name starts the same", { idleFor: HOUR, toolCall: "cd osn.git/one-two" }],
   ];
@@ -507,28 +184,7 @@ describe("worktrees", () => {
       { idleFor: HOUR, toolCall: "cd ../one && ls" },
       () => {},
     ],
-    ["idle for 23 hours", { idleFor: 23 * HOUR, toolCall: TOOL, live: false }, () => {}],
-    [
-      "with only its job file recent",
-      { idleFor: HOUR, toolCall: TOOL },
-      (d, id) => {
-        d.edit(d.sessionFile(id), (o) => void (o.updatedAt = NOW - 90 * HOUR));
-      },
-    ],
-    [
-      "with only its session file recent",
-      { idleFor: HOUR, toolCall: TOOL },
-      (d, id) => {
-        d.edit(d.jobFile(id), (o) => void (o.updatedAt = new Date(NOW - 90 * HOUR).toISOString()));
-      },
-    ],
-    [
-      "run by another user",
-      { idleFor: 30 * HOUR, toolCall: TOOL, status: "busy" },
-      (d, id) => {
-        d.edit(d.sessionFile(id), (o) => void (o.pid = 1));
-      },
-    ],
+    ["idle for 11 hours", { idleFor: 11 * HOUR, toolCall: TOOL, live: false }, () => {}],
     [
       "in a terminal, by its folder",
       { idleFor: HOUR },
@@ -549,6 +205,7 @@ describe("worktrees", () => {
       { idleFor: HOUR },
       (d, id) => {
         d.edit(d.jobFile(id), (o) => void delete o.linkScanPath);
+        rmSync(d.transcript(id));
       },
     ],
   ];
@@ -568,9 +225,9 @@ describe("worktrees", () => {
     expect(stands(d)).toBe(false);
   });
 
-  test("a hold ends 24 hours after the session was last active, and is not listed before", () => {
+  test("a hold ends 12 hours after the last use, and is not listed before", () => {
     const d = one();
-    d.session({ toolCall: TOOL, idleFor: 23.5 * HOUR, live: false });
+    d.session({ toolCall: TOOL, idleFor: 11.5 * HOUR, live: false });
     d.tick();
     expect(stands(d)).toBe(true);
     expect(d.list()).toContain("nothing needs you");
@@ -632,7 +289,7 @@ exit $code
   test("one still held 48 hours after the merge is listed", () => {
     const d = desk();
     d.pull(1, "one", d.worktree("one"), { mergedAgo: 49 * HOUR });
-    d.session({ opened: 1, idleFor: HOUR, status: "shell" });
+    d.session({ opened: 1, idleFor: HOUR, status: "shell", toolCall: TOOL });
     d.tick();
     expect(d.list()).toContain("#1");
   });
@@ -1262,7 +919,7 @@ describe("install", () => {
 
   test("is refused while main lacks the script", () => {
     const d = desk();
-    expect(d.run(["install"], 0, 1)).toContain("main has no");
+    expect(d.run(["install"], 0, 1)).toContain("could not read the desk on GitHub's main");
     expect(d.log("launchctl")).toBe("");
     expect(existsSync(plistOf(d))).toBe(false);
   });
@@ -1309,12 +966,12 @@ describe("install", () => {
     const file = join(d.app, "state.json");
     writeFileSync(
       file,
-      JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), outdated: true }),
+      JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), versionAt: NOW }),
     );
     writeFileSync(lock, `${Bun.spawnSync(["true"]).pid} x`);
     d.run(["install"]);
     expect(existsSync(lock)).toBe(false);
-    expect(JSON.parse(readFileSync(file, "utf8")).outdated).toBe(false);
+    expect(JSON.parse(readFileSync(file, "utf8")).versionAt).toBe(0);
 
     writeFileSync(lock, `${process.pid} x`);
     const released = Bun.spawn(["sh", "-c", 'sleep 2; rm "$1"', "sh", lock]);
@@ -1322,19 +979,5 @@ describe("install", () => {
     d.run(["install"]);
     released.kill();
     expect(performance.now() - start).toBeGreaterThan(1000);
-  });
-
-  test("the installed copy says when main has another version", () => {
-    const d = desk();
-    const text = readFileSync(SCRIPT, "utf8");
-    const blob = Bun.spawnSync(["git", "hash-object", SCRIPT], { env: GIT_ENV });
-    d.script(text, blob.stdout.toString().trim());
-    d.run(["install"]);
-    const installed = join(d.app, "merge-desk.ts");
-    d.tickWith(installed);
-    expect(d.list()).toContain("nothing needs you");
-    d.script(text, "another");
-    d.tickWith(installed, 61 * MINUTE);
-    expect(d.list()).toContain("changed on main");
   });
 });

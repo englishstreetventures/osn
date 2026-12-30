@@ -9,7 +9,7 @@ related:
   - "[[cire-billing]]"
   - "[[cire-vendor-billing]]"
   - "[[toast]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 # Vendors — directory, CRM, and email-verification claim
 
@@ -383,6 +383,7 @@ In the portal it is **Delete enquiry**, in the header of the enquiry's thread. I
 
 - **On the vendor's side, every member of the owning organisation**, admin or not, reads, replies and quotes. On the couple's side, every seat but a helper's reads, and owners and editors reply.
 - **A writer joins the chat with their first message.** Zap takes a message only from a member of the chat. A reply is sent first; when Zap answers that the sender is not a member, cire-api adds them and sends it again. A quote adds its sender before the price is stored. Reading adds nobody.
+- **The couple's reply answers `{ message, enquiry }`.** `enquiry` is the row as the reply left it, as the couple's inbox lists it but without `vendorName` and `category`. When the enquiry is deleted while a reply to it is on its way, from either side, the answer is 404 `enquiry_not_found`, though the chat in Zap holds the message. The host portal takes the row's time from `enquiry`, and from the message where the answer holds none. The vendor's reply answers `{ message }` alone, since the row names who sent the enquiry.
 - **A refused reply stores nothing** and answers 503 `vendor_chat_unavailable`. So does a quote whose sender cannot be added. A quote whose message is refused after that answers 503 too but keeps its price, and sending it again writes the same values. A quote whose chat has gone by then answers 409 `conversation_ended`, and the price it wrote is taken back.
 - **A send tried again is one message.** The body of a reply or a quote may carry `key`, 1 to 64 characters from `[A-Za-z0-9_-]`, made once for each draft. cire-api passes it to Zap, which answers a repeat with the message it already holds ([[zap#Internal API surface]]). A quote's key covers its amount, its note and the price its sender had seen as well, so another price under the same key is another message, and so is a quote sent after its sender has seen a colleague's; a reply's does not, so changed words need a new key. Without a key every send is a new message.
 - **A quote replaces only the price its sender had seen.** Its body must carry `seenMinor`: the price the sender was last shown on the enquiry, or null for none. The price is stored while the enquiry holds none, holds the amount sent, or holds `seenMinor`; so a quote can be tried again. Any other stored price gets 409 `{ error: "quote_changed", quotedMinor }` with that price, and nothing is written. The portal takes `seenMinor` from the last read of the thread, then from the answer to a sent quote or from a `quote_changed`. If the price in the way is taken back before cire-api reads it, the write is tried once more, and a second miss answers 503 `vendor_chat_unavailable`.

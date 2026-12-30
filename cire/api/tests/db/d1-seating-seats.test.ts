@@ -17,7 +17,6 @@ import {
 import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
-import { Miniflare } from "miniflare";
 
 import { createSessionRoutedClient } from "../../src/db/d1-session";
 import { createD1Db, DbService } from "../../src/db/index";
@@ -26,6 +25,7 @@ import { DDL } from "../../src/db/setup";
 import { seatingService } from "../../src/services/seating";
 import { seatingSeatsService } from "../../src/services/seating-seats";
 import { ddlStatements } from "../test-helpers/ddl-statements";
+import { Miniflare } from "../test-helpers/miniflare";
 import { ownerSeat } from "../test-helpers/wedding";
 
 const PUBLIC_ID = "TESTFAM-AA01";

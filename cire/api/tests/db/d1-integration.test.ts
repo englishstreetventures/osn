@@ -1,5 +1,14 @@
 import { Database } from "bun:sqlite";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, setSystemTime } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+  setSystemTime,
+} from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -71,7 +80,6 @@ import { Temporal } from "@shared/temporal";
 import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { and, asc, count, eq, inArray, isNotNull, like, type Query, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
-import { Miniflare } from "miniflare";
 
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 import {
@@ -85,6 +93,7 @@ import { commitBatch, createD1Db, DbService, driverErrorText } from "../../src/d
 import type { Db } from "../../src/db/index";
 import { DDL } from "../../src/db/setup";
 import { CHECKLIST_TEMPLATES } from "../../src/lib/checklist-templates";
+import type { DigestStopTarget } from "../../src/lib/digest-stop";
 import { decodeEnquiryCursor, type EnquiryCursor } from "../../src/lib/enquiry-page";
 import { guestLinkKeysFor } from "../../src/lib/guest-comms-links";
 import { rsvpBasisKeyFor } from "../../src/lib/rsvp-basis";
@@ -220,6 +229,7 @@ import {
   WEDDING_CHILD_TABLES,
 } from "../test-helpers/full-wedding";
 import { r2Uploaded } from "../test-helpers/library-dates";
+import { Miniflare } from "../test-helpers/miniflare";
 import { everyoneHasAProfile } from "../test-helpers/profiles";
 import { ownerSeat } from "../test-helpers/wedding";
 
@@ -290,6 +300,7 @@ let d1: D1Database;
 let db: Db;
 
 const MF_TIMEOUT_MS = 30_000;
+setDefaultTimeout(MF_TIMEOUT_MS);
 
 const runEffect = <A, E>(eff: Effect.Effect<A, E, EffectDbService>): Promise<A> =>
   Effect.runPromise(eff.pipe(Effect.provideService(EffectDbService, effectDbFor(d1, "fetch"))));
@@ -6609,6 +6620,45 @@ describe("cire/api over real D1 (Miniflare)", () => {
     },
     MF_TIMEOUT_MS,
   );
+
+  it("stops a digest from a link only while the link's seat and generation are the digest's", async () => {
+    await db
+      .insert(weddingHosts)
+      .values({ ...ownerSeat(BOOTSTRAP_WEDDING_ID, "usr_a"), id: "whost_a", role: "editor" });
+    const target = {
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      osnProfileId: "usr_a",
+      seatId: "whost_a",
+      generation: 0,
+    };
+    const press = (link: Partial<DigestStopTarget>) =>
+      run(rsvpDigestService.stop({ ...target, ...link }));
+    const notice = async () =>
+      (await db.select().from(hostRsvpNotices).where(eq(hostRsvpNotices.osnProfileId, "usr_a")))[0];
+
+    expect(await press({ seatId: "whost_other" })).toBe(false);
+    expect(await press({ generation: 1 })).toBe(false);
+    expect(await notice()).toBeUndefined();
+
+    expect(await press({ seatId: null })).toBe(true);
+    expect(await notice()).toMatchObject({ digestEnabled: false, digestGeneration: 0 });
+    expect(await press({})).toBe(false);
+
+    await run(rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, "usr_a", true));
+    const generation = (await notice())!.digestGeneration;
+    expect(generation).toBeGreaterThan(0);
+    expect(await press({})).toBe(false);
+    expect(await notice()).toMatchObject({ digestEnabled: true });
+    expect(await press({ generation })).toBe(true);
+    expect(await notice()).toMatchObject({ digestEnabled: false, digestGeneration: generation });
+
+    await run(rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, "usr_a", true));
+    await db
+      .update(weddingHosts)
+      .set({ role: "viewer" })
+      .where(eq(weddingHosts.osnProfileId, "usr_a"));
+    expect(await press({ generation: (await notice())!.digestGeneration })).toBe(false);
+  });
 
   it(
     "soft-deletes and restores through one guarded D1 batch each, refusals included",

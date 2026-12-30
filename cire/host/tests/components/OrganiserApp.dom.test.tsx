@@ -1015,17 +1015,16 @@ describe("OrganiserApp Dashboard", () => {
     expect(window.location.hash).toBe("#/w/wed_a/guests");
   });
 
-  it("aliases a pre-IA bookmark (#/weddings/:id/:tab) forward to the new module route", async () => {
+  it("falls back to the list for a #/weddings/:id/:tab address", async () => {
     history.replaceState(null, "", "#/weddings/wed_a/rsvps");
     authFetchMock.mockResolvedValue(
       listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }]),
     );
     render(() => <OrganiserApp />);
 
-    await waitFor(() => expect(screen.getByTestId("module-shell")).toBeTruthy());
-    expect(screen.getByTestId("module-shell").getAttribute("data-module")).toBe("guests");
-    expect(screen.getByTestId("module-shell").getAttribute("data-sub")).toBe("rsvps");
-    expect(window.location.hash).toBe("#/w/wed_a/guests/rsvps");
+    await waitFor(() => expect(screen.getByTestId("wedding-list")).toBeTruthy());
+    expect(screen.queryByTestId("module-shell")).toBeNull();
+    expect(window.location.hash).toBe("#/weddings");
   });
 
   it("falls back to the list for a hash naming a wedding the organiser can't load", async () => {

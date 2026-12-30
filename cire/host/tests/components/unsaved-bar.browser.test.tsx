@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { flush } from "solid-js";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -26,6 +26,7 @@ import GuestsEditor from "../../src/components/GuestsEditor";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
 import { __resetHouseholdsCache } from "../../src/lib/households-store";
+import { nextFrame, slowMotion, watchArrival } from "../test-support/bar-frames";
 
 const EVENT = {
   id: "evt_1",
@@ -83,8 +84,6 @@ function routeLoads() {
   });
 }
 
-const nextFrame = () => new Promise<number>((resolve) => requestAnimationFrame(resolve));
-
 const SHOTS = "../../../../e2e-artifacts/cire-host/unsaved-bar";
 
 const FOCUSABLE =
@@ -102,40 +101,6 @@ function findBar(): HTMLElement {
 async function editControl(name: string) {
   const [first] = await screen.findAllByRole("button", { name });
   return first!;
-}
-
-const drop = (bar: HTMLElement) => bar.getBoundingClientRect().bottom - window.innerHeight;
-
-const AFTER_END = 6;
-
-const MOST_FRAMES = 600;
-
-async function editAndWatch(edit: HTMLElement) {
-  edit.click();
-  flush();
-  const el = findBar();
-  const height = el.getBoundingClientRect().height;
-  const span = Math.max(
-    0,
-    ...el.getAnimations().map((a) => Number(a.effect?.getComputedTiming().endTime)),
-  );
-  const drops: number[] = [];
-  let ended = -1;
-  while (ended < 0 || drops.length < ended + AFTER_END) {
-    if (drops.length >= MOST_FRAMES) throw new Error("the bar's transition never ended");
-    await nextFrame();
-    if (ended < 0 && el.getAnimations().length === 0) ended = drops.length;
-    drops.push(drop(el));
-  }
-  return { bar: el, height, drops, ended, span };
-}
-
-function slowMotion() {
-  const root = document.documentElement.style;
-  root.setProperty("--motion-scale", "3");
-  onTestFinished(() => {
-    root.removeProperty("--motion-scale");
-  });
 }
 
 afterEach(async () => {
@@ -156,7 +121,7 @@ describe.each(EDITORS)("the unsaved-changes bar in $name", (editor) => {
     editor.mount();
     const edit = await editControl(editor.edit);
 
-    const { bar, height, drops } = await editAndWatch(edit);
+    const { bar, height, drops } = await watchArrival(() => edit.click(), findBar);
     expect(height).toBeGreaterThan(30);
     expect(drops[0]).toBeGreaterThan(height / 2);
     expect(drops[0]).toBeLessThanOrEqual(height + 0.5);
@@ -192,7 +157,7 @@ describe.each(EDITORS)("the unsaved-changes bar in $name", (editor) => {
     editor.mount();
     const edit = await editControl(editor.edit);
 
-    const { height, drops, ended, span } = await editAndWatch(edit);
+    const { height, drops, ended, span } = await watchArrival(() => edit.click(), findBar);
     expect(drops.filter((d) => d > 1 && d < height - 1)).toEqual([]);
     expect(span).toBeLessThan(1);
     const rest = drops.findIndex((d) => Math.abs(d) < 0.5);

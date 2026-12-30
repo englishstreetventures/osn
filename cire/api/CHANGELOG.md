@@ -1,5 +1,47 @@
 # @cire/api
 
+## 0.102.7
+
+### Patch Changes
+
+- 7106eb0: The stop link in the daily RSVP summary email works until its recipient turns the summary off and on again. `host_rsvp_notices.digest_generation` goes up each time the summary is turned back on, and each link is signed with it and with the recipient's seat on the wedding, so it stops nothing for a seat given later. A `v1` link holds neither: it reads as generation 0 of whichever seat the person holds. A link says "Done" only when it turned a summary off; when there was none to turn off it says so, on one page. Links do not expire.
+- Updated dependencies [7106eb0]
+  - @cire/db@0.62.4
+
+## 0.102.6
+
+### Patch Changes
+
+- cc8c5d7: The couple's enquiry inbox shows a vendor's reply or quote when they come back to the tab, with the pages they loaded, the open conversation, their draft and the focus kept, and a screen reader says that the message has arrived. An enquiry open at the time stays open while the wedding has it. After a reply the enquiry takes its date and place from the server: the answer to a couple's reply carries the enquiry beside the message, and a later quote already in the inbox stays. A reply to an enquiry deleted while it was on its way answers 404 `enquiry_not_found`. Load more reads the inbox again first when its rows are out of date, and a server error on it keeps the inbox, the open conversation and the draft. Opening an enquiry redraws only the rows that change.
+
+## 0.102.5
+
+### Patch Changes
+
+- 9badc4c: A money gift charges the amount the guest typed, in every currency. A currency's decimals come from one table in `@cire/places/amount`, not from the browser, which gave the forint, the rupiah and others none in some versions and charged a hundredth of the gift. The guest site sends the text as typed and the API reads it with the same function, sends Stripe the figure Stripe expects for the króna, the Ugandan shilling and the ariary, and records a refund in the gift's own units, never as more than the gift. The amounts on offer, the least and the most suit the size of the currency. Budgets and quotes read the same table, and a budget total goes up to 9,000,000,000,000 minor units.
+- Updated dependencies [9badc4c]
+  - @cire/places@0.3.0
+
+## 0.102.4
+
+### Patch Changes
+
+- a69a316: A gift whose dispute the couple won stays received when Stripe delivers the dispute's opening late or twice. The gift records when the newest dispute they won was opened, in `won_dispute_created_at`. A gift held by a bank's inquiry is received again once the inquiry closes, and a refund is recorded when it is made while a gift is held, or as the dispute opens or closes in the couple's favour; a lost dispute already ends the gift refunded.
+- Updated dependencies [a69a316]
+  - @cire/db@0.62.3
+
+## 0.102.3
+
+### Patch Changes
+
+- eb204bd: One cause of the API's Miniflare tests failing together on a busy machine is fixed. Miniflare could wake one D1 call with the signal meant for the call before it, and every later call in the file then failed. The tests now take Miniflare from one shared helper that waits for the right reply. Two time budgets grow as well: every case in the main D1 file gets the file's 30 seconds, where newer ones had 5, and the deletion replay file goes from 30 seconds to 120. Nothing that ships changes.
+
+## 0.102.2
+
+### Patch Changes
+
+- 359eb4e: A starter task keeps a date when the wedding moves later. An overdue one stays overdue on the new date, both when the settings or schedule change and when a done task is reopened. A date is cleared only when the wedding moves nearer and the new date has already passed, or when it has no month or event left to count from.
+
 ## 0.102.1
 
 ### Patch Changes

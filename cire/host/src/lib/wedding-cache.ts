@@ -11,6 +11,10 @@ import { isWeddingClosed } from "./wedding-scope";
  */
 export const CACHE_MAX_AGE_MS = 60_000;
 
+/** What a tab coming back to the front reads again once it is older than this,
+ *  so switching tabs and straight back sends nothing. */
+export const RETURN_FRESH_MS = 10_000;
+
 /** How {@link WeddingCache.refresh} treats an answer over a value it holds. */
 export interface RefreshOptions<T> {
   /** The answer equals the held value: keep the held one. */
