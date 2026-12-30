@@ -43,7 +43,7 @@ import {
 import * as accountErasure from "../../src/services/accountErasure";
 import { sendPendingEnrollmentNotice } from "../../src/services/enrollmentNotices";
 import { createEvent, updateEvent } from "../../src/services/events";
-import { cancelSeries, createSeries, getSeries } from "../../src/services/series";
+import { cancelSeries, createSeries, getSeries, updateSeries } from "../../src/services/series";
 import { webSessionService } from "../../src/services/webSession";
 import {
   createCapturingTestLayer,
@@ -2007,22 +2007,123 @@ describe("pulse account-erasure: the host's series", () => {
       }).pipe(Effect.provide(createTestLayer())),
   );
 
-  it.effect("a restore keeps closed a series the host cancelled while the leave was pending", () =>
+  const frozen = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.suspend(() => {
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+      vi.setSystemTime(moment("2030-06-15T12:00:00Z").epochMilliseconds);
+      return effect;
+    }).pipe(Effect.ensuring(Effect.sync(() => vi.useRealTimers())));
+
+  it.effect("a restore keeps closed a series the host cancelled in the second of the leave", () =>
     Effect.gen(function* () {
-      const { db } = yield* Db;
       const { series } = yield* make("Run club");
       yield* startFirst(series.id);
       yield* leave;
-      const hourAgo = Math.floor(nowMs() / 1_000) - 3_600;
-      yield* Effect.promise(async () => {
-        await db.update(events).set({ cancelledAt: hourAgo });
-        await db.update(eventSeries).set({ updatedAt: moment(hourAgo * 1_000) });
-      });
       expect(yield* cancelSeries(series.id, PROFILE_ID)).toEqual({ cancelled: 1 });
       expect(yield* cancelSeries(series.id, PROFILE_ID)).toEqual({ cancelled: 0 });
       yield* accountErasure.cancelErasure(PROFILE_ID);
       expect(yield* statusOf(series.id)).toBe("cancelled");
       expect((yield* eventsOf(series.id)).map((e) => e.status)).toEqual(["upcoming", "cancelled"]);
+    }).pipe(frozen, Effect.provide(createTestLayer())),
+  );
+
+  const crossing = async (landed: "a leave" | "a restore") => {
+    const { db } = createTestLayerWithDb();
+    const h = holdQueries(db);
+    const run = <A, E>(effect: Effect.Effect<A, E, Db>) =>
+      Effect.runPromise(effect.pipe(Effect.provide(Layer.succeed(Db, { db: h.db }))));
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+    vi.setSystemTime(moment("2030-06-15T12:00:00Z").epochMilliseconds);
+    try {
+      const { series } = await run(make("Run club"));
+      await run(startFirst(series.id));
+      if (landed === "a restore") await run(leave);
+      const write = h.hold(/^update "event/);
+      const cancelling = run(cancelSeries(series.id, PROFILE_ID));
+      await write.reached;
+      await run(
+        landed === "a leave"
+          ? Effect.asVoid(leave)
+          : Effect.asVoid(accountErasure.cancelErasure(PROFILE_ID)),
+      );
+      write.release();
+      const answer = await cancelling;
+      if (landed === "a leave") await run(accountErasure.cancelErasure(PROFILE_ID));
+      return {
+        answer,
+        series: await run(statusOf(series.id)),
+        events: (await run(eventsOf(series.id))).map((e) => [e.status, e.cancellationReason]),
+      };
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+
+  for (const landed of ["a leave", "a restore"] as const) {
+    it(`a series cancel that ${landed} lands inside takes the series and its future events`, async () => {
+      expect(await crossing(landed)).toEqual({
+        answer: { cancelled: 1 },
+        series: "cancelled",
+        events: [
+          ["upcoming", null],
+          ["cancelled", "organiser"],
+        ],
+      });
+    });
+  }
+
+  const nothingToBringBack = Effect.gen(function* () {
+    const { db } = yield* Db;
+    const finished = yield* make("Ran to its end");
+    const calledOff = yield* make("Called off night by night");
+    const empty = yield* make("Empty");
+    yield* Effect.promise(async () => {
+      await db
+        .update(events)
+        .set({ status: "finished" })
+        .where(eq(events.seriesId, finished.series.id));
+      await db
+        .update(events)
+        .set({ status: "cancelled", cancelledAt: 1_000, cancellationReason: "organiser" })
+        .where(eq(events.seriesId, calledOff.series.id));
+      await db.delete(events).where(eq(events.seriesId, empty.series.id));
+    });
+    return { finished, calledOff, empty };
+  });
+  const seriesRows = Effect.gen(function* () {
+    const { db } = yield* Db;
+    const rows = yield* Effect.promise(async () => db.select().from(eventSeries));
+    return new Map(rows.map((row) => [row.title, row.status]));
+  });
+
+  it.effect("a leave leaves open a series it cancels no event of, and so does a restore", () =>
+    Effect.gen(function* () {
+      const { finished } = yield* nothingToBringBack;
+      const open = new Map([
+        ["Ran to its end", "active"],
+        ["Called off night by night", "active"],
+        ["Empty", "active"],
+      ]);
+      yield* leave;
+      expect(yield* seriesRows).toEqual(open);
+      yield* accountErasure.cancelErasure(PROFILE_ID);
+      expect(yield* seriesRows).toEqual(open);
+      const edited = yield* updateSeries(finished.series.id, { title: "Again" }, PROFILE_ID);
+      expect(edited.series.title).toBe("Again");
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("the hard delete closes those series, and the empty ones go", () =>
+    Effect.gen(function* () {
+      yield* nothingToBringBack;
+      const { scheduledFor } = yield* leave;
+      yield* accountErasure.runHardDeleteSweep({ nowMs: scheduledFor * 1_000 });
+      expect(yield* seriesRows).toEqual(
+        new Map([
+          ["Ran to its end", "cancelled"],
+          ["Called off night by night", "cancelled"],
+        ]),
+      );
     }).pipe(Effect.provide(createTestLayer())),
   );
 });

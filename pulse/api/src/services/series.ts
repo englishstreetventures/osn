@@ -709,8 +709,12 @@ export const closedByLeave = (db: DbService["db"]): SQL | undefined =>
  * Cancels a series and its future instances for the organiser.
  *
  * On a series already cancelled it takes over only the future instances a
- * pending leave cancelled, and marks the series as the organiser's own cancel,
- * so a restore brings neither back.
+ * pending leave cancelled, and moves the series' own time past the second of
+ * that leave, so a restore brings neither back.
+ *
+ * Each statement decides from the series as it is when it runs, and the
+ * instances go before the series closes: a leave or a restore that lands after
+ * this request's read changes what is left to cancel, never whether it is.
  */
 export const cancelSeries = (
   id: string,
@@ -727,6 +731,12 @@ export const cancelSeries = (
 
     const now = currentTime();
     const nowSec = toEpochSeconds(now);
+    const seriesIsOpen = exists(
+      db
+        .select({ one: sql`1` })
+        .from(eventSeries)
+        .where(and(eq(eventSeries.id, id), ne(eventSeries.status, "cancelled"))),
+    );
     const instances = db
       .update(events)
       .set({
@@ -739,26 +749,30 @@ export const cancelSeries = (
         and(
           eq(events.seriesId, id),
           gt(events.startTime, now),
-          existing.status === "cancelled"
-            ? eq(events.cancellationReason, "host_left")
-            : or(ne(events.status, "cancelled"), eq(events.cancellationReason, "host_left")),
+          or(
+            eq(events.cancellationReason, "host_left"),
+            and(ne(events.status, "cancelled"), seriesIsOpen),
+          ),
         ),
       )
       .returning({ id: events.id });
     const close = db
       .update(eventSeries)
-      .set({ status: "cancelled", updatedAt: now })
+      .set({
+        status: "cancelled",
+        updatedAt: sql`CASE WHEN ${eventSeries.status} = 'cancelled' THEN max(${nowSec}, ${eventSeries.updatedAt} + 1) ELSE ${nowSec} END`,
+      })
       .where(
         and(eq(eventSeries.id, id), or(ne(eventSeries.status, "cancelled"), closedByLeave(db))),
       );
     const cancelled = yield* Effect.tryPromise({
       try: async () => {
         if (canBatch(db)) {
-          const [, rows] = await db.batch([close, instances]);
+          const [rows] = await db.batch([instances, close]);
           return rows.length;
         }
-        await close;
         const rows = await instances;
+        await close;
         return rows.length;
       },
       catch: (cause) => new DatabaseError({ cause }),

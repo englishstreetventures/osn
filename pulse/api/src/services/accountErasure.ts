@@ -131,6 +131,20 @@ const closeSeries = (db: DbService["db"], profileId: string, now: number, condit
       ),
     );
 
+const hasEventTheLeaveCancelled = (db: DbService["db"], now: number) =>
+  exists(
+    db
+      .select({ one: sql`1` })
+      .from(events)
+      .where(
+        and(
+          eq(events.seriesId, eventSeries.id),
+          eq(events.cancellationReason, "host_left"),
+          eq(events.cancelledAt, now),
+        ),
+      ),
+  );
+
 const hasNoEvent = (db: DbService["db"]) =>
   notExists(
     db
@@ -154,8 +168,9 @@ const recordHostCancelled = (moved: number) =>
  *     `hard_delete_at = now + 14d`, `cancellation_reason = "host_left"`
  *     (this is reversible too — `cancelErasure` un-cancels them), and gives
  *     the host's own cancelled events the same `hard_delete_at`
- *   - cancels the host's active series in the same second as their events,
- *     which is how a restore tells them from a series the host had cancelled
+ *   - cancels each active series it cancelled an event of, in the same second
+ *     as that event, which is how a restore tells it from a series the host had
+ *     cancelled; a series with no such event stays open, for the hard delete
  *   - inserts the `pulse_deletion_jobs` row
  *   - stores the profile's `pulse_profile_accounts` row, from the account
  *     osn-api's step-up answer named, unless Pulse has erased that account
@@ -205,7 +220,7 @@ export const requestErasure = (
       try: () =>
         commitBatchResults(db, [
           cancelHostedEvents(db, profileId, now),
-          closeSeries(db, profileId, now),
+          closeSeries(db, profileId, now, hasEventTheLeaveCancelled(db, now)),
           db.insert(pulseDeletionJobs).values({
             profileId,
             accountId,
