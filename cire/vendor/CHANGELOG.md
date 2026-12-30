@@ -1,5 +1,14 @@
 # @cire/vendor
 
+## 0.12.3
+
+### Patch Changes
+
+- Updated dependencies [b27eb5c]
+- Updated dependencies [b27eb5c]
+  - @cire/ui@0.21.1
+  - @shared/ui@0.31.8
+
 ## 0.12.2
 
 ### Patch Changes
