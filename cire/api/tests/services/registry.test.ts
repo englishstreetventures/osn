@@ -2137,6 +2137,7 @@ describe("refundContribution", () => {
         paymentIntentId: "pi_1",
         stripeAccountId: ACCOUNT,
         resolution: "opened",
+        disputeCreatedAt: null,
       }),
     );
 
@@ -2156,6 +2157,7 @@ describe("refundContribution", () => {
         paymentIntentId: "pi_1",
         stripeAccountId: ACCOUNT,
         resolution: "opened",
+        disputeCreatedAt: null,
       }),
     );
 

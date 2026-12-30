@@ -703,6 +703,7 @@ CREATE TABLE IF NOT EXISTS registry_contributions (
   stripe_payment_intent_id TEXT,
   stripe_account_id TEXT,
   stripe_account_type TEXT,
+  won_dispute_created_at INTEGER,
   message TEXT,
   display_name TEXT,
   thanked_at INTEGER,
