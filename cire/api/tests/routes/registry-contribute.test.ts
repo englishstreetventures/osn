@@ -1,4 +1,4 @@
-import { describe, expect, it, setSystemTime } from "bun:test";
+import { afterEach, describe, expect, it, setSystemTime } from "bun:test";
 
 import {
   BOOTSTRAP_WEDDING_ID,
@@ -20,6 +20,7 @@ import { createDb, DEV_OWNER_PROFILE_ID, seedDb } from "../../src/db/setup";
 import { accountErasureService } from "../../src/services/account-erasure";
 import { hostCodeService } from "../../src/services/host-code";
 import {
+  createStripeClient,
   StripeError,
   type CreateCheckoutSessionInput,
   type StripeClient,
@@ -180,7 +181,7 @@ describe("who may give", () => {
     setTier(db, BOOTSTRAP_WEDDING_ID, "crimson");
     const cookie = await guestCookie(app);
 
-    const res = await contribute(app, cookie, { amountMinor: 5000 });
+    const res = await contribute(app, cookie, { amount: "50", currency: "AUD" });
 
     expect(res.status).toBe(200);
     expect(await jsonBody(res)).toEqual({ url: "https://checkout.stripe.test/pay/cs_1" });
@@ -188,13 +189,16 @@ describe("who may give", () => {
 
   it("refuses a visitor with no claim", async () => {
     const { app } = buildApp();
-    expect((await contribute(app, null, { amountMinor: 5000 })).status).toBe(401);
+    expect((await contribute(app, null, { amount: "50", currency: "AUD" })).status).toBe(401);
   });
 
   it("refuses a cookie that names no live session, before any row or Stripe call", async () => {
     const stripe = stripeStub();
     const { app, db } = buildApp({ stripe: stripe.client });
-    const res = await contribute(app, "cire_session=no-such-session", { amountMinor: 5000 });
+    const res = await contribute(app, "cire_session=no-such-session", {
+      amount: "50",
+      currency: "AUD",
+    });
     expect(res.status).toBe(401);
     expect(await jsonBody(res)).toEqual({ error: "Unauthorized" });
     expect(db.select().from(registryContributions).all()).toEqual([]);
@@ -205,7 +209,7 @@ describe("who may give", () => {
     const stripe = stripeStub();
     const { app } = buildApp({ stripe: stripe.client });
     const foreign = await guestCookie(app, FOREIGN_FAMILY);
-    const res = await contribute(app, foreign, { amountMinor: 5000 });
+    const res = await contribute(app, foreign, { amount: "50", currency: "AUD" });
     expect(res.status).toBe(404);
     expect(await jsonBody(res)).toEqual({ error: "registry_not_found" });
     expect(stripe.sessions).toHaveLength(0);
@@ -221,7 +225,7 @@ describe("who may give", () => {
     );
     const preview = await guestCookie(app, publicId);
 
-    const res = await contribute(app, preview, { amountMinor: 5000 });
+    const res = await contribute(app, preview, { amount: "50", currency: "AUD" });
 
     expect(res.status).toBe(403);
     expect(await jsonBody(res)).toEqual({ error: "preview_read_only" });
@@ -233,7 +237,7 @@ describe("who may give", () => {
   it("does not exist at all when Stripe is not configured", async () => {
     const { app } = buildApp({ stripe: null });
     const cookie = await guestCookie(app);
-    expect((await contribute(app, cookie, { amountMinor: 5000 })).status).toBe(404);
+    expect((await contribute(app, cookie, { amount: "50", currency: "AUD" })).status).toBe(404);
   });
 
   for (const [label, webhookSecret] of [
@@ -245,7 +249,7 @@ describe("who may give", () => {
       const { app, db } = buildApp({ stripe: stripe.client, webhookSecret });
       const cookie = await guestCookie(app);
 
-      const res = await contribute(app, cookie, { amountMinor: 5000 });
+      const res = await contribute(app, cookie, { amount: "50", currency: "AUD" });
 
       expect(res.status).toBe(404);
       expect(stripe.sessions).toHaveLength(0);
@@ -264,7 +268,7 @@ describe("the address's 20 a minute is spent only by requests with a live guest 
     return appRequest(app, `/api/invite/${SLUG}/registry/contribute`, {
       method: "POST",
       headers,
-      body: JSON.stringify({ amountMinor: 5000 }),
+      body: JSON.stringify({ amount: "50", currency: "AUD" }),
     });
   }
 
@@ -330,7 +334,7 @@ describe("the couple must be taking money", () => {
       const { app } = buildApp({ ...options, stripe: stripe.client });
       const cookie = await guestCookie(app);
 
-      const res = await contribute(app, cookie, { amountMinor: 5000 });
+      const res = await contribute(app, cookie, { amount: "50", currency: "AUD" });
 
       expect(res.status).toBe(409);
       expect(await jsonBody(res)).toEqual({ error: "cash_gifts_unavailable" });
@@ -355,7 +359,7 @@ describe("the couple must be taking money", () => {
     }
 
     async function refused(app: App, stripe: ReturnType<typeof stripeStub>) {
-      const res = await contribute(app, await guestCookie(app), { amountMinor: 5000 });
+      const res = await contribute(app, await guestCookie(app), { amount: "50", currency: "AUD" });
       expect(res.status).toBe(409);
       expect(await jsonBody(res)).toEqual({ error: "cash_gifts_unavailable" });
       expect(stripe.sessions).toHaveLength(0);
@@ -365,7 +369,7 @@ describe("the couple must be taking money", () => {
       const stripe = stripeStub();
       const { app, db } = buildApp({ holder: HOLDER, stripe: stripe.client });
       seatHolder(db, "owner");
-      const res = await contribute(app, await guestCookie(app), { amountMinor: 5000 });
+      const res = await contribute(app, await guestCookie(app), { amount: "50", currency: "AUD" });
       expect(res.status).toBe(200);
       expect(stripe.sessions).toHaveLength(1);
     });
@@ -398,7 +402,7 @@ describe("the couple must be taking money", () => {
         .set({ role: "owner" })
         .where(eq(weddingHosts.osnProfileId, HOLDER))
         .run();
-      const res = await contribute(app, await guestCookie(app), { amountMinor: 5000 });
+      const res = await contribute(app, await guestCookie(app), { amount: "50", currency: "AUD" });
       expect(res.status).toBe(200);
       const [row] = db.select().from(registrySettings).all();
       expect(row?.cashGiftsEnabled).toBe(true);
@@ -409,7 +413,7 @@ describe("the couple must be taking money", () => {
     const stripe = stripeStub();
     const { app } = buildApp({ cashGiftsEnabled: false, stripe: stripe.client });
     const foreign = await guestCookie(app, FOREIGN_FAMILY);
-    const res = await contribute(app, foreign, { amountMinor: 5000 });
+    const res = await contribute(app, foreign, { amount: "50", currency: "AUD" });
     expect(res.status).toBe(404);
     expect(await jsonBody(res)).toEqual({ error: "registry_not_found" });
     expect(stripe.sessions).toHaveLength(0);
@@ -419,7 +423,7 @@ describe("the couple must be taking money", () => {
     const stripe = stripeStub();
     const { app } = buildApp({ published: false, stripe: stripe.client });
     const cookie = await guestCookie(app);
-    const res = await contribute(app, cookie, { amountMinor: 5000 });
+    const res = await contribute(app, cookie, { amount: "50", currency: "AUD" });
     expect(res.status).toBe(404);
     expect(stripe.sessions).toHaveLength(0);
   });
@@ -429,7 +433,7 @@ describe("the couple must be taking money", () => {
     const { app, db } = buildApp({ stripe: stripe.client });
     db.delete(registrySettings).where(eq(registrySettings.weddingId, BOOTSTRAP_WEDDING_ID)).run();
     const cookie = await guestCookie(app);
-    const res = await contribute(app, cookie, { amountMinor: 5000 });
+    const res = await contribute(app, cookie, { amount: "50", currency: "AUD" });
     expect(res.status).toBe(404);
     expect(await jsonBody(res)).toEqual({ error: "registry_not_found" });
     expect(stripe.sessions).toHaveLength(0);
@@ -443,7 +447,7 @@ describe("what reaches Stripe, and what does not", () => {
     db.update(weddings).set({ currency: "NZD" }).where(eq(weddings.id, BOOTSTRAP_WEDDING_ID)).run();
     const cookie = await guestCookie(app);
 
-    expect((await contribute(app, cookie, { amountMinor: 5000 })).status).toBe(200);
+    expect((await contribute(app, cookie, { amount: "50", currency: "NZD" })).status).toBe(200);
     expect(stripe.sessions[0]?.currency).toBe("NZD");
     const [row] = db
       .select({ currency: registryContributions.currency })
@@ -458,7 +462,8 @@ describe("what reaches Stripe, and what does not", () => {
     const cookie = await guestCookie(app);
 
     await contribute(app, cookie, {
-      amountMinor: 12_500,
+      amount: "125",
+      currency: "AUD",
       message: "For the honeymoon",
       displayName: "The Ashworths",
     });
@@ -483,7 +488,8 @@ describe("what reaches Stripe, and what does not", () => {
     const cookie = await guestCookie(app);
 
     await contribute(app, cookie, {
-      amountMinor: 12_500,
+      amount: "125",
+      currency: "AUD",
       itemId: "reg_fund",
       message: "For the honeymoon",
       displayName: "The Ashworths",
@@ -521,7 +527,12 @@ describe("what reaches Stripe, and what does not", () => {
     const db = built.db;
     const cookie = await guestCookie(app);
 
-    await contribute(app, cookie, { amountMinor: 5000, message: "x", displayName: "Y" });
+    await contribute(app, cookie, {
+      amount: "50",
+      currency: "AUD",
+      message: "x",
+      displayName: "Y",
+    });
 
     expect(duringCreate).toHaveLength(1);
     expect(duringCreate[0]?.status).toBe("pending");
@@ -543,7 +554,11 @@ describe("what reaches Stripe, and what does not", () => {
     insertItem(db, "reg_fund", BOOTSTRAP_WEDDING_ID, "cash_fund", "Honeymoon in Kyoto");
     const cookie = await guestCookie(app);
 
-    const res = await contribute(app, cookie, { amountMinor: 5000, itemId: "reg_fund" });
+    const res = await contribute(app, cookie, {
+      amount: "50",
+      currency: "AUD",
+      itemId: "reg_fund",
+    });
 
     expect(res.status).toBe(200);
     const rows = await db.select().from(registryContributions).all();
@@ -569,7 +584,7 @@ describe("what reaches Stripe, and what does not", () => {
       seed(db);
       const cookie = await guestCookie(app);
 
-      const res = await contribute(app, cookie, { amountMinor: 5000, itemId });
+      const res = await contribute(app, cookie, { amount: "50", currency: "AUD", itemId });
 
       expect(res.status).toBe(409);
       expect(await jsonBody(res)).toEqual({ error: "fund_unavailable" });
@@ -586,7 +601,7 @@ describe("what reaches Stripe, and what does not", () => {
     const cookie = await guestCookie(app);
 
     for (const itemId of ["reg_fund", "reg_no_such_item"]) {
-      const res = await contribute(app, cookie, { amountMinor: 5000, itemId });
+      const res = await contribute(app, cookie, { amount: "50", currency: "AUD", itemId });
       expect(res.status).toBe(409);
       expect(await jsonBody(res)).toEqual({ error: "cash_gifts_unavailable" });
     }
@@ -598,7 +613,7 @@ describe("what reaches Stripe, and what does not", () => {
     const { app, db } = buildApp({ stripe: stripe.client });
     const cookie = await guestCookie(app);
 
-    const res = await contribute(app, cookie, { amountMinor: 5000, itemId: "" });
+    const res = await contribute(app, cookie, { amount: "50", currency: "AUD", itemId: "" });
 
     expect(res.status).toBe(200);
     const rows = await db.select().from(registryContributions).all();
@@ -613,9 +628,9 @@ describe("what reaches Stripe, and what does not", () => {
     const cookie = await guestCookie(app);
     const statements = recordStatements(db);
 
-    expect((await contribute(app, cookie, { amountMinor: 5000, itemId: "reg_fund" })).status).toBe(
-      200,
-    );
+    expect(
+      (await contribute(app, cookie, { amount: "50", currency: "AUD", itemId: "reg_fund" })).status,
+    ).toBe(200);
 
     const gate = statements.filter(
       (s) => s.sql.includes('"weddings"') && !/from "sessions"/.test(s.sql),
@@ -634,10 +649,10 @@ describe("what reaches Stripe, and what does not", () => {
     const { app } = buildApp({ stripe: stripe.client });
     const cookie = await guestCookie(app);
 
-    await contribute(app, cookie, { amountMinor: 5000, message: "aaa" });
-    await contribute(app, cookie, { amountMinor: 5000, message: "aaa" });
-    await contribute(app, cookie, { amountMinor: 5000, message: "bbb" });
-    await contribute(app, cookie, { amountMinor: 9000, message: "aaa" });
+    await contribute(app, cookie, { amount: "50", currency: "AUD", message: "aaa" });
+    await contribute(app, cookie, { amount: "50", currency: "AUD", message: "aaa" });
+    await contribute(app, cookie, { amount: "50", currency: "AUD", message: "bbb" });
+    await contribute(app, cookie, { amount: "90", currency: "AUD", message: "aaa" });
 
     const keys = stripe.sessions.map((s) => s.idempotencyKey);
     expect(keys[0]).toBe(keys[1]);
@@ -649,7 +664,7 @@ describe("what reaches Stripe, and what does not", () => {
   it("answers 502 when Stripe will not play, and closes the attempt it opened", async () => {
     const { app, db } = buildApp({ stripe: stripeStub({ fail: true }).client });
     const cookie = await guestCookie(app);
-    const res = await contribute(app, cookie, { amountMinor: 5000 });
+    const res = await contribute(app, cookie, { amount: "50", currency: "AUD" });
     expect(res.status).toBe(502);
     expect(await jsonBody(res)).toEqual({ error: "stripe_unavailable" });
     const rows = await db.select().from(registryContributions).all();
@@ -663,8 +678,8 @@ describe("what reaches Stripe, and what does not", () => {
     const { app, db } = buildApp({ stripe: stripe.client });
     const cookie = await guestCookie(app);
 
-    const first = await contribute(app, cookie, { amountMinor: 5000, message: "aaa" });
-    const second = await contribute(app, cookie, { amountMinor: 5000, message: "aaa" });
+    const first = await contribute(app, cookie, { amount: "50", currency: "AUD", message: "aaa" });
+    const second = await contribute(app, cookie, { amount: "50", currency: "AUD", message: "aaa" });
 
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);
@@ -687,10 +702,14 @@ describe("what reaches Stripe, and what does not", () => {
       const stripe = stripeStub();
       const { app, db } = buildApp({ stripe: stripe.client });
       const cookie = await guestCookie(app);
-      await contribute(app, cookie, { amountMinor: 5000, message: "aaa" });
+      await contribute(app, cookie, { amount: "50", currency: "AUD", message: "aaa" });
 
       setSystemTime(start.epochMilliseconds + wait);
-      const again = await contribute(app, cookie, { amountMinor: 5000, message: "aaa" });
+      const again = await contribute(app, cookie, {
+        amount: "50",
+        currency: "AUD",
+        message: "aaa",
+      });
 
       expect(again.status).toBe(200);
       expect(stripe.sessions).toHaveLength(pages);
@@ -712,7 +731,12 @@ describe("what reaches Stripe, and what does not", () => {
       const cookie = await guestCookie(app);
 
       for (const itemId of order) {
-        const res = await contribute(app, cookie, { amountMinor: 5000, message: "aaa", itemId });
+        const res = await contribute(app, cookie, {
+          amount: "50",
+          currency: "AUD",
+          message: "aaa",
+          itemId,
+        });
         expect(res.status).toBe(200);
       }
 
@@ -732,7 +756,7 @@ describe("what reaches Stripe, and what does not", () => {
     const stripe = stripeStub();
     const { app, db } = buildApp({ stripe: stripe.client });
     const cookie = await guestCookie(app);
-    const first = await contribute(app, cookie, { amountMinor: 5000, message: "aaa" });
+    const first = await contribute(app, cookie, { amount: "50", currency: "AUD", message: "aaa" });
     expect(first.status).toBe(200);
 
     db.update(registrySettings)
@@ -740,7 +764,7 @@ describe("what reaches Stripe, and what does not", () => {
       .where(eq(registrySettings.weddingId, BOOTSTRAP_WEDDING_ID))
       .run();
     db.update(weddings).set({ currency: "NZD" }).where(eq(weddings.id, BOOTSTRAP_WEDDING_ID)).run();
-    const second = await contribute(app, cookie, { amountMinor: 5000, message: "aaa" });
+    const second = await contribute(app, cookie, { amount: "50", currency: "NZD", message: "aaa" });
 
     expect(second.status).toBe(200);
     expect(stripe.retrieved).toEqual([]);
@@ -752,7 +776,7 @@ describe("what reaches Stripe, and what does not", () => {
     const stripe = stripeStub();
     const { app } = buildApp({ stripe: stripe.client });
     const before = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
-    await contribute(app, await guestCookie(app), { amountMinor: 5000 });
+    await contribute(app, await guestCookie(app), { amount: "50", currency: "AUD" });
     const expiresAt = stripe.sessions[0]?.expiresAt ?? 0;
     expect(expiresAt).toBeGreaterThan(before);
     expect(expiresAt).toBeLessThanOrEqual(
@@ -790,7 +814,7 @@ describe("what reaches Stripe, and what does not", () => {
       })
       .run();
 
-    const res = await contribute(app, cookie, { amountMinor: 5000 });
+    const res = await contribute(app, cookie, { amount: "50", currency: "AUD" });
 
     expect(res.status).toBe(200);
     expect(await jsonBody(res)).toEqual({ url: "https://checkout.stripe.test/pay/cs_1" });
@@ -812,13 +836,15 @@ describe("what reaches Stripe, and what does not", () => {
     const stripe = stripeStub();
     const { app, db } = buildApp({ stripe: stripe.client });
     const cookie = await guestCookie(app);
-    expect((await contribute(app, cookie, { amountMinor: 5000, message: "aaa" })).status).toBe(200);
+    expect(
+      (await contribute(app, cookie, { amount: "50", currency: "AUD", message: "aaa" })).status,
+    ).toBe(200);
     const [first] = db.select().from(registryContributions).all();
     expect(first?.stripeAccountId).toBe(ACCOUNT);
     expect(first?.stripeAccountType).toBeNull();
 
     moveWeddingTo(db, "acct_next");
-    const second = await contribute(app, cookie, { amountMinor: 5000, message: "aaa" });
+    const second = await contribute(app, cookie, { amount: "50", currency: "AUD", message: "aaa" });
 
     expect(second.status).toBe(200);
     expect(await jsonBody(second)).toEqual({ url: "https://checkout.stripe.test/pay/cs_2" });
@@ -836,7 +862,9 @@ describe("what reaches Stripe, and what does not", () => {
       .where(eq(registrySettings.weddingId, BOOTSTRAP_WEDDING_ID))
       .run();
 
-    expect((await contribute(app, await guestCookie(app), { amountMinor: 5000 })).status).toBe(200);
+    expect(
+      (await contribute(app, await guestCookie(app), { amount: "50", currency: "AUD" })).status,
+    ).toBe(200);
 
     const [gift] = db.select().from(registryContributions).all();
     expect(gift?.stripeAccountId).toBe(ACCOUNT);
@@ -850,10 +878,10 @@ describe("what reaches Stripe, and what does not", () => {
       const { app, db } = buildApp({ stripe: stripe.client });
       const cookie = await guestCookie(app);
 
-      await contribute(app, cookie, { amountMinor: 5000, message: "aaa" });
-      await contribute(app, cookie, { amountMinor: 5000, message: "aaa" });
+      await contribute(app, cookie, { amount: "50", currency: "AUD", message: "aaa" });
+      await contribute(app, cookie, { amount: "50", currency: "AUD", message: "aaa" });
       moveWeddingTo(db, "acct_next");
-      await contribute(app, cookie, { amountMinor: 5000, message: "aaa" });
+      await contribute(app, cookie, { amount: "50", currency: "AUD", message: "aaa" });
 
       const keys = stripe.sessions.map((s) => s.idempotencyKey);
       expect(keys).toHaveLength(3);
@@ -865,23 +893,124 @@ describe("what reaches Stripe, and what does not", () => {
   });
 });
 
+function stripeOverHttp() {
+  const bodies: URLSearchParams[] = [];
+  const fetchImpl = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+    bodies.push(new URLSearchParams(String(init?.body)));
+    return Response.json({ id: "cs_1", url: "https://checkout.stripe.test/pay/cs_1" });
+  }) as unknown as typeof fetch;
+  return { client: createStripeClient({ secretKey: "sk_test", fetchImpl }), bodies };
+}
+
+function takeMoneyIn(db: Db, currency: string) {
+  db.update(weddings).set({ currency }).where(eq(weddings.id, BOOTSTRAP_WEDDING_ID)).run();
+  db.update(registrySettings)
+    .set({ stripeDefaultCurrency: currency })
+    .where(eq(registrySettings.weddingId, BOOTSTRAP_WEDDING_ID))
+    .run();
+}
+
+const gifts = (db: Db) =>
+  db
+    .select({ amountMinor: registryContributions.amountMinor })
+    .from(registryContributions)
+    .all()
+    .map((row) => row.amountMinor);
+
 describe("the amount", () => {
-  it("refuses one below the floor, above the ceiling, or not a whole number", async () => {
+  const RealNumberFormat = Intl.NumberFormat;
+  afterEach(() => {
+    Intl.NumberFormat = RealNumberFormat;
+  });
+
+  it.each([
+    ["HUF", "5000", 500_000, "500000"],
+    ["ISK", "5000", 5000, "500000"],
+    ["UGX", "50000", 50_000, "5000000"],
+    ["MGA", "50000", 5_000_000, "50000"],
+    ["JPY", "5000", 5000, "5000"],
+    ["AUD", "50", 5000, "5000"],
+    ["AUD", "12.345", 1235, "1235"],
+    ["KWD", "5.125", 5125, "5125"],
+  ])(
+    "in %s, %s typed is kept as %i and sent to Stripe as %s, whatever the runtime's decimals",
+    async (currency, amount, kept, sent) => {
+      Intl.NumberFormat = class extends RealNumberFormat {
+        constructor(locale?: Intl.LocalesArgument, options?: Intl.NumberFormatOptions) {
+          super(locale, { ...options, minimumFractionDigits: 0, maximumFractionDigits: 0 });
+        }
+      } as typeof Intl.NumberFormat;
+      const stripe = stripeOverHttp();
+      const { app, db } = buildApp({ stripe: stripe.client });
+      takeMoneyIn(db, currency);
+
+      const res = await contribute(app, await guestCookie(app), { amount, currency });
+
+      expect(res.status).toBe(200);
+      expect(gifts(db)).toEqual([kept]);
+      expect(stripe.bodies).toHaveLength(1);
+      expect(stripe.bodies[0]?.get("line_items[0][price_data][unit_amount]")).toBe(sent);
+      expect(stripe.bodies[0]?.get("line_items[0][price_data][currency]")).toBe(
+        currency.toLowerCase(),
+      );
+    },
+  );
+
+  it.each([
+    ["AUD", ["4.99", "10000.01", "0", ""]],
+    ["HUF", ["50", "499.99", "1000000.01"]],
+    ["JPY", ["499", "1000001"]],
+    ["AUD", ["-50", "1,000", "5e3", "0x64", "$50", "5.0.0", "9".repeat(33)]],
+  ])("refuses in %s: %j", async (currency, amounts) => {
     const stripe = stripeStub();
-    const { app } = buildApp({ stripe: stripe.client });
+    const { app, db } = buildApp({ stripe: stripe.client });
+    takeMoneyIn(db, currency);
     const cookie = await guestCookie(app);
 
-    for (const amountMinor of [0, 499, 1_000_001, 12.5, -5000]) {
-      const res = await contribute(app, cookie, { amountMinor });
-      expect(res.status).toBe(400);
+    const statuses: number[] = [];
+    for (const amount of amounts) {
+      statuses.push((await contribute(app, cookie, { amount, currency })).status);
     }
+
+    expect(statuses).toEqual(amounts.map(() => 400));
+    expect(gifts(db)).toEqual([]);
     expect(stripe.sessions).toHaveLength(0);
   });
 
-  it("refuses a body with no amount at all", async () => {
-    const { app } = buildApp();
+  it("refuses a body with no typed amount or no currency", async () => {
+    const stripe = stripeStub();
+    const { app, db } = buildApp({ stripe: stripe.client });
     const cookie = await guestCookie(app);
-    expect((await contribute(app, cookie, {})).status).toBe(400);
-    expect((await contribute(app, cookie, null)).status).toBe(400);
+    const bodies = [
+      null,
+      {},
+      { amountMinor: 5000 },
+      { amountMinor: 5000, currency: "AUD" },
+      { amount: 50, currency: "AUD" },
+      { amount: "50" },
+      { amount: "50", currency: "aud" },
+      { amount: "50", currency: "" },
+    ];
+
+    const statuses: number[] = [];
+    for (const body of bodies) statuses.push((await contribute(app, cookie, body)).status);
+
+    expect(statuses).toEqual(bodies.map(() => 400));
+    expect(gifts(db)).toEqual([]);
+    expect(stripe.sessions).toHaveLength(0);
+  });
+
+  it("refuses an amount typed in a currency the couple have since left", async () => {
+    const stripe = stripeStub();
+    const { app, db } = buildApp({ stripe: stripe.client });
+    const cookie = await guestCookie(app);
+    takeMoneyIn(db, "HUF");
+
+    const res = await contribute(app, cookie, { amount: "5000", currency: "AUD" });
+
+    expect(res.status).toBe(409);
+    expect(await jsonBody(res)).toEqual({ error: "currency_changed" });
+    expect(gifts(db)).toEqual([]);
+    expect(stripe.sessions).toHaveLength(0);
   });
 });

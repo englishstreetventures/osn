@@ -305,7 +305,14 @@ const CONTRIBUTION_ID = "rct_1";
 function seedPending(
   db: ReturnType<typeof buildApp>["db"],
   familyId: string,
-  over: { id?: string; sessionId?: string | null; weddingId?: string; status?: string } = {},
+  over: {
+    id?: string;
+    sessionId?: string | null;
+    weddingId?: string;
+    status?: string;
+    amountMinor?: number;
+    currency?: string;
+  } = {},
 ) {
   const now = Temporal.Now.instant();
   db.insert(registryContributions)
@@ -315,8 +322,8 @@ function seedPending(
       itemId: null,
       familyId,
       status: (over.status ?? "pending") as "pending",
-      amountMinor: 12_500,
-      currency: "AUD",
+      amountMinor: over.amountMinor ?? 12_500,
+      currency: over.currency ?? "AUD",
       stripeCheckoutSessionId: over.sessionId === undefined ? "cs_1" : over.sessionId,
       stripePaymentIntentId: null,
       message: "Enjoy Japan",
@@ -751,6 +758,101 @@ const dispute = (
       },
     },
   });
+
+describe("Stripe's figure, in a currency Stripe counts its own way", () => {
+  const MISMATCH = "contribution settled at an amount it was not opened at";
+  const LARGER = "refund larger than the gift it is on";
+
+  async function settledIn(currency: string, amountMinor: number) {
+    const { app, db, familyId } = buildApp();
+    seedPending(db, familyId, { currency, amountMinor });
+    await deliver(app, checkoutCompleted());
+    const refund = async (charge: Record<string, unknown>) => {
+      let outcome: unknown;
+      const logs = await captureLogs(async () => {
+        outcome = (
+          (await jsonBody(await deliver(app, chargeRefunded({ charge })))) as {
+            outcome: unknown;
+          }
+        ).outcome;
+      });
+      const [gift] = await gifts(db);
+      return { outcome, logs, status: gift?.status, recorded: gift?.refundedAmountMinor };
+    };
+    return refund;
+  }
+
+  it.each([
+    ["ISK", 5000, 500_000, false],
+    ["ISK", 5000, 5000, true],
+    ["ISK", 5000, 12_345, true],
+    ["UGX", 50_000, 5_000_000, false],
+    ["MGA", 5_000_000, 50_000, false],
+    ["MGA", 5_000_000, 5_000_000, true],
+    ["HUF", 500_000, 500_000, false],
+  ])(
+    "in %s, a gift of %i Stripe says was paid as %i warns: %p",
+    async (currency, amountMinor, paid, warns) => {
+      const { app, db, familyId } = buildApp();
+      seedPending(db, familyId, { currency, amountMinor });
+      const logs = await captureLogs(() =>
+        deliver(
+          app,
+          checkoutCompleted({
+            session: { amount_total: paid, currency: currency.toLowerCase() },
+          }),
+        ),
+      );
+      const [gift] = await gifts(db);
+      expect(gift?.status).toBe("succeeded");
+      expect(gift?.amountMinor).toBe(amountMinor);
+      expect(logs.includes(MISMATCH)).toBe(warns);
+    },
+  );
+
+  it.each([
+    ["ISK", 5000, 250_000, 2500],
+    ["UGX", 50_000, 100, 1],
+    ["MGA", 5_000_000, 25_000, 2_500_000],
+    ["HUF", 500_000, 250_050, 250_050],
+  ])(
+    "in %s, a gift of %i with %i sent back holds %i as refunded",
+    async (currency, amountMinor, back, recorded) => {
+      const refund = await settledIn(currency, amountMinor);
+      const after = await refund({ refunded: false, amount_refunded: back });
+      expect(after).toMatchObject({ outcome: "partial", status: "succeeded", recorded });
+      expect(after.logs).not.toContain(LARGER);
+    },
+  );
+
+  it("records no refund it cannot turn back into the gift's currency, and says so", async () => {
+    const refund = await settledIn("ISK", 5000);
+    const after = await refund({ refunded: false, amount_refunded: 12_345 });
+    expect(after).toMatchObject({ outcome: "partial", status: "succeeded", recorded: null });
+    expect(after.logs).toContain("refund is no whole amount of the gift's currency");
+  });
+
+  it("still closes a gift refunded in full by a figure it cannot turn back", async () => {
+    const refund = await settledIn("ISK", 5000);
+    const after = await refund({ refunded: true, amount_refunded: 12_345 });
+    expect(after).toMatchObject({ outcome: "refunded", status: "refunded", recorded: null });
+    expect(after.logs).toContain("refund is no whole amount of the gift's currency");
+  });
+
+  it("records no more than the gift when Stripe says more went back, and says so", async () => {
+    const refund = await settledIn("AUD", 12_500);
+    const after = await refund({ refunded: true, amount_refunded: 20_000 });
+    expect(after).toMatchObject({ outcome: "refunded", status: "refunded", recorded: 12_500 });
+    expect(after.logs).toContain(LARGER);
+  });
+
+  it("says nothing of a refund of exactly the gift", async () => {
+    const refund = await settledIn("AUD", 12_500);
+    const after = await refund({ refunded: true, amount_refunded: 12_500 });
+    expect(after).toMatchObject({ outcome: "refunded", recorded: 12_500 });
+    expect(after.logs).not.toContain(LARGER);
+  });
+});
 
 describe("account.application.deauthorized — the couple revoked our access", () => {
   it("clears the account and disarms the guest surface", async () => {

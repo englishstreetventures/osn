@@ -2038,7 +2038,7 @@ describe("refundContribution", () => {
       registryService.refundContribution({
         paymentIntentId: "pi_1",
         stripeAccountId: ACCOUNT,
-        refundedAmountMinor: 10_000,
+        stripeAmountRefunded: 10_000,
         fullyRefunded: true,
       }),
     );
@@ -2057,7 +2057,7 @@ describe("refundContribution", () => {
       registryService.refundContribution({
         paymentIntentId: "pi_1",
         stripeAccountId: "acct_someone_else",
-        refundedAmountMinor: 10_000,
+        stripeAmountRefunded: 10_000,
         fullyRefunded: true,
       }),
     );
@@ -2076,7 +2076,7 @@ describe("refundContribution", () => {
       registryService.refundContribution({
         paymentIntentId: "pi_1",
         stripeAccountId: ACCOUNT,
-        refundedAmountMinor: 10_000,
+        stripeAmountRefunded: 10_000,
         fullyRefunded: true,
       }),
     );
@@ -2095,7 +2095,7 @@ describe("refundContribution", () => {
       registryService.refundContribution({
         paymentIntentId: "pi_1",
         stripeAccountId: ACCOUNT,
-        refundedAmountMinor: 10_000,
+        stripeAmountRefunded: 10_000,
         fullyRefunded: true,
       }),
     );
@@ -2115,7 +2115,7 @@ describe("refundContribution", () => {
       registryService.refundContribution({
         paymentIntentId: "pi_1",
         stripeAccountId: ACCOUNT,
-        refundedAmountMinor: 10_000,
+        stripeAmountRefunded: 10_000,
         fullyRefunded: true,
       }),
     );
@@ -2212,7 +2212,7 @@ describe("refundContribution", () => {
       registryService.refundContribution({
         paymentIntentId: "pi_1",
         stripeAccountId: ACCOUNT,
-        refundedAmountMinor: 4_000,
+        stripeAmountRefunded: 4_000,
         fullyRefunded: true,
       }),
     );
@@ -2235,7 +2235,7 @@ describe("refundContribution", () => {
       registryService.refundContribution({
         paymentIntentId: "pi_1",
         stripeAccountId: ACCOUNT,
-        refundedAmountMinor: 2_500,
+        stripeAmountRefunded: 2_500,
         fullyRefunded: false,
       }),
     );
@@ -2260,7 +2260,7 @@ describe("refundContribution", () => {
       registryService.refundContribution({
         paymentIntentId: "pi_1",
         stripeAccountId: ACCOUNT,
-        refundedAmountMinor: 10_000,
+        stripeAmountRefunded: 10_000,
         fullyRefunded: true,
       }),
     );
@@ -2286,7 +2286,7 @@ describe("refundContribution", () => {
       registryService.refundContribution({
         paymentIntentId: "pi_1",
         stripeAccountId: ACCOUNT,
-        refundedAmountMinor: 1_000,
+        stripeAmountRefunded: 1_000,
         fullyRefunded: false,
       }),
     );
@@ -2309,7 +2309,7 @@ describe("refundContribution", () => {
       registryService.refundContribution({
         paymentIntentId: "pi_1",
         stripeAccountId: ACCOUNT,
-        refundedAmountMinor: null,
+        stripeAmountRefunded: null,
         fullyRefunded: false,
       }),
     );
@@ -2334,7 +2334,7 @@ describe("refundContribution", () => {
       registryService.refundContribution({
         paymentIntentId: "pi_1",
         stripeAccountId: "acct_someone_else",
-        refundedAmountMinor: 2_500,
+        stripeAmountRefunded: 2_500,
         fullyRefunded: false,
       }),
     );
@@ -2359,7 +2359,7 @@ describe("refundContribution", () => {
       registryService.refundContribution({
         paymentIntentId: "pi_1",
         stripeAccountId: ACCOUNT,
-        refundedAmountMinor: null,
+        stripeAmountRefunded: null,
         fullyRefunded: true,
       }),
     );
@@ -2588,7 +2588,7 @@ describe("settling a gift whose session was never attached", () => {
         stripeAccountId: ACCOUNT,
         paymentIntentId: "pi_1",
         paid: true,
-        paidAmountMinor: 10_000,
+        stripeAmountPaid: 10_000,
         paidCurrency: "AUD",
       }),
     );
@@ -2616,7 +2616,7 @@ describe("settling a gift whose session was never attached", () => {
           stripeAccountId: ACCOUNT,
           paymentIntentId: "pi_1",
           paid: true,
-          paidAmountMinor: 10_000,
+          stripeAmountPaid: 10_000,
           paidCurrency: "AUD",
         }),
       );
