@@ -1,5 +1,13 @@
 # @cire/host
 
+## 0.106.14
+
+### Patch Changes
+
+- Updated dependencies [0a38e98]
+  - @shared/rp-auth@0.3.8
+  - @cire/ui@0.21.5
+
 ## 0.106.13
 
 ### Patch Changes

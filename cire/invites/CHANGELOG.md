@@ -1,5 +1,16 @@
 # @cire/invites
 
+## 0.48.2
+
+### Patch Changes
+
+- 0a38e98: The invitation's "Link your musubi account" box now tells a signed-out guest why
+  a sign-in at musubi did not happen (cancelled or failed), and takes `auth_error`
+  out of the address so it does not travel with a copied link.
+- Updated dependencies [0a38e98]
+  - @shared/rp-auth@0.3.8
+  - @cire/ui@0.21.5
+
 ## 0.48.1
 
 ### Patch Changes

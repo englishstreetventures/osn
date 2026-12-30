@@ -1,5 +1,11 @@
 # @tools/lab
 
+## 0.5.6
+
+### Patch Changes
+
+- @cire/ui@0.21.5
+
 ## 0.5.5
 
 ### Patch Changes
