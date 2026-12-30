@@ -676,6 +676,36 @@ describe("the code of a household deleted from the restored rows", () => {
     expect(left(db)).toEqual(["gone_else", "gone_since"]);
   });
 
+  it("R13: goes to the operator when a live household has its code under another id", async () => {
+    const db = restored();
+    gone(db, "gone_back", { code: oldCode(B), changedAtMs: at(10) });
+    const bucket = await bucketWith([replaced("gone_back", at(30))]);
+    const counts = { [ONE]: { needs_operator: 1 } };
+    expect(await dryThenLive(db, bucket)).toEqual({ dry: counts, live: counts, dryWrote: false });
+    expect(await operatorEntries(bucket)).toEqual([{ reason: "household_missing", subject: W }]);
+    expect(kept(db, B)).toBe(true);
+  });
+
+  it.each([
+    ["alone", []],
+    ["beside a live household's new code", [replaced(A, at(30))]],
+  ])("R13: turns off those of its name when its own record ends it, %s", async (_, more) => {
+    const db = restored();
+    gone(db, "gone_old", { nameKey: "smith", changedAtMs: at(10) });
+    gone(db, "gone_named", { nameKey: "smith", changedAtMs: at(40) });
+    gone(db, "gone_since", { nameKey: "lee", changedAtMs: at(40) });
+    gone(db, "gone_lee", { nameKey: "lee", changedAtMs: at(10) });
+    await replayed(
+      db,
+      await bucketWith([replaced("gone_old", at(30)), replaced("gone_since", at(30)), ...more]),
+    );
+    expect(left(db)).toEqual(["gone_lee", "gone_named", "gone_since"]);
+    const off = db.select().from(removedHouseholds).all();
+    expect(off.filter((r) => r.deactivatedAt !== null).map((r) => r.householdId)).toEqual([
+      "gone_named",
+    ]);
+  });
+
   it("R13: stays when it changed in the record's second, and goes when it was made in it", async () => {
     const db = restored();
     gone(db, "gone_by_record", { changedAtMs: at(30) });
