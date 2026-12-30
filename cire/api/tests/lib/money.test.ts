@@ -80,6 +80,7 @@ describe("with an Intl that gives every currency no decimals", () => {
   });
   afterEach(() => {
     Intl.NumberFormat = Real;
+    resetMoneyCache();
   });
 
   it.each([
