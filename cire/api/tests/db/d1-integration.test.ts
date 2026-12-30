@@ -14,6 +14,7 @@ import { join } from "node:path";
 
 import {
   aiEndings,
+  budgetExtraDismissals,
   directoryVendorCategories,
   directoryVendors,
   emailSuppressions,
@@ -1985,6 +1986,38 @@ describe("cire/api over real D1 (Miniflare)", () => {
     },
     MF_TIMEOUT_MS,
   );
+
+  it("budget extras: two adds at once make one item each, a delete dismisses, and an add brings it back over D1", async () => {
+    const wedding = BOOTSTRAP_WEDDING_ID;
+    const keys = ["corkage", "venue-overtime"] as const;
+    const add = () => run(budgetService.addExtras(wedding, keys));
+    const stateOf = async (key: string) =>
+      (await run(budgetService.get(wedding))).extras.find((extra) => extra.key === key)?.state;
+    await run(budgetService.dismissExtra(wedding, "corkage"));
+    await run(budgetService.dismissExtra(wedding, "corkage"));
+    expect(await stateOf("corkage")).toBe("dismissed");
+
+    const both = await Promise.all([add(), add()]);
+    expect(both.map((answer) => answer.added).toSorted()).toEqual([0, 2]);
+    expect(both[0].items).toEqual(both[1].items);
+    const { items } = await run(budgetService.get(wedding));
+    expect(items.map((item) => [item.extraKey, item.sortOrder])).toEqual([
+      ["venue-overtime", 0],
+      ["corkage", 1],
+    ]);
+    expect(await db.select().from(budgetExtraDismissals)).toEqual([]);
+
+    const refused = await Effect.runPromiseExit(
+      budgetService.dismissExtra(wedding, "corkage").pipe(Effect.provideService(DbService, db)),
+    );
+    expect(Exit.isFailure(refused)).toBe(true);
+    expect(await db.select().from(budgetExtraDismissals)).toEqual([]);
+
+    await run(budgetService.removeItem(wedding, items[1]!.id));
+    expect(await stateOf("corkage")).toBe("dismissed");
+    expect((await run(budgetService.addExtras(wedding, ["corkage"]))).added).toBe(1);
+    expect(await stateOf("corkage")).toBe("added");
+  });
 
   it(
     "the starter checklist seeds, skips, remembers a removal and follows the wedding month and its events over D1",
