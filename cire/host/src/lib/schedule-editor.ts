@@ -10,7 +10,7 @@ import type {
 import { afterPaint } from "./after-paint";
 import { apiUrl, type AuthFetch, redirectToLogin, weddingPath } from "./api";
 import { basisFor, recordBasis } from "./change-basis";
-import { tooManySaves } from "./change-limit";
+import { TOO_MANY_DELETES, tooManySaves } from "./change-limit";
 import {
   HeadRefusedError,
   isChangeInProgress,
@@ -334,9 +334,7 @@ export function createScheduleEditor(options: {
     }
     if (res.status === 429) {
       return new Refused(
-        question.kind === "save"
-          ? tooManySaves("press Save again")
-          : "Too many changes at once. Wait a minute, then press Delete again.",
+        question.kind === "save" ? tooManySaves("press Save again") : TOO_MANY_DELETES,
         "There were too many changes at once, so wait a minute.",
       );
     }

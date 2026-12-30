@@ -92,6 +92,13 @@ function choose(file: File) {
   fireEvent.change(input);
 }
 
+const SHEET = { guestsCsv: "x" };
+
+const previewsSent = () =>
+  authFetchMock.mock.calls
+    .filter(([url]) => String(url).endsWith("/changes/preview"))
+    .map(([, init]) => JSON.parse((init as { body: string }).body) as unknown);
+
 const previewButton = () => screen.getByRole("button", { name: /^preview$/i }) as HTMLButtonElement;
 
 describe("ImportPanel — one sheet per module", () => {
@@ -545,7 +552,7 @@ describe("ImportPanel — surfacing import failures", () => {
       expect(screen.queryByRole("button", { name: /apply import/i })).toBeNull();
     });
 
-    it("keeps the preview when there were too many changes in a minute", async () => {
+    it("keeps the preview and the sheet when there were too many changes in a minute", async () => {
       await applyRefused(jsonResponse({ error: "Too many requests" }, 429));
 
       await waitFor(() =>
@@ -555,6 +562,9 @@ describe("ImportPanel — surfacing import failures", () => {
       );
       expect(screen.getByRole("button", { name: /apply import/i })).toBeTruthy();
       expect(invalidateGuestsMock).not.toHaveBeenCalled();
+
+      fireEvent.click(previewButton());
+      await waitFor(() => expect(previewsSent()).toEqual([SHEET, SHEET]));
     });
 
     it("keeps the preview while another change is still being written", async () => {
@@ -576,6 +586,21 @@ describe("ImportPanel — surfacing import failures", () => {
       expect(invalidateGuestsMock).not.toHaveBeenCalled();
       expect(invalidateHouseholdsMock).not.toHaveBeenCalled();
     });
+  });
+
+  it("keeps the chosen sheet when there were too many previews in a minute", async () => {
+    authFetchMock.mockResolvedValue(Response.json({ error: "Too many requests" }, { status: 429 }));
+    render(() => <ImportPanel weddingId="wed_a" kind="guests" />);
+    choose(csvFile("guests.csv"));
+    fireEvent.click(previewButton());
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Too many changes at once. Wait a minute and try again.",
+      ),
+    );
+
+    fireEvent.click(previewButton());
+    await waitFor(() => expect(previewsSent()).toEqual([SHEET, SHEET]));
   });
 
   it("drops an expired preview and has Preview upload the same sheet again", async () => {

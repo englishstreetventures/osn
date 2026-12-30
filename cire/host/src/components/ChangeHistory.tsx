@@ -241,9 +241,10 @@ function ChangeWords(props: { summary: ChangeSummaryCounts }) {
  * "Applied" would stand ({@link undoneByAnother}). A revert puts a whole half of
  * the wedding back, so it undoes every later change to that half too, and
  * brings back those an earlier revert had undone since; its question counts both
- * ({@link revertReach}). A refused revert reads the list again, and a row whose
- * restore point the API says is gone stays so here, since a list read straight
- * after a save can still offer it. A successful revert restores the before-image
+ * ({@link revertReach}). A refused revert reads the list again, except one
+ * refused for too many in a minute, which changed nothing. A row whose restore
+ * point the API says is gone stays so here, since a list read straight after a
+ * save can still offer it. A successful revert restores the before-image
  * server-side, so we drop the events + guests caches, reload, and re-fetch the
  * list so the row flips to "Reverted".
  *
@@ -316,13 +317,13 @@ export default function ChangeHistory(props: { weddingId: string }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ changeId: entry.id }),
       });
+      if (res.status === 429) return void setError(TOO_MANY_CHANGES);
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string; reason?: string };
         if (body.reason === "restore_point_gone") {
           setSpent((ids) => new Set([...ids, entry.id]));
           throw new Error(NO_RESTORE_POINT);
         }
-        if (res.status === 429) throw new Error(TOO_MANY_CHANGES);
         throw new Error(body.error ?? `Revert failed (${res.status})`);
       }
       invalidateEvents(props.weddingId);

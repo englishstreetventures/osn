@@ -7,3 +7,6 @@ export const TOO_MANY_CHANGES = "Too many changes at once. Wait a minute and try
 export function tooManySaves(again: string): string {
   return `Too many changes at once. Your edits are still here. Wait a minute, then ${again}.`;
 }
+
+/** The same for deleting an event, which has no edits to keep. */
+export const TOO_MANY_DELETES = "Too many changes at once. Wait a minute, then press Delete again.";

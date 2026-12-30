@@ -161,12 +161,16 @@ describe("a revert that is refused", () => {
 
   it("for too many in a minute asks for a wait, and still offers Revert", async () => {
     await history(REFUSED);
-    authFetchMock
-      .mockResolvedValueOnce(answer({ error: "Too many requests" }, 429))
-      .mockResolvedValueOnce(list(REFUSED));
+    authFetchMock.mockResolvedValueOnce(answer({ error: "Too many requests" }, 429));
     revert("older");
     await screen.findByText("Too many changes at once. Wait a minute and try again.");
-    expect(within(rowOf("older")).getByRole("button", { name: "Revert" })).toBeTruthy();
+    await waitFor(() =>
+      expect(within(rowOf("older")).getByRole("button", { name: "Revert" })).toHaveProperty(
+        "disabled",
+        false,
+      ),
+    );
+    expect(paths()).toEqual(["list", "revert"]);
     expect(reload).not.toHaveBeenCalled();
   });
 
