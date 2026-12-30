@@ -224,7 +224,12 @@ async function widthOf(within: Locator, words: string): Promise<number> {
   await expect
     .poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
     .toBe(true);
-  return picture.evaluate((img: HTMLImageElement) => img.naturalWidth);
+  return picture.evaluate(async (img: HTMLImageElement) => {
+    const file = new Image();
+    file.src = img.currentSrc;
+    await file.decode();
+    return file.naturalWidth;
+  });
 }
 
 async function threadAsRead(page: Page): Promise<string> {
