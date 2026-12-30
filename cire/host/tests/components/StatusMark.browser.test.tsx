@@ -11,11 +11,15 @@ import {
 } from "../../../ui/tests/test-support/mark-shape";
 import { StatusDot, StatusMark, type MarkTone } from "../../src/components/StatusMark";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  delete document.documentElement.dataset.theme;
+});
 
 const TONES: readonly MarkTone[] = ["yes", "no", "maybe"];
 const OFFSETS = ["0px", "0.25px", "0.5px", "0.75px"] as const;
 const EDGE_PX = 1;
+const THEMES = ["light", "dark"] as const;
 
 function Marks(props: { tone: MarkTone; offset: string }) {
   return (
@@ -41,37 +45,38 @@ function Marks(props: { tone: MarkTone; offset: string }) {
 }
 
 describe("a reply's glyph", () => {
-  it("sits in the middle of its circle as painted, at every size and sub-pixel place", async () => {
-    document.documentElement.dataset.theme = "dark";
-    const off: object[] = [];
-    const { container } = render(() => (
-      <div class="bg-bg grid w-96 grid-cols-3">
-        {OFFSETS.flatMap((offset) => TONES.map((tone) => <Marks tone={tone} offset={offset} />))}
-      </div>
-    ));
-    const sheet = container.firstElementChild!;
-    const under = getComputedStyle(sheet).backgroundColor;
-    const ground = rgbOver(under, "black");
-    const picture = await shot(
-      sheet,
-      "__screenshots__/StatusMark.browser.test.tsx/every-reply.png",
-    );
-    const dots = [...container.querySelectorAll<HTMLElement>("[data-status-dot]")];
-    expect(dots).toHaveLength(TONES.length * OFFSETS.length * 3);
-    for (const dot of dots) {
-      const { tone, offset } = dot.closest<HTMLElement>("[data-tone]")!.dataset;
-      const kind = dot.closest<HTMLElement>("[data-kind]")!.dataset.kind!;
-      const img = around(picture, sheet, dot);
-      const fill = rgbOver(getComputedStyle(dot).backgroundColor, under);
-      const ink = rgbOver(getComputedStyle(dot.querySelector("svg")!).color, under);
-      const middle = discCentre(img, ground, fill);
-      const reach = dot.getBoundingClientRect().width / 2 - EDGE_PX - 0.7;
-      const glyph = outlineCentre(img, { fill, ink, middle, reach });
-      const dx = Math.round((glyph.x - middle.x) * 100) / 100;
-      const dy = Math.round((glyph.y - middle.y) * 100) / 100;
-      if (!(Math.abs(dx) <= 0.3 && Math.abs(dy) <= 0.3)) off.push({ tone, kind, offset, dx, dy });
-    }
-    delete document.documentElement.dataset.theme;
-    expect(off).toEqual([]);
-  });
+  for (const theme of THEMES) {
+    it(`sits in the middle of its circle as painted, at every size and sub-pixel place, in ${theme}`, async () => {
+      document.documentElement.dataset.theme = theme;
+      const off: object[] = [];
+      const { container } = render(() => (
+        <div class="bg-bg grid w-96 grid-cols-3">
+          {OFFSETS.flatMap((offset) => TONES.map((tone) => <Marks tone={tone} offset={offset} />))}
+        </div>
+      ));
+      const sheet = container.firstElementChild!;
+      const under = getComputedStyle(sheet).backgroundColor;
+      const ground = rgbOver(under, "black");
+      const picture = await shot(
+        sheet,
+        `__screenshots__/StatusMark.browser.test.tsx/every-reply-${theme}.png`,
+      );
+      const dots = [...container.querySelectorAll<HTMLElement>("[data-status-dot]")];
+      expect(dots).toHaveLength(TONES.length * OFFSETS.length * 3);
+      for (const dot of dots) {
+        const { tone, offset } = dot.closest<HTMLElement>("[data-tone]")!.dataset;
+        const kind = dot.closest<HTMLElement>("[data-kind]")!.dataset.kind!;
+        const img = around(picture, sheet, dot);
+        const fill = rgbOver(getComputedStyle(dot).backgroundColor, under);
+        const ink = rgbOver(getComputedStyle(dot.querySelector("svg")!).color, under);
+        const middle = discCentre(img, ground, fill);
+        const reach = dot.getBoundingClientRect().width / 2 - EDGE_PX - 0.7;
+        const glyph = outlineCentre(img, { fill, ink, middle, reach });
+        const dx = Math.round((glyph.x - middle.x) * 100) / 100;
+        const dy = Math.round((glyph.y - middle.y) * 100) / 100;
+        if (!(Math.abs(dx) <= 0.3 && Math.abs(dy) <= 0.3)) off.push({ tone, kind, offset, dx, dy });
+      }
+      expect(off).toEqual([]);
+    });
+  }
 });

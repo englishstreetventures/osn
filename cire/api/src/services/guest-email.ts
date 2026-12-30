@@ -25,6 +25,14 @@ import {
   unsubscribesSeat,
 } from "./email-suppression";
 import { resetAsksStatement } from "./guest-comms-log";
+import {
+  awaitMailStatement,
+  countSaveStatement,
+  dropOtherAddressStatement,
+  dropWaitingStatement,
+  keepWaitingStatement,
+} from "./guest-mail-waiting";
+import type { PromisedMail, SaveCounting } from "./saved-address-mail";
 
 /**
  * The most opt-outs one seat may hold before it may give no new address.
@@ -68,6 +76,8 @@ interface Seat {
 
 /** A seat about to take an address: its opt-outs counted up to the cap. */
 interface CountedSeat extends Seat {
+  /** Its household, whose saves of a day are counted. */
+  readonly familyId: string;
   /**
    * How many opt-outs this seat has made, counted no further than
    * {@link MAX_OPT_OUTS_PER_SEAT}: the save asks only whether it is there.
@@ -81,7 +91,13 @@ export interface MemberMail {
   readonly delivery?: MailDelivery;
 }
 
-const SEAT_WRITE_INDEX = 2;
+/** What a save answers: the member's mail, and the email it made, if it made one. */
+export interface SavedAddress extends MemberMail {
+  readonly promised?: PromisedMail;
+}
+
+const SET_WRITE_INDEX = 3;
+const REMOVE_WRITE_INDEX = 2;
 
 const seatGone = () => Effect.fail(new GuestEmailSeatRefused({ reason: "member_required" }));
 
@@ -199,7 +215,9 @@ function resolveSeat(
       email: row.email,
       rsvpClosed: isRsvpClosed(row.rsvpDeadline, row.rsvpDeadlineTimezone, Temporal.Now.instant()),
     };
-    return request.countOptOuts === true ? { ...seat, optOuts: row.optOuts ?? 0 } : seat;
+    return request.countOptOuts === true
+      ? { ...seat, familyId: request.familyId, optOuts: row.optOuts ?? 0 }
+      : seat;
   });
 }
 
@@ -249,12 +267,22 @@ export const guestEmailService = {
    * one away. Answers with what the seat's mail
    * is once the batch has run, read inside it; a seat removed since it was
    * read is refused as {@link resolveSeat} refuses one it cannot find.
+   *
+   * With `counting`, the save counts for its household's day and, within that,
+   * makes the email that says so ({@link awaitMailStatement}): `promised`, for the
+   * caller to send once it has answered. An email that already waits for the
+   * seat stays for the same address and goes for another, and one that went to
+   * the seat's linked account and nobody answered stays whatever the address.
    */
   setOwn(
     seat: CountedSeat,
     address: string,
+    {
+      counting,
+      now = Temporal.Now.instant(),
+    }: { readonly counting?: SaveCounting; readonly now?: Temporal.Instant } = {},
   ): Effect.Effect<
-    MemberMail,
+    SavedAddress,
     GuestEmailSeatRefused | GuestEmailTooManyChanges | GuestEmailWriteError,
     DbService
   > {
@@ -269,7 +297,21 @@ export const guestEmailService = {
         });
         if (!givesOwnBack) return yield* Effect.fail(new GuestEmailTooManyChanges());
       }
-      const now = Temporal.Now.instant();
+      const { guestId, familyId, weddingId } = seat;
+      const sendId = crypto.randomUUID();
+      const tag = counting && (yield* Effect.promise(() => counting.tag(address)));
+      const mailed =
+        tag === undefined
+          ? []
+          : [
+              countSaveStatement(db, { guestId, familyId, tag, now }),
+              awaitMailStatement(
+                db,
+                { guestId, familyId, tag, now },
+                sendId,
+                unsubscribedInHousehold,
+              ),
+            ];
       const results = yield* Effect.tryPromise({
         try: () =>
           commitBatchResults(db, [
@@ -284,6 +326,7 @@ export const guestEmailService = {
               replacementHash: emailHash,
               now,
             }),
+            dropOtherAddressStatement(db, guestId, address),
             db
               .update(guests)
               .set({
@@ -307,14 +350,18 @@ export const guestEmailService = {
               { weddingId: seat.weddingId, emailHash },
               seatHolds({ guestId: seat.guestId, emailHash }),
             ),
+            keepWaitingStatement(db, guestId, now),
+            ...mailed,
             memberMailQuery(db, eq(guests.id, seat.guestId)),
           ]),
         catch: (cause) => new GuestEmailWriteError({ cause }),
       });
-      if ((results[SEAT_WRITE_INDEX] as readonly unknown[]).length === 0) return yield* seatGone();
+      if ((results[SET_WRITE_INDEX] as readonly unknown[]).length === 0) return yield* seatGone();
       metricGuestEmailChanged("guest", "set");
       const [row] = results.at(-1) as MemberMailRow[];
-      return memberMailFrom(row);
+      const mail = memberMailFrom(row);
+      const awaits = mailed.length > 0 && (results.at(-2) as unknown[]).length > 0;
+      return awaits ? { ...mail, promised: { guestId, weddingId, savedAt: now, sendId } } : mail;
     }).pipe(Effect.withSpan("cire.guest_email.set"));
   },
 
@@ -357,10 +404,11 @@ export const guestEmailService = {
               .set({ ...NO_ADDRESS, updatedAt: now })
               .where(and(eq(guests.id, seat.guestId), isNotNull(guests.email)))
               .returning({ id: guests.id }),
+            dropWaitingStatement(db, seat.guestId),
           ]),
         catch: (cause) => new GuestEmailWriteError({ cause }),
       });
-      if ((results[SEAT_WRITE_INDEX] as readonly unknown[]).length === 0) {
+      if ((results[REMOVE_WRITE_INDEX] as readonly unknown[]).length === 0) {
         const [left] = yield* dbQuery(() =>
           db.select({ id: guests.id }).from(guests).where(eq(guests.id, seat.guestId)).all(),
         );

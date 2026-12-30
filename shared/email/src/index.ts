@@ -21,16 +21,20 @@ export { makeNoopEmailLive } from "./noop";
 export {
   renderTemplate,
   GUEST_FRAME_FIELDS,
+  GUEST_MAIL_TROUBLES,
   GUEST_TEMPLATES,
   type ChangeNoticeData,
   type GuestContent,
   type GuestMailFrame,
+  type GuestMailTrouble,
   type GuestTemplate,
   type EmailTemplate,
   type EmailTemplateData,
   type EmailTemplateDataMap,
   type RenderedEmail,
 } from "./templates";
+
+export { plainName } from "./templates/guest-frame";
 
 export { singleLine } from "./templates/single-line";
 

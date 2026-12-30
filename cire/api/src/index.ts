@@ -14,10 +14,11 @@ import { claimReviewAlertTarget, sendClaimReviewAlert } from "./lib/claim-review
 import { cronRunOf } from "./lib/crons";
 import { setExecutionCtx } from "./lib/execution-ctx";
 import { sendGiftSummaryEmails } from "./lib/gift-summary-email";
+import { guestLinkKeysFor } from "./lib/guest-comms-links";
 import { organiserOriginFrom } from "./lib/organiser-origin";
 import { createOwnerNotices } from "./lib/owner-notice-email";
 import { sendReconcileAlert, type OperatorReconcileAlert } from "./lib/reconcile-alert-email";
-import { resendEmailConfig } from "./lib/resend-email";
+import { otherEmailConfig, resendEmailConfig, workerEmailLayer } from "./lib/resend-email";
 import { setRunSecrets } from "./lib/run-secret";
 import {
   DEFAULT_VENDOR_PORTAL_ORIGIN,
@@ -52,6 +53,7 @@ import { refundRecordSweep } from "./services/refund-record-sweep";
 import { retentionService, type GiftSummaryNotice } from "./services/retention";
 import { rsvpChangeService } from "./services/rsvp-changes";
 import { rsvpDigestService } from "./services/rsvp-digest";
+import { savedAddressMailFrom } from "./services/saved-address-mail";
 import { sessionService } from "./services/session";
 import { sheetReconcileService } from "./services/sheet-reconcile";
 import { createStripeClientFromEnv } from "./services/stripe";
@@ -70,6 +72,7 @@ import {
   isDeployedTier,
   isUnnamedTier,
   logUnnamedTier,
+  opsAlertChannelOf,
   originsOf,
   type BuiltWorker,
   type Env,
@@ -140,7 +143,8 @@ const refundNotifier = (
   env: Env,
   lookupOnce: () => Promise<OsnOrganiserEmailLookup | null>,
 ): ((refund: RefundNotice) => Effect.Effect<RefundNoticeResult, never, DbService>) | undefined => {
-  const { config } = resendEmailConfig(env, isDeployedTier(env));
+  const deployed = isDeployedTier(env);
+  const config = otherEmailConfig(env, resendEmailConfig(env, deployed).config, deployed);
   if (config === null) return undefined;
   return (refund) =>
     Effect.promise(lookupOnce).pipe(
@@ -220,7 +224,33 @@ const handler: ExportedHandler<Env> = {
       );
       return;
     }
-    if (cronRun === "hourly") return;
+    if (cronRun === "hourly") {
+      const problem = webOriginProblem(env.WEB_ORIGIN ?? "", () => isDeployedTier(env));
+      const [webOrigin] = originsOf(env);
+      if (problem !== null || webOrigin === undefined) {
+        runSweep("guest email run", () =>
+          runCire(
+            Effect.logError("scheduled guest email run skipped: WEB_ORIGIN misconfigured", {
+              detail: problem,
+            }),
+          ),
+        );
+        return;
+      }
+      const { config } = resendEmailConfig(env, isDeployedTier(env));
+      const mail = savedAddressMailFrom({
+        linkKeys: guestLinkKeysFor(env.CIRE_GUEST_LINK_SECRET),
+        apiOrigin: env.CIRE_API_ORIGIN,
+        webOrigin,
+        emailLayer: workerEmailLayer(config, isDeployedTier(env)),
+        restoreStop: { bucket: env.DELETION_RECORDS, deployed: isDeployedTier(env) },
+        alert: opsAlertChannelOf(env),
+      });
+      runSweep("guest email run", () =>
+        runCire(mail.drain(scheduledAt).pipe(Effect.provide(dbLayer))),
+      );
+      return;
+    }
     if (cronRun === "hand_back") {
       if (aiExpected(env)) {
         runSweep("Musubi AI endings", () =>
@@ -286,7 +316,7 @@ const handler: ExportedHandler<Env> = {
     );
 
     const resend = resendEmailConfig(env, isDeployedTier(env));
-    const resendConfig = resend.config;
+    const resendConfig = otherEmailConfig(env, resend.config, isDeployedTier(env));
     const organiserEmailLookup = await emailLookupFrom(env);
     const giftSummaryNotifier =
       organiserEmailLookup && resendConfig

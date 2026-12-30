@@ -22,6 +22,7 @@ import type { AccountLinking } from "./lib/account-linking";
 import { type AiConfig, NO_AI } from "./lib/ai-worker";
 import { deriveDigestStopKey } from "./lib/digest-stop";
 import { guestLinkKeysFor } from "./lib/guest-comms-links";
+import type { OpsAlertChannel } from "./lib/guest-mail-alert";
 import { DEFAULT_ORGANISER_ORIGIN } from "./lib/organiser-origin";
 import { originGuard } from "./lib/origin-guard";
 import { createOwnerNotices } from "./lib/owner-notice-email";
@@ -150,6 +151,7 @@ import type {
 import { cacheAccountResolver, cacheProfileDisplayResolver } from "./services/osn-bridge";
 import type { R2Bucket } from "./services/r2-imports";
 import { createWeddingSignals } from "./services/realtime";
+import { savedAddressMailFrom } from "./services/saved-address-mail";
 import type { StripeClient } from "./services/stripe";
 import type { StripeConnectOAuth } from "./services/stripe-connect-oauth";
 import { createBillingUpgradeShop } from "./services/upgrade-shop";
@@ -453,6 +455,12 @@ export interface AppOptions {
    * routes answer 503 and the guest comms pipeline's delivery is off.
    */
   guestLinkSecret?: string | null;
+  /** cire-api's own origin (`CIRE_API_ORIGIN`), where a guest email's links answer. Absent: no guest email goes. */
+  apiOrigin?: string;
+  /** Whether this is a deployed tier: the sample wedding then sends no guest email. */
+  deployed?: boolean;
+  /** Where the operator hears that guest email is failing. Absent: an error log alone. */
+  opsAlert?: OpsAlertChannel | null;
   /** Override the guest email link routes' rate limiter (useful for testing). */
   guestCommsLinkLimiter?: RateLimiterBackend;
   /**
@@ -548,12 +556,13 @@ export interface AppOptions {
    */
   directoryService?: ReturnType<typeof createDirectoryService>;
   /**
-   * Email transport layer for vendor claim-invite emails. Defaults to
-   * `LogEmailLive` (no network). Tests inject their own `LogEmailLive`
-   * instance; production index.ts injects `ResendEmailLive` when
-   * `RESEND_API_KEY` is set.
+   * Email transport layer for every email but a guest's: vendor claim invites
+   * and owner notices. Defaults to `LogEmailLive` (no network). Tests inject their
+   * own `LogEmailLive` instance; the Worker injects what `otherEmailConfig` allows.
    */
   emailLayer?: Layer.Layer<EmailService>;
+  /** Email transport layer for the email that follows a guest's save. Defaults to `emailLayer`. */
+  guestEmailLayer?: Layer.Layer<EmailService>;
   /**
    * Resolves whether an OSN profile is a member of an org (server-to-server,
    * ARC) for the vendor portal org-gate. When omitted, the vendor portal
@@ -580,9 +589,8 @@ export interface AppOptions {
   /**
    * Email transport layer for enquiry notifications (enquiry-new / -reply /
    * -quote). Defaults to the vendor email layer (`emailLayer` ?? LogEmailLive),
-   * so a deployment with `RESEND_API_KEY` dispatches for real and tests capture
-   * in-memory. The enquiry service wraps `EmailService.send` with error channel
-   * `never` (a broken transport logs a warning, never fails the enquiry).
+   * so tests capture in-memory. The enquiry service wraps `EmailService.send` with
+   * error channel `never` (a broken transport logs a warning, never fails the enquiry).
    */
   enquiryEmailLayer?: Layer.Layer<EmailService>;
   /** Override the couple-side enquiry write rate limiter (useful for testing). */
@@ -816,6 +824,9 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     guestLinkSecret = null,
     vendorInviteSecret = null,
     guestCommsLinkLimiter = defaultGuestCommsLinkLimiter,
+    apiOrigin,
+    deployed = false,
+    opsAlert = null,
     resolveOsnAccountId,
     resolveOsnProfileByHandle,
     osnBlockCheck,
@@ -828,6 +839,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     turnstileVerifier = null,
     directoryService: directoryServiceOption,
     emailLayer: emailLayerOption,
+    guestEmailLayer,
     orgMembership,
     profileOrgs,
     enquiryZapClient = null,
@@ -942,6 +954,16 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     resolveSenders: resolveOsnProfileDisplays,
     gate: { billing: billingClient, enforced: vendorBillingEnforced },
     organiserEmail: organiserEmailLookup,
+  });
+
+  const linkKeys = guestLinkKeysFor(guestLinkSecret);
+  const savedAddressMail = savedAddressMailFrom({
+    linkKeys,
+    apiOrigin,
+    webOrigin,
+    emailLayer: guestEmailLayer ?? vendorEmailLayer,
+    restoreStop: { bucket: deletionRecordBucket ?? undefined, deployed },
+    alert: opsAlert,
   });
 
   const ownerNotices =
@@ -1065,7 +1087,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     )
     .use(
       createGuestCommsLinkRoutes(db, {
-        keys: guestLinkKeysFor(guestLinkSecret),
+        keys: linkKeys,
         limiter: guestCommsLinkLimiter,
         deletionRecords,
       }),
@@ -1105,6 +1127,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         limiter: claimSessionLimiter,
         accountLinking,
         deletionRecords,
+        savedAddressMail,
         secureCookies,
       }),
     )

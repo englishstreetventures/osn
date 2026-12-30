@@ -425,6 +425,9 @@ scroll. The row is the calendar's legend too, so each pill carries its disc:
 | Blocked   | a ring, a bar              | Unavailable  |
 | Clear     | an empty ring              | nothing      |
 
+Clear's empty ring is in `--text-faint`, as the host's ring for no reply is;
+Blocked's ring and bar are in `--text-muted`.
+
 Booked and Blocked differ by shape before colour: a job taken is a filled disc,
 a day off a ring. A blocked day's wash is neutral, the secondary ink at 10%.
 Each filled disc has the thin edge of the host's reply circles, and each glyph's

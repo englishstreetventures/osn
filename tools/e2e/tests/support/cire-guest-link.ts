@@ -8,8 +8,9 @@ const HASHES = new URL("services/email-suppression.ts", CIRE_API).href;
 
 /**
  * The link an email to a wedding's guest carries, sent to `email` at
- * `sentAtS`, in epoch seconds. No flow can read it from an email: cire-api mails guests only
- * when a host sends something, and no host route does yet. Sealed by cire-api's
+ * `sentAtS`, in epoch seconds, for a seat whose address a host gave: cire-api
+ * mails a guest only when the guest saves an address, so no email holds one.
+ * Sealed by cire-api's
  * own code under the value its dev server uses, in Bun, because Node has no
  * `Uint8Array.toBase64`.
  */

@@ -10,17 +10,30 @@ import {
   spyOn,
 } from "bun:test";
 
-import { directoryVendors, vendorEnquiries, vendors, weddingHosts, weddings } from "@cire/db";
+import {
+  BOOTSTRAP_WEDDING_ID,
+  directoryVendors,
+  families,
+  guestMailWaiting,
+  guests,
+  vendorEnquiries,
+  vendors,
+  weddingHosts,
+  weddings,
+} from "@cire/db";
+import { GUEST_EMAIL_CONSENT } from "@cire/guest-email";
 import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto/jwk";
 import { memoryDeletionRecordBucket, SWEEP_STOP_KEY } from "@shared/db-utils/deletion-replay";
+import { EmailService, type SendEmailInput } from "@shared/email";
 import { installWorkersTracing } from "@shared/observability/tracing";
 import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { Effect } from "effect";
+import { Effect, type Layer } from "effect";
 import { Compiled, Elysia } from "elysia";
 
 import { probeRequests, type ProbeRequest } from "../scripts/d1-latency-probe";
+import * as appModule from "../src/app";
 import { D1_SESSION_CONSTRAINT } from "../src/db/d1-session";
 import { createD1Db } from "../src/db/index";
 import { DDL } from "../src/db/setup";
@@ -30,6 +43,7 @@ import { CIRE_METRICS } from "../src/metrics";
 import { assetReconcileService } from "../src/services/asset-reconcile";
 import type { BillingBinding } from "../src/services/billing";
 import { claimReviewService } from "../src/services/claim-review";
+import { hashGuestEmail } from "../src/services/email-suppression";
 import { maintenanceSweeps } from "../src/services/maintenance-sweeps";
 import { organiserSessionService } from "../src/services/organiser-session";
 import * as osnBridge from "../src/services/osn-bridge";
@@ -72,6 +86,8 @@ const BASE_ENV = {
   OSN_AUDIENCE: "osn-access",
   CLAIM_RATE_LIMITER: fakeRateLimiter,
 };
+
+const ALL_EMAIL = { RESEND_API_KEY: "re_test", CIRE_OTHER_EMAIL_ENABLED: "true" };
 
 class StubSpan {
   get isTraced(): boolean {
@@ -1297,7 +1313,7 @@ describe("D1 session routing at the entry points", () => {
       ),
     ];
     try {
-      const mail = { RESEND_API_KEY: "re_test", ...(await osnArc()) };
+      const mail = { ...ALL_EMAIL, ...(await osnArc()) };
       const logs = await captureLogs(async () => {
         await runCron(mail);
         await runCron(HAND_BACK_ENV, undefined, HAND_BACK_CRON);
@@ -1411,6 +1427,10 @@ describe("D1 session routing at the entry points", () => {
     STRIPE_CONNECT_CLIENT_ID: "ca_testcron",
     CIRE_API_ORIGIN: "https://api.example.test",
   };
+  const triesWaitingEmails = (probe: Awaited<ReturnType<typeof runCron>>["probe"]) =>
+    probe.sessionQueries.filter((queries) =>
+      queries.some((q) => /delete from "guest_mail_waiting"/i.test(q)),
+    );
   const readsRetiredAccounts = (probe: Awaited<ReturnType<typeof runCron>>["probe"]) =>
     probe.sessionQueries.filter((queries) =>
       queries.some((q) => /from "registry_retired_accounts"/i.test(q)),
@@ -1422,24 +1442,75 @@ describe("D1 session routing at the entry points", () => {
       const { pending, probe } = await runCron(HAND_BACK_ENV, undefined, cron);
       expect(pending).toHaveLength(1);
       expect(readsRetiredAccounts(probe)).toHaveLength(1);
+      expect(triesWaitingEmails(probe)).toEqual([]);
     },
     30_000,
   );
 
   it.each(["2026-12-15T03:30:00Z", "2026-12-15T05:30:00Z"])(
-    "runs nothing on the hourly trigger at another hour, %s",
+    "tries the waiting guest emails alone on the hourly trigger at another hour, %s",
     async (at) => {
-      const { pending, probe } = await runCron(
+      const { pending, probe, opened } = await runCron(
         HAND_BACK_ENV,
         undefined,
         HOURLY_CRON,
         undefined,
         at,
       );
-      expect(pending).toEqual([]);
-      expect(probe.sessionQueries.flat()).toEqual([]);
+      expect(pending).toHaveLength(1);
+      expect(triesWaitingEmails(probe)).toHaveLength(1);
+      expect(readsRetiredAccounts(probe)).toEqual([]);
+      expect(opened).not.toContain("cire.maintenance.purgeDeletedWeddings");
     },
   );
+
+  const AT_FIVE = "2026-12-15T05:30:00Z";
+  const readsUnsentAlerts = (probe: Awaited<ReturnType<typeof runCron>>["probe"]) =>
+    probe.sessionQueries.flat().filter((q) => /^update "owner_notice_budget"/i.test(q));
+
+  it.each([
+    ["is not set up", ""],
+    ["is not https", "http://app.example.com"],
+  ])(
+    "leaves the waiting guest emails alone and says why where the pages' origin %s",
+    async (_, WEB_ORIGIN) => {
+      let ran: Awaited<ReturnType<typeof runCron>> | undefined;
+      const logs = await captureLogs(async () => {
+        ran = await runCron({ WEB_ORIGIN }, undefined, HOURLY_CRON, undefined, AT_FIVE);
+      });
+      expect(ran!.probe.sessionQueries.flat()).toEqual([]);
+      expect(logs).toContain("scheduled guest email run skipped");
+      expect(logs).toContain("ERROR");
+    },
+  );
+
+  it("holds the waiting guest emails back on a deployed tier whose restore stop it cannot read", async () => {
+    let ran: Awaited<ReturnType<typeof runCron>> | undefined;
+    const logs = await captureLogs(async () => {
+      ran = await runCron(
+        { DELETION_RECORDS: undefined },
+        undefined,
+        HOURLY_CRON,
+        undefined,
+        AT_FIVE,
+      );
+    });
+    expect(ran!.probe.sessionQueries.flat()).toEqual([]);
+    expect(logs).toContain("waiting guest emails paused by the restore stop");
+  });
+
+  it("looks for an alert to send again only where the operator's alert is set up", async () => {
+    const alert = {
+      OPS_EMAIL: { send: () => Promise.resolve({ messageId: "sent" }) },
+      CIRE_OPS_EMAIL: "ops@example.test",
+      CIRE_OPS_EMAIL_FROM: "hello@example.test",
+    };
+    const reads = async (env: Record<string, unknown>) =>
+      readsUnsentAlerts((await runCron(env, undefined, HOURLY_CRON, undefined, AT_FIVE)).probe);
+    expect(await reads(alert)).toHaveLength(1);
+    expect(await reads({ ...alert, OPS_EMAIL: undefined })).toEqual([]);
+    expect(await reads({ ...alert, OSN_ENV: "local" })).toEqual([]);
+  });
 
   it("runs nothing on a trigger this version does not know, and says so at error", async () => {
     let ran: Awaited<ReturnType<typeof runCron>> | undefined;
@@ -1530,7 +1601,8 @@ describe("D1 session routing at the entry points", () => {
       );
       expect(off.probe.sessionQueries.flat().filter((q) => q.includes("ai_endings"))).toEqual([]);
       expect(daily.opened).not.toContain("cire.ai.endings.drain");
-      expect(hourly.pending).toEqual([]);
+      expect(hourly.opened).not.toContain("cire.ai.endings.drain");
+      expect(hourly.pending).toHaveLength(1);
       expect(ai.groups).toEqual([]);
       expect(await waiting()).toEqual(["wed_cron_gone"]);
     });
@@ -1853,7 +1925,7 @@ describe("D1 session routing at the entry points", () => {
     }) as typeof fetch);
     return { sent, restore: () => spy.mockRestore() };
   };
-  const opsMail = { CIRE_OPS_EMAIL: "ops@example.test", RESEND_API_KEY: "re_test" };
+  const opsMail = { CIRE_OPS_EMAIL: "ops@example.test", ...ALL_EMAIL };
 
   it("emails the operator once a run while CIRE_R2_RECONCILE_DISABLED is set, after every sweep is handed off", async () => {
     const events: string[] = [];
@@ -1874,6 +1946,69 @@ describe("D1 session routing at the entry points", () => {
       resend.restore();
     }
   }, 30_000);
+
+  it("sends a waiting guest email in the hourly run, with links to the pages and the API it is set up with", async () => {
+    const db = createD1Db(DB);
+    const at = "2026-12-15T05:30:00Z";
+    const savedAt = Temporal.Instant.from("2026-12-15T04:00:00Z");
+    const stamps = { createdAt: savedAt, updatedAt: savedAt };
+    const weddingId = "wed_hourly";
+    await db
+      .insert(weddings)
+      .values({ id: weddingId, slug: "hourly-run-4f8a1c", displayName: "Hourly Run", ...stamps });
+    await db.insert(families).values({
+      id: "fam_hourly",
+      weddingId,
+      publicId: "PUB-HOURLY",
+      familyName: "Hourly",
+      ...stamps,
+    });
+    await db.insert(guests).values({
+      id: "gst_hourly",
+      familyId: "fam_hourly",
+      firstName: "Hourly",
+      sortOrder: 0,
+      email: "hourly@example.test",
+      emailHash: await hashGuestEmail(weddingId, "hourly@example.test"),
+      emailSource: "guest",
+      emailConsentAt: savedAt,
+      ...stamps,
+    });
+    await db.insert(guestMailWaiting).values({
+      guestId: "gst_hourly",
+      kind: "address_saved",
+      savedAt,
+      sendId: "hourly-run",
+      attempts: 0,
+      nextAt: savedAt.add({ hours: 1 }),
+      createdAt: savedAt,
+    });
+    const bodies: string[] = [];
+    const spy = spyOn(globalThis, "fetch").mockImplementation(((_: unknown, init?: RequestInit) => {
+      bodies.push(String(init?.body));
+      return Promise.resolve(Response.json({ data: [{ id: "email_test" }] }));
+    }) as typeof fetch);
+    const sent = () => counterValue(CIRE_METRICS.guestMailWaiting, { outcome: "sent" });
+    const before = await sent();
+    try {
+      const env = {
+        RESEND_API_KEY: "re_test",
+        CIRE_GUEST_LINK_SECRET: "guest-link-secret-for-tests-0123456789",
+        CIRE_API_ORIGIN: "https://api.example.test//",
+      };
+      await runCron(env, undefined, HOURLY_CRON, undefined, at);
+      expect(bodies).toHaveLength(1);
+      expect(bodies[0]).toContain('"hourly@example.test"');
+      expect(bodies[0]).toContain("https://app.example.com/cire/invite?slug=hourly-run-4f8a1c");
+      expect(bodies[0]).toContain("https://app.example.com/privacy");
+      expect(bodies[0]).toMatch(/https:\/\/api\.example\.test\/[a-z]/);
+      expect(await db.select().from(guestMailWaiting)).toEqual([]);
+      expect((await sent()) - before).toBe(1);
+    } finally {
+      spy.mockRestore();
+      await db.delete(weddings).where(eq(weddings.id, weddingId));
+    }
+  });
 
   it("emails the operator for each bucket whose reconcile/stop is in place", async () => {
     const stoppedAt = Temporal.Instant.fromEpochMilliseconds(
@@ -2014,9 +2149,7 @@ describe("D1 session routing at the entry points", () => {
       return Promise.resolve(Response.json({}, { status: 404 }));
     }) as typeof fetch);
     try {
-      await captureLogs(() =>
-        runCron({ BILLING: billing.binding, RESEND_API_KEY: "re_test", ...env }),
-      );
+      await captureLogs(() => runCron({ BILLING: billing.binding, ...ALL_EMAIL, ...env }));
     } finally {
       spy.mockRestore();
     }
@@ -2087,6 +2220,39 @@ describe("D1 session routing at the entry points", () => {
     },
   );
 
+  it("leaves a free vendor's enquiry buffered with a Resend key alone, and mails the operator nothing", async () => {
+    const swept = await sweepGatedEnquiryThroughCron("gate_cron_guest_only", {
+      VENDOR_BILLING_ENFORCED: "true",
+      CIRE_OPS_EMAIL: "ops@example.test",
+      CIRE_OTHER_EMAIL_ENABLED: undefined,
+      ...(await osnArc()),
+    });
+    expect([swept.toVendor, swept.reminders]).toEqual([[], []]);
+    expect(swept.row).toMatchObject({ routing: "thread", email_due_at: null });
+  });
+
+  it.each(["dev", "production"])(
+    "mails nobody from the daily run with a Resend key alone, on %s",
+    async (OSN_ENV) => {
+      const resend = stubResend([]);
+      const env = { OSN_ENV, RESEND_API_KEY: "re_test", ...(await osnArc()) };
+      try {
+        await captureLogs(async () => {
+          const { pending } = await runCron({
+            ...env,
+            CIRE_OPS_EMAIL: "ops@example.test",
+            CIRE_R2_RECONCILE_DISABLED: "true",
+          });
+          expect(pending).toHaveLength(14);
+        });
+        expect(await cronNotifier(env)).toBeUndefined();
+        expect(resend.sent).toEqual([]);
+      } finally {
+        resend.restore();
+      }
+    },
+  );
+
   it("asks billing nothing in the daily run while VENDOR_BILLING_ENFORCED is unset", async () => {
     const swept = await sweepGatedEnquiryThroughCron("gate_cron_off", {
       VENDOR_BILLING_CHECKOUT_ENABLED: "true",
@@ -2129,7 +2295,7 @@ describe("D1 session routing at the entry points", () => {
 
   it("adds the RSVP digest, in a session of its own, only when it has a transport and osn-api", async () => {
     const jwk = await exportKeyToJwk((await generateArcKeyPair()).privateKey);
-    const mail = { RESEND_API_KEY: "re_test", OSN_API_URL: "https://osn.example.test" };
+    const mail = { ...ALL_EMAIL, OSN_API_URL: "https://osn.example.test" };
     const arc = { CIRE_API_ARC_PRIVATE_KEY: jwk, CIRE_API_ARC_KEY_ID: "kid_test" };
 
     const full = await runCron({ ...mail, ...arc });
@@ -2158,7 +2324,7 @@ describe("D1 session routing at the entry points", () => {
   };
 
   it("gives the retention sweep a gift-summary notifier that mails through Resend, with a Resend key and osn-api's ARC settings", async () => {
-    const notify = await cronNotifier({ RESEND_API_KEY: "re_test", ...(await osnArc()) });
+    const notify = await cronNotifier({ ...ALL_EMAIL, ...(await osnArc()) });
     if (notify === undefined) throw new Error("the retention sweep was given no notifier");
 
     const sent: unknown[] = [];
@@ -2233,7 +2399,7 @@ describe("D1 session routing at the entry points", () => {
       }
       return Promise.reject(new Error(`unexpected fetch ${url}`));
     }) as typeof fetch);
-    const mail = { RESEND_API_KEY: "re_test", ...(await osnArc()) };
+    const mail = { ...ALL_EMAIL, ...(await osnArc()) };
     const stopped = memoryDeletionRecordBucket();
     await stopped.put(SWEEP_STOP_KEY, "restore");
     try {
@@ -2258,10 +2424,10 @@ describe("D1 session routing at the entry points", () => {
 
   it.each([
     ["osn-api's ARC settings but no Resend key", {}, true],
-    ["a Resend key but no osn-api ARC settings", { RESEND_API_KEY: "re_test" }, false],
+    ["a Resend key but no osn-api ARC settings", { ...ALL_EMAIL }, false],
     [
       "osn-api's ARC settings and a Resend key whose RESEND_API_URL the deployed tier refuses",
-      { RESEND_API_KEY: "re_test", RESEND_API_URL: "http://localhost:4008" },
+      { ...ALL_EMAIL, RESEND_API_URL: "http://localhost:4008" },
       true,
     ],
   ])(
@@ -2281,7 +2447,7 @@ describe("D1 session routing at the entry points", () => {
       const logs = await captureLogs(async () => {
         result = await runCron({
           OSN_ENV: tier,
-          RESEND_API_KEY: "re_test",
+          ...ALL_EMAIL,
           OSN_API_URL: "https://osn.example.test",
           CIRE_API_ARC_PRIVATE_KEY: jwk,
           CIRE_API_ARC_KEY_ID: "kid_test",
@@ -2305,7 +2471,7 @@ describe("D1 session routing at the entry points", () => {
         result = await runCron(
           {
             OSN_ENV: tier,
-            RESEND_API_KEY: "re_test",
+            ...ALL_EMAIL,
             RESEND_API_URL: "http://localhost:4008",
             OSN_API_URL: "https://osn.example.test",
             CIRE_API_ARC_PRIVATE_KEY: jwk,
@@ -2330,7 +2496,7 @@ describe("D1 session routing at the entry points", () => {
     const jwk = await exportKeyToJwk((await generateArcKeyPair()).privateKey);
     const withMail = {
       ...BASE_ENV,
-      RESEND_API_KEY: "re_test",
+      ...ALL_EMAIL,
       OSN_API_URL: "https://osn.example.test",
       CIRE_API_ARC_PRIVATE_KEY: jwk,
       CIRE_API_ARC_KEY_ID: "kid_test",
@@ -2350,6 +2516,7 @@ describe("D1 session routing at the entry points", () => {
 
       lookup.mockClear();
       await captureLogs(() => fetchWith({ ...withMail, RESEND_API_URL: "http://localhost:4008" }));
+      await captureLogs(() => fetchWith({ ...withMail, CIRE_OTHER_EMAIL_ENABLED: undefined }));
       expect(lookup).not.toHaveBeenCalled();
     } finally {
       lookup.mockRestore();
@@ -2363,7 +2530,7 @@ describe("D1 session routing at the entry points", () => {
       const env = {
         ...BASE_ENV,
         OSN_ENV: tier,
-        RESEND_API_KEY: "re_test",
+        ...ALL_EMAIL,
         RESEND_API_URL: "http://localhost:4008",
         DB: probe.binding,
       } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1];
@@ -2377,6 +2544,182 @@ describe("D1 session routing at the entry points", () => {
       expect(logs).not.toContain("localhost:4008");
     },
   );
+
+  describe("an address a guest saves, through the Worker", () => {
+    const API = "https://api.example.test";
+    const LINK_SECRET = "guest-link-secret-for-tests-0123456789";
+
+    async function saveThrough(weddingId: string, answer: () => Response) {
+      const db = createD1Db(DB);
+      const now = Temporal.Now.instant();
+      const stamps = { createdAt: now, updatedAt: now };
+      const guestId = `gst_${weddingId}`;
+      const publicId = `PUB-${weddingId}`.toUpperCase();
+      await db.insert(weddings).values({
+        id: weddingId,
+        slug: `${weddingId}-4f8a1c`,
+        displayName: "Ama & Jonah",
+        ...stamps,
+      });
+      await db
+        .insert(families)
+        .values({ id: `fam_${weddingId}`, weddingId, publicId, familyName: "Ada", ...stamps });
+      await db.insert(guests).values({
+        id: guestId,
+        familyId: `fam_${weddingId}`,
+        firstName: "Ada",
+        sortOrder: 0,
+        ...stamps,
+      });
+      const alerts: { to: string }[] = [];
+      const env = {
+        ...BASE_ENV,
+        OSN_ENV: "dev",
+        RESEND_API_KEY: "re_test",
+        CIRE_GUEST_LINK_SECRET: LINK_SECRET,
+        CIRE_API_ORIGIN: API,
+        CIRE_OPS_EMAIL: "ops@example.test",
+        CIRE_OPS_EMAIL_FROM: "hello@example.test",
+        OPS_EMAIL: {
+          send: (alert: { to: string }) => {
+            alerts.push(alert);
+            return Promise.resolve({ messageId: "sent" });
+          },
+        },
+        DELETION_RECORDS: memoryDeletionRecordBucket(),
+        DB: probeD1().binding,
+      } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1];
+      const pending: Promise<unknown>[] = [];
+      const waiting = { ...ctx, waitUntil: (work: Promise<unknown>) => void pending.push(work) };
+      const sent: string[] = [];
+      const spy = spyOn(globalThis, "fetch").mockImplementation(((
+        input: string | URL | Request,
+        init?: RequestInit,
+      ) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (!url.startsWith("https://api.resend.com/")) {
+          return Promise.reject(new Error(`unexpected fetch ${url}`));
+        }
+        sent.push(String(init?.body));
+        return Promise.resolve(answer());
+      }) as typeof fetch);
+      const call = (method: string, path: string, cookie: string, body: unknown) =>
+        handler.fetch!(
+          new Request(`${API}${path}`, {
+            method,
+            headers: {
+              "cf-connecting-ip": "203.0.113.9",
+              Origin: BASE_ENV.WEB_ORIGIN,
+              Cookie: cookie,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(body),
+          }) as unknown as Parameters<NonNullable<typeof handler.fetch>>[0],
+          env,
+          waiting,
+        );
+      try {
+        let body: unknown;
+        await captureLogs(async () => {
+          const claimed = await call("POST", "/api/claim", "", { publicId });
+          const cookie = claimed.headers.get("Set-Cookie")!.split(";")[0]!;
+          await call("POST", "/api/claim/member", cookie, { guestId });
+          const saved = await call("PUT", "/api/claim/member/email", cookie, {
+            memberGuestId: guestId,
+            email: "ada@example.test",
+            consentVersion: GUEST_EMAIL_CONSENT.version,
+          });
+          body = await saved.json();
+          await Promise.allSettled(pending);
+        });
+        return { body, sent, alerts };
+      } finally {
+        spy.mockRestore();
+        await db.delete(weddings).where(eq(weddings.id, weddingId));
+      }
+    }
+
+    const accepts = () => Response.json({ data: [{ id: "email_test" }] });
+    const email = { address: "ada@example.test", source: "guest" };
+
+    it("is answered with the promise of an email, which goes with a stop link on the API", async () => {
+      const { body, sent, alerts } = await saveThrough("wed_saved", accepts);
+      expect(body).toEqual({ email, emailComing: true });
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toContain("dev@cireweddings.com");
+      expect(sent[0]).toContain(`${API}/`);
+      expect(alerts).toEqual([]);
+    });
+
+    it("gets no email on the sample wedding, and is promised none", async () => {
+      const { body, sent } = await saveThrough(BOOTSTRAP_WEDDING_ID, accepts);
+      expect(body).toEqual({ email });
+      expect(sent).toEqual([]);
+    });
+
+    it("tells the operator, through Cloudflare, once Resend's quota is spent", async () => {
+      const { alerts } = await saveThrough("wed_quota", () =>
+        Response.json({ name: "daily_quota_exceeded", message: "spent" }, { status: 429 }),
+      );
+      expect(alerts.map((alert) => alert.to)).toEqual(["ops@example.test"]);
+    });
+
+    it("is the one kind of email a deployed tier sends with a Resend key alone", async () => {
+      const built = spyOn(appModule, "createApp");
+      const resend = spyOn(globalThis, "fetch").mockImplementation((() =>
+        Promise.resolve(accepts())) as unknown as typeof fetch);
+      const goes = async (layer: Layer.Layer<EmailService>) => {
+        resend.mockClear();
+        const message = {
+          template: "vendor-claim-invite",
+          to: "vendor@example.test",
+          data: {
+            claimUrl: "https://vendor.example.test/claim",
+            noticeUrl: "https://example.test/privacy/vendors/",
+            contactEmail: "privacy@example.test",
+          },
+        } satisfies SendEmailInput;
+        await Effect.runPromise(
+          EmailService.pipe(
+            Effect.flatMap((service) => service.send(message)),
+            Effect.exit,
+            Effect.provide(layer),
+          ),
+        );
+        return resend.mock.calls.length;
+      };
+      try {
+        const layersWith = async (env: Record<string, unknown>) => {
+          built.mockClear();
+          await captureLogs(() =>
+            Promise.resolve(
+              handler.fetch!(
+                inviteRequest(),
+                {
+                  ...BASE_ENV,
+                  RESEND_API_KEY: "re_test",
+                  ...env,
+                  DB: probeD1().binding,
+                } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1],
+                ctx,
+              ),
+            ),
+          );
+          const { emailLayer, enquiryEmailLayer, guestEmailLayer } = built.mock.calls[0]![1]!;
+          return [
+            await goes(emailLayer!),
+            await goes(enquiryEmailLayer!),
+            await goes(guestEmailLayer!),
+          ];
+        };
+        expect(await layersWith({})).toEqual([0, 0, 1]);
+        expect(await layersWith(ALL_EMAIL)).toEqual([1, 1, 1]);
+      } finally {
+        built.mockRestore();
+        resend.mockRestore();
+      }
+    });
+  });
 
   describe("the purchase-change queue", () => {
     type QueueHandler = NonNullable<typeof handler.queue>;
@@ -2633,7 +2976,7 @@ describe("D1 session routing at the entry points", () => {
       const lookup = spyOn(osnBridge, "createOrganiserEmailLookupFromEnv");
       const mail = stubMail();
       try {
-        const env = { RESEND_API_KEY: "re_test", ...(await osnArc()) };
+        const env = { ...ALL_EMAIL, ...(await osnArc()) };
         const sold = fakeBillingBinding(purchases(() => "paid"));
         await runQueue(await four("lazy_sale", {}), { BILLING: sold.binding, ...env });
         expect(lookup).not.toHaveBeenCalled();
@@ -2649,6 +2992,23 @@ describe("D1 session routing at the entry points", () => {
       }
     });
 
+    it("tells no owner of a refund with a Resend key alone", async () => {
+      const mail = stubMail();
+      try {
+        const { binding } = fakeBillingBinding(purchases(() => "refunded"));
+        const refunding = { status: "refunding", refund: "refunding" };
+        const run = await runQueue([await seedUpgrade("q_guest_only", refunding)], {
+          BILLING: binding,
+          RESEND_API_KEY: "re_test",
+          ...(await osnArc()),
+        });
+        expect(run.outcomes).toEqual(["acked"]);
+        expect(mail.subjects).toEqual([]);
+      } finally {
+        mail.restore();
+      }
+    });
+
     it("leaves the owners unmarked when it has no key to look them up with", async () => {
       const mail = stubMail();
       try {
@@ -2656,7 +3016,7 @@ describe("D1 session routing at the entry points", () => {
         const refunding = { status: "refunding", refund: "refunding" };
         const run = await runQueue([await seedUpgrade("q_unmailed", refunding)], {
           BILLING: binding,
-          RESEND_API_KEY: "re_test",
+          ...ALL_EMAIL,
         });
         expect(run.outcomes).toEqual(["acked"]);
         expect(mail.subjects).toEqual([]);
@@ -2725,7 +3085,7 @@ describe("D1 session routing at the entry points", () => {
         const { binding, calls } = fakeBillingBinding(purchases(() => status));
         const run = await runQueue(await four(`n_${path}`, seeded), {
           BILLING: binding,
-          RESEND_API_KEY: "re_test",
+          ...ALL_EMAIL,
           ...(await osnArc()),
         });
         expect(run.outcomes).toEqual(["acked", "acked", "acked", "acked"]);
@@ -2811,7 +3171,7 @@ describe("D1 session routing at the entry points", () => {
         const refunding = { status: "refunding", refund: "refunding" };
         const run = await runQueue(await four(`n_flip_${path}`, refunding), {
           BILLING: binding,
-          RESEND_API_KEY: "re_test",
+          ...ALL_EMAIL,
           ...(await osnArc()),
         });
         expect(run.outcomes).toEqual([outcome, outcome, outcome, outcome]);

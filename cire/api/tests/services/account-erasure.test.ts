@@ -1103,12 +1103,19 @@ describe("accountErasureService.erase — the account's own rows and its name on
       db.insert(ownerNoticeBudget)
         .values([
           { key: `actor:${profile}`, day: "2026-11-16" },
-          { key: `asks:${profile}`, day: "2026-11-16", sent: 4 },
-          { key: `asks-by:${profile}:${TAG}`, day: "2026-11-16", sent: 2 },
+          { key: `guest-mail:${profile}`, day: "2026-11-16", sent: 4 },
+          { key: `guest-mail-by:${profile}:${TAG}`, day: "2026-11-16", sent: 2 },
+          { key: `guest-mail-saves:${profile}`, day: "2026-11-16", sent: 3 },
         ])
         .run();
     }
-    const unnamed = ["wedding:wed_a", `asks-to:${TAG}`, `asks-by:${P}_too:${TAG}`];
+    const unnamed = [
+      "wedding:wed_a",
+      `guest-mail-to:${TAG}`,
+      `guest-mail-saves-to:${TAG}`,
+      `guest-mail-by:${P}_too:${TAG}`,
+      `guest-mail-saves:${P}_too`,
+    ];
     db.insert(ownerNoticeBudget)
       .values(unnamed.map((key) => ({ key, day: "2026-11-16" })))
       .run();
@@ -1131,7 +1138,13 @@ describe("accountErasureService.erase — the account's own rows and its name on
         .map((r) => r.key)
         .toSorted(),
     ).toEqual(
-      [`actor:${OTHER}`, `asks:${OTHER}`, `asks-by:${OTHER}:${TAG}`, ...unnamed].toSorted(),
+      [
+        `actor:${OTHER}`,
+        `guest-mail:${OTHER}`,
+        `guest-mail-by:${OTHER}:${TAG}`,
+        `guest-mail-saves:${OTHER}`,
+        ...unnamed,
+      ].toSorted(),
     );
   });
 
@@ -1979,8 +1992,9 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
     db.insert(ownerNoticeBudget)
       .values([
         { key: `actor:${profile}`, day: "2026-11-16" },
-        { key: `asks:${profile}`, day: "2026-11-16", sent: 4 },
-        { key: `asks-by:${profile}:${TAG}`, day: "2026-11-16", sent: 2 },
+        { key: `guest-mail:${profile}`, day: "2026-11-16", sent: 4 },
+        { key: `guest-mail-by:${profile}:${TAG}`, day: "2026-11-16", sent: 2 },
+        { key: `guest-mail-saves:${profile}`, day: "2026-11-16", sent: 3 },
       ])
       .run();
   }
@@ -2107,7 +2121,12 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
         .all()
         .map((r) => r.key)
         .toSorted(),
-    ).toEqual([`actor:${BYSTANDER}`, `asks-by:${BYSTANDER}:${TAG}`, `asks:${BYSTANDER}`]);
+    ).toEqual([
+      `actor:${BYSTANDER}`,
+      `guest-mail-by:${BYSTANDER}:${TAG}`,
+      `guest-mail-saves:${BYSTANDER}`,
+      `guest-mail:${BYSTANDER}`,
+    ]);
 
     for (const [table, column, where, after] of ATTRIBUTION) {
       const held = where.replace("wed_attr", "w_held");

@@ -80,6 +80,7 @@ import {
   unsubscribeStatements,
 } from "./email-suppression";
 import { type CodeStyle, generateFamilyCode } from "./family-code";
+import { dropAllWaitingStatement } from "./guest-mail-waiting";
 import { clearViaLinkFor } from "./linked-account-email";
 import { endReplacedStatements, type EndedCode } from "./removed-households";
 import { digestStopQuery, stopDigestStatement } from "./rsvp-changes";
@@ -116,9 +117,10 @@ type CodeRecord = RemintRecord | Extract<CireRecord, { readonly kind: "household
 
 /**
  * D1 statements one call's subjects may spend, every statement counted singly.
- * With the hooks' own (at most eight: the holds' placement and two reads of
- * them, the first call's two session deletes, and the finishing call's two
- * session deletes and clear of the links' addresses), a call stays inside
+ * With the hooks' own (at most nine: the holds' placement and two reads of
+ * them, the first call's two session deletes and clear of the guest emails that
+ * wait, and the finishing call's two session deletes and clear of the links'
+ * addresses), a call stays inside
  * Workers Free's 50 D1 queries an invocation.
  */
 export const CIRE_REPLAY_STATEMENT_BUDGET = 40;
@@ -1428,7 +1430,7 @@ const signOutQuery = <A>(query: () => A | Promise<A>) =>
 
 const signIns = ne(sessionKind, "osr_");
 
-const signOut = (dryRun: boolean, clearAddresses: boolean) =>
+const signOut = (dryRun: boolean, call: "first" | "last") =>
   Effect.gen(function* () {
     const db = yield* DbService;
     if (dryRun) {
@@ -1446,25 +1448,23 @@ const signOut = (dryRun: boolean, clearAddresses: boolean) =>
     const statements: BatchItem<"sqlite">[] = [
       db.delete(organiserSessions).where(signIns),
       db.delete(householdSessions),
+      call === "last"
+        ? db
+            .update(guestAccountLinks)
+            .set({ accountEmail: null })
+            .where(isNotNull(guestAccountLinks.accountEmail))
+        : dropAllWaitingStatement(db),
     ];
-    if (clearAddresses) {
-      statements.push(
-        db
-          .update(guestAccountLinks)
-          .set({ accountEmail: null })
-          .where(isNotNull(guestAccountLinks.accountEmail)),
-      );
-    }
     const results = yield* signOutQuery(() => commitBatchResults(db, statements));
     return {
       sessionsEnded: rowsChanged(results[0]),
       householdSessionsEnded: rowsChanged(results[1]),
-      accountEmailsCleared: clearAddresses ? rowsChanged(results[2]) : 0,
+      accountEmailsCleared: call === "last" ? rowsChanged(results[2]) : 0,
     };
   }).pipe(
     Effect.tap((counts) => Effect.annotateCurrentSpan({ ...counts })),
     Effect.withSpan("cire.deletion_replay.sign_out", {
-      attributes: { dry_run: dryRun, clear_addresses: clearAddresses },
+      attributes: { dry_run: dryRun, clear_addresses: call === "last" },
     }),
   );
 
@@ -1509,7 +1509,7 @@ const cireReplay = (
       Effect.gen(function* () {
         const stop = yield* readSweepStop(input.bucket);
         if (!dryRun && stop === null) return yield* Effect.fail(new SweepsNotStopped());
-        const signedOut = firstCall ? yield* signOut(dryRun, false) : NOT_SIGNED_OUT;
+        const signedOut = firstCall ? yield* signOut(dryRun, "first") : NOT_SIGNED_OUT;
         let holdsPlaced: number | null = null;
         if (firstCall || !dryRun) {
           holdsPlaced = yield* placeWeddingHolds(input.sinceMs, input.untilMs, dryRun);
@@ -1524,7 +1524,7 @@ const cireReplay = (
     after: ({ finished }) =>
       finished
         ? Effect.gen(function* () {
-            const signedOut = yield* signOut(false, true);
+            const signedOut = yield* signOut(false, "last");
             const holds = yield* writeHolds(input.bucket, input.nowMs);
             return { ...holds, signedOut };
           })

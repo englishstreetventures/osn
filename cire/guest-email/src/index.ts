@@ -65,8 +65,9 @@ const PLUS_TAGGED = new Set([
  * `googlemail.com`, one service) without dots or a `+tag`; at `outlook.com`,
  * `hotmail.com`, `live.com`, `fastmail.com`, `proton.me` and `protonmail.com`
  * without a `+tag`. Anywhere else it is the address itself, since `a+b@` and `a@`
- * may be two people there. For stopping and counting the emails to one mailbox,
- * never for sending: mail goes to the address as it was given.
+ * may be two people there. For stopping the emails to one mailbox, and as the
+ * first step of counting them (`mailboxTag` in cire-api, which drops a `+tag` at
+ * every domain), never for sending: mail goes to the address as it was given.
  */
 export function guestMailbox(address: string): string {
   const [local = "", domain = ""] = address.split("@");

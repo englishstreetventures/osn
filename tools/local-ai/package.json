@@ -1,6 +1,6 @@
 {
   "name": "@tools/local-ai",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "description": "The Musubi AI Worker, the bundle the musubi stack deploys, run in workerd through Miniflare against a stand-in for Anthropic, for local development and tests",
   "license": "UNLICENSED",

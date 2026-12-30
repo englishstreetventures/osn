@@ -115,8 +115,11 @@ enrol once on the dev musubi social host and that key does nothing on
 
 ### What dev does *not* do
 
-- **No mail to anyone but us.** `ZAP_API_URL` is unset on `cire-api-dev`, so the
-  enquiry chat bridge is off: an enquiry is stored and waits, and no chat opens.
+- **No vendor chat.** `ZAP_API_URL` is unset on `cire-api-dev`, so the enquiry
+  chat bridge is off: an enquiry is stored and waits, and no chat opens.
+- **No cire email but guest email.** cire-api sends guest email alone
+  ([[email#Configuration]]): no vendor, owner or operator email, but the operator's
+  alert through Cloudflare. Dev sends real mail; the sample wedding sends no guest email.
 - **No live feature flags.** `GROWTHBOOK_CLIENT_KEY` unset ⇒ every flag serves
   its coded default with zero network.
 - **No Turnstile verification.** `TURNSTILE_SECRET_KEY` is unset on
@@ -553,8 +556,11 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
      **raw** ES256 JWK), `CIRE_OIDC_CLIENT_SECRET`,
      `CIRE_OWNER_NOTICE_MARK_SECRET` (at least 32 characters, `openssl rand
      -base64 32`, cire-api's alone; [[production-deploy#5.12 The owner-notice mark key 🔑]]),
-     optionally `CIRE_GUEST_LINK_SECRET` (at least 32 characters, made the
+     `CIRE_GUEST_LINK_SECRET` (at least 32 characters, made the
      same way, cire-api's alone; [[production-deploy#5.13 The guest link key 🔑]]),
+     `RESEND_API_KEY` (osn-api's value above),
+     optionally `CIRE_OPS_EMAIL` (the operator's address;
+     [[email#The operator's alert through Cloudflare]]),
      `STRIPE_SECRET_KEY` (a
      test-mode key, starting `sk_test_` or `rk_test_`), `STRIPE_WEBHOOK_SECRET`.
      The musubi stack job's `cire_seed` step
@@ -590,7 +596,7 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
    dev rule: a `STRIPE_SECRET_KEY` or `BILLING_STRIPE_SECRET_KEY` that is not
    a test-mode key, a `STRIPE_BILLING_WEBHOOK_SECRET` that does not start
    `whsec_`, or a `DEV_LOGIN_SECRET`, `CIRE_INTERNAL_REVOKE_SECRET`,
-   `CIRE_OWNER_NOTICE_MARK_SECRET`, `CIRE_GUEST_LINK_SECRET` (when set),
+   `CIRE_OWNER_NOTICE_MARK_SECRET`, `CIRE_GUEST_LINK_SECRET`,
    `INTERNAL_SERVICE_SECRET` or
    `OSN_ARC_KID_SECRET` shorter than 32 characters, an `OSN_ARC_KID_SECRET`
    equal to `INTERNAL_SERVICE_SECRET`, or a `MUSUBI_AI_ANTHROPIC_KEY` (when set)

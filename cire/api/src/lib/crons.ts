@@ -2,7 +2,7 @@ import type { Temporal } from "@shared/temporal";
 
 /**
  * cire-api's cron triggers. `wrangler.toml` and the cire stack declare
- * {@link DAILY_CRON} and {@link HAND_BACK_CRON}: `tests/wrangler-config.test.ts`
+ * {@link DAILY_CRON} and {@link HOURLY_CRON}: `tests/wrangler-config.test.ts`
  * holds both of `wrangler.toml`'s lists equal to those two, and
  * `cire/infra/tests/parity.test.ts` (K3, PA3) holds the stack's lists equal to
  * `wrangler.toml`'s production one. Cloudflare hands `scheduled` the expression
@@ -16,10 +16,11 @@ import type { Temporal } from "@shared/temporal";
  * - {@link HAND_BACK_CRON}: 04:30 UTC, the retired Standard account hand-back
  *   (`maintenanceSweeps.handBackRetiredAccounts`) and, where the Musubi AI
  *   Worker is expected, the endings queued for it (`services/ai-endings.ts`),
- *   so their calls and queries stay out of the daily invocation.
- * - {@link HOURLY_CRON}: the same at 04:30 UTC, and nothing at any other hour.
- *   Not declared. The code knows it, so that after a rollback from a version
- *   that declares it, it runs those two jobs once a day and never the daily job.
+ *   so their calls and queries stay out of the daily invocation. Not declared:
+ *   an earlier version declared it, and the code knows it while that trigger may
+ *   still fire.
+ * - {@link HOURLY_CRON}: those two jobs at 04:30 UTC, and at any other hour the
+ *   guest emails that wait (`services/saved-address-mail.ts`).
  */
 export const DAILY_CRON = "0 4 * * *";
 export const HAND_BACK_CRON = "30 4 * * *";
