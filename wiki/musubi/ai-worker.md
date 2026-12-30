@@ -27,7 +27,8 @@ related:
   - "[[devloop-urls]]"
   - "[[production-deploy]]"
   - "[[overview]]"
-last-reviewed: 2026-12-29
+  - "[[support]]"
+last-reviewed: 2026-12-31
 ---
 
 # The Musubi AI Worker
@@ -256,6 +257,7 @@ Each 503 logs `Musubi AI health check failed` in **osn-api's** logs, with a reas
 | `refused` | The Worker could not read its database, or our code failed there | Read its logs for `musubi_ai: the database failed` and its `code`, `musubi_ai: no database is bound`, `musubi_ai: call failed unexpectedly` or `musubi_ai: the runtime failed` |
 | `answer_outside_contract` | The two Workers disagree on the answer's shape | Deploy the whole musubi stack from one commit |
 | `timed_out` | No answer in five seconds | Read `musubi-ai-dev`'s logs, and check D1's status |
+| `defect` | A fault in osn-api's own code while it asked | Read osn-api's logs for that request, roll back, and correct it |
 
 The musubi stack's dev job asks it after osn-api's own check has passed ([[dev-environment#2. How a deploy runs]]). A wrong answer rolls `musubi-ai-dev` back to its last version, if this run uploaded a new one. The rollback leaves the database's migrations in place, and a first deploy has nothing to go back to ([[production-deploy#The automatic check]]).
 
@@ -388,7 +390,7 @@ The bridge answers 403 to a request for a host that is not loopback or `*.localh
 
 Two more bind the same bundle to its callers' bundles, in the `test:d1` of each package:
 
-- `tests/workerd/ai-binding.test.ts` in `musubi/infra`, with osn-api: it asks `/health/ai`, exports an account's rows, and has the scheduled run forget a deleted account, once while the Worker answers and once after a run it could not take.
+- `tests/workerd/ai-binding.ts` in `musubi/infra`, which `bindings.test.ts` there runs, with osn-api: it asks `/health/ai`, exports an account's rows, and has the scheduled run forget a deleted account, once while the Worker answers and once after a run it could not take.
 - `tests/workerd/ai-binding.test.ts` in `cire/infra`, with cire-api: a probe one profile pays for and one nobody does, a host's loan ended as the host leaves, and a purged wedding forgotten.
 
 They write `osn.json` and `cire.json` to `e2e-artifacts/musubi-ai-connect/`, the same bytes on each run, and CI uploads both as `musubi-ai-connect`.

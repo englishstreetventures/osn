@@ -21,10 +21,12 @@ related:
   - "[[passkey-primary]]"
   - "[[recovery-codes]]"
   - "[[shared/observability/overview]]"
+  - "[[support]]"
 packages:
   - "@shared/email"
   - "@osn/api"
   - "@cire/api"
+  - "@musubi/support"
 last-reviewed: 2026-12-30
 ---
 
@@ -599,6 +601,29 @@ exactly as before this transport landed):
    template, then the `outcome="failed"` rate for 24h.
 3. Once you have confirmed delivery, **remove `OSN_EMAIL_OPTIONAL`** so email is
    required/fail-closed again. Done for production in #160.
+
+## Support emails over Cloudflare's `send_email`
+
+The Musubi support Worker ([[support#Emails]]) sends its mail through
+Cloudflare's `send_email` Workers binding. It uses neither `EmailService` nor
+Resend: it renders a template with `renderTemplate` and hands the subject, text
+and HTML to the binding, from `support@` the product's own domain, with that
+address as Reply-To. The stack binds those two addresses and no other sender.
+
+| Template | Sent to | Holds |
+| --- | --- | --- |
+| `support-answer-waiting` | Someone signed in who gave an address | The product's name and a link to sign in |
+| `support-answer` | Someone who was signed out | The answer, their reference and the date they wrote |
+| `support-owner-tickets` | The owner | A link to the inbox |
+| `support-owner-limit` | The owner | The limit reached, the day, what to do and a link |
+
+`replyToProblem`, the check `EmailService` runs on a Reply-To, is exported for
+the Worker to run on the address a ticket gives.
+
+Delivery needs each sending domain set up on the account, and on Workers Free
+the binding sends to verified addresses only ([[support#Turning it on]]). The
+Worker keeps its own outbox, retries and metric (`musubi.support.emails`), so
+the `osn.email.*` metrics do not count these.
 
 ## Deferred decisions
 

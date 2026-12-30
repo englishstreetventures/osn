@@ -10,6 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
+  - "[[support]]"
 last-reviewed: 2026-12-30
 ---
 
@@ -94,6 +95,7 @@ Use `GET /account/export`. The endpoint returns a JSON bundle:
   - `musubi_ai.permissions[]` — each approval of a product and each loan: `id`, `product`, `loan`, `profile`, `group`, `monthlyLimit`, `used`, `endedAt`.
   - `musubi_ai.free_use[]` — what each profile's free groups have spent: `product`, `profile`, `spent`.
   - `musubi_ai.calls[]` — each model call a profile ran, or that the wallet or a profile's free limit paid for. A call the person ran has `feature`, `model`, `paidBy`, `group`, `charged`, `inputTokens`, `outputTokens`, `outcome` and `at`; the model, the charge and the tokens are null where somebody else's loan paid. A call somebody else ran has only `paidBy`, `charged` and its UTC `day`, and never says who (Art. 15(4)); once its ids are cleared after 90 days ([[retention]]) it says `no_longer_known`. No prompt and no answer is kept, so none is here.
+- No support tickets: nothing calls the Musubi support Worker's `exportRows` ([[support#Who calls it]]). No product opens a ticket yet, and the Worker is on dev alone.
 - `consents[]` — once consent records ship.
 - `dsar_requests[]` — once the `dsar_requests` table ships.
 

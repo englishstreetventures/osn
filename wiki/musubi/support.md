@@ -1,0 +1,348 @@
+---
+title: "@musubi/support — the Musubi support Worker"
+aliases:
+  - Musubi support
+  - musubi-support
+tags:
+  - musubi
+  - support
+  - email
+  - worker
+status: current
+packages:
+  - "@musubi/support"
+  - "@tools/local-support"
+related:
+  - "[[osn-and-musubi]]"
+  - "[[ai-worker]]"
+  - "[[dev-environment]]"
+  - "[[infrastructure-as-code]]"
+  - "[[free-tier-limits]]"
+  - "[[email]]"
+  - "[[data-map]]"
+  - "[[subprocessors]]"
+  - "[[retention]]"
+  - "[[access-control]]"
+  - "[[devloop-urls]]"
+  - "[[production-deploy]]"
+  - "[[overview]]"
+last-reviewed: 2026-12-31
+---
+
+# The Musubi support Worker
+
+One Worker holds the support tickets of Cire and Musubi, in one database, and serves the private inbox where the owner answers them. Products reach it over service bindings. It emails answers to customers and alerts to the owner through Cloudflare.
+
+It runs on dev with support on. **No product opens a ticket yet:** no Worker binds `CireSupport`, and osn-api calls `health` and `tidy` alone ([[#Who calls it]]). Production declares no Worker, database, secret or binding for it.
+
+| | |
+|---|---|
+| Package | `@musubi/support` ([`musubi/support`](../../musubi/support)) |
+| Entry | [`src/entry.ts`](../../musubi/support/src/entry.ts): `CireSupport`, `MusubiSupport`, and a default handler that serves the inbox |
+| Worker | `musubi-support-dev` on dev, on `support.musubi.<DEV_DOMAIN>`. No cron, no `workers.dev` host |
+| Database | `musubi-support-db-dev`, logical id `MusubiSupportDb`, migrated from `musubi/support/migrations` |
+| Stack | `musubi/infra`, declared before osn-api, which binds it ([[infrastructure-as-code#The stacks]]) |
+| Spec and plan | [`2026-12-30-customer-support-design.md`](../../docs/superpowers/specs/2026-12-30-customer-support-design.md), [`2026-12-30-customer-support-1-service-and-inbox.md`](../../docs/superpowers/plans/2026-12-30-customer-support-1-service-and-inbox.md) |
+
+## The contract
+
+A caller's rights come from the class it binds, so the two classes share no base class. The product is set by the class and never by an argument: `CireSupport` cannot read a Musubi ticket through the calls that read one person's tickets. The types are in [`src/contract.ts`](../../musubi/support/src/contract.ts).
+
+| Class | For | Methods on both | Methods of its own |
+|---|---|---|---|
+| `CireSupport` | cire-api | `open`, `openSignedOut`, `list`, `read`, `writeAgain`, `close`, `unread`, `status` | `raiseLimit`, `limit`, `forgetPeople`, `forgetSubjects` |
+| `MusubiSupport` | osn-api | the same | `exportRows`, `forget`, `tidy`, `health` |
+
+`exportRows` and `forget` reach **every product's** tickets, so no Worker but osn-api may bind `MusubiSupport`. The caller checks who the person is before it calls: the Worker takes the profile id it is given.
+
+| Class | Signed-in senders | Signed-out senders |
+|---|---|---|
+| `CireSupport` | `host`, `vendor` | `guest`, `signed_out` |
+| `MusubiSupport` | `account` | `signed_out` |
+
+Every method answers `{ ok: true, … }` or `{ ok: false, error }`, and none throws an error of its own. The binding itself can still fail, so a caller catches that.
+
+| Error | When |
+|---|---|
+| `bad_request` | The input does not decode, the class does not take the sender, or another profile used the `sendKey` |
+| `off` | `SUPPORT_ENABLED` is not `"true"` |
+| `not_found` | No such ticket, or one that is not this profile's in this product. The two answer the same |
+| `too_many` | The profile has written 10 messages this UTC day, or 200 signed-out and guest tickets have arrived in it |
+| `ticket_full` | The person has written 500 messages in this ticket. They can open another |
+| `stale` | A later message arrived than the one being answered, closed or deleted. Only the inbox gets it |
+| `unavailable` | The Worker or its database failed. Sending again with the same `sendKey` is safe |
+
+While support is off, `open`, `openSignedOut`, `list`, `read`, `writeAgain`, `close`, `unread`, `status` and `limit` answer `off`. `raiseLimit`, `forgetPeople`, `forgetSubjects`, `forget`, `exportRows`, `tidy`, `health` and the inbox work either way.
+
+### What a ticket says
+
+| Field | Rule |
+|---|---|
+| `sendKey` | The caller's own random key, at most 256 characters. Required on `open`, `openSignedOut` and `writeAgain` |
+| `text` | 1 to 4,000 characters once trimmed |
+| `about.page` | A key for the page, `[a-z0-9-/]{1,64}`. Never a URL |
+| `about.subject` | `{ id, name }`: the wedding of a `host` or `guest`, or the listing of a `vendor`. The name is one line, at most 256 characters. An `account` or `signed_out` ticket takes none |
+| `about.reason` | `plan_full`, or none |
+| `about.limit` | `{ kind: "cire_mail", day }`, with the day from 2 days before today to 1 day after it, or none |
+| `replyTo` | At most 320 characters, one address. Optional when signed in, required when signed out |
+
+`sendKey` is what makes a call safe to send again. A key the Worker holds answers as the first call did, even when what came with it would now be refused, so a caller whose answer was lost gets the first ticket back. It is unique to a product: the same profile gets its first ticket, and any other gets `bad_request`. A `writeAgain` whose key the ticket already holds adds nothing and answers `ok`.
+
+`open` answers the ticket's `id` and `reference`, and `openSignedOut` the reference alone. A reference is `CS-` and six characters with no look-alike letters, drawn at random. It opens nothing by itself.
+
+`list` answers the newest 50 tickets of one profile. `read` answers one ticket with its messages, and marks its answer read in the same batch. `unread` counts the profile's tickets with an answer not yet read, whatever their status. On `CireSupport` both `list` and `unread` take the `sender` too, `host` or `vendor`, and answer for what the person sent as that alone: an answer to a vendor's ticket puts no dot on the host portal.
+
+`raiseLimit` takes `cire_mail` or `cire_free_ai`, a day near today and a whole number as the cap. The same or a lower cap for that day changes nothing, and a higher one alerts the owner again, cleared or not. `limit({ day })` answers the code a customer can cite, such as `MAIL-30DEC`, or `null` when `cire_mail` was not raised for that day or the owner cleared it.
+
+`forgetPeople` deletes up to 200 profiles' Cire tickets, and `forget` deletes theirs in every product; messages and emails go with them. `forgetSubjects` takes up to 200 wedding or listing ids off the Cire tickets that name them and keeps the tickets. A signed-out or guest ticket has no profile, so none of the first two reaches it.
+
+`exportRows` answers the tickets of up to 200 profiles, every product, in the order of their ids. A page holds at most 200 tickets, and ends earlier rather than hold more than 8 MiB of message text, though it always holds one ticket. Send `next` back as `after` until it is `null`.
+
+## Who calls it
+
+osn-api, over the `SUPPORT` binding to `MusubiSupport`:
+
+- `GET /health/support` calls `health` ([[#Health and deploys]]).
+- Its six-hourly scheduled run calls `tidy` and waits 10 seconds ([`support-tidy.ts`](../../osn/api/src/services/support-tidy.ts)). A failure logs `scheduled Musubi support tidy failed` and ends nothing else in the run. The Worker holds the whole call open, so osn-api giving up does not stop a deletion part way.
+
+No product sends it a ticket, reads one, exports one or forgets one. An account export holds no tickets, and an account deletion deletes none.
+
+The owner reaches the inbox over HTTPS ([[#The inbox]]).
+
+## Tickets
+
+| Status | Means |
+|---|---|
+| `new` | Waits for the owner |
+| `answered` | The owner has answered, and the person has not written since |
+| `closed` | Closed by the person or the owner |
+
+| Move | Who | From | To | Only when |
+|---|---|---|---|---|
+| Open | A person | none | `new` | Under the day's limit ([[#Limits]]) |
+| Write again | A signed-in person | any | `new` | Under the day's limit and the ticket's ([[#Limits]]) |
+| Answer | The owner | any | `answered` | The ticket's newest message is the one the page showed |
+| Answer a limit's group | The owner | `new` | `answered` | The ticket cites the limit and has no message the page did not show |
+| Close | The person | `new`, `answered` | `closed` | A second close changes nothing |
+| Close | The owner | `new`, `answered` | `closed` | The newest message is the one the page showed |
+| Delete | The owner | any | gone | The newest message is the one the page showed |
+| Forget | A caller | any | gone | `forget` or `forgetPeople` |
+| Tidy | The Worker | any | gone | The last message is more than 12 months old |
+
+A move the owner makes from a page that a later message has overtaken does nothing: the inbox answers 409 and shows the ticket as it now stands, with the typed answer kept. Messages are ordered by their place in the table, not by their time.
+
+Someone signed out cannot write on their ticket. The answer they get asks them to reply to the email ([[#Emails]]).
+
+## Emails
+
+Each email is a row in `outbox`, written in the same batch as the thing it is about, and sent through Cloudflare's `send_email` binding, never Resend ([[email]]).
+
+| Kind | Written when | Sent to | Holds |
+|---|---|---|---|
+| `answer`, to someone signed in | The owner answers a ticket that has an address | `replyTo` | The product's name and a link to sign in. Nothing of the ticket or the answer |
+| `answer`, to someone signed out | The same | `replyTo` | The answer, the reference and the date they wrote. Never their own words |
+| `owner_tickets` | A customer writes | `SUPPORT_OPERATOR_EMAIL` | A link to the inbox |
+| `owner_limit` | A limit is raised | `SUPPORT_OPERATOR_EMAIL` | The limit, the day, what to do and a link to its page |
+
+An answer comes from `Cire support` or `Musubi support` at `support@cire.<DEV_DOMAIN>` or `support@musubi.<DEV_DOMAIN>`, and that address is its Reply-To. Nothing in this repository sets up a mailbox for it, and the inbox never shows a reply. The owner's emails come from the Musubi address.
+
+At most one `owner_tickets` email goes in a UTC hour. The first message of an hour sends at once. Once one has begun to go, a later message writes the email of the hour after that one, which goes at the first run once its hour has come. Several left waiting become one, and none is sent when no ticket is `new`.
+
+| State | Means | Moved by |
+|---|---|---|
+| `pending` | Waits to be sent | The write that made it; a send that failed |
+| `sending` | A run holds it | The run that claims it |
+| `sent` | The binding took it | That run |
+| `failed` | No run sends it again | A run or the tidy-up |
+
+A **run** sends up to 40 waiting emails, answers first, in rounds of 5. No round starts after 20 seconds, and one send is waited on for 5. A run follows a call that wrote an email, an answer from the inbox, and each `tidy`. Nothing runs on a timer of the Worker's own.
+
+- A send the binding refuses waits 1 hour, then 2, then 4 and 4 after that. Those are the earliest times: the email goes at the next run.
+- A send that does not answer, or one whose run ended without settling it, may have gone. It is tried once more at most, so an email can arrive twice.
+- An email is given up 72 hours after it was written, or at once after a second send whose end nobody saw.
+- The inbox shows an answer's email that was given up as `Email not delivered`, or as `Email may not have arrived` when any of its sends ended unseen: `last_code` is `TIMEOUT` or `LOST`, or an earlier send ended so. Such an answer may be there already, so a second one can reach the person twice.
+- Only a failure code of capitals and underscores is kept; the mail service's message can quote the address.
+
+A run claims nothing while the mail binding or a setting it needs is missing, and logs `musubi_support: the settings for sending email are missing`. With no `SUPPORT_OPERATOR_EMAIL`, answers go and the owner's emails do not: each is given up after 72 hours and deleted after 7 days.
+
+## Limits
+
+| Limit | Count | What happens past it |
+|---|---|---|
+| Messages from one profile in a UTC day | 10, across both products | `too_many` |
+| Messages from its person in one ticket | 500. Support's answers do not count | `ticket_full` |
+| Signed-out and guest tickets in a UTC day | 200 | `too_many`, and the owner is alerted while the day is still full. A delete frees room |
+
+The Worker has no rate limit by address and no bot check: a caller that takes a form from someone signed out puts its own in front.
+
+An **alert** is one row of `limits` for a limit and a day. Three kinds raise one: `cire_mail`, `cire_free_ai` and `signed_out_tickets`, the last from the Worker itself. A ticket can cite `cire_mail` alone. The words the owner is told for each are in [`src/limits.ts`](../../musubi/support/src/limits.ts). The inbox shows how many tickets cite each, and how many of those wait. The owner clears an alert by hand, which keeps its tickets.
+
+## The inbox
+
+The default handler serves server-rendered pages with no script, styled from [`musubi/social/DESIGN.md`](../../musubi/social/DESIGN.md), light or dark as the device is set.
+
+| Page | Shows | Forms |
+|---|---|---|
+| `/` | Alerts, then the tickets that wait, longest first, 50 a page. Tickets that cite one limit are one row, and are reached through the alert while it is not cleared | none |
+| `/tickets/:id` | One ticket, its messages, and where each answer's email got to | Answer, close |
+| `/tickets/:id/delete` | A question before deleting | Delete |
+| `/limits/:kind/:day` | The alert and up to 40 tickets that cite it and wait, with the last answer sent to the group ready in the box | Answer all, clear |
+| `/search` | Tickets with one reference or one address, newest 50 | Search, sent by POST so that no address is in a URL |
+
+An answer about a limit goes to every ticket the page shows that is still waiting, as its own answer and its own email.
+
+### Who can open it
+
+Cloudflare Access sits in front of the host, and the Worker checks Access's token itself on every request ([`src/access.ts`](../../musubi/support/src/access.ts)):
+
+- The token is read from the `Cf-Access-Jwt-Assertion` header alone, never a cookie.
+- It must be `RS256`, signed by a key at `https://<team>/cdn-cgi/access/certs`, with issuer `https://<team>`, audience `SUPPORT_ACCESS_AUD`, an expiry in the future, and an `email` equal to `SUPPORT_OPERATOR_EMAIL`, without regard to the case of A to Z.
+- With any of `SUPPORT_ACCESS_TEAM`, `SUPPORT_ACCESS_AUD`, `SUPPORT_OPERATOR_EMAIL` or `SUPPORT_INBOX_ORIGIN` missing, or the keys unreadable, the answer is 503 and nothing opens. Any other failure is 403.
+
+A form is accepted only with `Origin` equal to `SUPPORT_INBOX_ORIGIN` and a URL-encoded body of at most 256 KiB. Every page sends `default-src 'none'; style-src 'self'`, `form-action` for itself and the Access team, `base-uri 'none'`, `frame-ancestors 'none'` and `Cache-Control: no-store`. The stylesheet alone may be kept: a page links it as `/style.css?v=<hash of what it holds>`, and a browser keeps it at that address. Every value from a ticket is escaped.
+
+## What is kept, and for how long
+
+| What | Holds | Deleted |
+|---|---|---|
+| `tickets`, `messages`, answer emails | The reference, product, kind of sender, profile id when signed in, reply address when given, page, wedding or listing id and name, reason, cited limit, status, times, and every message | 12 months after the last message, by `tidy`; by the owner; or by `forget` and `forgetPeople` |
+| Wedding or listing id and name | On a ticket | With the ticket, or by `forgetSubjects` |
+| `limits` | The limit, day, cap, when raised and cleared, and the owner's last answer to its group | 12 months after its day, by `tidy` |
+| `outbox` rows for the owner | Kind, state, tries, failure code. No address and no text | 7 days after they are written |
+
+No IP address, device or household is stored. `tidy` deletes at most 500 tickets and 500 alerts a run, and osn-api asks four times a day. See [[retention]] and [[data-map]].
+
+## Ceilings
+
+Dev runs on Workers Free.
+
+| What | Ceiling |
+|---|---|
+| D1 queries in one invocation | 50 on Workers Free ([D1 limits](https://developers.cloudflare.com/d1/platform/limits/)). [`outbox.test.ts`](../../tools/local-support/tests/d1/outbox.test.ts) holds a group of 40 answered and emailed, a tidy-up, and a forget of 200 profiles within 50, counting every statement singly |
+| Emails in one run | 40, in 26 statements at most |
+| Statements in one `open`, `openSignedOut` or `writeAgain` | 4, sent together |
+| Who dev can email | Addresses verified on the dev account only. An email to any other is refused |
+| Emails on Workers Paid, which production has | 3,000 a month included, then US$0.35 for each 1,000 ([pricing](https://developers.cloudflare.com/email-service/platform/pricing/)) |
+| Bundle | [`support-bundle.test.ts`](../../musubi/infra/tests/support-bundle.test.ts) holds every file gzipped to 3 MiB in all |
+
+Its D1 rows come out of the dev account's daily allowance of 5 million read, which every dev database shares ([[free-tier-limits#Cloudflare D1]]). What each of these reads:
+
+| What | Rows read |
+|---|---|
+| An answer to 40 tickets, 400 citing the limit | 202, for the statement that finds them |
+| The page of a limit that 400 tickets cite | 879. It counts every ticket that cites the limit |
+| A page of the waiting list, 500 plain tickets waiting | 207 |
+| A page of the waiting list, 1,000 plain tickets waiting and 30 that cite a limit | 267. It reads every waiting ticket that cites a limit, and counts every ticket that cites an alert still shown |
+| A page of an export, for a person with 1,000 tickets | 3,211, for the statement that picks and measures it |
+| The tidy-up's search for the owner's old emails, among 1,000 of answers | 3 |
+
+*Measured 2026-12-31 — `bun run --cwd tools/local-support test:d1`, D1's own count on Miniflare; the "S20 rows" cases of `e2e-artifacts/support/results.json`*
+
+## Turning it on
+
+The dev deploy brings up the Worker and its database with support on. The inbox answers 503 and no email goes until the owner does the following, on the dev account, in this order. The Wrangler commands need a sign-in or token for that account.
+
+1. Verify your own address as a destination, then follow the link in the email Cloudflare sends:
+
+   ```bash
+   env CLOUDFLARE_ACCOUNT_ID=<dev account id> bunx wrangler email routing addresses create <address>
+   ```
+
+2. Set up both sending domains. Without this every send is refused:
+
+   ```bash
+   env CLOUDFLARE_ACCOUNT_ID=<dev account id> bunx wrangler email sending enable cire.<DEV_DOMAIN>
+   env CLOUDFLARE_ACCOUNT_ID=<dev account id> bunx wrangler email sending enable musubi.<DEV_DOMAIN>
+   ```
+
+3. Add `support.musubi.<DEV_DOMAIN>` to an Access application on the dev account whose policy admits your email, with a session of 24 hours, which the inbox's pages state. The second dev application has room ([[dev-environment#5. Access control on dev]]).
+
+4. Set the three secrets in the `dev` GitHub Environment, with no newline at the end of each ([[infrastructure-as-code#GitHub Environment secrets]] has the command):
+
+   | Secret | Value |
+   |---|---|
+   | `SUPPORT_OPERATOR_EMAIL` | The one address that may open the inbox, and where alerts go. The address of step 1 |
+   | `SUPPORT_ACCESS_TEAM` | The Access team's host alone, `<team>.cloudflareaccess.com` |
+   | `SUPPORT_ACCESS_AUD` | The audience tag of the application of step 3 |
+
+   All three are optional, so the stack deploys without them. One of the wrong shape fails the deploy, osn-api's with it: the team is a host alone, with no `https://`, port or path, and the email one address, with no name beside it. No other Worker may hold them.
+
+5. Dispatch **Deploy** for the musubi stack. A new secret alone deploys nothing.
+
+Then open `https://support.musubi.<DEV_DOMAIN>/`. It shows no ticket, and no email is written, until a product calls the Worker ([[#Who calls it]]).
+
+To turn support off, set `SUPPORT_ENABLED` to `"false"` in `musubiDeclaration` ([`musubi/infra/src/declaration.ts`](../../musubi/infra/src/declaration.ts)) and deploy. It is `"true"` on the `dev` stage alone, and an investigation stage has `"false"`.
+
+## Health and deploys
+
+`GET /health/support` on osn-api answers 200 `{ "ok": true }` when the Worker has read its database, and 503 `{ "ok": false }` when none is bound, it throws, it refuses, it answers outside its contract or it takes over five seconds. It takes `INTERNAL_SERVICE_SECRET` as a bearer and allows ten calls a minute from one address, counted apart from `/health/coordination`. osn-api on production serves the route too, and answers 503.
+
+Each 503 logs `Musubi support health check failed` in **osn-api's** logs, with a reason:
+
+| Reason | Means | Do |
+|---|---|---|
+| `not_bound` | osn-api has no `SUPPORT` binding. Always so on production | On dev, compare osn-api with `musubiDeclaration` and deploy |
+| `threw` | The call over the binding failed | Read `musubi-support-dev`'s logs; a Worker that does not start shows there |
+| `refused` | The Worker could not read its database, or our code failed there | Read its logs for `musubi_support: the database failed` and its `code`, `musubi_support: no database is bound`, `musubi_support: call failed unexpectedly` or `musubi_support: the runtime failed` |
+| `answer_outside_contract` | The two Workers disagree on the answer's shape | Deploy the whole musubi stack from one commit |
+| `timed_out` | No answer in five seconds | Read `musubi-support-dev`'s logs, and check D1's status |
+| `defect` | A fault in osn-api's own code while it asked | Read osn-api's logs for that request, roll back, and correct it |
+
+The musubi stack's dev job asks it after osn-api's own check has passed ([[dev-environment#2. How a deploy runs]]). A wrong answer rolls `musubi-support-dev` back to its last version, if this run uploaded a new one. The rollback leaves the database's migrations in place ([[production-deploy#The automatic check]]). The check does not look at the inbox or at the sending domains.
+
+> [!warning] This Worker can hold back osn-api
+> It is in osn-api's stack.
+>
+> - **Its upload or its migration fails on dev:** osn-api's dev deploy stops with it, and osn-api's own changes wait to reach production until a dev deploy passes.
+> - **An inbox secret has the wrong shape:** the dev deploy of the stack stops before it uploads anything, and names the secret. Set it again as [[#Turning it on]] says, and dispatch **Deploy**.
+> - **Its check is red on dev:** the musubi stack job fails. A production release that changes `musubi/infra/` or `shared/infra/` then holds the whole musubi stack back, osn-api included, unless a recent successful dev run of that job deployed the same content of both folders, or the release is forced. Any other release of the stack still ships.
+
+## Watching it
+
+Traces and logs are on. A call is a `musubi_support.<method>` span with the product and the outcome, a send run is `musubi_support.send`, and a request to the inbox is `musubi_support.inbox.<page>`. No span, log line or metric of the Worker's own holds a ticket's words, an address, a name, a reference or an id. Cloudflare's traces record the path of each request to the inbox, which holds a ticket's id, with query strings redacted. The Worker keeps no invocation log, so Workers Logs holds no such path.
+
+| Metric | Attributes |
+|---|---|
+| `musubi.support.tickets` | `product`, `sender` (`unknown` for an input that was refused), `outcome` |
+| `musubi.support.emails` | `kind`, `outcome`: how each try ended (`sent`, `failed`, `timed_out`), and `given_up` once more when no run will try again |
+| `musubi.support.inbox` | `page`, `outcome` |
+
+No metric is exported from any runtime ([[shared/observability/metrics]]), so logs and traces are what can be read.
+
+| Log line | Means |
+|---|---|
+| `musubi_support: an email was given up` | No run sends it again. It carries the `kind` and a `code` |
+| `musubi_support: a send failed` | One try did not send. The email is tried again unless it is given up ([[#Emails]]); the last try logs this line too. The `code` says why |
+| `musubi_support: the settings for sending email are missing` | A variable or the mail binding is missing; nothing is sent |
+| `musubi_support: the inbox's settings are missing` | One of the four of [[#Who can open it]] is missing |
+| `musubi_support: Access's keys could not be read` | The team host is wrong, or Access did not answer |
+| `musubi_support: the database failed` | With the method or page and D1's `code` |
+| `musubi_support: no database is bound` | The Worker has no `DB` binding |
+| `musubi_support: call failed unexpectedly`, `musubi_support: the inbox failed unexpectedly` | A fault in our code |
+| `musubi_support: the runtime failed` | The Effect runtime did not start |
+
+A refused call logs `musubi_support: call refused` and a refused inbox request `musubi_support: inbox request refused`, each with its reason.
+
+## Running it locally
+
+`bun run --cwd tools/local-support start` runs the bundle the musubi stack deploys, in workerd through Miniflare, with stand-ins for Cloudflare Access and the email binding. It serves on port 8792, or `SUPPORT_LOCAL_PORT`. Its database is kept in `.local-support/` at the repository root, or `SUPPORT_LOCAL_STATE`; remove the folder to start fresh.
+
+- **The inbox** is at `http://localhost:8792/`. Every request gets a valid owner token. Open it as `localhost`, not `127.0.0.1`: forms are accepted from that origin alone.
+- **The two classes** answer at `POST /cire/<method>` and `POST /musubi/<method>`, with the arguments as a JSON array. A browser cannot call them.
+- **Email** goes nowhere. The inbox shows it as sent.
+
+```bash
+curl -X POST http://127.0.0.1:8792/cire/open -H 'content-type: application/json' \
+  -d '[{"sendKey":"k1","profile":"usr_local","sender":"host","text":"The ceremony time is wrong.","about":{"page":"invite/schedule"}}]'
+```
+
+`bun run --cwd tools/local-support dev` serves it through portless on `https://support.musubi.localhost` ([[devloop-urls]]). `bun run dev` starts it with the rest; no per-product dev script does, since no local app calls it.
+
+## Testing it
+
+| Where | What |
+|---|---|
+| [`tools/local-support/tests/d1`](../../tools/local-support/tests/d1) | The bundled Worker on Miniflare's D1: tickets, limits, emails, the inbox and its guard, logs. `test:d1` writes `e2e-artifacts/support/results.json`, the same on two runs. CI uploads it as `musubi-support-local` |
+| [`musubi/support/tests`](../../musubi/support/tests) | The Access check, and the migrations against the Drizzle schema |
+| [`musubi/infra/tests`](../../musubi/infra/tests) | The stack's declaration, the bundle, and the real bundles joined by the binding: `workerd/support-binding.ts`, which `workerd/bindings.test.ts` runs. It writes `e2e-artifacts/support-connect/osn.json`, uploaded as `musubi-support-connect` |
+| [`support-inbox.flow.ts`](../../tools/e2e/tests/flows/support-inbox.flow.ts) | The inbox in a real browser, with screenshots at two widths, light and dark |

@@ -13,7 +13,8 @@ related:
   - "[[backup-dr]]"
   - "[[cire-billing]]"
   - "[[ai-worker]]"
-last-reviewed: 2026-12-30
+  - "[[support]]"
+last-reviewed: 2026-12-31
 ---
 
 # Data Map (Article 30 Records of Processing)
@@ -416,15 +417,37 @@ nothing links the call to anyone after that.
 | `day_spend` (`day`, `spent`, `free_spent`) | What each UTC day's calls cost in all. Not personal data | — | Indefinitely | `musubi-ai` only | [[ai-worker]] |
 | What a feature sends the model (not stored) | Answer the request. The Worker sends the feature's input and no profile, wallet, account or group id. The one feature is `probe`, a line of test text on dev | Art. 6(1)(b) — contract; each product feature records its own basis and fields here before it ships | None by us | **Anthropic (US company; inference in any geography it uses)**, once AI is on ([[subprocessors]]) | [[ai-worker]] |
 
+## Musubi support (`musubi-support` — `tickets`, `messages`, `limits`, `outbox`)
+
+The Musubi support Worker's D1 database, `musubi-support-db-dev`, on dev alone
+([[support]]). Production has none. No product opens a ticket yet, so no row
+comes from a person who uses either product. A message is free text, and can
+hold anything its writer types, health details included. Before any product
+opens tickets, the owner chooses the Art. 9(2) basis for those details, and the
+table below names it.
+
+| Field | Purpose | Lawful basis | Retention | Recipients | System page |
+|---|---|---|---|---|---|
+| `tickets` (`id`, `reference`, `product`, `sender`, `profile_id` when signed in, `reply_to` when given, `send_key`, `page`, `subject_kind`, `subject_id`, `subject_name`, `reason`, `limit_kind`, `limit_day`, `status`, times) and `messages` (`author`, `send_key`, `body`, time) | Answer the person who wrote | Art. 6(1)(b) for a signed-in person; Art. 6(1)(f), our interest in answering someone who writes to us, for a guest or anyone signed out | 12 months after the last message. The owner can delete one sooner | Cloudflare; the owner, through the inbox | [[support#What is kept, and for how long]] |
+| `limits` (`kind`, `day`, `cap`, times, `last_answer`) | Tell the owner a shared limit was reached, and hold the one answer to everyone who cites it. No field names a person; `last_answer` is the owner's own words | — | 12 months after its day | Cloudflare | [[support#Limits]] |
+| `outbox` (`key`, `kind`, `message_id`, `state`, `tries`, `unsure`, times, `last_code`) | Send each email once, and retry one that fails. No address and no text | Art. 6(1)(f) | An answer's goes with its ticket; the owner's after 7 days | Cloudflare | [[support#Emails]] |
+| Outbound email — an answer (`reply_to`; to a signed-out person the answer, their reference and the date they wrote; to a signed-in one the product's name and a link alone) | Deliver the answer, or say that one waits | As for the ticket | Not stored by us beyond the ticket | Cloudflare Email | [[support#Emails]] |
+
+A deletion of an account reaches no ticket, and an account export holds none:
+nothing calls `forget`, `forgetPeople`, `forgetSubjects` or `exportRows`
+([[support#Who calls it]]). The emails to the owner hold no ticket's words,
+address or reference.
+
 ## Observability (`@shared/observability` → Cloudflare; Grafana Cloud for Bun processes only)
 
 | Field | Purpose | Lawful basis | Retention | Recipients | System page |
 |---|---|---|---|---|---|
-| Application spans mirrored into Cloudflare Workers traces — osn-api and cire-api, on the tiers that trace (local, dev): each `Effect.withSpan` name (such as `auth.session.rotated_sweep`, `cire.session.sweepExpired`), its string, number and boolean attributes with deny-listed keys replaced by `[REDACTED]` (`kind`, `template`, `trigger`, counts), and on failure `error.type`, the error's tag. No error message, log line or object value. Production API Workers keep traces off | Debugging + perf monitoring | Art. 6(1)(f) | 7 d (Cloudflare) | Cloudflare | [[shared/observability/tracing]] |
+| Application spans mirrored into Cloudflare Workers traces — osn-api and cire-api, on the tiers that trace (local, dev), and on dev the Musubi AI Worker (`musubi-ai`) and the Musubi support Worker (`musubi-support`): each `Effect.withSpan` name (such as `auth.session.rotated_sweep`, `cire.session.sweepExpired`), its string, number and boolean attributes with deny-listed keys replaced by `[REDACTED]` (`kind`, `template`, `trigger`, counts), and on failure `error.type`, the error's tag. No error message, log line or object value. Production API Workers keep traces off | Debugging + perf monitoring | Art. 6(1)(f) | 7 d (Cloudflare) | Cloudflare | [[shared/observability/tracing]] |
 | Trace span attributes from a Bun process (`src/local.ts`) with `OTEL_EXPORTER_OTLP_ENDPOINT` set — no deployed tier sets it | Local debugging | Art. 6(1)(f) | 14 d (Grafana free tier) | Grafana Labs (US — needs SCC + DPA) | [[shared/observability/overview]] |
-| Log entries (Effect.log*) — redacted, written to Workers Logs as structured objects on osn-api, cire-api and zap-api | Debugging + audit | Art. 6(1)(f) | 3 d on the Workers Free plan; 7 d from 2026-12-01 | Cloudflare | [[shared/observability/logging]] |
+| Log entries (Effect.log*) — redacted, written to Workers Logs as structured objects on osn-api, cire-api and zap-api, and on dev `musubi-ai` and `musubi-support` | Debugging + audit | Art. 6(1)(f) | 3 d on the Workers Free plan; 7 d from 2026-12-01 | Cloudflare | [[shared/observability/logging]] |
 | Cloudflare Workers Logs — cire-api and cire-invites (application logs only; `invocation_logs = false`, so no invocation record stores a request URL) | Debugging deployed Workers | Art. 6(1)(f) | 3 d on the Workers Free plan; 7 d from 2026-12-01 | Cloudflare | [[shared/observability/logging]] |
-| Cloudflare native Workers traces — production `cire-invites` (every guest request), and on dev every API Worker and `cire-invites`; the dev static sites keep traces off. Per request: the URL and path, the user agent and its parsed browser, OS and device type, country, city and timezone derived from the visitor's IP, their network (ASN), `Accept-Language`; per outbound fetch: the URL and the response status. No body, cookie or client IP. Production redacts query strings, so a path slug is the only wedding detail kept — an existing `/<slug>` link names the couple; `/cire/invite?slug=…` links keep it in the redacted query. On dev, osn-api, cire-api and cire-invites redact query strings too, since dev sign-in, the OIDC callback, digest stop links and the guest claim each take a secret or a code in one; zap-api keeps them. Dev holds synthetic cire data ([[dev-environment]]), but testers' own dev accounts mean dev traces hold their request paths | Debugging and performance of deployed Workers | Art. 6(1)(f) | 7 d (Cloudflare) | Cloudflare | [[shared/observability/tracing]] |
+| Cloudflare Workers Logs, invocation records — osn-api on both tiers, and `musubi-ai` on dev. For osn-api, one record of each request: its method and URL, with query strings redacted, and how it ended. The path can hold a handle, a profile's or a passkey's id, a session's public handle, or the id of a sign-in request. For `musubi-ai`, which has no address of its own, one record of each call: the method a Worker asked for and how it ended, and nothing it was given. Cire's billing Worker on both tiers and zap-api on dev keep the same record of their requests; a zap-api path can hold a chat's id or a profile's. `musubi-support` keeps none (`invocationLogs: false`), since its paths hold a ticket's id | Debugging deployed Workers | Art. 6(1)(f) | 3 d on the Workers Free plan; 7 d from 2026-12-01 | Cloudflare | [[shared/observability/logging]] |
+| Cloudflare native Workers traces — production `cire-invites` (every guest request), and on dev every API Worker, `musubi-ai`, `musubi-support` and `cire-invites`; the dev static sites keep traces off. Per request: the URL and path, the user agent and its parsed browser, OS and device type, country, city and timezone derived from the visitor's IP, their network (ASN), `Accept-Language`; per outbound fetch: the URL and the response status. No body, cookie or client IP. Production redacts query strings, so a path slug is the only wedding detail kept — an existing `/<slug>` link names the couple; `/cire/invite?slug=…` links keep it in the redacted query. A request to the support inbox has a path that holds a ticket's id, and `musubi-ai` is called by Workers alone, so its traces hold the method asked for and its calls to the AI provider. On dev, osn-api, cire-api, cire-invites, `musubi-ai` and `musubi-support` redact query strings too, since dev sign-in, the OIDC callback, digest stop links and the guest claim each take a secret or a code in one; zap-api keeps them. Dev holds synthetic cire data ([[dev-environment]]), but testers' own dev accounts mean dev traces hold their request paths | Debugging and performance of deployed Workers | Art. 6(1)(f) | 7 d (Cloudflare) | Cloudflare | [[shared/observability/tracing]] |
 | Metric samples (low cardinality) — none exported from any runtime today (englishstreetventures/osn#501) | Dashboards | Art. 6(1)(f) | 30 d (Grafana free tier metrics retention) once exported | Grafana Labs, once exported | [[shared/observability/metrics]] |
 | Frontend Faro events | UX + error monitoring | Art. 6(1)(f) — must remain non-PII; otherwise consent required | 14 d | Grafana Labs | [[shared/observability/overview]] |
 
@@ -455,6 +478,7 @@ keeps its rows.
 | `zap-db-dev` (D1, `zap-api-dev`) | Chats, members and messages under profile ids, and the ids of erased accounts. Zap has no client, so rows come from calls to the API | — | No period set |
 | `billing-db-dev` (D1, `billing-api-cire-dev`) | The tables of the Billing section: an organisation's customer reference (personal data for a sole trader), plans, wedding upgrade purchases and Stripe ids | Stripe, in test mode | No period set |
 | `musubi-ai-db-dev` (D1, `musubi-ai-dev`) | Wallets, funds, permissions and calls under profile and group ids; no prompt or answer | Anthropic receives what a call sends the model, none of which the database keeps | No period set |
+| `musubi-support-db-dev` (D1, `musubi-support-dev`) | The tables of the Musubi support section. No product opens a ticket yet | Cloudflare Email: the address and content of each answer sent | A ticket, 12 months after its last message |
 | `cire-assets-dev` (R2) | Invite images a tester uploads, which can be photographs of people | — | No period set |
 | `cire-sheets-dev` (R2) | Guest lists a tester uploads or edits: names, email addresses and claim codes | — | No period set |
 

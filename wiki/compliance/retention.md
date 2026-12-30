@@ -12,6 +12,7 @@ related:
   - "[[billing-worker]]"
   - "[[account-deletion]]"
   - "[[ai-worker]]"
+  - "[[support]]"
 last-reviewed: 2026-12-30
 ---
 
@@ -46,6 +47,9 @@ already enforces some of them; the rest need a sweeper job.
 | `ai_wallets` (osn-api; an account's random Musubi AI wallet id and when it was opened) | While the account exists. Rows are made on dev alone, by the operator's route. | `ON DELETE cascade` from `accounts`, in the hard delete's batch, after a statement of that batch queues the wallet's id | OK | Identity |
 | `ai_forgets` (osn-api; a deleted account's wallet id or a deleted profile's id, when it was queued and when a call for it last failed) | From the deletion until the Musubi AI Worker answers its `forget` with `ok: true`: usually the same six-hourly run for an account, and the next one for a single profile. A profile is queued only on a tier that runs the Worker. | App code: `drainAiForgets`, on every cron run after the hard deletes ([[account-deletion#Musubi AI]]). A row the Worker keeps refusing stays and is logged as an error each run. | OK | Identity |
 | `ai_endings` (cire-api; a profile id with the wedding whose seat it lost, or a purged wedding's id alone, when it was queued and when a call for it last failed) | From the seat's removal or the purge until the Musubi AI Worker answers with `ok: true`: at once for a host removed or leaving, else at the next 04:30 UTC run, which sends at most 1,000 rows. Queued only on a tier that runs the Worker. | App code: `drainAiEndings` ([[ai-worker#The two queues]]). A row the Worker keeps refusing stays and is logged as an error each run. | OK | Cire |
+| `tickets`, `messages` and the answer emails' `outbox` rows (`musubi-support`, on dev alone; what a person wrote to support, their reply address and profile id when given, and what the ticket is about, [[data-map]]) | **12 months** after the ticket's last message. The owner can delete one sooner. A deletion of an account reaches none of them: nothing calls the Worker's `forget`. No product opens a ticket yet. | The Worker's `tidy` ([`musubi/support/src/tidy.ts`](../../musubi/support/src/tidy.ts)), which osn-api's six-hourly run calls, 500 tickets a run ([[support#What is kept, and for how long]]) | OK | Musubi |
+| `limits` (`musubi-support`; which shared limit was reached on which day, and the owner's last answer to its tickets; no field names a person) | **12 months** after its day. | The same `tidy`, 500 a run | OK | Musubi |
+| `outbox` rows for the owner's emails (`musubi-support`; kind, state and failure code; no address and no text) | 7 days after they are written. | The same `tidy` | OK | Musubi |
 | `day_spend` (`musubi-ai`; what each UTC day's calls cost in all; no personal data) | Indefinitely. | None | OK | Musubi |
 | `billing_webhook_events` (`billing-api-cire`; a Stripe event id, its type and outcome, no payload and no customer) | 30 days from receipt. | The Worker's 15-minute cron (`runCron`, [`shared/billing-worker/src/cron.ts`](../../shared/billing-worker/src/cron.ts)) deletes up to 100 older claims a run. | OK | Cire |
 | Hosted events of a host who left Pulse: `cancellation_reason = "host_left"`, and any the host had already cancelled (`hard_delete_at` set) | 14 days from the leave, then hard-deleted. | Sweeper (`accountErasure.runEventCancellationSweep`) | OK | Pulse |
@@ -232,6 +236,7 @@ Dev's databases and upload buckets hold real people's personal data
 | `zap-db-dev` | No period set, and nothing clears it on a schedule. `zap-api-dev` has no cron | An account's erasure, and the app's own deletes | No period set | Zap |
 | `billing-db-dev` | No period set for the store; the billing rows above give each table's | The billing Worker's own deletes, on dev as on production; nothing clears the database | No period set | Cire |
 | `musubi-ai-db-dev` | No period set for the store; the `musubi-ai` rows above give each table's | The Worker's `tidy`, `forget` and `endAccess`; nothing clears the database | No period set | Musubi |
+| `musubi-support-db-dev` | As the `musubi-support` rows above say | The Worker's `tidy`, called by `osn-api-dev`, and the owner's deletes in the inbox; nothing clears the database | OK | Musubi |
 | R2 `cire-assets-dev`, `cire-sheets-dev` | No period set; an object goes as the Cire R2 rows above say | cire-api's deletes and daily orphan reconciliation, which run on dev; nothing clears the buckets | No period set | Cire |
 
 A row deleted or cleared from a dev database stays in D1 Time Travel for 7 days
