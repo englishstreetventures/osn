@@ -95,10 +95,17 @@ const digestOn = (db: TestDb, profile: string) =>
     .where(and(eq(hostRsvpNotices.weddingId, W), eq(hostRsvpNotices.osnProfileId, profile)))
     .get()?.on ?? true;
 
+const SEATS: Record<string, string> = {
+  [EDITOR]: "whost_after_editor",
+  [VIEWER]: "whost_after_viewer",
+};
+
 const stopRequest = async (profile: string) => {
   const token = await signDigestStopToken(await deriveDigestStopKey(SECRET), {
     weddingId: W,
     osnProfileId: profile,
+    seatId: SEATS[profile] ?? "whost_none",
+    generation: 0,
   });
   return new Request(`http://localhost/api/rsvp-digest/stop?t=${encodeURIComponent(token)}`, {
     method: "POST",

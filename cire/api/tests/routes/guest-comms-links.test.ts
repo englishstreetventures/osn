@@ -359,6 +359,8 @@ describe("guest comms links", () => {
     const digest = await signDigestStopToken(await deriveDigestStopKey(SECRET), {
       weddingId: W,
       osnProfileId: "usr_x",
+      seatId: "whost_x",
+      generation: 0,
     });
     const before = await counted("unsubscribe", "invalid");
     for (const [kind, t] of [

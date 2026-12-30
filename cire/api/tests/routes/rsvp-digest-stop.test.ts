@@ -1,14 +1,18 @@
 import { describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, hostRsvpNotices, weddingHosts } from "@cire/db";
+import { memoryDeletionRecordStore } from "@shared/db-utils/deletion-records";
 import { createRateLimiter } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
 import { and, eq, sql } from "drizzle-orm";
+import { Effect } from "effect";
 
 import { createApp } from "../../src/app";
-import { createDb, seedDb } from "../../src/db/setup";
+import { DbService } from "../../src/db";
+import { createDb, DEV_OWNER_SEAT_ID, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { deriveDigestStopKey, signDigestStopToken } from "../../src/lib/digest-stop";
+import { rsvpChangeService } from "../../src/services/rsvp-changes";
 import { TEST_CF_IP } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 
@@ -17,6 +21,11 @@ const OWNER = "usr_dev_bootstrap_owner";
 const EDITOR = "usr_editor";
 const VIEWER = "usr_viewer";
 const STRANGER = "usr_stranger";
+const SEATS: Record<string, string> = {
+  [OWNER]: DEV_OWNER_SEAT_ID,
+  [EDITOR]: "whost_editor",
+  [VIEWER]: "whost_viewer",
+};
 
 function build(options: { secret?: string | null; maxRequests?: number } = {}) {
   const db = createDb(":memory:");
@@ -37,7 +46,9 @@ function build(options: { secret?: string | null; maxRequests?: number } = {}) {
       })
       .run();
   }
+  const records = memoryDeletionRecordStore();
   const app = createApp(db, {
+    deletionRecords: records,
     allowedOrigins: ["https://cireweddings.test"],
     derivedKeySecret: options.secret === undefined ? SECRET : options.secret,
     digestStopLimiter: createRateLimiter({
@@ -45,13 +56,39 @@ function build(options: { secret?: string | null; maxRequests?: number } = {}) {
       windowMs: 60_000,
     }),
   });
-  return { db, app };
+  return { db, app, records };
 }
 
-async function tokenFor(osnProfileId: string, secret = SECRET): Promise<string> {
+async function tokenFor(
+  osnProfileId: string,
+  secret = SECRET,
+  { generation = 0, seatId = SEATS[osnProfileId] ?? "whost_none" } = {},
+): Promise<string> {
   const key = await deriveDigestStopKey(secret);
-  return signDigestStopToken(key, { weddingId: BOOTSTRAP_WEDDING_ID, osnProfileId });
+  return signDigestStopToken(key, {
+    weddingId: BOOTSTRAP_WEDDING_ID,
+    osnProfileId,
+    seatId,
+    generation,
+  });
 }
+
+async function v1TokenFor(osnProfileId: string): Promise<string> {
+  const payload = new TextEncoder().encode(`v1\n${BOOTSTRAP_WEDDING_ID}\n${osnProfileId}`);
+  const mac = await crypto.subtle.sign("HMAC", await deriveDigestStopKey(SECRET), payload);
+  return [payload, new Uint8Array(mac)]
+    .map((part) => part.toBase64({ alphabet: "base64url", omitPadding: true }))
+    .join(".");
+}
+
+const switchDigest = (db: TestDb, osnProfileId: string, enabled: boolean) =>
+  Effect.runPromise(
+    rsvpChangeService
+      .setDigest(BOOTSTRAP_WEDDING_ID, osnProfileId, enabled)
+      .pipe(Effect.provideService(DbService, db)),
+  );
+
+const noticeRows = (db: TestDb) => db.select().from(hostRsvpNotices).all();
 
 function call(
   app: ReturnType<typeof build>["app"],
@@ -199,5 +236,107 @@ describe("POST /api/rsvp-digest/stop", () => {
     const token = await tokenFor(OWNER);
     expect((await call(app, "POST", token)).status).toBe(200);
     expect((await call(app, "POST", token)).status).toBe(429);
+  });
+});
+
+describe("a stop link and the digest's switch", () => {
+  it("a v1 link stops a digest never turned on again, and answers the same when used twice", async () => {
+    const { db, app, records } = build();
+    const token = await v1TokenFor(EDITOR);
+    expect((await call(app, "GET", token)).status).toBe(200);
+    for (const _press of [1, 2]) {
+      // oxlint-disable-next-line no-await-in-loop -- one press after the other
+      const res = await call(app, "POST", token);
+      expect(res.status).toBe(200);
+      // oxlint-disable-next-line no-await-in-loop -- one press after the other
+      expect(await res.text()).toContain("not get the daily RSVP summary");
+    }
+    expect(digestSetting(db, EDITOR)?.enabled).toBe(false);
+    expect(records.records()).toHaveLength(1);
+  });
+
+  it.each([
+    ["a v1 link", () => v1TokenFor(EDITOR)],
+    ["a link", () => tokenFor(EDITOR)],
+  ])(
+    "%s sent before the digest was turned on again changes nothing, and says so",
+    async (_n, link) => {
+      const { db, app, records } = build();
+      const token = await link();
+      await switchDigest(db, EDITOR, false);
+      await switchDigest(db, EDITOR, true);
+      const before = noticeRows(db);
+
+      for (const method of ["GET", "POST"] as const) {
+        // oxlint-disable-next-line no-await-in-loop -- one request at a time
+        const res = await call(app, method, token);
+        expect(res.status).toBe(400);
+        // oxlint-disable-next-line no-await-in-loop -- one request at a time
+        const body = await res.text();
+        expect(body).toContain("not recognised");
+        expect(body).toContain("an old email");
+        expect(body).toContain('turn off "Email me a daily summary"');
+        expect(body).not.toContain("<form");
+      }
+      expect(noticeRows(db)).toEqual(before);
+      expect(records.records()).toEqual([]);
+    },
+  );
+
+  it("a link sent after the digest was turned on again stops it", async () => {
+    const { db, app, records } = build();
+    await switchDigest(db, EDITOR, false);
+    await switchDigest(db, EDITOR, true);
+    const generation = noticeRows(db)[0]!.digestGeneration;
+    const token = await tokenFor(EDITOR, SECRET, { generation });
+    expect((await call(app, "GET", token)).status).toBe(200);
+    expect((await call(app, "POST", token)).status).toBe(200);
+    expect(digestSetting(db, EDITOR)?.enabled).toBe(false);
+    expect(records.records()).toHaveLength(1);
+  });
+
+  it("a link sent to an earlier seat does not stop the digest of the seat given since", async () => {
+    const { db, app } = build();
+    const token = await tokenFor(EDITOR);
+    db.delete(weddingHosts).where(eq(weddingHosts.osnProfileId, EDITOR)).run();
+    db.insert(weddingHosts)
+      .values({
+        id: "whost_editor_again",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        osnProfileId: EDITOR,
+        addedByOsnProfileId: OWNER,
+        role: "editor",
+        createdAt: Temporal.Now.instant(),
+      })
+      .run();
+    expect((await call(app, "GET", token)).status).toBe(400);
+    expect((await call(app, "POST", token)).status).toBe(400);
+    expect(noticeRows(db)).toEqual([]);
+
+    const now = await tokenFor(EDITOR, SECRET, { seatId: "whost_editor_again" });
+    expect((await call(app, "POST", now)).status).toBe(200);
+    expect(digestSetting(db, EDITOR)?.enabled).toBe(false);
+  });
+
+  it.each(["GET", "POST"] as const)(
+    "logs a %s of a link that no longer stands as stale, and no id",
+    async (method) => {
+      const { app } = build();
+      const token = await tokenFor(EDITOR, SECRET, { generation: 3 });
+      const logs = await captureLogs(async () => {
+        await call(app, method, token);
+      });
+      expect(logs).toMatch(/rsvp digest stop\s*\{"outcome":"stale"\}/);
+      for (const id of [EDITOR, SEATS[EDITOR]!, BOOTSTRAP_WEDDING_ID])
+        expect(logs).not.toContain(id);
+    },
+  );
+
+  it("GET says something went wrong when the link cannot be checked", async () => {
+    const { db, app } = build();
+    db.run(sql`DROP TABLE host_rsvp_notices`);
+    const res = await call(app, "GET", await tokenFor(OWNER));
+    expect(res.status).toBe(500);
+    expect(await res.text()).toContain("was not stopped");
   });
 });
