@@ -38,6 +38,11 @@ describe("which services a wedding needs", () => {
     expect(keys(vendorServices([at("b", "venue")], budget(...items)))).toEqual(["venue"]);
   });
 
+  it("does not need one for a cost added from the list couples often miss", () => {
+    const items = budget(free("stamps", "stationery", { extraKey: "postage" }));
+    expect(servicesToBook([], items)).toBe(0);
+  });
+
   it("counts an item as nobody's while its vendor is being deleted", () => {
     const items = budget(free("theirs", "transport", { vendorId: "gone" }));
     expect(keys(vendorServices([], items))).toEqual([]);
@@ -142,6 +147,14 @@ describe("the estimate a quote is held against", () => {
 
   it("is the one item's that booking them would take", () => {
     expect(against(free("flowers", "florals", { estimateMinor: 400_000 }))).toBe(400_000);
+  });
+
+  it("is not hidden by a cost couples often miss in the same service", () => {
+    const items = [
+      free("flowers", "florals", { estimateMinor: 400_000 }),
+      free("delivery", "florals", { extraKey: "delivery-pack-down" }),
+    ];
+    expect(against(...items)).toBe(400_000);
   });
 
   it("is their own item's where they have one", () => {

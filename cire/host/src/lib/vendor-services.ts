@@ -11,7 +11,7 @@ export interface VendorService {
   /** Neither booked nor declined: cheapest first, and those with no quote last. */
   choosing: VendorRow[];
   declined: VendorRow[];
-  /** The service's budget items that are nobody's and have no final price. */
+  /** The service's budget items that are nobody's and have no final price, less the costs added from the list couples often miss. */
   free: BudgetItemRow[];
 }
 
@@ -22,7 +22,9 @@ export const serviceOf = (category: string): ServiceCategory =>
   SERVICE_CATEGORIES.find(({ key }) => key === category)?.key ?? "other";
 
 const isFree = (item: BudgetItemRow): boolean =>
-  item.actualMinor === null && (item.vendorId == null || isVendorDeleted(item.vendorId));
+  item.extraKey == null &&
+  item.actualMinor === null &&
+  (item.vendorId == null || isVendorDeleted(item.vendorId));
 
 const byQuote = (a: VendorRow, b: VendorRow): number =>
   a.quotedMinor === b.quotedMinor
@@ -31,8 +33,9 @@ const byQuote = (a: VendorRow, b: VendorRow): number =>
 
 /**
  * The services a wedding needs, in the order every list of services has: each
- * one with a vendor, or with a budget item that is still nobody's. A budget not
- * read yet, or one that could not be, adds none.
+ * one with a vendor, or with a budget item that is still nobody's. A cost added
+ * from the list couples often miss is no service of its own. A budget not read
+ * yet, or one that could not be, adds none.
  */
 export function vendorServices(
   vendors: readonly VendorRow[],
