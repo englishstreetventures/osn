@@ -55,6 +55,20 @@ export const Dead = () => (
   </BothThemes>
 );
 
+/** No photo at all: the box holds what it is given, as the plate of a vendor with none. */
+export const Empty = () => (
+  <BothThemes>
+    <PhotoBox src={null} altText="" business="The Barn" class="w-60 max-w-full">
+      <span
+        aria-hidden="true"
+        class="text-ui-ink-secondary text-ui-2xl grid size-full place-items-center font-light"
+      >
+        B
+      </span>
+    </PhotoBox>
+  </BothThemes>
+);
+
 /** The box alone, as a loading outline draws it. */
 export const Still = () => (
   <BothThemes>

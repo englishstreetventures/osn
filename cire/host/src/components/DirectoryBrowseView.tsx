@@ -38,6 +38,7 @@ import { formatDay } from "../lib/event-display";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
 import type { InAppLink } from "../lib/link-click";
 import { createListingRead } from "../lib/listing-read";
+import { guideAmount } from "../lib/price-guide";
 import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
 import { haptic } from "../lib/touch-feedback";
 import { noteVendorLeftCire, readVendors, settleVendorDelete } from "../lib/vendor-writes";
@@ -470,7 +471,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                       onOpen={() => openListing(item, viewButton(item.id))}
                     />
                   </Show>
-                  <div class="flex flex-col gap-1">
+                  <div class="flex min-w-0 flex-col gap-1 wrap-anywhere">
                     <span data-listing-name class="text-text text-ui-base font-medium">
                       {item.name}
                     </span>
@@ -690,13 +691,13 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                                 {" "}
                                 <span class="text-text-muted text-ui-sm">
                                   {ml().priceMinMinor != null
-                                    ? `from $${(ml().priceMinMinor! / 100).toFixed(0)}`
+                                    ? `from ${guideAmount(ml().priceMinMinor!)}`
                                     : ""}
                                   {ml().priceMinMinor != null && ml().priceMaxMinor != null
                                     ? " – "
                                     : ""}
                                   {ml().priceMaxMinor != null
-                                    ? `to $${(ml().priceMaxMinor! / 100).toFixed(0)}`
+                                    ? `to ${guideAmount(ml().priceMaxMinor!)}`
                                     : ""}
                                 </span>
                               </Show>

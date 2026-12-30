@@ -1,4 +1,5 @@
 import Button from "@cire/ui/button";
+import InstantBadge from "@cire/ui/instant-badge";
 import ReorderControls, { reorderRowClass } from "@cire/ui/reorder-controls";
 import { useAuth } from "@shared/rp-auth/solid";
 import {
@@ -27,7 +28,7 @@ import {
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../../lib/api";
 import { shortName } from "../../lib/short-name";
 import { haptic } from "../../lib/touch-feedback";
-import { InstantBadge, TextAreaField, TextField } from "./fields";
+import { TextAreaField, TextField } from "./fields";
 import { FAQ_CAPS, type FaqEntry } from "./model";
 
 /** How long after the last move the new order is saved. */

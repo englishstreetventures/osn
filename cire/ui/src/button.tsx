@@ -49,6 +49,12 @@ import { GLASS_CHOICE, GLASS_WORD } from "./lib/glass";
  *   accent ink's edge (`--ui-accent-ink`) on no wash, so a pressed toggle
  *   still reads as pressed by its edge and ink.
  *
+ * ## The ring
+ *
+ * The focus ring stands 2px off a button, on the ground the button is on.
+ * `round` can stand on a photo, where no ring colour reads on every picture, so
+ * its ring is drawn on its own opaque disc, 1px inside the edge.
+ *
  * ## Locked
  *
  * A button locked with `aria-disabled` looks under the pointer as it does at
@@ -96,7 +102,9 @@ export type ButtonVariant =
   | "touchLink"
   | "bare"
   | "bareDanger";
-export type ButtonSize = "sm" | "md" | "lg" | "form" | "swatch" | "icon";
+/** `touch` is `round`'s alone: 32px, and a fixed 44px where a finger presses it. */
+export type ButtonSize = "sm" | "md" | "lg" | "form" | "swatch" | "icon" | "touch";
+type SharedSize = Exclude<ButtonSize, "touch">;
 
 const PRESS =
   "motion-safe:active:not-disabled:not-aria-disabled:not-aria-busy:base:scale-97 " +
@@ -105,10 +113,16 @@ const PRESS =
 const BASE =
   "base:font-ui-body base:inline-flex base:items-center base:justify-center base:gap-2 " +
   "base:border base:whitespace-nowrap base:max-[20rem]:max-w-full base:max-[20rem]:whitespace-normal " +
-  "base:focus-visible:outline-2 base:focus-visible:outline-offset-2 base:focus-visible:outline-ui-focus " +
+  "base:focus-visible:outline-2 " +
   "base:disabled:pointer-events-none base:disabled:opacity-40 " +
   "base:aria-disabled:cursor-not-allowed " +
   PRESS;
+
+const RING = "base:focus-visible:outline-offset-2 base:focus-visible:outline-ui-focus";
+
+const RING_ON_DISC =
+  "base:focus-visible:-outline-offset-3 base:focus-visible:not-forced-colors:outline-ui-focus " +
+  "base:focus-visible:forced-colors:outline-[ButtonText]";
 
 const MOTION =
   "base:transition-[color,background-color,border-color,text-decoration-color,scale] " +
@@ -195,7 +209,7 @@ const SIZE = {
   form: "base:h-8.5 base:px-5 base:text-ui-sm base:font-medium base:tracking-ui-normal",
   swatch: "base:p-1",
   icon: "base:h-7 base:w-7 base:shrink-0 base:p-0 base:text-ui-base",
-} satisfies Readonly<Record<ButtonSize, string>>;
+} satisfies Readonly<Record<SharedSize, string>>;
 
 const BORDERLESS_SIZE = {
   sm: "base:text-ui-xs",
@@ -204,7 +218,7 @@ const BORDERLESS_SIZE = {
   form: "base:text-ui-sm",
   swatch: "base:p-0",
   icon: "base:min-h-6 base:min-w-6 base:shrink-0 base:px-1 base:text-ui-md base:leading-none",
-} satisfies Readonly<Record<ButtonSize, string>>;
+} satisfies Readonly<Record<SharedSize, string>>;
 
 const TILE_SIZE = {
   sm: "base:gap-3 base:p-3 base:text-ui-xs base:font-medium base:tracking-ui-normal",
@@ -213,7 +227,7 @@ const TILE_SIZE = {
   form: "base:h-8.5 base:gap-3 base:px-4 base:text-ui-sm base:font-medium base:tracking-ui-normal",
   swatch: "base:p-1",
   icon: "base:h-7 base:w-7 base:shrink-0 base:p-0 base:text-ui-base",
-} satisfies Readonly<Record<ButtonSize, string>>;
+} satisfies Readonly<Record<SharedSize, string>>;
 
 const FIELD_SIZE = {
   sm: "base:px-3 base:py-2 base:text-ui-sm",
@@ -222,7 +236,7 @@ const FIELD_SIZE = {
   form: "base:h-8.5 base:px-3 base:text-ui-base",
   swatch: "base:p-1",
   icon: "base:h-7 base:w-7 base:shrink-0 base:p-0 base:text-ui-base",
-} satisfies Readonly<Record<ButtonSize, string>>;
+} satisfies Readonly<Record<SharedSize, string>>;
 
 const ROUND_SIZE = {
   sm: "base:size-7 base:shrink-0 base:p-0 base:text-ui-base base:leading-none",
@@ -231,15 +245,19 @@ const ROUND_SIZE = {
   form: "base:size-8.5 base:shrink-0 base:p-0 base:text-ui-base base:leading-none",
   swatch: "base:h-8 base:w-8 base:shrink-0 base:p-0 base:text-ui-base base:leading-none",
   icon: "base:h-8 base:w-8 base:shrink-0 base:p-0 base:text-ui-base base:leading-none",
+  touch:
+    "base:size-8 base:shrink-0 base:p-0 base:text-ui-base base:leading-none " +
+    "[@media(max-width:40rem),(pointer:coarse)]:base:size-[44px]",
 } satisfies Readonly<Record<ButtonSize, string>>;
 
 const NARROW_SIZE = {
   sm: " base:max-[20rem]:h-auto base:max-[20rem]:min-h-[var(--pill-sm-height,auto)]",
   form: " base:max-[20rem]:h-auto base:max-[20rem]:min-h-8.5 base:max-[20rem]:py-1.5",
-} satisfies Partial<Record<ButtonSize, string>>;
+} satisfies Partial<Record<SharedSize, string>>;
 
-function sizingFor(variant: ButtonVariant, size: ButtonSize): string {
-  if (variant === "round") return ROUND_SIZE[size];
+function sizingFor(variant: ButtonVariant, named: ButtonSize): string {
+  if (variant === "round") return ROUND_SIZE[named];
+  const size = named === "touch" ? "md" : named;
   if (BORDERLESS.has(variant)) return BORDERLESS_SIZE[size];
   const grow = size === "form" || size === "sm" ? NARROW_SIZE[size] : "";
   if (variant === "tile") return TILE_SIZE[size] + grow;
@@ -268,7 +286,7 @@ export interface ButtonLook {
  * button, such as a file input's button: `file-input.tsx`'s `FILE_BUTTON` is
  * held to `quiet` at `form` through this.
  */
-export function buttonLook(options: { variant: ButtonVariant; size: ButtonSize }): ButtonLook {
+export function buttonLook(options: { variant: ButtonVariant; size: SharedSize }): ButtonLook {
   return { variant: VARIANT[options.variant], size: SIZE[options.size] };
 }
 
@@ -289,7 +307,8 @@ export function buttonClass(options: { variant?: ButtonVariant; size?: ButtonSiz
         : variant === "toggle"
           ? `${TOGGLE_MOTION} ${LOCKED}`
           : `${MOTION} ${LOCKED}`;
-  return `${BASE} ${motion} ${cornerFor(variant, size)} ${VARIANT[variant]} ${sizingFor(variant, size)}`;
+  const ring = variant === "round" ? RING_ON_DISC : RING;
+  return `${BASE} ${ring} ${motion} ${cornerFor(variant, size)} ${VARIANT[variant]} ${sizingFor(variant, size)}`;
 }
 
 export type ProseLinkTone = "accent" | "muted" | "danger";
@@ -350,7 +369,8 @@ type Named = { "aria-label": string } | { "aria-labelledby": string };
  * written `variant="round"` or `size="icon"`, the type refuses one with neither
  * `aria-label` nor `aria-labelledby`. A variant or size held in a variable of
  * the whole union is not narrowed, so the lab's specimen grid still
- * type-checks; it names every specimen anyway.
+ * type-checks; it names every specimen anyway. The `touch` size goes with
+ * `round` alone.
  */
 export type ButtonProps<
   V extends ButtonVariant = ButtonVariant,
@@ -358,7 +378,8 @@ export type ButtonProps<
 > = SafeProps<"button"> & {
   variant?: V;
   size?: S;
-} & (V extends "round" ? Named : S extends "icon" ? Named : unknown);
+} & (V extends "round" ? Named : S extends "icon" ? Named : unknown) &
+  (S extends "touch" ? { variant: "round" } : unknown);
 
 export default function Button<
   V extends ButtonVariant = ButtonVariant,

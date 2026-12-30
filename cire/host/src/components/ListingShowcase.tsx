@@ -36,25 +36,14 @@ export function ListingCover(props: {
       class={`cursor-pointer ${props.cover ? "" : "hidden @min-[39rem]/listings:block"}`}
       onClick={() => props.onOpen()}
     >
-      <Show
-        when={props.cover}
-        fallback={
-          <span class="bg-ui-ink/5 rounded-ui-sm block aspect-4/3 w-full forced-colors:border">
-            <Letter name={props.name} />
-          </span>
-        }
+      <PhotoBox
+        src={props.cover && listingPhotoUrl(props.cover.id)}
+        altText={props.cover?.altText ?? ""}
+        business={props.name}
+        class="w-full"
       >
-        {(cover) => (
-          <PhotoBox
-            src={listingPhotoUrl(cover().id)}
-            altText={cover().altText}
-            business={props.name}
-            class="w-full"
-          >
-            <Letter name={props.name} />
-          </PhotoBox>
-        )}
-      </Show>
+        <Letter name={props.name} />
+      </PhotoBox>
     </div>
   );
 }
@@ -63,9 +52,9 @@ function Turn(props: { label: string; d: string; end: boolean; onTurn: () => voi
   return (
     <Button
       variant="round"
-      size="md"
+      size="touch"
       type="button"
-      class="pointer-events-auto [--turn-size:44px] max-md:size-(--turn-size)"
+      class="pointer-events-auto"
       aria-label={props.label}
       aria-disabled={props.end ? "true" : undefined}
       onClick={() => {
@@ -159,7 +148,7 @@ export function ListingPhotos(props: {
             <p
               aria-live="polite"
               aria-atomic="true"
-              class="bg-ui-surface text-text text-ui-xs rounded-ui-pill px-2.5 py-1 tabular-nums"
+              class="bg-ui-surface text-text text-ui-xs rounded-ui-pill px-2.5 py-1 tabular-nums forced-colors:border"
             >
               <span class="sr-only">Photo </span>
               {`${at() + 1} of ${count()}`}
@@ -209,9 +198,7 @@ export function ListingPackages(props: { packages: readonly ListingPackage[] }) 
                     {one().name}
                   </p>
                   <Show when={one().price}>
-                    {(price) => (
-                      <p class="text-text text-ui-sm tabular-nums">{priceWords(price())}</p>
-                    )}
+                    {(price) => <p class="text-text text-ui-sm">{priceWords(price())}</p>}
                   </Show>
                 </div>
                 <Show when={one().description}>

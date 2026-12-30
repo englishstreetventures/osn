@@ -1,17 +1,28 @@
 import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { commands, page, userEvent } from "vitest/browser";
 
 import Button, { type ButtonSize } from "../src/button";
 
 import "./test-support/tailwind.css";
-import { composite, inkRatio, painted } from "./test-support/paint";
+import { composite, inkRatio, painted, ratio } from "./test-support/paint";
+
+const forcedColors = (value: "active" | "none") =>
+  (
+    commands as unknown as {
+      emulateMedia: (o: { forcedColors: typeof value }) => Promise<void>;
+    }
+  ).emulateMedia({ forcedColors: value });
 
 const RAMPS = ["dark", "light"] as const;
 type Ramp = (typeof RAMPS)[number];
 
-afterEach(cleanup);
+afterEach(async () => {
+  cleanup();
+  document.documentElement.removeAttribute("style");
+  await forcedColors("none");
+});
 
 function Ramp(props: { ramp: Ramp; children: JSX.Element }) {
   return (
@@ -104,6 +115,52 @@ describe('Button variant="round"', () => {
     await settled(button);
     expect(getComputedStyle(button).backgroundColor).toBe(rest);
     expect(over(rest, getComputedStyle(button).color)).toBe(ink);
+  });
+
+  it.each([
+    [390, 16, 44],
+    [390, 32, 44],
+    [834, 16, 32],
+  ])(
+    "is, at size touch, in a %ipx window with %ipx text, a %ipx circle",
+    async (width, text, side) => {
+      await page.viewport(width, 844);
+      document.documentElement.style.fontSize = `${text}px`;
+      render(() => <Round size="touch" />);
+      const { width: wide, height } = screen.getByRole("button").getBoundingClientRect();
+      expect([wide, height]).toEqual([side, side]);
+    },
+  );
+
+  it.each(RAMPS)("keeps its ring on its own disc, clear of what is behind it, %s", async (ramp) => {
+    render(() => (
+      <Ramp ramp={ramp}>
+        <Round />
+      </Ramp>
+    ));
+    const button = screen.getByRole("button");
+    await userEvent.tab();
+    expect(document.activeElement).toBe(button);
+    const style = getComputedStyle(button);
+    const width = Number.parseFloat(style.outlineWidth);
+    expect(-Number.parseFloat(style.outlineOffset)).toBeGreaterThanOrEqual(width + 1);
+    const disc = composite([style.backgroundColor]);
+    expect(ratio(composite([style.outlineColor]), disc)).toBeGreaterThanOrEqual(3);
+  });
+
+  it("draws that ring in the button's own system colours in a contrast theme", async () => {
+    render(() => <Round />);
+    const button = screen.getByRole("button");
+    await forcedColors("active");
+    await userEvent.tab();
+    const probe = document.createElement("span");
+    probe.style.cssText = "color: ButtonText; background: ButtonFace; forced-color-adjust: none";
+    document.body.append(probe);
+    const [style, system] = [button, probe].map((el) => getComputedStyle(el));
+    expect(style!.outlineStyle).toBe("solid");
+    expect(painted(style!.outlineColor)).toBe(painted(system!.color));
+    expect(painted(style!.backgroundColor)).toBe(painted(system!.backgroundColor));
+    probe.remove();
   });
 
   it("draws a 2px focus ring in --ui-focus that does not fade in", async () => {

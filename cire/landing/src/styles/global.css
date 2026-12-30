@@ -39,6 +39,9 @@
 /* Nor a vendor's photo in its box. A page that draws `PhotoBox` needs this
    line gone. */
 @source not "../../../ui/src/photo-box.tsx";
+/* Nor the portals' mark of a change saved at once. A page that draws
+   `InstantBadge` needs this line gone. */
+@source not "../../../ui/src/instant-badge.tsx";
 /* Nor the portals' message thread. A page that draws `MessageThread`,
    `MessageBubble`, `MessageComposer` or `MessageInfoMenu` needs these four
    lines gone. */

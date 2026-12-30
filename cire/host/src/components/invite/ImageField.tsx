@@ -1,5 +1,6 @@
 import Button from "@cire/ui/button";
 import FileInput from "@cire/ui/file-input";
+import InstantBadge from "@cire/ui/instant-badge";
 import { Notice } from "@shared/ui/ui/notice";
 import { createEffect, createSignal, lazy, Loading, Show } from "solid-js";
 
@@ -11,7 +12,6 @@ import {
   type ImageCrop,
 } from "../../lib/image-crop";
 import { inviteImageSrc } from "../../lib/invite-image";
-import { InstantBadge } from "./fields";
 
 const ImageCropModal = lazy(() => import("../ImageCropModal"));
 

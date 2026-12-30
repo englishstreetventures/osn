@@ -45,7 +45,7 @@ product layer, and which one a component belongs in is decided by
 | -------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `@shared/ui`   | `shared/ui/src/ui/`, `shared/ui/src/lib/` | The primitives — `Button`, `Card`, `Modal`, `Field`, `Table`, `Input`, `Select`, the rest — plus `clsx()`                                                                       | `@ui-sdk/solid`, `@ui-sdk/core`, `clsx`, CVA                           |
 | `@osn/auth-ui` | `osn/auth-ui/src/`                        | The auth views — `SignIn`, `Register`, `AuthHeader` (the title row of the sign-in views and of every dialog, the host's own included), `DialogActions` (every dialog's footer), `PasskeysView`, `StepUpDialog`, `TotpView`, `SessionsView`, `RecoveryCodesView`, `ChangeEmailForm`, `CheckEmailView`, `ConfirmLinkPage`, the profile forms, `TurnstileWidget` | `@shared/ui`, `@osn/client`, `@shared/toast`, `@simplewebauthn/browser` |
-| `@cire/ui`     | `cire/ui/src/`                            | cire's house style — `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Combobox`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `LateIn`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `PhotoBox`, `ReorderControls`, `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `SignInCard`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover`, `Reveal` — and the guest-facing content both cire sites publish: the guest privacy notice (`guest-privacy-notice.astro`) and the consent registry it is built from, the footer (`site-footer.astro`) and the legal pages' document (`legal-layout.astro`) | `@cire/dietary`, `@shared/ui`, `@shared/design-tokens`, `@shared/legal`, `@ui-sdk/solid` |
+| `@cire/ui`     | `cire/ui/src/`                            | cire's house style — `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Combobox`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `InstantBadge`, `LateIn`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `PhotoBox`, `ReorderControls`, `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `SignInCard`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover`, `Reveal` — and the guest-facing content both cire sites publish: the guest privacy notice (`guest-privacy-notice.astro`) and the consent registry it is built from, the footer (`site-footer.astro`) and the legal pages' document (`legal-layout.astro`) | `@cire/dietary`, `@shared/ui`, `@shared/design-tokens`, `@shared/legal`, `@ui-sdk/solid` |
 
 [[osn-and-musubi]] §Where the UI packages landed is the canonical statement of
 _why_ the line falls there, and is not re-argued here. The short version is that
@@ -165,6 +165,7 @@ cire/ui/src/
 ├── file-input.tsx          ← a file input whose button is the quiet pill (FILE_BUTTON)
 ├── combobox.tsx            ← Combobox: one choice from a list that narrows as you type
 ├── dietary-presets.tsx     dietary-presets-popover.tsx
+├── instant-badge.tsx       ← InstantBadge: "Applies immediately", beside a control whose change is saved as it is made
 ├── photo-box.tsx           ← PhotoBox, StillPhotoBox: a vendor's photo in a 4:3 box that holds its room
 ├── reorder-controls.tsx    ← ReorderControls, StillGrip, reorderRowClass: the grip of a sortable row, and the row's look
 ├── plans.ts                ← PLANS: each plan's name, guest limit and what it adds, with no price
@@ -1289,9 +1290,9 @@ RSVP table ([[cire-rsvp-table]]) and household tables, in page mode.
 
 Each layer has its own specifier shape, and they do not agree on default versus
 named. `@shared/ui` exports a **named** binding per component. `@osn/auth-ui`
-exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-six
+exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-seven
 components — `availability-calendar`, `availability-mark`, `button`, `card`, `combobox`, `dietary-presets`, `dietary-presets-popover`,
-`disclosure`, `enquiry-details`, `eyebrow`, `file-input`, `late-in`, `loading`, `message-thread`, `note`, `person-avatar`, `photo-box`, `reorder-controls`, `require-auth`, `reveal`, `segmented-tabs`, `session-outage`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
+`disclosure`, `enquiry-details`, `eyebrow`, `file-input`, `instant-badge`, `late-in`, `loading`, `message-thread`, `note`, `person-avatar`, `photo-box`, `reorder-controls`, `require-auth`, `reveal`, `segmented-tabs`, `session-outage`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
 `card` carries named `cardClass` / `cardBoxClass` / `CardCta` / `CardCtaButton` beside its
 default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `combobox` the `ComboboxOption` type, `enquiry-details` a named `EnquiryDetailsBox`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `session-outage` a named `RetryAction`, `eyebrow` a named `eyebrowClass`, `photo-box` a named `StillPhotoBox`, `reorder-controls` named `StillGrip` and `reorderRowClass`, `lib/glass` a named `GLASS_FILL`, `lib/status-mark` named `TICK_PATH`, `QUESTION_PATH` and `MARK_EDGE`,
 `sign-in-panel` the `SignInAuth` type, `skeleton` the `SkeletonStandIn` type, `skeleton-outline` the `SkeletonOutlineProps` type, `sign-in-press` `createSignInPress` and `SIGN_IN_PENDING_RESET_MS`, and
@@ -2695,7 +2696,8 @@ opaque blank disc, the trigger's edge and ring, and the edge's fade.
 in a 4:3 box, on the card and in the opened listing in the host portal and in
 the vendor portal's Photos. The box holds its room before the photo is in and
 stays plain, or draws its `children`, if it never is, so no broken picture
-shows. The caller gives the width in `class`. Where the box can be wide, the caller
+shows. With `src={null}` it is the box and its `children` alone, and says
+nothing: the letter of a vendor with no photo in the host's Browse. The caller gives the width in `class`. Where the box can be wide, the caller
 also gives `srcset`, the copies there are with their widths, and `sizes`, how
 wide the box is on each screen, and the browser takes the copy it needs.
 `altText` is what the vendor wrote of the photo; with none, the photo is named "Photo from" and `business`, and
@@ -2704,7 +2706,7 @@ the box alone, for a loading outline.
 
 `cire/ui/tests/photo-box.browser.test.tsx` holds the shape, the names and the
 room; `photo-box.failed.browser.test.tsx` a photo that never loads and the edge
-in a contrast theme.
+in a contrast theme; `photo-box.empty.browser.test.tsx` the box with no photo.
 
 ### cire's `ReorderControls` — the start of a row that can be moved
 
@@ -2721,6 +2723,21 @@ leave both files out of their Tailwind scan.
 
 `cire/ui/tests/reorder-controls.browser.test.tsx` holds the 24px target, and
 `reorder-row.browser.test.tsx` each look of the row.
+
+### cire's `InstantBadge` — a change saved as it is made
+
+`InstantBadge` (`cire/ui/src/instant-badge.tsx`) is an outlined `Chip` reading
+"Applies immediately", beside the name of a control whose change is saved as it
+is made on a page whose other changes wait for a save. The host's invite builder
+draws it beside each photo and over the questions, the vendor portal beside a
+listing's "Photos". It takes no props, and it reads the page's
+`@container/frame`: its words may wrap under 20rem, and under 12rem it is a
+`tag`, whose words fit. The guest and marketing sites leave the file out of
+their Tailwind scan.
+
+`cire/host/tests/components/invite/SectionCard.text-size.browser.test.tsx` and
+`cire/vendor/tests/components/listing-view.browser.test.tsx` hold it inside its
+card at enlarged text.
 
 ### cire's `SkeletonOutline` — the real row, drawn hollow
 
@@ -2925,10 +2942,10 @@ by the look:
 | Text           | `link`, `subtle`, `touchLink`         | Accent ink, muted ink, and muted ink carrying its underline at rest. The last is for a link whose underline must show without hover: on `@cire/invites`, read on a phone where there is no hover to reveal one. A link set inside a sentence is not a `Button` at all: it takes `proseLinkClass`, below |
 | Glyph          | `bare`                                | An arrow, a cross, a disclosure caret. No underline, because there is no word to underline                                                                                                                                                    |
 | Field          | `field`                               | A control shaped like the field it stands in for — the dietary picker's collapsed trigger, in a column of text inputs: an input's padding and weight, the text field's corner, transparent like the inputs around it |
-| Chrome         | `chip`, `round`                       | A control in a sheet's own chrome rather than its content. `chip`: the guest event sheet's badge, "Give RSVP →" and "← See details", in its bar beside the round close button — a pill on the surface fill, opaque because content scrolls under it, in accent ink because it leads somewhere. `round`: a glyph on that same opaque disc with no edge — the sheet's close × — muted ink that brightens on hover while the fill stays |
+| Chrome         | `chip`, `round`                       | A control in a sheet's own chrome rather than its content. `chip`: the guest event sheet's badge, "Give RSVP →" and "← See details", in its bar beside the round close button — a pill on the surface fill, opaque because content scrolls under it, in accent ink because it leads somewhere. `round`: a glyph on that same opaque disc with no edge — the sheet's close ×, and the buttons that turn a vendor's photos — muted ink that brightens on hover while the fill stays, and its focus ring on the disc, 1px inside the edge, since no ring colour reads on every photo |
 | State and fill | `choice`, `toggle`, `glass`, `tile`   | `toggle`: one pill that is on or off by itself, `aria-pressed` — `quiet`'s rest and hover; pressed, a `--brand-wash` ground (an inset shadow, so it moves on `--dur-fast` with the edge and ink), a `--brand-ink` edge and the body ink, and no hover change (the portals' "Seat 2 together"). One option among several, marked through `aria-pressed` **or** `aria-checked` so a toggle group and a radio group look the same — an accent edge, accent ink and a 2px 60% ring, the edge and ring, chosen and under the pointer, in `--ui-accent-mark` ([[design-tokens]]); and the control that _is_ a block — a card, a row — where a hairline stops describing the target. Under the pointer an unchosen `choice` goes halfway to chosen (edge and ink a `color-mix` of rest and chosen, a 1px 30% ring, so chosen and hovered differ by the ring's width and not by gold alone), its hover on `--dur-fast` with the arriving curve and its choosing on `--dur-base` with `ease-in-out`. Locked with `aria-disabled`, no variant answers the pointer, and they differ in look alone: a `choice` keeps its look, so the answer just given stays legible while it saves, and every other variant fades to 40%. `disabled` fades a `choice` too. `glass` is the portals' one of several (a scheme preset, the preview's Desktop and Phone, a crop's shape): the glass track's look at rest, a strip choice's halfway hover, and chosen the strip's glass in readable gold at medium weight, the rest at normal — the cue that is not colour, as a strip's, with each word's width held by an unseen medium copy drawn as generated content (`GLASS_WORD`, the strip's own) and the pill named by its word — on the same two clocks; its classes are `GLASS_CHOICE` in `lib/glass.ts`, held to the strip's by `cire/ui/tests/glass.test.ts`, and the guest site keeps `choice`, as does a swatch whose own fill is what is chosen |
 
-Six sizes, and they are not one scale:
+Seven sizes, and they are not one scale:
 
 | Size             | What it gives                                     | For                                                                                                              |
 | ---------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -2936,6 +2953,7 @@ Six sizes, and they are not one scale:
 | `form`           | md's sides and type at the 34px form-field height (`field`: its own padding and type at 34px) | A button beside a portal form field                                  |
 | `swatch`         | one hairline of padding, no type at all           | A control whose content is the thing itself — a colour swatch, a product thumbnail. The picture is what sizes it |
 | `icon`           | square, sized to the glyph rather than to a label; boxed, a 28px circle | A single glyph                                                                                     |
+| `touch`          | `round` alone: 32px, and a fixed 44px in a window under 40rem or under a finger | A round button over a picture, where large text must not grow it and a finger must still hit it |
 
 **The portals' tokens.** `Button` reads app tokens the host and vendor
 portals set and the guest site and the marketing site leave unset (`toggle`'s pressed look also reads `--brand-wash` and `--brand-ink`, which only the portals define; unset, its edge falls back to the accent ink and it draws no wash, and `cire/ui/tests/toggle.browser.test.tsx` holds both):
@@ -2951,7 +2969,7 @@ step and none of the box padding or weight, because `px-5 py-2` around a text
 link is a word floating in a gap. `tile` takes square block padding, because its
 interior is a small layout — a numbered marker beside two lines of text — rather
 than a word. `field` takes an input's padding and weight. `round` takes a square per step — 28px at `sm`, 32px at
-`md`, `icon` and `swatch`, 34px at `form`, 44px at `lg` (the close ×, the guest site's touch floor) — its glyph on the
+`md`, `icon` and `swatch`, 34px at `form`, 44px at `lg` (the close ×, the guest site's touch floor), and `touch`, below — its glyph on the
 `base` text step, and the close × on `lg`. A `round` button, and any `Button` at the `icon` size, holds one glyph hidden
 from assistive tech, so its type requires `aria-label` or `aria-labelledby`
 when the variant or size is written as a literal. Everything else takes

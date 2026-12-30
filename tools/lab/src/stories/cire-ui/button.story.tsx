@@ -842,8 +842,9 @@ function RoundSpecimen(props: {
 }
 
 /**
- * `round`: a glyph on an opaque disc, 28px (`sm`), 32px (`md`) or 44px
- * (`lg`, the guest event sheet's close ×). Disabled at every size; hover and focus by hand at
+ * `round`: a glyph on an opaque disc, 28px (`sm`), 32px (`md`), 44px
+ * (`lg`, the guest event sheet's close ×) or `touch`, 32px and a fixed 44px in a
+ * narrow window or under a finger (a vendor's photos). Disabled at every size; hover and focus by hand at
  * every size, since a static story holds neither (`round.browser.test.tsx`
  * reads both).
  */
@@ -857,8 +858,8 @@ export const Round: Story<ThemeArgs> = {
         <>
           The surface fill with no edge, a muted glyph that brightens to the body ink under the
           pointer, and the pill step at every size. Point at each size to see its hover, and tab to
-          it to see its focus ring: a static story holds neither. The lab draws the platform font,
-          so judge the × in the app.
+          it to see its focus ring, drawn on the disc itself: a static story holds neither. The lab
+          draws the platform font, so judge the × in the app.
         </>
       }
     >
@@ -870,6 +871,7 @@ export const Round: Story<ThemeArgs> = {
                 <RoundSpecimen size="sm" name="Information" glyph="i" />
                 <RoundSpecimen size="md" name="More" glyph="…" />
                 <RoundSpecimen size="lg" name="Close" glyph="×" />
+                <RoundSpecimen size="touch" name="Next" glyph="›" />
               </div>
             </Section>
             <Section title="Disabled">
@@ -877,6 +879,7 @@ export const Round: Story<ThemeArgs> = {
                 <RoundSpecimen size="sm" name="Information, disabled" glyph="i" disabled />
                 <RoundSpecimen size="md" name="More, disabled" glyph="…" disabled />
                 <RoundSpecimen size="lg" name="Close, disabled" glyph="×" disabled />
+                <RoundSpecimen size="touch" name="Next, disabled" glyph="›" disabled />
               </div>
             </Section>
           </>

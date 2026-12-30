@@ -1,6 +1,6 @@
 import ReorderControls, { reorderRowClass, StillGrip } from "@cire/ui/reorder-controls";
 import {
-  closestCenter,
+  closestSlot,
   createSortable,
   createSortableList,
   DragDropProvider,
@@ -69,7 +69,7 @@ function List() {
     },
   });
   return (
-    <DragDropProvider {...list.dragHandlers} collisionDetector={closestCenter}>
+    <DragDropProvider {...list.dragHandlers} collisionDetector={closestSlot}>
       <DragDropSensors />
       <SortableProvider ids={ids()}>
         <ol class="m-0 flex list-none flex-col gap-2 p-0">

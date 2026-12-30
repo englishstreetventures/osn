@@ -3,7 +3,7 @@
 cire's own component layer: the chrome `@shared/ui` should not carry, because it is
 this product's house style rather than anything a second product would want.
 
-Twenty-six components: `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Combobox`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `LateIn`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `PhotoBox`,
+Twenty-seven components: `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Combobox`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `InstantBadge`, `LateIn`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `PhotoBox`,
 `ReorderControls`, `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover` and `Reveal`. Everything a cire surface needs that is not house style —
 `Field`, `Notice`, `EmptyState`, `Chip`, `Stat`, `Meter`, `Table`, `Modal`,
 `SafeProps` — is in `@shared/ui`, because none of it is cire-specific; it was
@@ -62,11 +62,16 @@ wins over it. Both portals draw these. The guest and marketing sites do not, and
 leave the file out of their Tailwind scan.
 
 `PhotoBox` is one of a vendor's photos in a 4:3 box that holds its room before
-the photo is in, and stays plain if it never is. The caller sets its width,
+the photo is in, and stays plain, or draws its children, if it never is or there
+is none (`src={null}`). The caller sets its width,
 and may offer wider copies of the photo with `srcset` and `sizes`.
 Where the photo has no description, its alt text is "Photo from" and the
 business. `StillPhotoBox` is the box alone, for a loading outline. The guest and
 marketing sites leave this file out of their scan too.
+
+`InstantBadge` is "Applies immediately", beside a control whose change is saved
+as it is made on a page whose other changes wait for a save. Both portals draw
+it, and the guest and marketing sites leave its file out of their scan.
 
 Three names here are also `@shared/ui` parts: `Button`, `Card` and `Skeleton`.
 `Button` and `Card` are the house style above.

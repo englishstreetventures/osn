@@ -27,6 +27,7 @@
     "./eyebrow": "./src/eyebrow.tsx",
     "./file-input": "./src/file-input.tsx",
     "./guest-privacy-notice.astro": "./src/guest-privacy-notice.astro",
+    "./instant-badge": "./src/instant-badge.tsx",
     "./late-in": "./src/late-in.tsx",
     "./late-in.css": "./src/late-in.css",
     "./legal-layout.astro": "./src/legal-layout.astro",

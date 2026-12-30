@@ -413,7 +413,7 @@ export default function ListingPackages(props: { drafts: PackageDrafts }) {
           <CurrencyField drafts={drafts} />
           <DragDropProvider {...reorder.dragHandlers} collisionDetector={closestSlot}>
             <DragDropSensors />
-            <ol class="m-0 flex list-none flex-col gap-2 p-0" aria-label="Packages">
+            <ol class="m-0 flex list-none flex-col gap-2 p-0">
               <SortableProvider ids={ids()}>
                 <For each={drafts.rows()}>{row}</For>
               </SortableProvider>

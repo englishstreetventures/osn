@@ -676,7 +676,7 @@ export default function ListingEditor(props: ListingEditorProps) {
           <h2
             ref={heading}
             tabindex="-1"
-            class={`${PANE_HEADING} focus-visible:outline-focus rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 max-[20rem]:basis-full max-[20rem]:wrap-anywhere`}
+            class={`${PANE_HEADING} rounded-sm max-[20rem]:basis-full max-[20rem]:wrap-anywhere`}
           >
             {props.orgName}
           </h2>
