@@ -126,6 +126,37 @@ describe("guest privacy notice", () => {
     );
   });
 
+  it("says how visits are counted in the approved words, and where to switch it off", () => {
+    const flat = body.replace(/\s+/g, " ");
+    expect(flat).toContain(
+      "We count visits with Cloudflare Web Analytics, to see which pages are used and how fast they load. It records the address of the page and the country you visit from. It sets no cookies and we do not use it to identify you or to follow you to other sites.",
+    );
+    expect(flat).toContain(
+      "To switch it off, open <strong>Privacy choices</strong> in the footer of any page of the site and turn off <strong>{CATEGORY_META.visits.title}</strong>.",
+    );
+    expect(flat).not.toMatch(/no analytics/i);
+    expect(flat).toContain(
+      "The counts go to {vendor.transfer}, which also receives your IP address and browser details",
+    );
+    expect(source).toContain("gatedVendorsInCategory('visits')");
+  });
+
+  it("names the visit counts among what is collected, and gives their purpose and basis", () => {
+    const entries = body.split("<strong>Visit counts</strong>");
+    expect(entries).toHaveLength(3);
+    expect(entries[1]!.replace(/\s+/g, " ")).toContain("the browser and system version");
+    expect(entries[2]!.replace(/\s+/g, " ")).toContain("our legitimate interest");
+  });
+
+  it("says how long Cloudflare keeps the visit counts, and how far back we can see", () => {
+    const kept = body.slice(body.indexOf("<Section>How long it is kept</Section>"));
+    expect(kept).toMatch(
+      phrase(
+        "Visit counts are kept by Cloudflare: every count for <strong>7 days</strong>, and a sample of them after that. We can see up to the last six months.",
+      ),
+    );
+  });
+
   it("claims no personal/household exemption from the Privacy Act", () => {
     expect(body).not.toMatch(/outside the strict reach/i);
     expect(body).not.toMatch(/not as a business/i);

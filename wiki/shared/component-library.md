@@ -2219,9 +2219,9 @@ any other control inside the panel, such as Apply in pulse's More filters.
 mask are the `scroll-edge-fade` utility in [[design-tokens]]. A header that
 is the `frame` panel's own child gets no band, since the frame does not
 scroll; pulse's More filters puts its header inside the scrolling child, and
-the lab's `ModalWithHeader` story shows the same shape. cire's guest site,
-landing and vendor portal exclude `modal-parts.tsx` from their CSS scan, as
-they exclude `dialog.tsx`.
+the lab's `ModalWithHeader` story shows the same shape. cire's landing and
+vendor portal exclude `modal-parts.tsx` from their CSS scan, as they exclude
+`dialog.tsx`.
 
 #### Overriding a `Modal` default: plain utilities, never `base:` ones
 

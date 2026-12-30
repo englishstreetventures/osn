@@ -3,6 +3,9 @@ import { chromium, defineConfig } from "@playwright/test";
 import { resolveChromium } from "./src/chromium";
 import { TRACE_DIR } from "./src/config";
 
+const NO_CLOUDFLARE_ANALYTICS =
+  "--host-resolver-rules=MAP cloudflareinsights.com ~NOTFOUND, MAP *.cloudflareinsights.com ~NOTFOUND";
+
 let bundled: string | undefined;
 try {
   bundled = chromium.executablePath();
@@ -29,6 +32,9 @@ export default defineConfig({
     locale: "en-AU",
     navigationTimeout: 60_000,
     actionTimeout: 15_000,
-    launchOptions: { executablePath: resolveChromium(process.env, bundled) },
+    launchOptions: {
+      executablePath: resolveChromium(process.env, bundled),
+      args: [NO_CLOUDFLARE_ANALYTICS],
+    },
   },
 });

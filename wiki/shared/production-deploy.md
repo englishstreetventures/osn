@@ -679,6 +679,7 @@ build outside CI, export these before `bun run --cwd <site> build`.
 | `PUBLIC_SITE_URL` | cire/invites | Recommended | `https://invite.cireweddings.com` | Guest site canonical URL. The apex serves the marketing landing site since the 2026-07-16 reshuffle. |
 | `PUBLIC_BUILD_SHA` | cire/invites, cire/landing, cire/host, cire/vendor | Optional | `${{ github.sha }}` | The commit the build is made from; each site's footer, and each portal's account menu, prints its first seven characters as "Version …", or "Version local" when unset ([[cire-invite-builder#The footer's version]]). Set on all four build steps in `sites` (`production-release.yml`) and in `stack-cire-dev` (`deploy.yml`); nothing to configure. |
 | `PUBLIC_GOOGLE_MAPS_EMBED_KEY` | cire/invites | Optional | _(unset)_ | Google Maps Platform key with the **Maps Embed API** enabled. When set, the venue row of the event details renders a real Maps Embed iframe once the guest allows Google Maps (queried by the free-text venue address — no coordinates, no geocoding); when unset/blank it falls back to the CSS-drawn map card, so it is a pure enhancement (`cire/invites/src/components/MapPreview.tsx`). **Human step:** create the key, **enable only the Maps Embed API**, and **restrict it by HTTP referrer** to the guest-site origin(s) — the key bakes into static HTML, and a referrer-restricted Embed-only key is safe to ship. |
+| `PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN` | cire/invites | Optional | `${{ vars.PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN }}` | Cloudflare Web Analytics site token (public). When set, the guest site counts visits until a guest switches it off; when unset/blank it adds no script (`cire/invites/src/lib/consent/visit-count.ts`). A **repository Variable**, because the `sites` job has no Environment. `deploy.yml` must not name it, or dev visits land in production's count; `scripts/tests/deploy-workflows.test.ts` holds that. **Owner step:** §3.3b. |
 | `PUBLIC_CIRE_API_URL` | cire/host | **Yes** | `https://api.cireweddings.com` | cire-api prod origin (`cire/host/src/lib/osn.ts`; `PUBLIC_API_URL` honoured as legacy fallback). |
 | `PUBLIC_OSN_ACCOUNT_URL` | cire/host **and** cire/vendor | Recommended | `https://musubi.social` | Where "Manage your account" links point — passkeys, recovery codes and connected apps all live on musubi's own origin now. **Replaced `PUBLIC_OSN_ISSUER_URL` on 2026-07-27**: the frontends no longer talk to the issuer at all. Sign-in is a top-level redirect to cire-api (`/api/auth/oidc/start`), which runs the code exchange server-side. [[cire-auth]], [[oidc-provider]] |
 | `PUBLIC_CIRE_WEB_URL` | cire/host | Recommended | `https://invite.cireweddings.com` | Guest site URL used in organiser preview links (`osn.ts`). |
@@ -686,6 +687,61 @@ build outside CI, export these before `bun run --cwd <site> build`.
 | `VITE_OSN_ISSUER_URL` | musubi/social | **Yes** | `https://id.musubi.social` | osn-api prod origin for the identity app **and** the `/authorize` consent screen (`musubi/social/src/lib/auth.ts`, dev default `http://localhost:4000`). A Vite SPA, so this bakes into the bundle: unset, the deployed app dials the visitor's own localhost. Set in `production-release.yml` (its `sites` job). The musubi stack job in `deploy.yml` builds the same app for dev with the dev osn-api origin from its `dev-hosts` step, so dev never dials production identity. [[dev-environment]] |
 | `PUBLIC_TURNSTILE_SITEKEY` | cire/invites | Optional (key-optional) | `${{ vars.PUBLIC_TURNSTILE_SITEKEY }}` | Cloudflare Turnstile **sitekey** (public — safe to embed in client HTML). When set, the guest claim form (cire/invites) renders the Turnstile challenge and gates submit on it; when unset/blank no widget renders and no token is sent. Wired in the `sites` job's guest-site build step (and the cire stack job's build of the guest site on dev), and the repo **Variable** is set (#160). Genuinely optional **here**, because the matching `TURNSTILE_SECRET_KEY` is **unset on cire-api** today (§3.2). The organiser and vendor builds do not read it: since the 2026-07-27 OIDC swap they render no OSN ceremony form. |
 | `VITE_TURNSTILE_SITEKEY` | musubi/social | **Yes — see note** | `${{ vars.PUBLIC_TURNSTILE_SITEKEY }}` | Same widget, same repo Variable; the name differs only because Vite exposes `VITE_*` where Astro exposes `PUBLIC_*`. Feeds `turnstileSiteKey` into `SignIn` + `Register` (`@shared/ui`) at all three call sites — the sidebar dialogs and the `/authorize` sign-in island — via `musubi/social/src/lib/auth.ts`, which normalises blank to `undefined`. **Key-optional in code but required in production:** osn-api's `TURNSTILE_SECRET_KEY` is set, so a blank sitekey fails every gated call closed with `400 turnstile_failed`. Set in `production-release.yml` (its `sites` job), and again in `deploy.yml`'s musubi stack job — so the dev domain needs its own widget **Domains** entry alongside `musubi.social`, or the dev widget never renders and the gated forms never enable. [[turnstile]] [[dev-environment]] |
+
+### 3.3b Cloudflare Web Analytics on the guest site — OWNER STEP 🔑
+
+The guest site adds Cloudflare's script itself, so that a guest's choice governs
+it ([[cire-consent#The visit count]]). Cloudflare's automatic setup adds the same
+script at the edge, whatever the guest chose. So the two settings go together:
+
+- **Automatic setup on:** the edge adds its own copy, and the guest's switch does
+  nothing to it. With the token set as well, a visit may be counted twice, and the
+  release's smoke check fails (§7).
+- **Automatic setup off and no token:** nothing is counted, while the notice says
+  visits are.
+
+Steps, close together and just before a release that ships `cire_invites`:
+
+1. Before changing the setting, ask for a page as the smoke check does:
+
+   ```bash
+   curl -s -A osn-smoke-check https://invite.cireweddings.com/privacy/ | grep -c cloudflareinsights
+   ```
+
+   Over 0 shows that automatic setup is on and that the check can see Cloudflare's
+   copy. 0 from an address in the EEA, the UK or Switzerland proves nothing:
+   automatic setup can leave those visitors out. 0 from anywhere else means that
+   automatic setup is off, or that the check cannot see it: then rely on the browser
+   check below.
+2. Cloudflare dashboard > **Web Analytics** > the `cireweddings.com` site >
+   **Manage site**. Choose the option that turns automatic setup off and leaves
+   the snippet to us ("Enable with JS Snippet installation"), and save.
+3. Run the command again. It must print 0 before you go on.
+4. On the same dashboard screen, copy the site token: the `token` value in the
+   snippet's `data-cf-beacon`. It is public, so a Variable holds it, not a secret.
+5. GitHub > the repository > **Settings > Secrets and variables > Actions >
+   Variables** > a **repository** variable (not an Environment one) named
+   `PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN`.
+6. Release, and approve it (§5.5). A release that carries only the new Variable
+   changes no path: dispatch it with `force` and `surfaces: cire_invites`.
+
+Then check in a fresh browser profile with no ad blocker, on a real invitation
+opened without `?code=` in its address, with DevTools on the Network tab:
+
+- `static.cloudflareinsights.com/beacon.min.js` loads **once**, and one post goes
+  to `cloudflareinsights.com/cdn-cgi/rum`.
+- **Nothing** goes to `/cdn-cgi/rum` on `invite.cireweddings.com` itself. A request
+  there means automatic setup is on.
+- Footer > **Privacy choices** > switch **Visit counts** off > **Save choices**.
+  Reload, and open `/privacy/`: neither request appears, and DevTools >
+  Application > Cookies shows `__Host-cire_visits_off`.
+- `cireweddings.com`, `host.` and `vendor.cireweddings.com` load no such script.
+- The visit shows in the Web Analytics dashboard some minutes later.
+
+To stop counting, delete the variable, and in the same release take out what says
+visits are counted: the `visits` category and its vendor (`@cire/ui`), the prompt's
+sentence, and the words in the guest, host and overview notices. Deleting the
+variable alone stops the script and leaves all of them untrue.
 
 ### 3.4 Create the Cloudflare Turnstile widget (one-time, gates Turnstile on) 🔑
 
@@ -1760,7 +1816,7 @@ same surfaces again with whatever merged since.
 | Input | Effect |
 |---|---|
 | `surfaces` | Limit the release to these surface keys (the table in §5.0), comma or space separated. Empty means every surface. Naming one surface of a stack asks for every surface that stack deploys. The rest stay where they are until a later release. |
-| `force` | Ship those surfaces' stacks even if production already runs this commit's content, and skip the dev check; the `zap_api`-first rule (§5.10) still holds. With `surfaces` empty it forces every surface, and rolls back any that runs a newer commit. For a change no path shows: a repo Variable baked into a build (`PUBLIC_TURNSTILE_SITEKEY`, `PUBLIC_GOOGLE_MAPS_EMBED_KEY`), or a `.bun-version` or `bunfig.toml` change. It also passes `--force` to Alchemy in `alchemy-plan` and in each shipping stack job, so the stack uploads every Worker it declares again: the way to redeploy an unchanged API Worker, or to undo a rollback made by hand or in the dashboard. |
+| `force` | Ship those surfaces' stacks even if production already runs this commit's content, and skip the dev check; the `zap_api`-first rule (§5.10) still holds. With `surfaces` empty it forces every surface, and rolls back any that runs a newer commit. For a change no path shows: a repo Variable baked into a build (`PUBLIC_TURNSTILE_SITEKEY`, `PUBLIC_GOOGLE_MAPS_EMBED_KEY`, `PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN`), or a `.bun-version` or `bunfig.toml` change. It also passes `--force` to Alchemy in `alchemy-plan` and in each shipping stack job, so the stack uploads every Worker it declares again: the way to redeploy an unchanged API Worker, or to undo a rollback made by hand or in the dashboard. |
 
 Approve or reject the waiting release **before** you dispatch one with inputs. A
 dispatch made while another release is in progress queues behind it, and the next
@@ -2506,7 +2562,7 @@ which writes every API Worker's origin and every non-off site's
 |---|---|---|---|
 | osn-api | `https://id.musubi.social/health`, `/.well-known/jwks.json` and `/health/coordination` | the same paths | 200 `{"status":"ok"}`; 200 with an ES256 key on P-256; 200 `{"ok":true}`, a write, read and remove through the coordination store ([[coordination-store#The health probe]]). The last answers only the `INTERNAL_SERVICE_SECRET` bearer, which the check sends to no other osn-api path here, from the job's Environment |
 | cire-api | `https://api.cireweddings.com/api/auth/session` | the same path | 200 `{"signedIn":false}`. cire-api has no health route — its root and `/health` answer 404 |
-| cire-invites | `https://invite.cireweddings.com/`, `/smoke-check-no-such-wedding`, `/robots.txt` and `/favicon.ico` | the same paths, the redirect judged against `SMOKE_MARKETING_ORIGIN` | a redirect to the marketing site; a rendered page, 404 or 200 — so a broken design import fails it, and cire-api being down does not; 200 `text/plain` holding our file's opening line and a `User-agent: *` group whose rules have no `Disallow:` with a value; 200 with an `image/*` type. The guest site has no health route: a page named `health` would shadow a wedding of that slug |
+| cire-invites | `https://invite.cireweddings.com/`, `/smoke-check-no-such-wedding`, `/robots.txt` and `/favicon.ico` | the same paths, the redirect judged against `SMOKE_MARKETING_ORIGIN` | a redirect to the marketing site; a rendered page, 404 or 200 — so a broken design import fails it, and cire-api being down does not; 200 `text/plain` holding our file's opening line and a `User-agent: *` group whose rules have no `Disallow:` with a value; 200 with an `image/*` type. The guest site has no health route: a page named `health` would shadow a wedding of that slug. On production, with `PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN` set, it also asks for `/privacy/`, and neither page's HTML may name `cloudflareinsights`: a copy there comes from Cloudflare's automatic setup, which no guest can switch off (§3.3b). That fails the check and rolls nothing back, because the setting is not in the Worker |
 | cire billing | `POST https://billing.cireweddings.com/webhook` with the body `{}` and no signature | the same | 400 `{"outcome":"invalid_signature"}`: the Worker holds its secrets and database. It reads no D1 row and calls no Stripe API, so it passes on a test-mode key as on a live one; 503 means a secret, the database or the return origins are missing ([[billing-worker#The public route]]) |
 | zap-api | `https://zap.cireweddings.com/health` | the same path | 200 `{"status":"ok"}` |
 | cire host | `https://host.cireweddings.com/` and `/vendors/enquiries/smoke-check` | the same paths | 200 HTML for both: the second is a path with no file, which the single-page fallback serves. |
@@ -2588,6 +2644,10 @@ How it decides:
   cannot fix a secret. Set the Environment's value to the Worker's (`gh secret set
   INTERNAL_SERVICE_SECRET --env <tier>`) and run the check again. The check refuses
   to start at all, before any request, when the job has no value for it.
+- **The guest site's HTML names `cloudflareinsights`** while the release has the
+  Web Analytics token: Cloudflare's automatic setup adds a script no guest can
+  switch off. No rollback, since the setting is in the dashboard and not in the
+  Worker. Turn it off (§3.3b), then run the check again.
 - **On dev, Access did not guard a browser host**: its `/`, asked with no service
   token, got anything but Access's sign-in redirect. The annotation is titled
   `Cloudflare Access`, and nothing is rolled back: the host may be open to anyone,
