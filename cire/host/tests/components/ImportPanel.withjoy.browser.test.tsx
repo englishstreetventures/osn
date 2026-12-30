@@ -346,10 +346,10 @@ async function shoot(name: string) {
 const wholePage = () =>
   page.viewport(window.innerWidth, Math.ceil(document.documentElement.scrollHeight));
 
-const answer = (group: RegExp, name: RegExp) =>
-  within(screen.getAllByRole("radiogroup", { name: group })[0]!)
-    .getByRole("radio", { name })
-    .click();
+const answerOf = (group: RegExp, name: RegExp) =>
+  within(screen.getAllByRole("radiogroup", { name: group })[0]!).getByRole("radio", { name });
+
+const answer = (group: RegExp, name: RegExp) => answerOf(group, name).click();
 
 async function answerOne() {
   answer(/^This file has Jane Smith/, /^Same guest/);
@@ -611,7 +611,7 @@ describe("a WithJoy file's preview, laid out", () => {
       await shoot("counts-before-a-pick");
       const before = places();
 
-      answer(/^Ravi Shah is with/, /^Move to/);
+      await userEvent.click(answerOf(/^Ravi Shah is with/, /^Move to/));
       await screen.findByRole("button", { name: "Update preview" });
       await whenStill();
       expect(places()).toEqual(before);
@@ -620,7 +620,7 @@ describe("a WithJoy file's preview, laid out", () => {
       expect(screen.queryByRole("button", { name: "Next open question" })).toBeNull();
       await shoot("counts-after-a-pick");
 
-      answer(/^Ravi Shah is with/, /^Keep with/);
+      await userEvent.click(answerOf(/^Ravi Shah is with/, /^Keep with/));
       await expect.poll(() => screen.queryByRole("button", { name: "Update preview" })).toBeNull();
       await whenStill();
       expect(places()).toEqual(before);
