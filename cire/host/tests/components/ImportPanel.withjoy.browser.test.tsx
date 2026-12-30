@@ -786,7 +786,7 @@ describe("a WithJoy file's preview, laid out", () => {
       covered: covered.map((el) => el.textContent),
       clearOfIt: at(shown).left >= at(rail).right,
       pastThePage: at(shown).left <= at(document.querySelector("[data-view-bar]")!).left,
-      toTheEnd: Math.abs(at(shown).right - document.documentElement.clientWidth) < 1,
+      toTheEnd: Math.abs(at(shown).right - at(document.documentElement).right) < 1,
     };
   };
 
@@ -803,6 +803,10 @@ describe("a WithJoy file's preview, laid out", () => {
   });
 
   it("follows the sidebar as it folds and opens", async () => {
+    const errors: string[] = [];
+    const heard = (event: ErrorEvent) => errors.push(event.message);
+    window.addEventListener("error", heard);
+    onTestFinished(() => window.removeEventListener("error", heard));
     await preview(second, 1280, 650);
     const open = at(bar()).left;
     for (const press of ["Collapse sidebar", "Expand sidebar"]) {
@@ -814,11 +818,12 @@ describe("a WithJoy file's preview, laid out", () => {
       expect(at(bar()).left < open).toBe(press === "Collapse sidebar");
     }
     expect(at(bar()).left).toBeCloseTo(open, 0);
+    expect(errors).toEqual([]);
   });
 
   it("runs the whole width where there is no sidebar", async () => {
     await preview(second, 390);
-    expect([at(bar()).left, at(bar()).right]).toEqual([0, document.documentElement.clientWidth]);
+    expect([at(bar()).left, at(bar()).right]).toEqual([0, at(document.documentElement).right]);
   });
 
   it("starts the guests editor's bar at the sidebar's edge too", async () => {

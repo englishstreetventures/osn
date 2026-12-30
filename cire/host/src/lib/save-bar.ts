@@ -48,7 +48,9 @@ export const FIXED_BAR =
  * words and buttons over the rows they are about (`save-bar-column` in
  * `global.css`). A bar that covers more than those rows takes two of these refs,
  * one naming each box. The box and the rail are watched for it: on some widths
- * collapsing the rail moves the page without resizing it.
+ * collapsing the rail moves the page without resizing it. The bar moves in the
+ * next frame, not in the observer's callback: it is watched too, and a watched
+ * box resized there makes the browser report a loop.
  */
 export function saveBarHeight(
   target: (bar: HTMLElement) => HTMLElement,
@@ -69,21 +71,33 @@ export function saveBarHeight(
     };
     const write = () => {
       const at = bar.getBoundingClientRect();
-      const rows = options.column ? box.getBoundingClientRect() : undefined;
       const height = sticks(bar) ? at.height : 0;
       const side = bar.closest("[data-bench-side]");
       const under = side ? Math.max(0, root.clientHeight - side.getBoundingClientRect().bottom) : 0;
       set(box, "--save-bar-h", height);
       set(root, "--toast-lift", height > 0 ? height + under : 0);
-      if (!rows) return;
+    };
+    const lineUp = () => {
+      const rows = box.getBoundingClientRect();
       const edge = rail?.getBoundingClientRect().right ?? 0;
+      const end = bar.getBoundingClientRect().right;
       set(bar, "--save-bar-edge", edge);
       set(bar, "--save-bar-start", Math.max(0, rows.left - edge));
-      set(bar, "--save-bar-end", Math.max(0, at.right - rows.right));
+      set(bar, "--save-bar-end", Math.max(0, end - rows.right));
     };
-    queueMicrotask(write);
-    window.addEventListener("resize", write);
-    const observer = new ResizeObserver(write);
+    const place = () => {
+      if (options.column) lineUp();
+      write();
+    };
+    let frame = 0;
+    queueMicrotask(place);
+    window.addEventListener("resize", place);
+    const observer = new ResizeObserver(() => {
+      write();
+      if (!options.column) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(lineUp);
+    });
     observer.observe(bar, { box: "border-box" });
     if (options.column) {
       if (rail) observer.observe(rail);
@@ -91,7 +105,8 @@ export function saveBarHeight(
     }
     stop = () => {
       observer.disconnect();
-      window.removeEventListener("resize", write);
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", place);
       box.style.removeProperty("--save-bar-h");
       root.style.removeProperty("--toast-lift");
     };
