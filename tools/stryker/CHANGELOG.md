@@ -1,5 +1,11 @@
 # @tools/stryker
 
+## 0.0.14
+
+### Patch Changes
+
+- 70d420e: Mutation runs can mutate a component's markup: Stryker's switches no longer make Solid create a memo where a part reads the prop.
+
 ## 0.0.13
 
 ### Patch Changes
