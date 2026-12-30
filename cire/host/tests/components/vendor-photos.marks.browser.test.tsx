@@ -25,7 +25,7 @@ import {
 import { backdrop, over } from "../test-support/painted";
 import { settle } from "../test-support/picture-each";
 import { css, paintedWindow } from "../test-support/pixels";
-import { BARN } from "../test-support/vendor-listings";
+import { BARN, PACKAGES } from "../test-support/vendor-listings";
 
 const THEMES = ["dark", "light"] as const;
 const flat = (tone: string, at: number) => ({ id: `dvp_${tone}_${at}`, altText: "" });
@@ -101,4 +101,22 @@ describe.each(THEMES)("what stands on a vendor's photo, %s", (theme) => {
     expect(letter).toBeVisible();
     expect(ofColour(letter)).toBeGreaterThanOrEqual(WCAG_UI_MIN);
   });
+});
+
+it("sets a package's price in the figures of the words round it, and the count's in one width", async () => {
+  given.photos = [flat("pale", 0), flat("pale", 1)];
+  given.packages = PACKAGES;
+  renderBrowse();
+  const opened = await openListing();
+  const figures = (el: Element) => getComputedStyle(el).fontVariantNumeric;
+  expect(figures(opened.within.getByText(/^From .*4,800/))).toBe("normal");
+  expect(figures(opened.within.getByText("1 of 2"))).toBe("tabular-nums");
+});
+
+it("writes a listing's price guide with the thousands apart", async () => {
+  const guide = { priceBand: "$$", priceMinMinor: 120_000, priceMaxMinor: 480_000 };
+  given.rows = [{ ...BARN, ...guide, cover: null }];
+  renderBrowse();
+  const opened = await openListing();
+  expect(opened.within.getByText(/^from \$/)).toHaveTextContent(/^from \$1,200 – to \$4,800$/);
 });
