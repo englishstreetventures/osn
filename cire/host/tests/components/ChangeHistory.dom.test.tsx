@@ -125,7 +125,7 @@ describe("ChangeHistory", () => {
     render(() => <ChangeHistory weddingId="wed_a" />);
     openHistory();
     await waitFor(() => expect(document.body.textContent).toContain("+12 guests"));
-    expect(document.body.textContent).toMatch(/\b8\b[^+]*2027[^+]*\b0?9:30/);
+    expect(document.body.textContent).toMatch(/(?<!\d)8(?!\d)[^+]*2027[^+]*(?<!\d)0?9:30/);
   });
 
   it("reads the list again when the disclosure is reopened after a failed read", async () => {
