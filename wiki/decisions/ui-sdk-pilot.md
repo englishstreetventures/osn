@@ -13,7 +13,7 @@ related:
   - "[[frontend-patterns]]"
   - "[[cire-host-portal-layout]]"
   - "[[decisions/README]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # UI SDK pilot: cire/host's colour picker and command palette
@@ -109,6 +109,12 @@ pilot's new E2E section found it.
   stays mounted past the next frame (`ColorPicker.browser.test.tsx` and
   `CommandPalette.browser.test.tsx`, "leaves in one frame with a transition
   running inside it").
+- **UI SDK decides which animations a closing popup waits for by their start
+  time.** It keeps one whose `startTime` is no more than 2 ms behind the page's
+  clock. Chromium can report the start of an animation that has only now begun
+  a rounding error behind that clock, so a release that compares the two
+  exactly now and then removes a popup with no exit.
+  `shared/ui/tests/overlay-motion.browser.test.tsx` fails on such a release.
 - **The hue track is the house's.** UI SDK's own slider background paints each
   hue at the chosen saturation and brightness, so for a grey swatch it is one
   flat band. The `hue-track` utility paints every hue at full saturation, as

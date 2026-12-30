@@ -208,29 +208,15 @@ describe("the droplet, caught mid-flight", () => {
     }
     return seen;
   }
-  const startedInThePast = (animation: Animation) => {
-    const behind = Number(animation.timeline?.currentTime) - Number(animation.startTime);
-    return behind > 0 && behind < 0.01;
-  };
   async function closedWhile(trigger: HTMLElement, ready: (dialog: HTMLElement) => Promise<void>) {
-    for (;;) {
-      await userEvent.click(trigger);
-      const dialog = await timeDialog();
-      await ready(dialog);
-      const caught = painted(dialog).scale;
-      const round = radiusPx(dialog);
-      const running = dialog.getAnimations.bind(dialog);
-      let misread = false;
-      dialog.getAnimations = (options) => {
-        const animations = running(options);
-        misread ||= animations.some(startedInThePast);
-        return animations;
-      };
-      await userEvent.keyboard("{Escape}");
-      await frame();
-      // DEFER: return on the first pass once englishstreetventures/osn#3160 lands.
-      if (dialog.isConnected || !misread) return { dialog, caught, round };
-    }
+    await userEvent.click(trigger);
+    const dialog = await timeDialog();
+    await ready(dialog);
+    const caught = painted(dialog).scale;
+    const round = radiusPx(dialog);
+    await userEvent.keyboard("{Escape}");
+    await frame();
+    return { dialog, caught, round };
   }
 
   it("shrinks from the size it reached when closed while growing, and grows from there when opened again while closing", async () => {
