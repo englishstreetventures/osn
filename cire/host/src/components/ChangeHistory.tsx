@@ -13,6 +13,7 @@ import { Notice } from "@shared/ui/ui/notice";
 import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { TOO_MANY_CHANGES } from "../lib/change-limit";
 import { counted } from "../lib/counted";
 import { invalidateEvents } from "../lib/events-store";
 import { guestListChanged } from "../lib/guest-list-changed";
@@ -321,6 +322,7 @@ export default function ChangeHistory(props: { weddingId: string }) {
           setSpent((ids) => new Set([...ids, entry.id]));
           throw new Error(NO_RESTORE_POINT);
         }
+        if (res.status === 429) throw new Error(TOO_MANY_CHANGES);
         throw new Error(body.error ?? `Revert failed (${res.status})`);
       }
       invalidateEvents(props.weddingId);

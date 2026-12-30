@@ -30,6 +30,7 @@ import {
 import { afterPaint } from "../lib/after-paint";
 import { allAuthFirst, apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { basisFor, recordBasis } from "../lib/change-basis";
+import { tooManySaves } from "../lib/change-limit";
 import {
   isChangeInProgress,
   isHeadMoved,
@@ -705,6 +706,7 @@ export default function GuestsEditor(props: {
           setStale(true);
           throw new Error("Someone else changed the guest list since you opened the editor.");
         }
+        if (res.status === 429) throw new Error(tooManySaves("save again"));
         throw new Error(body.error ?? `Preview failed (${res.status})`);
       }
       setPreview((await res.json()) as PreviewResponse);
@@ -765,6 +767,7 @@ export default function GuestsEditor(props: {
           }
           throw new Error(capacityMessage(body, "editor"));
         }
+        if (res.status === 429) throw new Error(tooManySaves("save again"));
         throw new Error(body.error ?? `Apply failed (${res.status})`);
       }
       const applied: unknown = await res.json().catch(() => null);

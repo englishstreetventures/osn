@@ -9,7 +9,7 @@ related:
   - "[[cire-plus-ones]]"
   - "[[cire-rsvp-questions]]"
   - "[[component-library]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 # Guest + Event Editor — plan
 
@@ -297,6 +297,8 @@ Gated `weddingEditor()` (owner or `editor` co-host; a `viewer` gets 403 `read_on
 | `GET .../export/{events,guests}.csv` | Round-trip export (§5), `?fidelity=full` optional. |
 | `GET .../events` | The schedule in date order (§8.1; `weddingMember()`). The `Change-Revision` response header holds the head `changes/head` answers, read with the wedding row the member gate loads just before the events, and exposed to the portal by the CORS policy. An apply that lands between the two reads gives newer events under the older revision, so a save made from them is refused as stale, never taken wrongly. The Events page opens on this read alone and sends its head as `baseRevision`; where the header is missing it reads `changes/head` and then the events. |
 | `GET .../households` | Household-shaped roster read (`weddingMember()`) — one row per family INCLUDING guest-less ones, which the guest-shaped `/guests` cannot represent. `GuestsEditor` loads it so a code-only household survives a draft save (§3.2). |
+
+**Ten a minute.** An organiser can preview ten changes a minute, apply ten and revert ten, each counted apart; past that the route answers 429 before it reads the body, and stores nothing. `head` and `list` have no limit. The Events page and the guests editor keep the edits and say to save again in a minute, `ImportPanel` keeps the file (and, where the apply was refused, its preview), and Change history keeps its Revert button. Details: [[rate-limiting#Cire per-organiser change limits]].
 
 The `/import/{preview,apply,revert,list}` one-release alias (the repo's decided route-move convention) is deleted — `/changes/*` is now the only mount. The apply/revert body field is `changeId` (was `importId` while the alias lived).
 

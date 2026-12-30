@@ -1,5 +1,6 @@
 import { imports, weddings } from "@cire/db";
 import { ORGANISER_EMAIL_ATTESTATION } from "@cire/guest-email";
+import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
@@ -11,6 +12,7 @@ import { afterWrite } from "../lib/deletion-records";
 import { metricGuestEmailBlocked } from "../metrics";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
+import { limitByUser } from "../middleware/rate-limit";
 import { weddingEditor } from "../middleware/wedding-editor";
 import { runCire } from "../observability";
 import { ApplyBody, ChangeScope, DesiredState, RevertBody } from "../schemas/import";
@@ -166,6 +168,11 @@ const UNCONFIRMED_REMOVALS = {
 
 const manualParse = { parse: () => ({}) };
 
+const capped = (limiter: RateLimiterBackend) => ({
+  ...manualParse,
+  beforeHandle: limitByUser(limiter),
+});
+
 function paymentRequired(set: { status?: number | string }, e: CapacityExceeded) {
   set.status = 402;
   return {
@@ -284,6 +291,13 @@ function desiredStateFromRow(
   });
 }
 
+/** The per-user limiters of the routes that write, one each. */
+export interface ChangeLimiters {
+  readonly preview: RateLimiterBackend;
+  readonly apply: RateLimiterBackend;
+  readonly revert: RateLimiterBackend;
+}
+
 /**
  * The general change route factory (guest+event editor E4,
  * [[guest-event-editor]] §7). Mounted at `changes`.
@@ -353,11 +367,18 @@ function desiredStateFromRow(
  * (`signals.tasksChanged`) after it commits — and after one that failed part
  * way, since some of it may have committed. A change to the guests alone tells
  * nobody.
+ *
+ * `preview`, `apply` and `revert` each spend a per-user limiter of their own,
+ * past the editor gate and before the body is read, so a refused one (429)
+ * stores nothing. A save is a preview and an apply, so neither spends the
+ * other's. The reads, `head` and `list`, spend none: an open editor reads the
+ * head by itself.
  */
 export const createOrganiserChangeRoutes = (
   db: Db,
   r2: R2Bucket | undefined,
   osnAuthOptions: OsnAuthOptions,
+  limits: ChangeLimiters,
   signals: WeddingSignals = createWeddingSignals(undefined),
 ) =>
   new Elysia({ prefix: "/api/organiser" })
@@ -378,7 +399,7 @@ export const createOrganiserChangeRoutes = (
             ),
           );
         })
-        .post("/preview", manualParse, async ({ request, weddingId, set }) => {
+        .post("/preview", capped(limits.preview), async ({ request, weddingId, set }) => {
           if (!weddingId) {
             set.status = 500;
             return { error: "Internal error" };
@@ -565,7 +586,7 @@ export const createOrganiserChangeRoutes = (
             ),
           );
         })
-        .post("/apply", manualParse, async ({ request, weddingId, osnProfileId, set }) => {
+        .post("/apply", capped(limits.apply), async ({ request, weddingId, osnProfileId, set }) => {
           if (!weddingId || !osnProfileId) {
             set.status = 500;
             return { error: "Internal error" };
@@ -891,7 +912,7 @@ export const createOrganiserChangeRoutes = (
             ),
           );
         })
-        .post("/revert", manualParse, async ({ request, weddingId, set }) => {
+        .post("/revert", capped(limits.revert), async ({ request, weddingId, set }) => {
           if (!weddingId) {
             set.status = 500;
             return { error: "Internal error" };

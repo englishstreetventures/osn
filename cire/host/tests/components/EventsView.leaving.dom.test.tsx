@@ -240,13 +240,18 @@ describe("left once the change is sent", () => {
     [{ error: "This wedding has too many events." }, "This wedding has too many events. "],
     [{ error: "This wedding has too many events" }, "This wedding has too many events. "],
     [{}, ""],
-  ])("tells of a refusal %j wherever the host is now", async (body, why) => {
+    [
+      { error: "Too many requests" },
+      "There were too many changes at once, so wait a minute. ",
+      429,
+    ],
+  ])("tells of a refusal %j wherever the host is now", async (body, why, status = 409) => {
     const server = createEventServer();
     const answer = hold(server, "apply");
     const page = await saving(server);
     await waitFor(() => expect(server.applies()).toHaveLength(1));
     leave(page);
-    answer(json(body, 409));
+    answer(json(body, status));
     await waitFor(() =>
       expect(toastError).toHaveBeenCalledWith(
         `Ceremony was not saved. ${why}Try again on the Events page.`,

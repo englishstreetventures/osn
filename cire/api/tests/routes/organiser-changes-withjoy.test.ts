@@ -20,6 +20,7 @@ import { createR2Stub } from "../../src/services/r2-imports";
 import type { WithJoyReport } from "../../src/services/upload-match";
 import { appRequest, beforeStatement, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { roomyChangeLimiters } from "../test-helpers/change-routes";
 import { makeOsnTestAuth, type OsnTestAuth } from "../test-helpers/osn-token";
 
 const CHANGES = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/changes`;
@@ -48,7 +49,7 @@ function setup() {
   const db = createDb(":memory:");
   seedBootstrapWedding(db);
   const r2 = createR2Stub();
-  const app = createApp(db, { r2, osnTestKey: auth.key });
+  const app = createApp(db, { r2, osnTestKey: auth.key, ...roomyChangeLimiters() });
   const post = (op: string, body: object) =>
     appRequest(app, `${CHANGES}/${op}`, {
       method: "POST",

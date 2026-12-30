@@ -16,6 +16,7 @@ related:
   - "[[rate-limit-incident]]"
   - "[[shared/observability/metrics]]"
   - "[[ai-worker]]"
+  - "[[cire-guest-event-editor]]"
 packages:
   - "@osn/api"
   - "@pulse/api"
@@ -24,7 +25,7 @@ packages:
   - "@shared/rate-limit"
   - "@shared/coordination"
   - "@musubi/ai"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-31
 ---
 # Rate Limiting
 
@@ -192,6 +193,24 @@ Pulse's limiters are in-memory only: both entries, the Bun server (`pulse/api/sr
 ### Pulse Per-IP Read / Share Limits (W4 / P4)
 
 The **unauthenticated** Pulse surfaces — `GET /events/discover`, `POST /events/:id/share`, `POST /events/:id/exposure` — are limited **per IP** (discover 60/min, share 60/min, exposure 120/min; the exposure ceiling is higher because legitimate page reloads, link previews, and bot scans of a sourced URL all register there). `getClientIp(headers, options)` resolves the keying IP under its spoofing-resistant trust policy (`PULSE_TRUSTED_PROXY_COUNT`, or `trustCloudflare` behind CF; `socketIp` wired from Bun's `server.requestIP` in direct mode). An **unresolved IP fails closed** (429) via `isUnresolvedIp` rather than sharing a single `unknown` bucket — see [[#Client-IP Trust Policy]]. The budgets are `PULSE_IP_LIMITS` in `pulse/api/src/lib/rate-limit.ts`, which the routes' default limiters read too, with the OIDC sign-in legs beside them (20/min for `/api/auth/oidc/start` and `/callback`, 120/min for the session probe and sign-out). A deferred follow-up will bind these pings to an HMAC-signed share token so the counters cannot be inflated by a caller who simply replays the endpoint with a fresh IP.
+
+### Cire per-organiser change limits
+
+An organiser can preview ten changes a minute to a wedding's guest list or schedule, apply ten and revert ten. The key is the OSN profile id, so two organisers of one wedding count apart, and one organiser's weddings count together.
+
+| Route under `/api/organiser/weddings/:weddingId/changes` | Limit | Option on `createApp` |
+|---|---|---|
+| `POST /preview` | 10 / min | `changePreviewLimiter` |
+| `POST /apply` | 10 / min | `changeApplyLimiter` |
+| `POST /revert` | 10 / min | `changeRevertLimiter` |
+| `GET /head`, `GET /list` | none | |
+
+- **One budget each**, because a save in the portal is a preview and then an apply. One shared budget of ten would refuse the sixth save in a minute.
+- **The check runs after the editor gate and before the body is read**, so a refused change stores no upload and writes no row. Someone who may not edit the wedding gets 403 and spends nothing. A request the route then refuses, such as a sheet with a fault, has spent one.
+- **The answer is 429** `{ "error": "Too many requests" }` with `Retry-After: 60`, from `limitByUser` ([rate-limit.ts](../../cire/api/src/middleware/rate-limit.ts)). The portal keeps the edits, or the chosen sheet, and asks the host to wait a minute ([change-limit.ts](../../cire/host/src/lib/change-limit.ts)).
+- **The counters are in memory**, made with the app in [app.ts](../../cire/api/src/app.ts), like cire's other per-organiser limits on the guest list and the exports. Each Worker isolate counts on its own.
+
+The routes are in [[cire-guest-event-editor#7. API surface]]. The E2E stack turns these three limits off ([[testing-patterns]]).
 
 ## Config
 

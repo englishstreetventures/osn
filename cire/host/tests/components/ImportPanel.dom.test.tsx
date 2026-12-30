@@ -545,6 +545,18 @@ describe("ImportPanel — surfacing import failures", () => {
       expect(screen.queryByRole("button", { name: /apply import/i })).toBeNull();
     });
 
+    it("keeps the preview when there were too many changes in a minute", async () => {
+      await applyRefused(jsonResponse({ error: "Too many requests" }, 429));
+
+      await waitFor(() =>
+        expect(document.body.textContent).toContain(
+          "Too many changes at once. Wait a minute and try again.",
+        ),
+      );
+      expect(screen.getByRole("button", { name: /apply import/i })).toBeTruthy();
+      expect(invalidateGuestsMock).not.toHaveBeenCalled();
+    });
+
     it("keeps the preview while another change is still being written", async () => {
       await applyRefused(
         jsonResponse(

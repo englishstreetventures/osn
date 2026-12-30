@@ -1,3 +1,4 @@
+import { TOO_MANY_CHANGES } from "./change-limit";
 import { isPaidTier, TIER_LABEL } from "./tiers";
 
 /** The `sheet` discriminator the API stamps on a parse error. */
@@ -228,6 +229,7 @@ export function formatImportError(status: number, body: ImportErrorBody): string
   if (status === 413) {
     return "That upload is too large — the limit is 1 MB per import. If your guest list is genuinely that big, split it into two uploads.";
   }
+  if (status === 429) return TOO_MANY_CHANGES;
   if (body.reason === "preview_expired") {
     return "This preview has expired. Press Preview to upload your sheet again.";
   }
