@@ -91,6 +91,9 @@ const oidcJwksUrl =
 
 const deletionRecordBucket = memoryDeletionRecordBucket();
 
+const ownerNoticeMarkSecret =
+  process.env.CIRE_OWNER_NOTICE_MARK_SECRET || LOCAL_OWNER_NOTICE_MARK_SECRET;
+
 const appOptions: Parameters<typeof createApp>[1] = {
   ...siteOriginOptions(origins),
   allowedOrigins: origins,
@@ -98,9 +101,8 @@ const appOptions: Parameters<typeof createApp>[1] = {
   assets,
   deletionRecords: r2DeletionRecordStore(deletionRecordBucket),
   deletionRecordBucket,
-  ownerNoticeMarkers: memoryOwnerNoticeMarkers(
-    process.env.CIRE_OWNER_NOTICE_MARK_SECRET || LOCAL_OWNER_NOTICE_MARK_SECRET,
-  ),
+  ownerNoticeMarkers: memoryOwnerNoticeMarkers(ownerNoticeMarkSecret),
+  vendorInviteSecret: ownerNoticeMarkSecret,
   guestLinkSecret: process.env.CIRE_GUEST_LINK_SECRET || LOCAL_GUEST_LINK_SECRET,
   osnJwksUrl: process.env.OSN_JWKS_URL,
   osnIssuerUrl: process.env.OSN_ISSUER_URL,

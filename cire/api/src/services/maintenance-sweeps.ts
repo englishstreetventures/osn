@@ -7,6 +7,7 @@ import {
   registrySettings,
   rsvps,
   vendorClaims,
+  vendorInviteCounts,
   weddingHosts,
   weddingInviteCustomisations,
   weddingReplayHolds,
@@ -36,6 +37,7 @@ import { Cause, Clock, Data, Effect } from "effect";
 
 import { commitBatchResults, DbService, outerColumn } from "../db";
 import { RESTORE_WINDOW_S } from "../db/live-wedding";
+import { utcDay } from "../lib/calendar-day";
 import {
   metricRegistryStripeHandBack,
   metricStalePreviewsSwept,
@@ -59,6 +61,7 @@ class MaintenanceSweepError extends Data.TaggedError("MaintenanceSweepError")<{
   op:
     | "vendor_claims"
     | "stale_previews"
+    | "vendor_invite_counts"
     | "declined_dietary"
     | "purge_deleted_weddings"
     | "hand_back_retired_accounts";
@@ -410,6 +413,30 @@ export const maintenanceSweeps = {
       Effect.tapError(() => Effect.sync(() => metricVendorClaimsSwept("error"))),
       Effect.withSpan("cire.maintenance.sweepExpiredVendorClaims"),
     );
+  },
+
+  /**
+   * Delete the counts of vendor invites of every UTC day before `now`'s, in one
+   * statement: a day leaves at most four rows an invite. Returns rows deleted.
+   */
+  sweepVendorInviteCounts(
+    now: Temporal.Instant = Temporal.Now.instant(),
+  ): Effect.Effect<number, MaintenanceSweepError, DbService> {
+    return Effect.gen(function* () {
+      const db = yield* DbService;
+      const deleted = yield* Effect.tryPromise({
+        try: () =>
+          Promise.resolve(
+            db
+              .delete(vendorInviteCounts)
+              .where(lt(vendorInviteCounts.day, utcDay(now)))
+              .run(),
+          ),
+        catch: (e) => new MaintenanceSweepError({ op: "vendor_invite_counts", reason: String(e) }),
+      }).pipe(Effect.map(rowsChanged));
+      yield* Effect.logInfo("vendor invite count sweep complete", { deleted });
+      return deleted;
+    }).pipe(Effect.withSpan("cire.maintenance.sweepVendorInviteCounts"));
   },
 
   /**

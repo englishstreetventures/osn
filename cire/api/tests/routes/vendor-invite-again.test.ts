@@ -23,6 +23,7 @@ import { maintenanceSweeps } from "../../src/services/maintenance-sweeps";
 import type { Tier } from "../../src/services/tiers";
 import { appRequest, beforeStatement, jsonBody, setTier } from "../test-helpers";
 import { makeOsnTestAuth, type OsnTestAuth } from "../test-helpers/osn-token";
+import { VENDOR_INVITE_SECRET } from "../test-helpers/vendor-invite-tags";
 import { insertWedding } from "../test-helpers/wedding";
 
 const EDITOR = "usr_editor";
@@ -128,6 +129,7 @@ function setup({
   ).pipe(Layer.provide(email.layer));
   const app = createApp(db, {
     osnTestKey: auth.key,
+    vendorInviteSecret: VENDOR_INVITE_SECRET,
     directoryService: createDirectoryService({ vendorPortalOrigin: "https://vendor.test" }),
     emailLayer: transport,
     orgMembership: async () => "admin",
@@ -570,8 +572,9 @@ describe("who may send, and how often", () => {
     const s = setup({ listings: 10 });
     for (let i = 0; i < 6; i++) s.addVendor(`ven_${i}`);
     for (let i = 0; i < 5; i++) {
-      expect((await s.list(`ven_${i}`)).status).toBe(200);
-      expect((await s.invite(`ven_${i}`)).status).toBe(200);
+      const to = `${i}@hillside.example`;
+      expect((await s.list(`ven_${i}`, to)).status).toBe(200);
+      expect((await s.invite(`ven_${i}`, to)).status).toBe(200);
     }
 
     await s.refusesWithoutTrace(() => s.invite("ven_0"), 429, LIMITED);

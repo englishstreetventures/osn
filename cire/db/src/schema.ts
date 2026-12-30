@@ -1127,6 +1127,24 @@ export const realtimeSubscribeBudget = sqliteTable(
   (t) => [primaryKey({ columns: [t.day, t.osnProfileId] })],
 );
 
+/**
+ * How many vendor claim invites counted under one tag on one UTC day. An invite
+ * counts under four: its mailbox, its organiser, the two together, and its
+ * wedding, each an HMAC under a key of its own
+ * (`cire/api/src/lib/vendor-invite-tags.ts`), so a row names nobody. The daily
+ * cron deletes earlier days' rows. `day` leads the primary key, so that delete
+ * reads only the rows it removes.
+ */
+export const vendorInviteCounts = sqliteTable(
+  "vendor_invite_counts",
+  {
+    day: text("day").notNull(),
+    tag: text("tag").notNull(),
+    invites: integer("invites").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.tag] })],
+);
+
 export const sessions = sqliteTable(
   "sessions",
   {

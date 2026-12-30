@@ -107,7 +107,7 @@ export function createVendorInvites(options: {
         const answer = (await res.json().catch(() => ({}))) as RefusalAnswer;
         if (answer.addressChanged)
           land((vs) => vs.map((x) => (x.id === vendor.id ? { ...x, inviteEmail: email } : x)));
-        refuse(inviteRefusal(kind, res.status, answer));
+        refuse(inviteRefusal(kind, email, res.status, answer));
         if (res.status === 409) reread();
         return;
       }
@@ -137,7 +137,7 @@ export function createVendorInvites(options: {
       else if (err instanceof DOMException && err.name === "TimeoutError") {
         refuse(noAnswer(kind));
         reread();
-      } else refuse(inviteRefusal(kind, 0));
+      } else refuse(inviteRefusal(kind, email, 0));
     } finally {
       release();
     }

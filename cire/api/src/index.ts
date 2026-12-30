@@ -510,6 +510,17 @@ const handler: ExportedHandler<Env> = {
       ),
     );
 
+    runSweep("vendor invite count sweep", () =>
+      runCire(
+        maintenanceSweeps.sweepVendorInviteCounts().pipe(
+          Effect.catch((err) =>
+            Effect.logError("scheduled vendor invite count sweep failed", { reason: err.reason }),
+          ),
+          Effect.provide(dbLayer),
+        ),
+      ),
+    );
+
     const digestOriginProblem = webOriginProblem(env.WEB_ORIGIN ?? "", () => isDeployedTier(env));
     if (digestOriginProblem) {
       await runCire(
