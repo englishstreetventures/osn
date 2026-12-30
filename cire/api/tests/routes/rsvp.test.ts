@@ -40,6 +40,7 @@ import { MAX_RSVP_BYTES } from "../../src/schemas/rsvp";
 import { hostCodeService } from "../../src/services/host-code";
 import { appRequest, beforeStatement, eff, recordStatements, setTier } from "../test-helpers";
 import { counterValue } from "../test-helpers/metrics-harness";
+import { OLD_CONSENT } from "../test-helpers/old-consent";
 import { guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 import { countedStream, streamedInit } from "../test-helpers/streamed-body";
 import { insertWedding } from "../test-helpers/wedding";
@@ -1006,6 +1007,193 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
       expect((await res.json()) as unknown).toEqual({ error: "plus_one_dietary_unavailable" });
     }
     expect(plusDb.select().from(rsvps).where(eq(rsvps.guestId, samId)).all()).toEqual([]);
+  });
+
+  const seedOldReply = (plusDb: TestDb, guestId: string, plusOne: boolean) =>
+    plusDb
+      .insert(rsvps)
+      .values({
+        id: `rsvp_old_${guestId}`,
+        guestId,
+        eventId: HINDU_ID,
+        status: "attending",
+        dietary: "Coeliac",
+        dietaryPresets: "gluten,other",
+        dietaryConsentAt: Temporal.Instant.from("2026-10-20T10:00:00Z"),
+        dietaryConsentVersion: plusOne ? OLD_CONSENT.plusOne : OLD_CONSENT.guest,
+        consentSource: plusOne ? "inviter_attested" : "guest",
+        createdAt: Temporal.Instant.from("2026-10-20T10:00:00Z"),
+      })
+      .run();
+  const stored = (plusDb: TestDb) => plusDb.select().from(rsvps).orderBy(rsvps.id).all();
+
+  it("refuses a member's dietary needs under any wording but the current one, and writes nothing", async () => {
+    for (const held of [false, true]) {
+      const { plusDb, bo, samId, send } = await setUp();
+      if (held) seedOldReply(plusDb, bo.id, false);
+      const before = stored(plusDb);
+      const blocked = await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "consent_required" });
+      const versions = [
+        undefined,
+        "",
+        OLD_CONSENT.firstGuest,
+        OLD_CONSENT.guest,
+        PLUS_ONE_RSVP_ATTESTATION.version,
+        ORGANISER_RSVP_ATTESTATION.version,
+      ];
+      for (const consentVersion of versions) {
+        const res = await send({
+          rsvps: [
+            { guestId: samId, eventId: HINDU_ID, status: "attending" },
+            {
+              guestId: bo.id,
+              eventId: HINDU_ID,
+              status: "attending",
+              dietaryPresets: ["halal"],
+              dietaryConsent: true,
+              dietaryAttestation: GUEST_RSVP_CONSENT.version,
+            },
+          ],
+          consentVersion,
+        });
+        expect([consentVersion, res.status, await res.json()]).toEqual([
+          consentVersion,
+          422,
+          {
+            error:
+              consentVersion === undefined ? "plus_one_dietary_unavailable" : "consent_required",
+          },
+        ]);
+      }
+      expect(stored(plusDb)).toEqual(before);
+      expect(
+        (await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "consent_required" })) - blocked,
+      ).toBe(versions.length);
+    }
+  });
+
+  it("refuses a plus-one's dietary needs under any wording but the household's current one, and writes nothing", async () => {
+    for (const held of [false, true]) {
+      const { plusDb, bo, samId, send } = await setUp();
+      if (held) seedOldReply(plusDb, samId, true);
+      const before = stored(plusDb);
+      const blocked = await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "plus_one_dietary" });
+      const versions = [
+        undefined,
+        OLD_CONSENT.plusOne,
+        OLD_CONSENT.guest,
+        GUEST_RSVP_CONSENT.version,
+        "inviter-2000-01-01",
+      ];
+      for (const dietaryAttestation of versions) {
+        const res = await send({
+          rsvps: [
+            { guestId: bo.id, eventId: HINDU_ID, status: "attending" },
+            {
+              guestId: samId,
+              eventId: HINDU_ID,
+              status: "attending",
+              dietary: "No sesame",
+              dietaryConsent: true,
+              dietaryAttestation,
+              dietaryAttestedName: "Sam",
+            },
+          ],
+          consentVersion: GUEST_RSVP_CONSENT.version,
+        });
+        expect([dietaryAttestation, res.status, await res.json()]).toEqual([
+          dietaryAttestation,
+          422,
+          { error: "plus_one_dietary_unavailable" },
+        ]);
+      }
+      expect(stored(plusDb)).toEqual(before);
+      expect(
+        (await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "plus_one_dietary" })) - blocked,
+      ).toBe(versions.length);
+    }
+  });
+
+  it("takes a yes, a maybe or a no that holds no dietary needs under no wording or an old one, and drops the needs a no carries", async () => {
+    for (const consentVersion of [undefined, OLD_CONSENT.guest]) {
+      const { plusDb, bo, samId, send } = await setUp();
+      for (const status of ["attending", "maybe", "declined"]) {
+        const needs = status === "declined" ? { dietary: "Halal", dietaryPresets: ["halal"] } : {};
+        const res = await send({
+          rsvps: [
+            { guestId: bo.id, eventId: HINDU_ID, status, dietaryConsent: true, ...needs },
+            {
+              guestId: samId,
+              eventId: HINDU_ID,
+              status,
+              dietaryConsent: true,
+              dietaryAttestation: OLD_CONSENT.plusOne,
+              dietaryAttestedName: "Sam",
+              ...needs,
+            },
+          ],
+          consentVersion,
+        });
+        expect([status, res.status]).toEqual([status, 200]);
+        const nothing = {
+          status,
+          dietary: "",
+          dietaryPresets: "",
+          dietaryConsentVersion: null,
+          dietaryConsentAt: null,
+        };
+        expect(stored(plusDb)).toEqual([
+          expect.objectContaining(nothing),
+          expect.objectContaining(nothing),
+        ]);
+      }
+    }
+  });
+
+  it("records dietary needs ticked in the current wording over a reply stored under an old one, and leaves the others stored so", async () => {
+    const { plusDb, bo, samId, send } = await setUp();
+    seedOldReply(plusDb, bo.id, false);
+    seedOldReply(plusDb, samId, true);
+    const rowOf = (guestId: string) => stored(plusDb).find((row) => row.guestId === guestId);
+    const sams = rowOf(samId);
+    const bos = await send({
+      rsvps: [
+        {
+          guestId: bo.id,
+          eventId: HINDU_ID,
+          status: "attending",
+          dietaryPresets: ["halal"],
+          dietaryConsent: true,
+        },
+      ],
+      consentVersion: GUEST_RSVP_CONSENT.version,
+    });
+    expect(bos.status).toBe(200);
+    expect(rowOf(bo.id)).toMatchObject({
+      dietaryPresets: "halal",
+      dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
+    });
+    expect(rowOf(samId)).toEqual(sams);
+    const boRow = rowOf(bo.id);
+    const samSaved = await send({
+      rsvps: [
+        {
+          guestId: samId,
+          eventId: HINDU_ID,
+          status: "attending",
+          dietaryPresets: ["halal"],
+          dietaryConsent: true,
+          dietaryAttestation: PLUS_ONE_RSVP_ATTESTATION.version,
+          dietaryAttestedName: "Sam",
+        },
+      ],
+    });
+    expect(samSaved.status).toBe(200);
+    expect(rowOf(samId)).toMatchObject({
+      dietaryPresets: "halal",
+      dietaryConsentVersion: PLUS_ONE_RSVP_ATTESTATION.version,
+    });
+    expect(rowOf(bo.id)).toEqual(boRow);
   });
 
   it("refuses the whole batch when a member's consented reply rides beside it", async () => {

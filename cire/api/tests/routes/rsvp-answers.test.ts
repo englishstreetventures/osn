@@ -37,6 +37,7 @@ import { MAX_RSVP_ANSWER_ROWS } from "../../src/services/rsvp-answers-view";
 import { appRequest, failStatements, recordStatements, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
+import { OLD_CONSENT } from "../test-helpers/old-consent";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
@@ -878,6 +879,46 @@ describe("what the readers show", () => {
     expect(await shownOf("g_gus")).toBe(0);
     gus(ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version);
     expect(await shownOf("g_gus")).toBe(1);
+  });
+
+  it("shows the dietary needs of a reply stored under a wording the API no longer takes, in the RSVPs table and in catering.csv", async () => {
+    const db = buildDb();
+    const app = appOn(db);
+    for (const [guestId, name, household, consentSource, dietaryConsentVersion] of [
+      ["g_ada", "Ada A", "Alpha", "guest", OLD_CONSENT.firstGuest],
+      ["g_ada", "Ada A", "Alpha", "guest", OLD_CONSENT.guest],
+      ["g_dee", "Dee", "Delta", "organiser_attested", OLD_CONSENT.guest],
+      ["g_dee", "Dee", "Delta", "organiser_attested", OLD_CONSENT.organiser],
+      ["g_gus", "Gus", "Papa", "inviter_attested", OLD_CONSENT.plusOne],
+      ["g_gus", "Gus", "Papa", "organiser_attested", OLD_CONSENT.organiserPlusOne],
+    ] as const) {
+      const at = and(eq(rsvps.guestId, guestId), eq(rsvps.eventId, REC));
+      db.update(rsvps)
+        .set({
+          dietary: "No onion",
+          dietaryPresets: "vegan,other",
+          consentSource,
+          dietaryConsentVersion,
+        })
+        .where(at)
+        .run();
+      const table = (await (await get(app, `${base}/rsvps`, OWNER)).json()) as {
+        events: { id: string; guests: { guestId: string }[] }[];
+      };
+      const row = table.events
+        .find((e) => e.id === REC)
+        ?.guests.find((guest) => guest.guestId === guestId);
+      expect([dietaryConsentVersion, row]).toEqual([
+        dietaryConsentVersion,
+        expect.objectContaining({ dietary: "No onion", dietaryPresets: ["vegan", "other"] }),
+      ]);
+      const lines = await linesOf(app, "catering.csv");
+      const start = `Reception,,${household},${name},`;
+      expect([dietaryConsentVersion, lines.find((line) => line.startsWith(start))]).toEqual([
+        dietaryConsentVersion,
+        `${start}No choice,Vegan; Other,No onion`,
+      ]);
+    }
   });
 
   it("reads the table from the plan in use, and leaves it blank for a guest only a spare plan seats", async () => {

@@ -2545,11 +2545,14 @@ describe("RsvpPanel", () => {
       );
     });
 
-    it("asks for a reload when the guest's own dietary needs need newer wording", async () => {
+    it.each([
+      { error: "consent_required", says: /answers couldn't be saved. Please reload the page/ },
+      { error: "plus_one_dietary_unavailable", says: /couldn't be saved. Please reload the page/ },
+    ])("on a 422 $error keeps what was typed on screen", async ({ error, says }) => {
       vi.stubGlobal(
         "fetch",
         vi.fn().mockResolvedValue(
-          new Response(JSON.stringify({ error: "dietary_consent_outdated" }), {
+          new Response(JSON.stringify({ error }), {
             status: 422,
             headers: { "Content-Type": "application/json" },
           }),
@@ -2559,12 +2562,16 @@ describe("RsvpPanel", () => {
         <RsvpPanel event={event} members={[bo, sam]} apiUrl="https://api.test" onClose={() => {}} />
       ));
       fireEvent.click(within(fieldsetFor("Bo")).getByText("Attending"));
+      pickPreset(fieldsetFor("Bo"), /^other$/i);
+      const note = within(fieldsetFor("Bo")).getByRole<HTMLInputElement>("textbox");
+      fireEvent.input(note, { target: { value: "No sesame" } });
+      fireEvent.click(consentBox());
       fireEvent.click(screen.getByText("Save"));
-      await waitFor(() =>
-        expect(screen.getByRole("alert").textContent).toMatch(
-          /Your dietary requirements couldn't be saved. Please reload/,
-        ),
+      await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(says));
+      expect(within(fieldsetFor("Bo")).getByRole<HTMLInputElement>("textbox").value).toBe(
+        "No sesame",
       );
+      expect(consentBox().checked).toBe(true);
     });
 
     it("asks for a reload when the plus-one was renamed since the page opened", async () => {

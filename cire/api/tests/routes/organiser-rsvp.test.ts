@@ -44,6 +44,7 @@ import {
 } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
+import { OLD_CONSENT } from "../test-helpers/old-consent";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -983,28 +984,31 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
   const samPath = (db: TestDb, samId: string) =>
     `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/guests/${samId}/rsvps/${eventBySlug(db, "reception")}`;
 
-  it("refuses dietary needs under the dietary-only attestation over an answer on the guest's own record, changing nothing", async () => {
+  it("refuses dietary needs under an attestation it no longer takes, changing nothing, and takes the current one", async () => {
     const { db, app, path, stored } = setUp();
     const samId = seedPlusOne(db, guestByName(db, "Bo"), { firstName: "Sam", lastName: "Lee" });
+    const needs = { status: "attending", dietary: "No nuts", dietaryConsent: true };
+    const plusOne = { dietaryAttestedName: "Sam Lee" };
+    const refuseOld = async () => {
+      for (const dietaryAttestation of Object.values(OLD_CONSENT)) {
+        for (const [at, named] of [
+          [path, {}],
+          [samPath(db, samId), plusOne],
+        ] as const) {
+          await expectRefused(
+            await put(app, at, EDITOR, { ...needs, ...named, dietaryAttestation }),
+            422,
+            "dietary_attestation_outdated",
+          );
+        }
+      }
+    };
+    await refuseOld();
+    expect(stored().replies).toEqual([]);
     guestAnswered(db, guestByName(db, "Bo"), false);
     guestAnswered(db, samId, true);
     const before = stored();
-    const needs = { status: "attending", dietary: "No nuts", dietaryConsent: true };
-    const plusOne = { dietaryAttestedName: "Sam Lee" };
-    await expectRefused(
-      await put(app, path, EDITOR, { ...needs, ...ATTESTED }),
-      422,
-      "dietary_attestation_outdated",
-    );
-    await expectRefused(
-      await put(app, samPath(db, samId), EDITOR, {
-        ...needs,
-        ...plusOne,
-        dietaryAttestation: ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version,
-      }),
-      422,
-      "dietary_attestation_outdated",
-    );
+    await refuseOld();
     expect(stored()).toEqual(before);
 
     expect((await put(app, path, EDITOR, { ...needs, ...ATTESTED_RSVP })).status).toBe(200);
