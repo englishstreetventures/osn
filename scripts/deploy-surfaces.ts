@@ -100,7 +100,8 @@ export const SURFACES: readonly Surface[] = [
   },
   {
     key: "cire_vendor",
-    paths: /^(cire\/vendor\/|cire\/build-tools\/|cire\/dietary\/|cire\/theme\/|cire\/ui\/)/,
+    paths:
+      /^(cire\/vendor\/|cire\/build-tools\/|cire\/dietary\/|cire\/places\/|cire\/theme\/|cire\/ui\/)/,
     stack: "cire",
     production: siteDeploy("cire_vendor", {
       id: "record-cire-vendor",

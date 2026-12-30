@@ -7,7 +7,7 @@ import PhotoBox, { StillPhotoBox } from "@cire/ui/photo-box";
 import ReorderControls, { reorderRowClass, StillGrip } from "@cire/ui/reorder-controls";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import {
-  closestCenter,
+  closestSlot,
   createSortable,
   createSortableList,
   DragDropProvider,
@@ -121,9 +121,7 @@ export default function ListingPhotosEditor(props: { photos: ListingPhotos; busi
         reorder.clearAnnouncement();
       });
     },
-    onPhase: (phase) => {
-      if (phase === "commit") haptic("commit");
-    },
+    onPhase: (phase) => haptic(phase),
   });
 
   onCleanup(() => {
@@ -277,7 +275,7 @@ export default function ListingPhotosEditor(props: { photos: ListingPhotos; busi
 
       <div ref={list} class="flex flex-col gap-2 empty:hidden">
         <Show when={count() > 0}>
-          <DragDropProvider {...reorder.dragHandlers} collisionDetector={closestCenter}>
+          <DragDropProvider {...reorder.dragHandlers} collisionDetector={closestSlot}>
             <DragDropSensors />
             <ol class="m-0 flex list-none flex-col gap-2 p-0" aria-labelledby={headingId}>
               <SortableProvider ids={ids()}>
