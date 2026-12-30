@@ -496,7 +496,7 @@ describe("money gifts need both Stripe values on the Worker", () => {
           origin: BASE_ENV.WEB_ORIGIN,
           "cf-connecting-ip": "203.0.113.64",
         },
-        body: JSON.stringify({ amountMinor: 5000 }),
+        body: JSON.stringify({ amount: "50", currency: "AUD" }),
       }) as unknown as Parameters<NonNullable<typeof handler.fetch>>[0];
     const statuses: number[] = [];
     const logs = await captureLogs(async () => {

@@ -175,8 +175,8 @@ test(FLOW, async ({ page, browser, flow }) => {
     );
     flow.check(
       "guest: the page sends the amount, the fund, the name and the note",
-      `${GIFT.amountMinor}/true/${GIFT.name}/${GIFT.note}`,
-      `${String(handedOff.sent.amountMinor)}/${String(handedOff.sent.itemId === added.id)}/${String(handedOff.sent.displayName)}/${String(handedOff.sent.message)}`,
+      `${GIFT.amount} AUD/true/${GIFT.name}/${GIFT.note}`,
+      `${String(handedOff.sent.amount)} ${String(handedOff.sent.currency)}/${String(handedOff.sent.itemId === added.id)}/${String(handedOff.sent.displayName)}/${String(handedOff.sent.message)}`,
     );
     flow.check(
       "stripe: cire-api opened the session at Stripe, not at the stand-in",

@@ -28,6 +28,7 @@
     "@cire/envelope": "workspace:*",
     "@cire/guest-email": "workspace:*",
     "@cire/invite-frames": "workspace:*",
+    "@cire/places": "workspace:*",
     "@cire/theme": "workspace:*",
     "@cire/ui": "workspace:*",
     "@cloudflare/vite-plugin": "1.70.1",

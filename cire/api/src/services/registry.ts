@@ -11,6 +11,7 @@ import {
   weddings,
 } from "@cire/db";
 import { epochSecondsToInstant, toEpochSeconds } from "@cire/db/instant";
+import { fromStripeAmount, toStripeAmount } from "@cire/places/gift-amount";
 import { Temporal } from "@shared/temporal";
 import {
   and,
@@ -3114,8 +3115,8 @@ export const registryService = {
     stripeAccountId: string;
     paymentIntentId: string | null;
     paid: boolean;
-    /** What Stripe says was actually charged, when the event carries it. */
-    paidAmountMinor: number | null;
+    /** Stripe's own figure for what was charged, when the event carries it. */
+    stripeAmountPaid: number | null;
     paidCurrency: string | null;
   }): Effect.Effect<"settled" | "duplicate" | "unknown" | "rejected", never, DbService> {
     return Effect.gen(function* () {
@@ -3140,8 +3141,9 @@ export const registryService = {
       }
       if (pending.status !== "pending") return "duplicate";
 
+      const stripeAmountExpected = toStripeAmount(pending.amountMinor, pending.currency);
       const amountDiffers =
-        input.paidAmountMinor !== null && input.paidAmountMinor !== pending.amountMinor;
+        input.stripeAmountPaid !== null && input.stripeAmountPaid !== stripeAmountExpected;
       const currencyDiffers =
         input.paidCurrency !== null &&
         input.paidCurrency.toUpperCase() !== pending.currency.toUpperCase();
@@ -3150,7 +3152,8 @@ export const registryService = {
           contributionId: pending.id,
           expectedMinor: pending.amountMinor,
           expectedCurrency: pending.currency,
-          paidMinor: input.paidAmountMinor,
+          stripeAmountExpected,
+          stripeAmountPaid: input.stripeAmountPaid,
           paidCurrency: input.paidCurrency,
         });
       }
@@ -3296,10 +3299,16 @@ export const registryService = {
    * `amount_minor` is never rewritten, either way: it is what the guest gave,
    * and netting it off would rewrite history in the couple's own record.
    *
-   * THE RECORDED AMOUNT ONLY EVER GROWS. Stripe's `amount_refunded` is the
-   * running total across every refund on the charge, and two deliveries can
-   * arrive out of order, so a figure at or below what the row already holds is
-   * an older event and is not written.
+   * THE RECORDED AMOUNT ONLY EVER GROWS, AND NEVER PASSES THE GIFT. Stripe's
+   * `amount_refunded` is the running total across every refund on the charge,
+   * and two deliveries can arrive out of order, so a figure at or below what
+   * the row already holds is an older event and is not written. One over the
+   * gift is recorded as the gift, with a warning.
+   *
+   * Stripe's figure is not always in the row's minor units, so it is turned
+   * back with the row's currency (`fromStripeAmount`). One that is no whole
+   * number of them, or on a charge in another currency, counts as no usable
+   * amount, with a warning.
    *
    * An event carrying no usable amount still moves the status on a full refund;
    * the column stays NULL, which reads as "not recorded" rather than as zero.
@@ -3308,10 +3317,12 @@ export const registryService = {
     paymentIntentId: string;
     stripeAccountId: string;
     /**
-     * Stripe's `charge.amount_refunded`, in the charge's own currency — the
-     * row's `currency`. `null` where the event carried no usable number.
+     * Stripe's `charge.amount_refunded` as it came: Stripe's figure, in the
+     * charge's own currency. `null` where the event carried no number.
      */
-    refundedAmountMinor: number | null;
+    stripeAmountRefunded: number | null;
+    /** The charge's currency, when the event carries it. */
+    chargeCurrency: string | null;
     /** Stripe's `charge.refunded`: the whole charge went back, not part of it. */
     fullyRefunded: boolean;
   }): Effect.Effect<
@@ -3342,8 +3353,34 @@ export const registryService = {
       if (!row.ownedAccountId) return "rejected";
       if (row.status !== "succeeded" && row.status !== "disputed") return "ignored";
 
-      const refunded = refundedAmountOf(input.refundedAmountMinor);
-      const advances = refunded !== null && refunded > (row.refundedAmountMinor ?? 0);
+      const currencyDiffers =
+        input.chargeCurrency !== null &&
+        input.chargeCurrency.toUpperCase() !== row.currency.toUpperCase();
+      if (currencyDiffers) {
+        yield* Effect.logWarning("refund is in another currency than the gift", {
+          contributionId: row.id,
+          currency: row.currency,
+          chargeCurrency: input.chargeCurrency,
+        });
+      }
+      const stated = currencyDiffers ? null : refundedAmountOf(input.stripeAmountRefunded);
+      const refunded = stated === null ? null : fromStripeAmount(stated, row.currency);
+      if (stated !== null && refunded === null) {
+        yield* Effect.logWarning("refund is no whole amount of the gift's currency", {
+          contributionId: row.id,
+          currency: row.currency,
+          stripeAmountRefunded: stated,
+        });
+      }
+      if (refunded !== null && refunded > row.amountMinor) {
+        yield* Effect.logWarning("refund larger than the gift it is on", {
+          contributionId: row.id,
+          amountMinor: row.amountMinor,
+          refundedMinor: refunded,
+        });
+      }
+      const advances =
+        refunded !== null && Math.min(refunded, row.amountMinor) > (row.refundedAmountMinor ?? 0);
       if (!input.fullyRefunded && !advances) {
         yield* Effect.logWarning("partial refund carried no new amount", {
           paymentIntentId: input.paymentIntentId,
@@ -3356,7 +3393,7 @@ export const registryService = {
 
       const patch: RefundPatch = { updatedAt: Temporal.Now.instant() };
       if (advances) {
-        patch.refundedAmountMinor = sql`max(coalesce(${registryContributions.refundedAmountMinor}, 0), ${refunded})`;
+        patch.refundedAmountMinor = sql`min(${registryContributions.amountMinor}, max(coalesce(${registryContributions.refundedAmountMinor}, 0), ${refunded}))`;
       }
       if (input.fullyRefunded) patch.status = "refunded";
 
