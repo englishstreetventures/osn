@@ -1,8 +1,8 @@
 # Whether a save of the listing's form sends its packages, and what the form
 # knows of the stored ones after it: `handleSave` in
 # cire/vendor/src/components/ListingEditor.tsx, and `changed`, `take`, `forget`
-# and `anew` of `createPackageDrafts` in ListingPackages.tsx beside it. How a
-# price is typed and read is package.bend.
+# and `startAnew` of `createPackageDrafts` in ListingPackages.tsx beside it. How
+# a price is typed and read is package.bend.
 
 import Base
 import ./package.bend as M
