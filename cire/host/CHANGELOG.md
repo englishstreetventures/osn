@@ -1,5 +1,11 @@
 # @cire/host
 
+## 0.106.1
+
+### Patch Changes
+
+- 58eaa21: A CSV download refused by the rate limit now says to wait a minute, instead of saying it failed and to try again. The seating chart's download now sends a lapsed session to sign-in.
+
 ## 0.106.0
 
 ### Minor Changes
