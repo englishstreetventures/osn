@@ -151,7 +151,7 @@ Rendering goes through `formatMinorPair` in `cire/host/src/lib/money.ts`. That m
 
 ### Connecting the account (built)
 
-`cire/api/src/services/stripe.ts` is the client: three REST calls and a signature check over `fetch`, with **no `stripe` package**. The official SDK is built around Node's http stack and cire-api ships inside a 1MB compressed Worker budget it already shares with Elysia, Drizzle and Effect — a trade to re-run if this file ever grows past the handful of calls the gift flow needs, not a principle.
+`cire/api/src/services/stripe.ts` is the client: a handful of REST calls over `fetch` and a signature check, with **no `stripe` package**. The official SDK covers all of Stripe's API, and its code would count toward the compressed Worker size limit, which cire-api, with Elysia, Drizzle and Effect in it, already comes close to ([[free-tier-limits#Cloudflare Workers]], under Worker size) — a trade to re-run if this file ever grows past those few calls, not a principle.
 
 | Route                            | Gate                         | What it does                                                                                                                   |
 | -------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
