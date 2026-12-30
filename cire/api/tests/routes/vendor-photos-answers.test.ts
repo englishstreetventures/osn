@@ -9,7 +9,7 @@ import type { AppOptions } from "../../src/app";
 import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { setExecutionCtx } from "../../src/lib/execution-ctx";
-import { vendorPhotoLimiters } from "../../src/lib/vendor-limiters";
+import { vendorPhotoLimiter } from "../../src/lib/vendor-limiters";
 import { createAssetsStub } from "../../src/services/invite-assets";
 import type {
   ImagesBindingLike,
@@ -452,11 +452,11 @@ describe("what a write to a listing's photos answers and counts", () => {
   });
 
   it("gives a local Worker no limiter of its own when the binding is missing", () => {
-    expect(vendorPhotoLimiters({}, false)).toEqual({});
+    expect(vendorPhotoLimiter({}, false)).toEqual({});
   });
 
   it("names the missing binding in the log of a deployed Worker that refuses for want of it", async () => {
-    const limiter = vendorPhotoLimiters({}, true).vendorPhotoLimiter!;
+    const limiter = vendorPhotoLimiter({}, true).vendorPhotoLimiter!;
     const logs = await captureLogs(() =>
       expect(limiter.check(ADMIN)).rejects.toThrow("VENDOR_PHOTO_RATE_LIMITER"),
     );

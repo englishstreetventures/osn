@@ -21,7 +21,7 @@ interface VendorLimiterBindings {
  *  - binding missing locally: left out, so `createApp` uses its in-memory
  *    default and `bun run dev` works without the binding.
  */
-export function vendorPhotoLimiters(
+export function vendorPhotoLimiter(
   env: VendorLimiterBindings,
   deployed: boolean,
 ): Pick<AppOptions, "vendorPhotoLimiter"> {

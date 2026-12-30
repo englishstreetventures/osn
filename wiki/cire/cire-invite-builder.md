@@ -11,7 +11,7 @@ related:
   - "[[drag-and-drop]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 # Cire invite builder
 
@@ -2017,7 +2017,7 @@ redacting logger, and metrics:
 - **Spans**: `cire.invite.{getForWeddingId,getForSlug,sessionOwnsWedding,
   imageKeyForSlug,upsertText,upsertTheme,setDesign,setEnvelope,setVisibility,setImage,
   removeImage,setCrop}` +
-  `cire.invite.{storeAsset,fetchAsset,deleteAsset}` +
+  `cire.assets.{store,fetch,delete}` (R2, for a vendor's listing photos too) +
   `cire.invite.faq.{list,listForGuests,create,update,remove,reorder}` (the
   guests' read runs inside `cire.claim.buildResponse`).
 - **Logs**: `Effect.logInfo` on save / upload / remove (FAQ writes log

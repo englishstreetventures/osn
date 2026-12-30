@@ -87,7 +87,7 @@ export function storeAsset(
       catch: (cause) => new AssetR2Error({ reason: "store failed", key, cause }),
     });
     return key;
-  }).pipe(Effect.withSpan("cire.invite.storeAsset"));
+  }).pipe(Effect.withSpan("cire.assets.store"));
 }
 
 /** Fetch image bytes + content type for serving. Fails when the key is absent. */
@@ -107,7 +107,7 @@ export function fetchAsset(key: string): Effect.Effect<StoredAsset, AssetR2Error
       return yield* Effect.fail(new AssetR2Error({ reason: "key not found", key }));
     }
     return result;
-  }).pipe(Effect.withSpan("cire.invite.fetchAsset"));
+  }).pipe(Effect.withSpan("cire.assets.fetch"));
 }
 
 /**
@@ -150,7 +150,7 @@ export function fetchAssetStream(
       return yield* Effect.fail(new AssetR2Error({ reason: "key not found", key }));
     }
     return result;
-  }).pipe(Effect.withSpan("cire.invite.fetchAsset"));
+  }).pipe(Effect.withSpan("cire.assets.fetch"));
 }
 
 /**
@@ -167,7 +167,7 @@ export function deleteAsset(key: string): Effect.Effect<void, AssetR2Error, Asse
       },
       catch: (cause) => new AssetR2Error({ reason: "delete failed", key, cause }),
     });
-  }).pipe(Effect.withSpan("cire.invite.deleteAsset"));
+  }).pipe(Effect.withSpan("cire.assets.delete"));
 }
 
 /** Allowlisted image content types — also the only types the builder serves. */
