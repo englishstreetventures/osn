@@ -493,7 +493,7 @@ type OrganiserSessionRevokedAttrs = { result: "ok" | "error" | "unauthorised" | 
  * `state_mismatch` — no transaction cookie, or its `state` did not match.
  * `exchange_failed` — the back-channel token request was refused or unreachable.
  * `token_invalid` — the ID token failed verification, lacked a profile id, or
- *   named a sign-in older than the start leg asked for.
+ *   named a sign-in older than the start leg asked for, or no sign-in time.
  * `bad_request` — the caller's own inputs were wrong (e.g. a foreign
  *   `return_to`); nothing reached the provider.
  */

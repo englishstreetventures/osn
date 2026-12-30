@@ -207,7 +207,7 @@ describe("a relying party that asks for a sign-in made in the last 12 hours", ()
     ["select_account", 1, "select_account"],
     ["create", 1, "create"],
   ] as const)(
-    "answers prompt=%s from a session %d hours old with %s",
+    "answers prompt=%s from a session aged %d h with reason=%s",
     async (prompt, hours, reason) => {
       const h = setup();
       const ada = await h.person("ada");

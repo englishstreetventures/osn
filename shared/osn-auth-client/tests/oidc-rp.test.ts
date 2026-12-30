@@ -227,6 +227,38 @@ describe("tx cookie integrity (HMAC)", () => {
     expect(await decodeTx(`${payload}.${flipped}`, secret, info)).toBeNull();
   });
 
+  it.each([
+    ["set to 0", 0],
+    ["taken out", undefined],
+  ])("refuses a transaction whose earliest sign-in time was %s", async (_, a) => {
+    const maxAge = 43_200;
+    const config = issuer.config();
+    const started = await beginLogin(config, TEST_RETURN_TO, { maxAge });
+    if (!started) throw new Error("beginLogin refused an allowed return_to");
+    const tx = await decodeTx(started.tx, config.clientSecret, config.txHmacInfo);
+    if (!tx) throw new Error("decodeTx rejected a freshly minted transaction");
+    const idToken = await issuer.signIdToken({ nonce: tx.n, authTime: tx.a! - maxAge });
+    const complete = (cookie: string) =>
+      completeLogin(
+        { ...config, _fetch: stubTokenEndpoint(() => tokenResponse(idToken)).fetch },
+        { code: "c", state: tx.s, tx: cookie },
+      );
+    expect(await complete(started.tx)).toEqual({
+      ok: false,
+      reason: "token_invalid",
+      returnTo: TEST_RETURN_TO,
+    });
+    const payload = btoa(JSON.stringify({ ...tx, a }))
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+    expect(await complete(`${payload}.${started.tx.split(".")[1]}`)).toEqual({
+      ok: false,
+      reason: "state_mismatch",
+      returnTo: null,
+    });
+  });
+
   it("rejects a cookie signed under a different secret", async () => {
     const cookie = await encodeTx(state, "secret-one", info);
     expect(await decodeTx(cookie, "secret-two", info)).toBeNull();
