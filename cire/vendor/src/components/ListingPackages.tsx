@@ -19,6 +19,7 @@ import { Textarea } from "@shared/ui/ui/textarea";
 import { type Accessor, createSignal, flush, For, Show, untrack } from "solid-js";
 
 import { amountText, exampleAmount, readAmount } from "../lib/package-amount";
+import { samePackages } from "../lib/same-packages";
 import { haptic } from "../lib/touch-feedback";
 import type { ListingPackage } from "../lib/vendor-store";
 import Required from "./Required";
@@ -83,18 +84,6 @@ function draftOf(from: ListingPackage | null, currency: string): Draft {
 
 const currencyIn = (packages: readonly ListingPackage[] | undefined) =>
   packages?.find(({ price }) => price !== null)?.price?.currency;
-
-const same = (a: readonly ListingPackage[], b: readonly ListingPackage[]) => {
-  const words = (all: readonly ListingPackage[]) =>
-    JSON.stringify(
-      all.map(({ name, description, price }) => [
-        name,
-        description,
-        price && [price.amountMinor, price.currency, price.kind],
-      ]),
-    );
-  return words(a) === words(b);
-};
 
 /** A listing's packages as the form holds them, typed and not yet saved. */
 export interface PackageDrafts {
@@ -162,7 +151,7 @@ export function createPackageDrafts(from: readonly ListingPackage[] | undefined)
   };
 
   const changed = (packages: readonly ListingPackage[]) =>
-    base === undefined || !same(packages, base);
+    base === undefined || !samePackages(packages, base);
 
   return {
     rows,
@@ -191,9 +180,9 @@ export function createPackageDrafts(from: readonly ListingPackage[] | undefined)
       if (answer === undefined) return;
       const sent = changed(held ?? []);
       const now = read();
-      const movedOn = now === null || !same(now ?? [], held ?? []);
+      const movedOn = now === null || !samePackages(now ?? [], held ?? []);
       if (sent || !movedOn) base = answer;
-      if (movedOn || same(answer, held ?? [])) return;
+      if (movedOn || samePackages(answer, held ?? [])) return;
       const theirs = currencyIn(answer) ?? currency();
       setRows(answer.map((one) => draftOf(one, theirs)));
       setCurrency(theirs);

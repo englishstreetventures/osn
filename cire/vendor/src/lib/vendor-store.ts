@@ -1,4 +1,5 @@
 import type { PackagePrice } from "@cire/places";
+import { isAuthExpired } from "@shared/rp-auth";
 
 import { apiUrl } from "./api";
 
@@ -90,6 +91,33 @@ async function safeJson<T>(res: Response): Promise<(T & { error?: string }) | nu
   }
 }
 
+class RefusedError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "RefusedError";
+    this.status = status;
+  }
+}
+
+/**
+ * Whether a write that threw this may have been stored all the same: no answer
+ * came, or none that could be read, or the API answered with a fault.
+ */
+export const mayBeStored = (err: unknown): boolean =>
+  !isAuthExpired(err) && !(err instanceof RefusedError && err.status < 500);
+
+/**
+ * A write's answer was lost, and so was the read that would have shown whether
+ * it was stored.
+ */
+export class AnswerLostError extends Error {
+  constructor() {
+    super("answer_lost");
+    this.name = "AnswerLostError";
+  }
+}
+
 async function ensureOk(res: Response): Promise<void> {
   if (res.ok) return;
   const body = await safeJson<{ error?: string }>(res);
@@ -97,7 +125,7 @@ async function ensureOk(res: Response): Promise<void> {
     typeof body?.error === "string" && body.error.length > 0
       ? body.error
       : `Request failed: ${res.status}`;
-  throw new Error(msg.length > 200 ? `${msg.slice(0, 200)}…` : msg);
+  throw new RefusedError(msg.length > 200 ? `${msg.slice(0, 200)}…` : msg, res.status);
 }
 
 export async function listMyOrgs(authFetch: AuthFetch): Promise<OrgSummary[]> {

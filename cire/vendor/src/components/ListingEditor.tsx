@@ -25,11 +25,13 @@ import {
 } from "solid-js";
 
 import { friendlyError } from "../lib/api";
+import { createFirstSave } from "../lib/first-save";
 import { createListingPhotos, type ListingEnd, type ListingPhotos } from "../lib/listing-photos";
 import { OSN_ACCOUNT_URL } from "../lib/osn";
 import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
 import { haptic } from "../lib/touch-feedback";
 import {
+  AnswerLostError,
   claimIsWaiting,
   fetchListing,
   type Listing,
@@ -60,7 +62,11 @@ const LISTING_EXISTS =
 const DELETED_FIRST =
   "Someone at your organisation had already deleted this listing. Reload the page to see whether there is a new one.";
 
+const SAVE_UNSURE = "We can't tell whether your listing was saved. Reload the page to see.";
+const DELETE_UNSURE = "We can't tell whether your listing was deleted. Reload the page to see.";
+
 function saveProblem(err: unknown): string {
+  if (err instanceof AnswerLostError) return SAVE_UNSURE;
   if (needsAdmin(err)) return NOT_AN_ADMIN;
   if (claimIsWaiting(err)) return CLAIM_WAITS;
   if (refusedAs(err, "listing_gone")) return LISTING_GONE;
@@ -615,13 +621,17 @@ export default function ListingEditor(props: ListingEditorProps) {
     return store;
   });
 
+  const saveFirst = createFirstSave(authFetch, orgId);
   const send = (typed: TypedListing): Outgoing => {
     const listingId = listing()?.id ?? null;
     const store = photos();
     const mark = store?.mark();
     setPhotosProblem(null);
     return {
-      answer: putListing(authFetch, orgId, { ...typed, listingId }),
+      answer:
+        listingId === null
+          ? saveFirst(typed)
+          : putListing(authFetch, orgId, { ...typed, listingId }),
       landed: (saved) => {
         if ((listing()?.id ?? null) !== listingId) return false;
         setLoaded({ value: { listing: saved, canEdit: true } });
@@ -649,6 +659,7 @@ export default function ListingEditor(props: ListingEditorProps) {
       return null;
     } catch (err) {
       haptic("reject");
+      if (err instanceof AnswerLostError) return DELETE_UNSURE;
       if (needsAdmin(err)) return "Only an admin of this organisation can delete the listing.";
       if (claimIsWaiting(err)) {
         claimWaits();
