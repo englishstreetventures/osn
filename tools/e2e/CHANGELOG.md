@@ -1,5 +1,11 @@
 # @tools/e2e
 
+## 0.3.85
+
+### Patch Changes
+
+- 29f3a9b: The member-step flow saves an address on the invitation, reads the email that follows and uses its links.
+
 ## 0.3.84
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @cire/host
 
+## 0.106.7
+
+### Patch Changes
+
+- Updated dependencies [29f3a9b]
+- Updated dependencies [29f3a9b]
+  - @cire/guest-email@0.1.2
+  - @cire/ui@0.21.3
+
 ## 0.106.6
 
 ### Patch Changes
