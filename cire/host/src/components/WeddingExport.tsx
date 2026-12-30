@@ -57,7 +57,7 @@ export function OwnerOnlyNote(props: { coHosts?: InAppLink }) {
         {(link) => (
           <>
             ; you&apos;ll find them under{" "}
-            <a href={link().href} class={proseLinkClass()} onClick={followInApp(link())}>
+            <a href={link().href} class={proseLinkClass()} onClick={(e) => followInApp(link())(e)}>
               Co-hosts
             </a>
             .
@@ -198,7 +198,11 @@ export default function WeddingExport(props: {
                 <p class={`${hintClass} mt-4 max-w-prose`}>
                   Deleting your Musubi account or removing your Cire data deletes a wedding only you
                   own. To keep this one on Cire,{" "}
-                  <a href={link().href} class={proseLinkClass()} onClick={followInApp(link())}>
+                  <a
+                    href={link().href}
+                    class={proseLinkClass()}
+                    onClick={(e) => followInApp(link())(e)}
+                  >
                     add another owner
                   </a>{" "}
                   first.

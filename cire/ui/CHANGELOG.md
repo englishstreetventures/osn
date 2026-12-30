@@ -1,5 +1,27 @@
 # @cire/ui
 
+## 0.21.1
+
+### Patch Changes
+
+- b27eb5c: The sliding pill takes the chosen item's key from the effect that watches it, not by reading it again while it measures, so Solid's dev build no longer reports an untracked read each time a pill is placed.
+- Updated dependencies [b27eb5c]
+  - @shared/ui@0.31.8
+
+## 0.21.0
+
+### Minor Changes
+
+- b996d41: The guest site counts visits with Cloudflare Web Analytics until the guest switches it off, with a "Visit counts" switch in the privacy choices, and the privacy notices say so. It adds the script only on pages whose address holds nothing private, and only in a build that has a site token.
+
+## 0.20.0
+
+### Minor Changes
+
+- cbeec11: Every Cire site draws the designer's final monogram and lettering in place of the ones traced from the brand sheet: the host and vendor top bars, the landing nav, every browser tab icon and the invite site's touch icons.
+
+  The component lab has a `cire/Brand` page with the marks, the tab icon and each site's colours.
+
 ## 0.19.1
 
 ### Patch Changes

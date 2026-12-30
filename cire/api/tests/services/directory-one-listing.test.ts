@@ -19,6 +19,7 @@ import {
   OrgAlreadyHasListing,
 } from "../../src/services/directory";
 import { beforeStatement } from "../test-helpers";
+import { inviteTags } from "../test-helpers/vendor-invite-tags";
 
 const ORG = "org_one";
 const BODY = {
@@ -108,7 +109,7 @@ describe("one listing per organisation", () => {
       })
       .run();
     const { claimToken, directoryVendorId } = await run(
-      directory.seedFromCrm(BOOTSTRAP_WEDDING_ID, "ven_claimed", BODY),
+      directory.seedFromCrm(BOOTSTRAP_WEDDING_ID, "ven_claimed", BODY, inviteTags()),
     );
     const spare = await run(
       directory.issueClaimForListing({

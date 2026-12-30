@@ -1,5 +1,35 @@
 # @cire/landing
 
+## 0.8.2
+
+### Patch Changes
+
+- Updated dependencies [b27eb5c]
+- Updated dependencies [b27eb5c]
+  - @cire/ui@0.21.1
+  - @shared/ui@0.31.8
+
+## 0.8.1
+
+### Patch Changes
+
+- b996d41: The guest site counts visits with Cloudflare Web Analytics until the guest switches it off, with a "Visit counts" switch in the privacy choices, and the privacy notices say so. It adds the script only on pages whose address holds nothing private, and only in a build that has a site token.
+- Updated dependencies [b996d41]
+  - @cire/ui@0.21.0
+
+## 0.8.0
+
+### Minor Changes
+
+- cbeec11: Every Cire site draws the designer's final monogram and lettering in place of the ones traced from the brand sheet: the host and vendor top bars, the landing nav, every browser tab icon and the invite site's touch icons.
+
+  The component lab has a `cire/Brand` page with the marks, the tab icon and each site's colours.
+
+### Patch Changes
+
+- Updated dependencies [cbeec11]
+  - @cire/ui@0.20.0
+
 ## 0.7.6
 
 ### Patch Changes

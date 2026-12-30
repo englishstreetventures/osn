@@ -11,6 +11,7 @@ import {
   weddings,
 } from "@cire/db";
 import { epochSecondsToInstant, toEpochSeconds } from "@cire/db/instant";
+import { fromStripeAmount, toStripeAmount } from "@cire/places/gift-amount";
 import { Temporal } from "@shared/temporal";
 import {
   and,
@@ -20,6 +21,7 @@ import {
   eq,
   getTableColumns,
   gte,
+  inArray,
   isNotNull,
   isNull,
   lt,
@@ -1186,7 +1188,7 @@ function disputeMove(
   from: RegistryContributionStatus,
 ): "disputed" | "succeeded" | "refunded" | null {
   if (resolution === "opened") return from === "succeeded" ? "disputed" : null;
-  if (resolution === "won") return from === "disputed" ? "succeeded" : null;
+  if (resolution === "won") return from === "disputed" || from === "succeeded" ? "succeeded" : null;
   return from === "disputed" || from === "succeeded" ? "refunded" : null;
 }
 
@@ -3113,8 +3115,8 @@ export const registryService = {
     stripeAccountId: string;
     paymentIntentId: string | null;
     paid: boolean;
-    /** What Stripe says was actually charged, when the event carries it. */
-    paidAmountMinor: number | null;
+    /** Stripe's own figure for what was charged, when the event carries it. */
+    stripeAmountPaid: number | null;
     paidCurrency: string | null;
   }): Effect.Effect<"settled" | "duplicate" | "unknown" | "rejected", never, DbService> {
     return Effect.gen(function* () {
@@ -3139,8 +3141,9 @@ export const registryService = {
       }
       if (pending.status !== "pending") return "duplicate";
 
+      const stripeAmountExpected = toStripeAmount(pending.amountMinor, pending.currency);
       const amountDiffers =
-        input.paidAmountMinor !== null && input.paidAmountMinor !== pending.amountMinor;
+        input.stripeAmountPaid !== null && input.stripeAmountPaid !== stripeAmountExpected;
       const currencyDiffers =
         input.paidCurrency !== null &&
         input.paidCurrency.toUpperCase() !== pending.currency.toUpperCase();
@@ -3149,7 +3152,8 @@ export const registryService = {
           contributionId: pending.id,
           expectedMinor: pending.amountMinor,
           expectedCurrency: pending.currency,
-          paidMinor: input.paidAmountMinor,
+          stripeAmountExpected,
+          stripeAmountPaid: input.stripeAmountPaid,
           paidCurrency: input.paidCurrency,
         });
       }
@@ -3268,9 +3272,14 @@ export const registryService = {
    * payment intent the settle path wrote is the link, and migration 0058 is the
    * index that keeps this read off a full scan.
    *
-   * ONLY A SUCCEEDED ROW MOVES: a refund of something never settled is either a
-   * replay or an event about a charge that is not a wedding gift at all, and
-   * neither should write.
+   * ONLY A SUCCEEDED OR DISPUTED ROW MOVES: a refund of something never settled
+   * is either a replay or an event about a charge that is not a wedding gift at
+   * all, and neither should write. A `disputed` gift can be refunded while its
+   * bank's inquiry is open, and the inquiry's close must not then call it
+   * received. The write accepts either status, so a refund is still recorded
+   * when a dispute opens, or closes in the couple's favour, between the read
+   * and the write. A lost close has already ended the gift `refunded`, and the
+   * refund then writes nothing.
    *
    * AND ONLY WHEN THERE IS EXACTLY ONE. The intent column is
    * indexed, not unique — 0058 argues why, and the argument holds: a UNIQUE
@@ -3281,7 +3290,7 @@ export const registryService = {
    *
    * PARTIAL AND FULL REFUNDS BOTH LAND HERE, and they part company only at the
    * status. A full refund moves the row to `refunded`, which is what takes it
-   * out of the settled total. A partial one leaves the status at `succeeded`,
+   * out of the settled total. A partial one leaves the status as it was,
    * because the couple did receive the rest — but it still records
    * `refunded_amount_minor`, so the row stops claiming the whole gift survived.
    * Routing both through one lookup is also what gives a partial refund the
@@ -3290,10 +3299,16 @@ export const registryService = {
    * `amount_minor` is never rewritten, either way: it is what the guest gave,
    * and netting it off would rewrite history in the couple's own record.
    *
-   * THE RECORDED AMOUNT ONLY EVER GROWS. Stripe's `amount_refunded` is the
-   * running total across every refund on the charge, and two deliveries can
-   * arrive out of order, so a figure at or below what the row already holds is
-   * an older event and is not written.
+   * THE RECORDED AMOUNT ONLY EVER GROWS, AND NEVER PASSES THE GIFT. Stripe's
+   * `amount_refunded` is the running total across every refund on the charge,
+   * and two deliveries can arrive out of order, so a figure at or below what
+   * the row already holds is an older event and is not written. One over the
+   * gift is recorded as the gift, with a warning.
+   *
+   * Stripe's figure is not always in the row's minor units, so it is turned
+   * back with the row's currency (`fromStripeAmount`). One that is no whole
+   * number of them, or on a charge in another currency, counts as no usable
+   * amount, with a warning.
    *
    * An event carrying no usable amount still moves the status on a full refund;
    * the column stays NULL, which reads as "not recorded" rather than as zero.
@@ -3302,10 +3317,12 @@ export const registryService = {
     paymentIntentId: string;
     stripeAccountId: string;
     /**
-     * Stripe's `charge.amount_refunded`, in the charge's own currency — the
-     * row's `currency`. `null` where the event carried no usable number.
+     * Stripe's `charge.amount_refunded` as it came: Stripe's figure, in the
+     * charge's own currency. `null` where the event carried no number.
      */
-    refundedAmountMinor: number | null;
+    stripeAmountRefunded: number | null;
+    /** The charge's currency, when the event carries it. */
+    chargeCurrency: string | null;
     /** Stripe's `charge.refunded`: the whole charge went back, not part of it. */
     fullyRefunded: boolean;
   }): Effect.Effect<
@@ -3334,10 +3351,36 @@ export const registryService = {
       const row = rows[0];
       if (!row) return "unknown";
       if (!row.ownedAccountId) return "rejected";
-      if (row.status !== "succeeded") return "ignored";
+      if (row.status !== "succeeded" && row.status !== "disputed") return "ignored";
 
-      const refunded = refundedAmountOf(input.refundedAmountMinor);
-      const advances = refunded !== null && refunded > (row.refundedAmountMinor ?? 0);
+      const currencyDiffers =
+        input.chargeCurrency !== null &&
+        input.chargeCurrency.toUpperCase() !== row.currency.toUpperCase();
+      if (currencyDiffers) {
+        yield* Effect.logWarning("refund is in another currency than the gift", {
+          contributionId: row.id,
+          currency: row.currency,
+          chargeCurrency: input.chargeCurrency,
+        });
+      }
+      const stated = currencyDiffers ? null : refundedAmountOf(input.stripeAmountRefunded);
+      const refunded = stated === null ? null : fromStripeAmount(stated, row.currency);
+      if (stated !== null && refunded === null) {
+        yield* Effect.logWarning("refund is no whole amount of the gift's currency", {
+          contributionId: row.id,
+          currency: row.currency,
+          stripeAmountRefunded: stated,
+        });
+      }
+      if (refunded !== null && refunded > row.amountMinor) {
+        yield* Effect.logWarning("refund larger than the gift it is on", {
+          contributionId: row.id,
+          amountMinor: row.amountMinor,
+          refundedMinor: refunded,
+        });
+      }
+      const advances =
+        refunded !== null && Math.min(refunded, row.amountMinor) > (row.refundedAmountMinor ?? 0);
       if (!input.fullyRefunded && !advances) {
         yield* Effect.logWarning("partial refund carried no new amount", {
           paymentIntentId: input.paymentIntentId,
@@ -3350,7 +3393,7 @@ export const registryService = {
 
       const patch: RefundPatch = { updatedAt: Temporal.Now.instant() };
       if (advances) {
-        patch.refundedAmountMinor = sql`max(coalesce(${registryContributions.refundedAmountMinor}, 0), ${refunded})`;
+        patch.refundedAmountMinor = sql`min(${registryContributions.amountMinor}, max(coalesce(${registryContributions.refundedAmountMinor}, 0), ${refunded}))`;
       }
       if (input.fullyRefunded) patch.status = "refunded";
 
@@ -3361,13 +3404,13 @@ export const registryService = {
           .where(
             and(
               eq(registryContributions.id, row.id),
-              eq(registryContributions.status, "succeeded"),
+              inArray(registryContributions.status, ["succeeded", "disputed"]),
             ),
           )
           .returning({ id: registryContributions.id })
           .all(),
       );
-      if ((written as Array<{ id: string }>).length === 0) return "ignored";
+      if (written.length === 0) return "ignored";
       return input.fullyRefunded ? "refunded" : "partial";
     }).pipe(Effect.withSpan("cire.registry.refundContribution"));
   },
@@ -3384,9 +3427,12 @@ export const registryService = {
    *
    *  - `opened` moves a `succeeded` gift to `disputed`. The money is out of the
    *    couple's balance today, so a log still reading "Received" is telling them
-   *    something untrue about their own bank account.
+   *    something untrue about their own bank account. A bank's inquiry opens the
+   *    same way with no money moved; it holds the gift too, because cire may
+   *    hear of its becoming a full dispute only when that closes.
    *  - `won` moves it back to `succeeded`. The bank sided with the couple and
-   *    the money returns; a gift that survived a dispute is a gift.
+   *    the money returns; a gift that survived a dispute is a gift. An inquiry
+   *    that closed without becoming a dispute (`warning_closed`) is a `won`.
    *  - `lost` moves it to `refunded`, which is what it has become — the guest
    *    has their money and the couple does not.
    *
@@ -3396,14 +3442,23 @@ export const registryService = {
    * the strength of a missed webhook. Nothing else moves: a `refunded` or
    * `failed` row is already at an ending, and `pending` never held any money.
    *
-   * The write names the status it read. When another delivery changed the gift
-   * in between, it reads the gift once more and decides again from what it now
+   * Stripe promises no order, so a `won` also records when its dispute was
+   * opened (`disputeCreatedAt`, Stripe's own `created`), on a `succeeded` gift
+   * too, where it answers `ignored`. An `opened` or `won` for a dispute opened
+   * at or before the newest one recorded changes nothing: it is late, or a
+   * repeat. A dispute opened later still holds the gift. A null
+   * `disputeCreatedAt` is a time that could not be read: the event acts on the
+   * status alone and records nothing, so no real opening is lost.
+   *
+   * The write names the status it read, and the record. When it matches
+   * nothing, it reads the gift once more and decides again from what it now
    * is, so a lost dispute still refunds a gift its opening had just reached.
    */
   disputeContribution(input: {
     paymentIntentId: string;
     stripeAccountId: string;
     resolution: "opened" | "won" | "lost";
+    disputeCreatedAt: Temporal.Instant | null;
   }): Effect.Effect<
     "disputed" | "restored" | "refunded" | "ignored" | "unknown" | "rejected" | "ambiguous",
     never,
@@ -3431,21 +3486,36 @@ export const registryService = {
       if (!row) return "unknown";
       if (!row.ownedAccountId) return "rejected";
 
+      const openedAt = input.resolution === "lost" ? null : input.disputeCreatedAt;
+      const afterNewestWin = openedAt
+        ? or(
+            isNull(registryContributions.wonDisputeCreatedAt),
+            lt(registryContributions.wonDisputeCreatedAt, openedAt),
+          )
+        : undefined;
+      const record =
+        openedAt && input.resolution === "won" ? { wonDisputeCreatedAt: openedAt } : null;
+
       const move = (from: RegistryContributionStatus) =>
         Effect.gen(function* () {
           const next = disputeMove(input.resolution, from);
-          if (!next) return "ignored" as const;
+          if (!next || (next === from && !record)) return "ignored" as const;
           const [written] = yield* dbQuery(() =>
             db
               .update(registryContributions)
-              .set({ status: next, updatedAt: Temporal.Now.instant() })
+              .set({ status: next, ...record, updatedAt: Temporal.Now.instant() })
               .where(
-                and(eq(registryContributions.id, row.id), eq(registryContributions.status, from)),
+                and(
+                  eq(registryContributions.id, row.id),
+                  eq(registryContributions.status, from),
+                  afterNewestWin,
+                ),
               )
               .returning({ id: registryContributions.id })
               .all(),
           );
           if (!written) return null;
+          if (next === from) return "ignored" as const;
           return next === "succeeded" ? ("restored" as const) : next;
         });
 

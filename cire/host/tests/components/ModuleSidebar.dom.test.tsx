@@ -1098,7 +1098,7 @@ describe("ModuleSidebar", () => {
         fireEvent.click(row(/^Budget/));
         await screen.findByText("Your 2 budget lines are still here.");
         authFetch.mockImplementationOnce(
-          async () => new Response(JSON.stringify({ error: "rate_limited" }), { status: 429 }),
+          async () => new Response(JSON.stringify({ error: "Internal error" }), { status: 500 }),
         );
         fireEvent.click(screen.getByRole("button", { name: "Download as CSV" }));
         await waitFor(() =>

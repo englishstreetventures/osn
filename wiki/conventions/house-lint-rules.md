@@ -1,6 +1,6 @@
 ---
 title: House lint rules
-description: The oxlint rules this repository writes for itself in tools/oxlint/house, the landmines test rules it adopts, what each one catches, and the rule of code each enforces
+description: The oxlint rules this repository writes for itself in tools/oxlint/house, the landmines test rules it adopts, what each one catches, the rule of code each enforces, and the shape of a written rule where lint cannot decide
 tags: [convention, lint, tooling]
 related:
   - "[[code-comments]]"
@@ -12,7 +12,8 @@ related:
   - "[[design-tokens]]"
   - "[[agent-tooling]]"
   - "[[dates-and-times]]"
-last-reviewed: 2026-12-24
+  - "[[state-transitions]]"
+last-reviewed: 2026-12-30
 ---
 
 # House lint rules
@@ -53,6 +54,29 @@ The reason states the fact that makes the reported code safe and where the code 
 
 oxlint's `createOnce` builds a rule's visitor once and reuses it for every file, so a rule holds no per-file state outside the visitor's own calls. Read a shared regular expression with `matchAll`, which clones it; `exec` or `test` on a global one carries its `lastIndex` from one file to the next. `no-tracker-ref-in-comment` is the worked example.
 
+## When lint cannot decide it
+
+Write a lint rule when the code alone shows every violation: lint is exact, and it runs on every commit. A rule that turns on meaning, such as whether a value came from a stale read, is written down instead, in four parts:
+
+| Part | Says | Test it by |
+| --- | --- | --- |
+| **Subject** | The kind of code, task or screen the rule governs | A reader can tell whether a given case is in or out |
+| **Assertion** | What must be true of it, as one statement | A reader can call it true or false from the files as they stand, without knowing what changed |
+| **Purpose** | What goes wrong without it | It names a consequence, and adds no second requirement |
+| **Exceptions** | The cases it leaves alone | Each names something visible in the code. "Where appropriate" is not an exception |
+
+One rule states one practice, in the file that owns its subject, so whoever works there reads it:
+
+| The rule is about | It goes in |
+| --- | --- |
+| Code | The wiki page for that system or pattern |
+| How an agent does a task | That task's `SKILL.md`, or `AGENTS.md` when every session needs it |
+| How a screen looks | The `DESIGN.md` or wiki page that governs that surface |
+
+Before adding one, search those files for a rule that covers the case, contradicts it or needs one more exception, and change that rule instead. Loosening a rule, by an exception or by removing it, is the owner's call. When a review skill should check the rule, the same pull request adds the line that says so.
+
+[[state-transitions#Rule 1 in full]] is the worked example. The `retro` skill writes these from the corrections a session received.
+
 ## Map-membership guards
 
 A guard that narrows to `keyof typeof MAP` must test `Object.hasOwn(MAP, key)`, never `key in MAP`. `in` walks the prototype chain, so `constructor`, `toString` and `__proto__` pass, and the predicate then asserts that an inherited `Object.prototype` member is a real entry. The rule matches the narrowed parameter, not the literal `keyof typeof` text, so an aliased predicate is caught too. `cire/theme/src/palette.ts` shows the house form.
@@ -69,7 +93,7 @@ It is on for the cire Worker only. The osn, pulse and zap Worker sources still h
 
 In a cire organiser cache (`*-store.ts`), `entryFor(id).accessor()` is the subscribing read: it mints the cache entry, so a tracked read always has something to depend on. `cache.get(id)?.accessor()` does not mint it. When the entry is absent the read short-circuits before `accessor` runs, registers no dependency, and never re-runs once the entry appears.
 
-The non-minting form is allowed only inside `peekCached*` and `hasCached*` functions — whether written as one `cache.get(id)?.accessor()` chain, or split across `const entry = cache.get(id)` and a later `entry?.accessor()` or guarded `entry.accessor()`.
+The non-minting form is allowed only inside `peekCached*` and `hasCached*` functions — whether written as one `cache.get(id)?.accessor()` or `cache.get(id)?.held()` chain, or split across `const entry = cache.get(id)` and a later `entry?.accessor()` or guarded `entry.accessor()`.
 
 ## `base:` at a call site
 

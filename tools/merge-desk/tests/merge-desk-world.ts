@@ -14,6 +14,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { LSOF } from "./merge-desk-trees-world";
+
 export const SCRIPT = new URL("../index.ts", import.meta.url).pathname;
 export const REPO = "englishstreetventures/osn";
 export const MINUTE = 60_000;
@@ -205,6 +207,7 @@ export function buildTemplate(): void {
   writeFileSync(join(bin, "osascript"), '#!/bin/sh\necho "$@" >> "$STUBS/notices.log"\n', {
     mode: 0o755,
   });
+  writeFileSync(join(bin, "lsof"), LSOF, { mode: 0o755 });
   writeFileSync(join(bin, "launchctl"), '#!/bin/sh\necho "$@" >> "$STUBS/launchctl.log"\n', {
     mode: 0o755,
   });

@@ -108,6 +108,14 @@ export const TIER_PEOPLE_LIMIT = {
  */
 export const EXEMPT_OWNER_SEATS = 2;
 
+/** The guest cap and the people limit of every tier, as the settings read
+ *  answers them, so the portal can say what a higher plan would hold. */
+export const PLAN_LIMITS = {
+  ivory: { guests: TIER_GUEST_CAP.ivory, people: TIER_PEOPLE_LIMIT.ivory },
+  gold: { guests: TIER_GUEST_CAP.gold, people: TIER_PEOPLE_LIMIT.gold },
+  crimson: { guests: TIER_GUEST_CAP.crimson, people: TIER_PEOPLE_LIMIT.crimson },
+} as const satisfies Record<Tier, { guests: number; people: number }>;
+
 /** The lowest tier whose people limit holds `people`, or `null` when even the
  *  top tier's does not. */
 export function tierForPeople(people: number): Tier | null {
@@ -196,7 +204,13 @@ function qualified(table: SQLiteTable, column: Column): SQL {
   return sql`${sql.identifier(getTableName(table))}.${sql.identifier(column.name)}`;
 }
 
-function realGuestCountSql(weddingId: string): SQL<number> {
+/**
+ * How many guests a wedding holds, as a scalar SQL subquery: the host-preview
+ * household never counts, and a plus-one always does. Keyed by the bound
+ * `weddingId`, with its columns qualified, so it reads the same in a WHERE and
+ * in a select list.
+ */
+export function realGuestCountSql(weddingId: string): SQL<number> {
   return sql<number>`(SELECT count(*) FROM ${guests} INNER JOIN ${families} ON ${qualified(guests, guests.familyId)} = ${qualified(families, families.id)} WHERE ${qualified(families, families.weddingId)} = ${weddingId} AND ${qualified(families, families.kind)} <> 'host')`.mapWith(
     Number,
   );

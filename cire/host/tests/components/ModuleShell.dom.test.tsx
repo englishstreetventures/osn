@@ -327,14 +327,19 @@ vi.mock("../../src/components/SettingsPanel", () => ({
     canManage: boolean;
     canEditRsvpDeadline?: boolean;
     exportPage?: { href: string; onOpen: () => void };
+    codesPage?: { href: string; onOpen: () => void };
+    onTierOutdated?: () => void;
   }) => (
     <div
       data-testid="settings"
       data-can-manage={String(p.canManage)}
       data-can-edit-rsvp={String(p.canEditRsvpDeadline)}
       data-export-href={p.exportPage?.href}
+      data-codes-href={p.codesPage?.href}
     >
       {p.weddingId}
+      <button onClick={() => p.codesPage?.onOpen()}>settings-open-codes</button>
+      <button onClick={() => p.onTierOutdated?.()}>settings-tier-outdated</button>
       <button onClick={() => p.exportPage?.onOpen()}>settings-open-export</button>
       <PageRead weddingId={p.weddingId} />
     </div>
@@ -465,6 +470,7 @@ function renderShell(opts: {
   refuseModule?: boolean;
   role?: WeddingRole;
   onLeftWedding?: () => void;
+  onTierOutdated?: () => void;
   pageEvent?: string;
   onPageEvent?: (eventId: string) => void;
 }) {
@@ -507,6 +513,7 @@ function renderShell(opts: {
       entitlements={opts.entitlements ?? []}
       guestCap={opts.guestCap ?? 100}
       onLeftWedding={opts.onLeftWedding}
+      onTierOutdated={opts.onTierOutdated}
       pageEvent={opts.pageEvent}
       onPageEvent={opts.onPageEvent}
     />
@@ -1228,6 +1235,29 @@ describe("ModuleShell", () => {
       fireEvent.click(screen.getByText("export-open-co-hosts"));
       expect(viewer.onSub).toHaveBeenLastCalledWith("hosts");
       expect(screen.getByTestId("hosts")).toBeTruthy();
+    });
+  });
+
+  describe("the Settings page's way to the household codes, and its word on the tier", () => {
+    it("leads an owner to Invite › Codes", () => {
+      const { onModule } = renderShell({ module: "settings", sub: "wedding" });
+      expect(screen.getByTestId("settings").getAttribute("data-codes-href")).toBe(
+        "#/w/wed_1/invite/codes",
+      );
+      fireEvent.click(screen.getByText("settings-open-codes"));
+      expect(onModule).toHaveBeenLastCalledWith("invite", "codes");
+    });
+
+    it("gives a co-host no way there", () => {
+      renderShell({ role: "editor", canManage: false, module: "settings", sub: "wedding" });
+      expect(screen.getByTestId("settings").getAttribute("data-codes-href")).toBeNull();
+    });
+
+    it("hands up that the tier is out of date", () => {
+      const onTierOutdated = vi.fn();
+      renderShell({ module: "settings", sub: "wedding", onTierOutdated });
+      fireEvent.click(screen.getByText("settings-tier-outdated"));
+      expect(onTierOutdated).toHaveBeenCalledTimes(1);
     });
   });
 

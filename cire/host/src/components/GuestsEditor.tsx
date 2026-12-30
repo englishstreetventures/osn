@@ -71,7 +71,7 @@ import {
 } from "../lib/households-store";
 import { capacityMessage, type ImportErrorBody } from "../lib/import-errors";
 import { rootScale, scaledGuess } from "../lib/root-font";
-import { CLEAR_OF_SAVE_BAR, saveBarHeight } from "../lib/save-bar";
+import { CLEAR_OF_SAVE_BAR, FIXED_BAR, saveBarHeight } from "../lib/save-bar";
 import { chromeFoot } from "../lib/scroll-to-results";
 import { haptic } from "../lib/touch-feedback";
 import { registerUnsavedGuard } from "../lib/unsaved-guard";
@@ -966,10 +966,7 @@ export default function GuestsEditor(props: {
           const saveBar = saveBarHeight(() => rowsBox, { column: true });
           return (
             <Portal>
-              <div
-                ref={saveBar}
-                class="border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur max-[20rem]:max-h-[40svh] max-[20rem]:overflow-y-auto max-[20rem]:overscroll-contain"
-              >
+              <div ref={saveBar} class={FIXED_BAR}>
                 <div class="save-bar-column flex flex-wrap items-center justify-between gap-3 py-3">
                   <span class="font-body text-text-muted text-ui-sm">
                     <Show when={hasErrors()} fallback="You have unsaved changes.">

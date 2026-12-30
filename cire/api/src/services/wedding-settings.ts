@@ -11,7 +11,11 @@ import { hasMonthPassed } from "../lib/wedding-month";
 import { metricWeddingSettingsSaved } from "../metrics";
 import type { UpdateSettingsBody } from "../schemas/settings";
 import { showsNothing } from "../schemas/wedding-name";
+import type { CodeStyle } from "./family-code";
+import { peopleCountSql } from "./hosts";
 import { reanchorTemplateDueDates } from "./tasks";
+import { normaliseTier, PLAN_LIMITS, realGuestCountSql } from "./tiers";
+import type { Tier } from "./tiers";
 
 /** The wedding profile as the Settings surface reads/writes it. Superset of
  *  `WeddingSummary` (the list shape) — everything an organiser edits here.
@@ -37,7 +41,20 @@ type WeddingProfile = {
   /** IANA zone `rsvpDeadline`'s day is measured in; null ⇒ UTC at read time.
    *  Always null when `rsvpDeadline` is (see `update`). */
   rsvpDeadlineTimezone: string | null;
+  /** The style new household codes are made in. */
+  codeStyle: CodeStyle;
 };
+
+/** The wedding's plan, what is used of it, and the limits of every plan. */
+interface PlanUse {
+  tier: Tier;
+  /** Real guests: the host-preview household never counts. */
+  guests: number;
+  /** Everyone who counts towards the people limit, which leaves out the first
+   *  two owners. */
+  people: number;
+  limits: Record<Tier, { guests: number; people: number }>;
+}
 
 export class WeddingNotFound extends Data.TaggedError("WeddingNotFound")<{
   readonly weddingId: string;
@@ -76,6 +93,11 @@ class RsvpDeadlineMoved extends Data.TaggedError("RsvpDeadlineMoved") {}
  */
 export class CurrencyLockedByCashGifts extends Data.TaggedError("CurrencyLockedByCashGifts") {}
 
+class BudgetCurrencyChanged extends Data.TaggedError("BudgetCurrencyChanged")<{
+  readonly currency: string;
+  readonly budgetTotalMinor: number | null;
+}> {}
+
 const PROFILE_COLUMNS = {
   id: weddings.id,
   slug: weddings.slug,
@@ -87,6 +109,7 @@ const PROFILE_COLUMNS = {
   budgetTotalMinor: weddings.budgetTotalMinor,
   rsvpDeadline: weddings.rsvpDeadline,
   rsvpDeadlineTimezone: weddings.rsvpDeadlineTimezone,
+  codeStyle: weddings.codeStyle,
 };
 
 type SettingsSaveError =
@@ -98,7 +121,12 @@ type SettingsSaveError =
   | UnknownCountry
   | UnknownCurrency
   | WeddingMonthInPast
-  | CurrencyLockedByCashGifts;
+  | CurrencyLockedByCashGifts
+  | BudgetCurrencyChanged;
+
+type SettingsPatch = UpdateSettingsBody & {
+  readonly onlyWhileCurrencyIs?: string;
+};
 
 type SavedProfile = Omit<WeddingProfile, "weddingDate">;
 
@@ -139,9 +167,15 @@ const passedMonthIn = (patch: UpdateSettingsBody): string | null => {
   return month && hasMonthPassed(month, Temporal.Now.instant()) ? month : null;
 };
 
-const refuseNewValues = (patch: UpdateSettingsBody, current: WeddingProfile) =>
+const refuseNewValues = (patch: SettingsPatch, current: WeddingProfile) =>
   Effect.gen(function* () {
-    const { displayName, country, currency } = patch;
+    const { displayName, country, currency, onlyWhileCurrencyIs } = patch;
+    if (onlyWhileCurrencyIs !== undefined && onlyWhileCurrencyIs !== current.currency) {
+      return yield* new BudgetCurrencyChanged({
+        currency: current.currency,
+        budgetTotalMinor: current.budgetTotalMinor,
+      });
+    }
     if (
       displayName !== undefined &&
       showsNothing(displayName) &&
@@ -164,12 +198,13 @@ const refuseNewValues = (patch: UpdateSettingsBody, current: WeddingProfile) =>
     if (hasPassed && isMoved) return yield* new RsvpDeadlineInPast({ date: date!, timezone });
   });
 
-const stillHolds = (patch: UpdateSettingsBody, current: WeddingProfile): (SQL | undefined)[] => {
-  const { country, currency } = patch;
+const stillHolds = (patch: SettingsPatch, current: WeddingProfile): (SQL | undefined)[] => {
+  const { country, currency, onlyWhileCurrencyIs } = patch;
   const starting = startingCurrencyIn(patch);
   const month = passedMonthIn(patch);
   const deadline = deadlineAfter(patch, current);
   return [
+    onlyWhileCurrencyIs === undefined ? undefined : eq(weddings.currency, onlyWhileCurrencyIs),
     country && !isCountryCode(country) ? eq(weddings.country, country) : undefined,
     currency === undefined
       ? undefined
@@ -211,6 +246,38 @@ export const weddingSettingsService = {
   },
 
   /**
+   * {@link weddingSettingsService.get} with the wedding's plan beside it: the
+   * tier, how many guests and people the wedding holds, and every tier's
+   * limits. One statement, so the counts and the tier are of the same moment.
+   */
+  getWithPlan(
+    weddingId: string,
+  ): Effect.Effect<{ wedding: WeddingProfile; plan: PlanUse }, WeddingNotFound, DbService> {
+    return Effect.gen(function* () {
+      const db = yield* DbService;
+      const [row] = yield* dbQuery(() =>
+        db
+          .select({
+            ...PROFILE_COLUMNS,
+            tier: weddings.tier,
+            guests: realGuestCountSql(weddingId),
+            people: peopleCountSql(weddingId),
+          })
+          .from(weddings)
+          .where(eq(weddings.id, weddingId))
+          .limit(1)
+          .all(),
+      );
+      if (!row) return yield* new WeddingNotFound({ weddingId });
+      const { tier, guests, people, ...profile } = row;
+      return {
+        wedding: withLegacyDate(profile),
+        plan: { tier: normaliseTier(tier), guests, people, limits: PLAN_LIMITS },
+      };
+    }).pipe(Effect.withSpan("cire.wedding_settings.getWithPlan"));
+  },
+
+  /**
    * Apply a validated settings patch (PATCH semantics: only provided fields
    * change; explicit `null` clears a nullable column). The patch has already
    * passed the schema boundary, so every value is shape-valid. A `displayName`
@@ -224,7 +291,7 @@ export const weddingSettingsService = {
    */
   update(
     weddingId: string,
-    patch: UpdateSettingsBody,
+    patch: SettingsPatch,
     updatedByOsnProfileId: string,
   ): Effect.Effect<WeddingProfile, SettingsSaveError, DbService> {
     return weddingSettingsService
@@ -243,10 +310,12 @@ export const weddingSettingsService = {
    * A country or currency that is not on `@cire/places`' lists, and a month or
    * deadline that has passed, are refused only where they differ from the saved
    * ones, so a wedding that already holds one can still save the rest of its
-   * settings. The write's own `WHERE` holds each of these rules and the
-   * money-gifts lock to the row as it is written, so a save that another owner's
-   * lands inside is refused as if it had come after; `startingCurrency` moves the
-   * currency there too, or leaves it.
+   * settings. The write's own `WHERE` holds each of these rules, the money-gifts
+   * lock and `onlyWhileCurrencyIs` to the row as it is written, so a save that
+   * another owner's lands inside is refused as if it had come after;
+   * `startingCurrency` moves the currency there too, or leaves it.
+   * `onlyWhileCurrencyIs` sets no currency: nothing is saved unless the wedding's
+   * is that one.
    *
    * A patch naming one half of the deadline takes the other from the wedding, and
    * writes only while the wedding still holds the pair it read; when another
@@ -254,7 +323,7 @@ export const weddingSettingsService = {
    */
   save(
     weddingId: string,
-    patch: UpdateSettingsBody,
+    patch: SettingsPatch,
     updatedByOsnProfileId: string,
   ): Effect.Effect<
     { wedding: WeddingProfile; tasksRedated: number },

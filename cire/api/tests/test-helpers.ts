@@ -188,6 +188,12 @@ export function recordStatements(db: TestDb): RecordedStatement[] {
   return recorded;
 }
 
+/** Each recorded statement as its verb and the first table it names. */
+export const statementShapes = (statements: { sql: string }[]) =>
+  statements.map(
+    ({ sql }) => `${sql.split(" ")[0]} ${/(?:from|into|update) "(\w+)"/.exec(sql)?.[1]}`,
+  );
+
 /**
  * Makes every statement whose SQL `matches` fail from here on, as a database
  * would: the driver throws when the statement is prepared, so the query

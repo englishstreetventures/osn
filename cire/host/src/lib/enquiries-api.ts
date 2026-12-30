@@ -234,8 +234,8 @@ export async function openEnquiry(
   };
 }
 
-/** An enquiry as a move left it. Its vendor's name and category are not in the answer. */
-export type MovedEnquiry = Omit<EnquiryListItem, "vendorName" | "category">;
+/** An enquiry as a move or a reply left it. Its vendor's name and category are not in the answer. */
+export type WrittenEnquiry = Omit<EnquiryListItem, "vendorName" | "category">;
 
 /** One enquiry's address, for its DELETE. */
 export const enquiryUrl = (weddingId: string, enquiryId: string): string =>
@@ -253,12 +253,12 @@ export async function moveEnquiry(
   authFetch: AuthFetch,
   weddingId: string,
   enquiryId: string,
-): Promise<{ enquiry: MovedEnquiry; outcome: MoveOutcome }> {
+): Promise<{ enquiry: WrittenEnquiry; outcome: MoveOutcome }> {
   const res = await authFetch(apiUrl(`${base(weddingId)}/${encodeURIComponent(enquiryId)}/move`), {
     method: "POST",
   });
   await ensureOk(res);
-  return (await res.json()) as { enquiry: MovedEnquiry; outcome: MoveOutcome };
+  return (await res.json()) as { enquiry: WrittenEnquiry; outcome: MoveOutcome };
 }
 
 /** What a move that worked tells the couple: that they can talk now, or that it opens later. */
@@ -267,6 +267,12 @@ export const movedWords = (enquiry: Pick<EnquiryListItem, "zapChatId">): string 
     ? "Your enquiry is now a conversation in Cire"
     : "Your enquiry moves to a conversation in Cire, usually within a day";
 
+/** A reply once sent. `enquiry` is its row as the reply left it, `null` where the API gave none. */
+export interface SentReply {
+  message: EnquiryMessage;
+  enquiry: WrittenEnquiry | null;
+}
+
 /** Send a reply. A reply sent again under the `key` it failed with is stored once. */
 export async function replyEnquiry(
   authFetch: AuthFetch,
@@ -274,7 +280,7 @@ export async function replyEnquiry(
   enquiryId: string,
   message: string,
   key: string,
-): Promise<EnquiryMessage> {
+): Promise<SentReply> {
   const res = await authFetch(
     apiUrl(`${base(weddingId)}/${encodeURIComponent(enquiryId)}/messages`),
     {
@@ -284,8 +290,8 @@ export async function replyEnquiry(
     },
   );
   await ensureOk(res);
-  const body = (await res.json()) as { message: EnquiryMessage };
-  return body.message;
+  const body = (await res.json()) as { message: EnquiryMessage; enquiry?: WrittenEnquiry | null };
+  return { message: body.message, enquiry: body.enquiry ?? null };
 }
 
 /** Ask for the enquiry's vendor to be put in the budget, at the enquiry's quote.
@@ -320,6 +326,14 @@ export const enquiryIsGone = (err: unknown): boolean =>
 /** Whether a wait the API told of still holds: its time has not passed on the reader's clock. */
 export const stillWaits = (wait: SendWait): boolean =>
   !(isoToEpochMilliseconds(wait.nextAt ?? "") < epochMilliseconds());
+
+/** Whether the API refused because this session has ended. */
+export const enquirySignedOut = (err: unknown): boolean =>
+  err instanceof EnquiryApiError && err.status === 401;
+
+/** Whether the API refused because this seat can no longer see the wedding's enquiries. */
+export const enquiriesLostAccess = (err: unknown): boolean =>
+  err instanceof EnquiryApiError && [401, 403, 404].includes(err.status);
 
 /** {@link SendWait} in words, the time in the reader's own zone. `null` for a refusal that is no wait. */
 export function waitWords({ code, nextAt, limit, scope }: SendWait): string | null {

@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web";
 import { render, screen } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { Dialog, DialogContent, DialogTitle } from "../src/ui/dialog";
@@ -81,6 +81,27 @@ describe("opening and closing", () => {
     expect(el.textContent).toBe("Inside the panel");
     expect(trigger().getAttribute("aria-expanded")).toBe("true");
     expect(document.activeElement).toBe(trigger());
+  });
+
+  it("hands its trigger and its panel to a caller's ref, with no untracked read", async () => {
+    const warned = vi.spyOn(console, "warn");
+    onTestFinished(() => warned.mockRestore());
+    const button = vi.fn();
+    const content = vi.fn();
+    const [attrs] = createSignal({ button: { ref: button }, content: { ref: content } });
+    render(() => (
+      <Popover>
+        <PopoverTrigger {...attrs().button}>Open the panel</PopoverTrigger>
+        <PopoverContent {...attrs().content}>Inside the panel</PopoverContent>
+      </Popover>
+    ));
+    const el = await opened();
+    expect(button.mock.calls).toEqual([[trigger()]]);
+    expect(content.mock.calls).toEqual([[el]]);
+    const untracked = warned.mock.calls.filter(([text]) =>
+      String(text).includes("[STRICT_READ_UNTRACKED]"),
+    );
+    expect(untracked).toEqual([]);
   });
 
   it("closes on Escape with the focus on its trigger", async () => {

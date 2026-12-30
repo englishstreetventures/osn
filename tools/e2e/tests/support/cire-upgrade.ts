@@ -50,7 +50,7 @@ const purchaseIds = (weddingId: string): string[] => {
 };
 
 const isGoldPrice = (text: string): boolean =>
-  text.includes((GOLD_MINOR / 100).toFixed(2)) && text.toLowerCase().includes("one-off");
+  text.includes((GOLD_MINOR / 100).toFixed(2)) && text.includes("paid once");
 
 const tierOf = (weddingId: string): string =>
   queryOne<{ tier: string }>(DB_FILES.cire, "SELECT tier FROM weddings WHERE id = ?", weddingId)
@@ -121,14 +121,15 @@ async function openCheckout(
       await page.getByRole("dialog").getByRole("button", { name: "Upgrade to Gold" }).click();
     }
     const dialog = page.getByRole("dialog", { name: "Upgrade: Gold" });
-    const price = dialog.locator("p", { hasText: "one-off" }).first();
-    await expect(price).toBeVisible();
+    const pay = dialog.getByRole("button", { name: "Continue to payment" });
+    await expect(pay).toBeEnabled();
+    const price = dialog.locator("p", { hasText: "paid once" });
     await expect(dialog).toContainText("run sheet");
     await expect(dialog).toContainText("One payment for this wedding. No subscription.");
     await screenshot(page, "upgrade-dialog.png");
     const status = (await catalogue).status();
     const priceText = (await price.textContent())?.replace(/\s+/g, " ").trim() ?? "";
-    await dialog.getByRole("button", { name: "Continue to payment" }).click();
+    await pay.click();
     const body = ((await started).postDataJSON() ?? {}) as { module?: unknown; tier?: unknown };
     const sessionId = await reached;
     await expect(page.getByRole("heading", { name: "Checkout" })).toBeVisible();
@@ -178,7 +179,7 @@ const refundRecord = (purchaseId: string): RefundRecord | undefined =>
 export async function refundGold(flow: Flow, page: Page): Promise<void> {
   const { weddingId, name } = CIRE_ORGANISER.upgrade.refunded;
   const opened = await openCheckout(flow, page, CIRE_ORGANISER.upgrade.refunded, "");
-  flow.check("refund: the dialog shows Gold at 99.00, one-off", true, isGoldPrice(opened.price));
+  flow.check("refund: the dialog shows Gold at 99.00, paid once", true, isGoldPrice(opened.price));
   const opening = purchaseOn(weddingId, opened.sessionId);
   flow.check("refund: the purchase is pending on its page", "pending", opening?.status ?? "");
   flow.check("refund: the billing Worker sold it", "billing_worker", opening?.billing_shape ?? "");
@@ -283,7 +284,7 @@ export async function buyGold(flow: Flow, page: Page): Promise<void> {
   const { weddingId } = CIRE_ORGANISER.upgrade.bought;
   const first = await openCheckout(flow, page, CIRE_ORGANISER.upgrade.bought, "");
   flow.check("upgrade: cire-api prices Gold for an Ivory wedding", 200, first.catalogue);
-  flow.check("upgrade: the dialog shows Gold at 99.00, one-off", true, isGoldPrice(first.price));
+  flow.check("upgrade: the dialog shows Gold at 99.00, paid once", true, isGoldPrice(first.price));
   flow.check(
     "upgrade: the first page is pending",
     "pending",

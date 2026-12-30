@@ -1,15 +1,17 @@
-interface CurrencyFormat {
-  format: Intl.NumberFormat;
-  exponent: number;
-}
+import { decimalsOf, roundedMinor } from "@cire/places/amount";
 
-const formats = new Map<string, CurrencyFormat>();
+const formats = new Map<string, Intl.NumberFormat>();
 
-function formatterFor(currency: string): CurrencyFormat {
+function formatterFor(currency: string): Intl.NumberFormat {
   let known = formats.get(currency);
   if (!known) {
-    const format = new Intl.NumberFormat(undefined, { style: "currency", currency });
-    known = { format, exponent: format.resolvedOptions().maximumFractionDigits ?? 2 };
+    const decimals = decimalsOf(currency);
+    known = new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency,
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
     formats.set(currency, known);
   }
   return known;
@@ -17,28 +19,19 @@ function formatterFor(currency: string): CurrencyFormat {
 
 /** `formatMinor(50000, "JPY")` → `"¥50,000"`; `formatMinor(1500, "KWD")` → `"KWD 1.500"`. */
 export function formatMinor(minor: number, currency: string): string {
-  const { format, exponent } = formatterFor(currency);
-  return format.format(minor / 10 ** exponent);
+  return formatterFor(currency).format(minor / 10 ** decimalsOf(currency));
 }
 
 /** A plan's price as its card shows it: in English, a whole price without decimals (`"A$49"`). */
 export function formatPrice(minor: number, currency: string): string {
-  const { exponent } = formatterFor(currency);
-  const major = minor / 10 ** exponent;
+  const decimals = decimalsOf(currency);
+  const major = minor / 10 ** decimals;
   return new Intl.NumberFormat("en", {
     style: "currency",
     currency,
-    minimumFractionDigits: Number.isInteger(major) ? 0 : exponent,
+    minimumFractionDigits: Number.isInteger(major) ? 0 : decimals,
+    maximumFractionDigits: decimals,
   }).format(major);
-}
-
-function unitsToMinor(units: number, exponent: number): number {
-  const text = String(units);
-  if (text.includes("e")) return Math.round(units * 10 ** exponent);
-  const [whole = "0", fraction = ""] = text.split(".");
-  const digits = fraction.padEnd(exponent + 1, "0");
-  const roundUp = digits.charAt(exponent) >= "5" ? 1 : 0;
-  return Number(whole + digits.slice(0, exponent)) + roundUp;
 }
 
 /**
@@ -53,7 +46,11 @@ function unitsToMinor(units: number, exponent: number): number {
 export function parseMinor(text: string, currency: string): number | null {
   const units = Number(text);
   if (text.trim() === "" || !Number.isFinite(units) || units < 0) return null;
-  const minor = unitsToMinor(units, formatterFor(currency).exponent);
+  const decimals = decimalsOf(currency);
+  const shortest = String(units);
+  const minor = shortest.includes("e")
+    ? Math.round(units * 10 ** decimals)
+    : roundedMinor(shortest, decimals);
   return minor === 0 && units > 0 ? null : minor;
 }
 

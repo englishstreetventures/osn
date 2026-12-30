@@ -106,6 +106,15 @@ describe("RemintPanel", () => {
     fireEvent.click(await waitFor(() => screen.getByRole("button", { name: /Yes, re-mint/i })));
   }
 
+  it("recommends the secure style and not the simple one", async () => {
+    authFetchMock.mockResolvedValueOnce(json(GUESTS));
+    render(() => <RemintPanel weddingId="wed_a" />);
+    const words = async (style: RegExp) =>
+      (await screen.findByRole("radio", { name: style })).closest("label")?.textContent;
+    expect(await words(/^Secure/)).toMatch(/harder to guess\. Recommended\.$/);
+    expect(await words(/^Simple/)).not.toContain("Recommended");
+  });
+
   it("sends the cached rosters back to the server once the codes change", async () => {
     await warmRosters();
     await ensureRsvpsLoaded("wed_a", async () => ({ events: [], withBadges: true }));

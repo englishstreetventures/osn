@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { createSignal, flush } from "solid-js";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 
 import SegmentedTabs, { type SegmentedItem } from "../src/segmented-tabs";
@@ -67,6 +67,8 @@ function glass(): HTMLElement {
 
 describe("the glass", () => {
   it("lands on the chosen item after a change", async () => {
+    const warned = vi.spyOn(console, "warn");
+    onTestFinished(() => warned.mockRestore());
     render(() => <Strip />);
     await settle();
     await userEvent.click(screen.getByRole("tab", { name: "Events" }));
@@ -78,6 +80,10 @@ describe("the glass", () => {
     expect(Math.abs(box.top - item.top)).toBeLessThan(0.5);
     expect(Math.abs(box.width - item.width)).toBeLessThan(0.5);
     expect(Math.abs(box.height - item.height)).toBeLessThan(0.5);
+    const untracked = warned.mock.calls.filter(([text]) =>
+      String(text).includes("[STRICT_READ_UNTRACKED]"),
+    );
+    expect(untracked).toEqual([]);
   });
 
   for (const ramp of RAMPS) {

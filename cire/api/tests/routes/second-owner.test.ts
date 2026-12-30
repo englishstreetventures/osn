@@ -182,7 +182,7 @@ const OWNER_ROUTES: readonly OwnerRoute[] = [
     name: "set the budget cap",
     method: "PUT",
     path: () => "/budget/total",
-    body: { budgetTotalMinor: 5_000_000 },
+    body: { budgetTotalMinor: 5_000_000, currency: "AUD" },
     ok: 200,
   },
   {

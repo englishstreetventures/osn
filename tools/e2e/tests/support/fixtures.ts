@@ -126,6 +126,22 @@ async function standInForTurnstile(ctx: BrowserContext, served: TurnstileLog): P
   });
 }
 
+interface VisitCountTraffic {
+  requests: number;
+}
+
+const CLOUDFLARE_ANALYTICS_HOSTS = new Set([
+  "static.cloudflareinsights.com",
+  "cloudflareinsights.com",
+]);
+
+// WARNING: never an HTTP route here: a route turns off the browser cache in every flow.
+function countCloudflareAnalytics(ctx: BrowserContext, asked: VisitCountTraffic): void {
+  ctx.on("request", (request) => {
+    if (CLOUDFLARE_ANALYTICS_HOSTS.has(new URL(request.url()).hostname)) asked.requests += 1;
+  });
+}
+
 interface TurnstileLog {
   script: number;
   frame: number;
@@ -144,7 +160,12 @@ export interface Flow {
   step<T>(name: string, body: () => Promise<T>): Promise<T>;
   /** Records a named check and fails the flow when `actual !== expected`. */
   check(name: string, expected: string | number | boolean, actual: string | number | boolean): void;
-  /** A new page in `context` on the suite clock, with its API requests recorded. */
+  /**
+   * A new page in `context` on the suite clock, with its API requests recorded.
+   * Playwright's clock brings its own `performance`, which answers `[]` for how
+   * the page was opened; the fixture hands back the browser's own navigation
+   * entry, and leaves every other entry type empty.
+   */
   newPage(context: BrowserContext): Promise<Page>;
   /** True when an API request recorded so far normalises to `line` (`POST osn-api /token 200`). */
   saw(line: string): boolean;
@@ -158,6 +179,8 @@ export interface Flow {
   realtimePings(): number;
   /** How many times the Turnstile stand-in has served its script and its frame. */
   turnstileServed(): { readonly script: number; readonly frame: number };
+  /** How many requests the flow's contexts have made to Cloudflare Web Analytics' two hosts. */
+  visitCountRequests(): number;
   /**
    * Every Content-Security-Policy refusal so far in a document whose address
    * starts with `origin` — a blocked script, frame or connection, enforced or
@@ -178,6 +201,9 @@ export interface Flow {
  */
 export const NO_HTML_IN_CANVAS = "delete HTMLCanvasElement.prototype.requestPaint;";
 
+const NAVIGATION_ENTRY = `performance.getEntriesByType = (type) =>
+  type === "navigation" ? __pwClock.builtins.performance.getEntriesByType(type) : [];`;
+
 export const test = base.extend<{ flow: Flow; envelope: boolean; turnstile: boolean }>({
   /**
    * Whether the cire invite may play its envelope opening in this flow's
@@ -196,6 +222,7 @@ export const test = base.extend<{ flow: Flow; envelope: boolean; turnstile: bool
     const assertions: Assertion[] = [];
     const hub: HubStandInLog = { topics: [], pings: 0 };
     const turnstile: TurnstileLog = { script: 0, frame: 0 };
+    const visitCount: VisitCountTraffic = { requests: 0 };
     const csp: { readonly url: string; readonly text: string }[] = [];
     const watched = new WeakSet<BrowserContext>();
     const watch = async (ctx: BrowserContext): Promise<void> => {
@@ -220,7 +247,16 @@ export const test = base.extend<{ flow: Flow; envelope: boolean; turnstile: bool
         csp.push({ url: message.page()?.url() || message.location().url, text });
       });
       await standInForCireHub(ctx, hub);
+      countCloudflareAnalytics(ctx, visitCount);
       if (standIn) await standInForTurnstile(ctx, turnstile);
+    };
+
+    const clocked = new WeakSet<BrowserContext>();
+    const startClock = async (p: Page): Promise<void> => {
+      await p.clock.install({ time: suiteNow() });
+      if (clocked.has(p.context())) return;
+      clocked.add(p.context());
+      await p.context().addInitScript(NAVIGATION_ENTRY);
     };
 
     const flow: Flow = {
@@ -237,7 +273,7 @@ export const test = base.extend<{ flow: Flow; envelope: boolean; turnstile: bool
       async newPage(ctx) {
         await watch(ctx);
         const p = await ctx.newPage();
-        await p.clock.install({ time: suiteNow() });
+        await startClock(p);
         return p;
       },
       saw(line) {
@@ -259,6 +295,9 @@ export const test = base.extend<{ flow: Flow; envelope: boolean; turnstile: bool
       turnstileServed() {
         return { ...turnstile };
       },
+      visitCountRequests() {
+        return visitCount.requests;
+      },
       cspMessages(origin) {
         return csp
           .filter((entry) => entry.url.startsWith(origin))
@@ -267,7 +306,7 @@ export const test = base.extend<{ flow: Flow; envelope: boolean; turnstile: bool
     };
 
     await watch(context);
-    await page.clock.install({ time: suiteNow() });
+    await startClock(page);
     try {
       await use(flow);
     } finally {

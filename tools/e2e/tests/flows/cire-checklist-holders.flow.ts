@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { CIRE_ORGANISER, CLOCK_T0, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import { closeTask, openTask, peoplePicker, taskDetails, taskRow } from "../support/cire-checklist";
@@ -335,8 +335,51 @@ function codeUses(codeId: string): string {
   return row ? `${row.used} used, ${row.redemptions} redemptions` : "no code";
 }
 
+function settingsGuestsInDb(): number {
+  const row = queryOne<{ n: number }>(
+    DB_FILES.cire,
+    `SELECT count(*) AS n FROM guests g JOIN families f ON f.id = g.family_id
+      WHERE f.wedding_id = ? AND f.kind = 'guest'`,
+    SETTINGS.weddingId,
+  );
+  return row?.n ?? -1;
+}
+
+async function shootPlan(page: Page, codes: Locator, tier: "gold" | "crimson"): Promise<void> {
+  await page.addStyleTag({
+    content:
+      "astro-dev-toolbar { display: none !important; } section[aria-labelledby] { scroll-margin-top: 8rem; }",
+  });
+  await page.mouse.move(0, 0);
+  for (const [width, height, device] of [
+    [1280, 720, "desktop"],
+    [390, 844, "phone"],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await codes.evaluate((el) => el.scrollIntoView({ block: "start" }));
+      await page.screenshot({
+        path: resolve(
+          SCREENSHOT_DIR,
+          `cire-checklist-holders--settings-plan-${tier}-${device}-${scheme}.png`,
+        ),
+        animations: "disabled",
+      });
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.emulateMedia({ colorScheme: "light" });
+}
+
 async function settingsSteps(flow: Flow, page: Page): Promise<void> {
   const planSection = page.getByRole("region", { name: "Plan", exact: true });
+  const codesSection = page.getByRole("region", { name: "Household codes", exact: true });
+  const upgradeButtons = planSection.getByRole("button", { name: /^Upgrade to/ });
+  const used = async () =>
+    (await planSection.getByText(/^[\d,]+ of [\d,]+ (guests|people)$/).allTextContents()).join(
+      ", ",
+    );
   const codeDialog = page.getByRole("dialog", { name: "Use a code" });
   const codeField = codeDialog.getByRole("textbox", { name: "Code" });
   const useCode = codeDialog.getByRole("button", { name: "Use code" });
@@ -353,6 +396,28 @@ async function settingsSteps(flow: Flow, page: Page): Promise<void> {
     await page.goto(SETTINGS_PAGE);
     await expect(planSection).toContainText("This wedding is on Gold.");
   });
+  const guests = settingsGuestsInDb();
+  flow.check(
+    "the plan on Gold: the wedding's guests and its one co-host, of Gold's limits",
+    `${guests} of 500 guests, 1 of 15 people`,
+    await used(),
+  );
+
+  const offer = await flow.step("open Crimson's offer from Settings, and leave it", async () => {
+    const toCrimson = planSection.getByRole("button", { name: "Upgrade to Crimson" });
+    await toCrimson.click();
+    const dialog = page.getByRole("dialog", { name: "Upgrade: Crimson" });
+    await expect(dialog.getByRole("button", { name: "Continue to payment" })).toBeEnabled();
+    const price =
+      (await dialog.locator("p", { hasText: "paid once" }).textContent())?.trim() ?? "none";
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(toCrimson).toBeFocused();
+    return { price, offers: (await upgradeButtons.allTextContents()).join(", ") };
+  });
+  flow.check("Settings offers the one plan above Gold", "Upgrade to Crimson", offer.offers);
+  flow.check("the offer names a price, paid once", true, /\d.*paid once$/.test(offer.price));
+  await flow.step("screenshots of the plan on Gold", () => shootPlan(page, codesSection, "gold"));
 
   const wrong = await flow.step("a code that names nothing is refused", async () => {
     await planSection.getByRole("button", { name: "Have a code?" }).click();
@@ -390,9 +455,17 @@ async function settingsSteps(flow: Flow, page: Page): Promise<void> {
   const raised = await flow.step("the Crimson code moves the wedding to Crimson", async () => {
     const status = await redeem(SETTINGS.codes.crimson.code);
     await expect(codeDialog).toBeHidden();
-    await expect(page.getByText("Code accepted. This wedding is now on Crimson.")).toBeVisible();
+    const toast = page.locator(".ui-toast", {
+      hasText: "Code accepted. This wedding is now on Crimson.",
+    });
+    await expect(toast).toBeVisible();
     await expect(planSection).toContainText("This wedding is on Crimson.");
     await expect(planSection.getByRole("button", { name: "Have a code?" })).toHaveCount(0);
+    const planHeading = planSection.getByRole("heading", { name: "Plan", exact: true });
+    await expect(planHeading).toBeFocused();
+    await expect(planHeading).toBeInViewport({ ratio: 1 });
+    await page.mouse.move(0, 0);
+    await expect(page.locator(".ui-toast")).toHaveCount(0);
     return status;
   });
   flow.check("cire-api takes the Crimson code", 200, raised);
@@ -416,9 +489,23 @@ async function settingsSteps(flow: Flow, page: Page): Promise<void> {
   flow.check("redeemed by the dev profile", CIRE_ORGANISER.profileId, redeemed?.by ?? "missing");
   flow.check("redeemed on the suite clock", true, onSuiteClock(redeemed?.at));
 
+  flow.check(
+    "the plan on Crimson: the same counts, of Crimson's limits",
+    `${guests} of 1,000 guests, 1 of 40 people`,
+    await used(),
+  );
+  flow.check("Crimson is offered no upgrade", 0, await upgradeButtons.count());
+  await flow.step("screenshots of the plan on Crimson", () =>
+    shootPlan(page, codesSection, "crimson"),
+  );
+
   const remint = page.getByRole("button", { name: "Re-mint all codes" });
-  await flow.step("open the wedding's codes", async () => {
-    await page.goto(`${ORIGINS.cireHost}/#/w/${SETTINGS.weddingId}/invite/codes`);
+  await flow.step("open the wedding's codes from the style in Settings", async () => {
+    await expect(codesSection).toContainText(
+      "Style for new codes: Secure. Longer codes that are harder to guess.",
+    );
+    await codesSection.getByRole("link", { name: "Change the codes' style" }).click();
+    await expect(page).toHaveURL(new RegExp(`#/w/${SETTINGS.weddingId}/invite/codes$`));
     await expect(remint).toBeEnabled({ timeout: 60_000 });
     await expect(page.getByRole("radio", { name: /^Simple/ })).toBeChecked();
   });
@@ -476,6 +563,9 @@ async function settingsSteps(flow: Flow, page: Page): Promise<void> {
   const deleteButton = confirmDelete.getByRole("button", { name: "Delete wedding", exact: true });
   const offered = await flow.step("open the danger zone and mistype the link name", async () => {
     await page.goto(SETTINGS_PAGE);
+    await expect(codesSection).toContainText(
+      "Style for new codes: Simple. Shorter, friendlier codes",
+    );
     await page
       .getByRole("region", { name: "Delete this wedding" })
       .getByRole("button", { name: "Delete wedding…" })

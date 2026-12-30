@@ -1,7 +1,7 @@
 import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { rpAuthSolidMock } = await import("../test-support/mocks");
@@ -474,6 +474,22 @@ describe("the printed run sheet: cell by cell", () => {
     expect(cells("late")[0]).toBe("2:30 pm to 12:30 am Sun");
   });
 
+  it("names the new day when the end moves under a row already drawn", async () => {
+    const warned = vi.spyOn(console, "warn");
+    onTestFinished(() => warned.mockRestore());
+    const ending = (endAt: string) => ({ ...DAY, items: [event({ id: "late", endAt })] });
+    const { tasksChanged } = await shown(ending("2099-06-21T00:30:00+10:00"));
+    beforePrint();
+    expect(cells("late")[0]).toBe("2:30 pm to 12:30 am Sun");
+    authFetchMock.mockImplementation(async () => json(ending("2099-06-22T00:30:00+10:00")));
+    tasksChanged();
+    await waitFor(() => expect(cells("late")[0]).toBe("2:30 pm to 12:30 am Mon"));
+    const untracked = warned.mock.calls.filter(([text]) =>
+      String(text).includes("[STRICT_READ_UNTRACKED]"),
+    );
+    expect(untracked).toEqual([]);
+  });
+
   it("counts the clocks of timed rows alone, an event's among them", async () => {
     await shown({
       ...DAY,
@@ -522,7 +538,7 @@ describe("the run sheet's buttons", () => {
 
   it("says so when the download fails, and saves nothing", async () => {
     await shown(DAY, HELPER);
-    authFetchMock.mockImplementation(async () => json({ error: "rate_limited" }, 429));
+    authFetchMock.mockImplementation(async () => json({ error: "Internal error" }, 500));
     fireEvent.click(screen.getByRole("button", { name: "Download run sheet CSV" }));
     await waitFor(() => expect(toastError).toHaveBeenCalled());
     expect(toastError.mock.calls).toEqual([["Run sheet export failed. Try again."]]);

@@ -32,6 +32,7 @@ export interface VendorRow {
 interface CacheEntry {
   vendors: Accessor<VendorRow[] | null>;
   setVendors: Setter<VendorRow[] | null>;
+  held: () => VendorRow[] | null;
 }
 
 const cache = new Map<string, CacheEntry>();
@@ -39,8 +40,8 @@ const cache = new Map<string, CacheEntry>();
 function entryFor(weddingId: string): CacheEntry {
   let entry = cache.get(weddingId);
   if (!entry) {
-    const [vendors, setVendors] = createSharedSignal<VendorRow[] | null>(null);
-    entry = { vendors, setVendors };
+    const [vendors, setVendors, held] = createSharedSignal<VendorRow[] | null>(null);
+    entry = { vendors, setVendors, held };
     cache.set(weddingId, entry);
   }
   return entry;
@@ -54,11 +55,9 @@ export function vendorsAccessor(weddingId: string): Accessor<VendorRow[] | null>
   return () => withoutDeleted(vendors(), idOf);
 }
 
-/** Subscribes only when the entry already exists — a read from a cold cache
- *  registers no dependency. Never use it for a value a view must track; use
- *  the accessor for that. */
+/** For a load to ask, never a view: see `createSharedSignal`. */
 export function hasCachedVendors(weddingId: string): boolean {
-  return !stale.has(weddingId) && cache.get(weddingId)?.vendors() != null;
+  return !stale.has(weddingId) && cache.get(weddingId)?.held() != null;
 }
 
 /** Ignored for a closed wedding (see `wedding-scope.ts`). */

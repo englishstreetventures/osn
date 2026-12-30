@@ -1742,7 +1742,7 @@ describe("CI's E2E job runs the suite once and retries the whole run only when i
       );
     });
     expect(suiteSteps).toEqual([
-      ".github/workflows/ci.yml e2e: bash scripts/e2e-with-retry.sh 2 1080 bun run test:e2e",
+      ".github/workflows/ci.yml e2e: bash scripts/e2e-with-retry.sh 2 1500 bun run test:e2e",
     ]);
   });
 
@@ -2195,6 +2195,7 @@ const PRODUCTION_BUILDS: Readonly<Partial<Record<SurfaceKey, Record<string, stri
     PUBLIC_MARKETING_URL: "https://cireweddings.com",
     PUBLIC_TURNSTILE_SITEKEY: "${{ vars.PUBLIC_TURNSTILE_SITEKEY }}",
     PUBLIC_GOOGLE_MAPS_EMBED_KEY: "${{ vars.PUBLIC_GOOGLE_MAPS_EMBED_KEY }}",
+    PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN: "${{ vars.PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN }}",
     PUBLIC_BUILD_SHA: "${{ github.sha }}",
     OSN_DEPLOY_TIER: "production",
   },
@@ -2258,6 +2259,10 @@ describe("PW4: the sites job builds each production site, and the guest site's W
       expect(found[0]?.if).toBe(`needs.plan.outputs.stack_${surface(key).stack} == 'true'`);
     },
   );
+
+  test("the visit-count token reaches the release only: a repository Variable the dev build named would count dev visits as production's", () => {
+    expect(JSON.stringify(dev)).not.toContain("CLOUDFLARE_WEB_ANALYTICS_TOKEN");
+  });
 
   test("builds nothing else, and keeps every build with its hidden files", () => {
     expect(buildsOf(sitesJob)).toHaveLength(builds.length);
@@ -2538,6 +2543,12 @@ describe("PW1: one production job per stack with a production deploy", () => {
           SMOKE_DEPLOYMENT: `\${{ steps.deployments.outputs.${site}_deployment }}`,
           ...(productionTarget(site)?.needsMarketing === true
             ? { SMOKE_MARKETING_ORIGIN: "${{ steps.hosts.outputs.cire_landing_origin }}" }
+            : {}),
+          ...(site === "cire_invites"
+            ? {
+                PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN:
+                  "${{ vars.PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN }}",
+              }
             : {}),
           ...(site === "osn_api"
             ? { INTERNAL_SERVICE_SECRET: "${{ secrets.INTERNAL_SERVICE_SECRET }}" }

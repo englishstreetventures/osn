@@ -1,5 +1,35 @@
 # @tools/e2e
 
+## 0.3.84
+
+### Patch Changes
+
+- b996d41: The guest site counts visits with Cloudflare Web Analytics until the guest switches it off, with a "Visit counts" switch in the privacy choices, and the privacy notices say so. It adds the script only on pages whose address holds nothing private, and only in a build that has a site token.
+
+## 0.3.83
+
+### Patch Changes
+
+- 433e5a6: Settings shows a wedding's plan with how many guests and people it uses of its limits, to owners and co-hosts alike. An owner sees each higher plan there, what it adds and its limits, and can upgrade to it or use a code. A wedding over a limit is told that everyone keeps their place. Settings also says which style new household codes are made in, and links an owner to the page that changes it.
+
+  The upgrade dialog says a price is "paid once", as setup does. When a price does not load it says so in an alert with "Try again", which reads it again in place; opened again, it shows no failure from the last time. A code that takes a wedding to Crimson from Settings puts the focus on the plan's heading.
+
+  The warning before every code is re-minted is a `Notice`, under the heading "Change the codes' style".
+
+  For API callers: `GET …/settings` answers `codeStyle`, and with `?include=plan` a `plan` with the tier, the counts of guests and people, and every tier's limits.
+
+## 0.3.82
+
+### Patch Changes
+
+- cc8c5d7: The `cire-vendor-every-plan` flow has the vendor answer while the couple are in another tab, then brings the couple back and checks the message, their draft and the enquiry's row.
+
+## 0.3.81
+
+### Patch Changes
+
+- 9badc4c: A money gift charges the amount the guest typed, in every currency. A currency's decimals come from one table in `@cire/places/amount`, not from the browser, which gave the forint, the rupiah and others none in some versions and charged a hundredth of the gift. The guest site sends the text as typed and the API reads it with the same function, sends Stripe the figure Stripe expects for the króna, the Ugandan shilling and the ariary, and records a refund in the gift's own units, never as more than the gift. The amounts on offer, the least and the most suit the size of the currency. Budgets and quotes read the same table, and a budget total goes up to 9,000,000,000,000 minor units.
+
 ## 0.3.80
 
 ### Patch Changes

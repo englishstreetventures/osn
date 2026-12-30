@@ -1,13 +1,19 @@
-const formatters = new Map<string, Intl.NumberFormat | null>();
+import { decimalsOf } from "@cire/places/amount";
 
-const exponents = new Map<string, number>();
+const formatters = new Map<string, Intl.NumberFormat | null>();
 
 function formatterFor(currency: string): Intl.NumberFormat | null {
   const hit = formatters.get(currency);
   if (hit !== undefined) return hit;
+  const decimals = decimalsOf(currency);
   let built: Intl.NumberFormat | null = null;
   try {
-    built = new Intl.NumberFormat(undefined, { style: "currency", currency });
+    built = new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency,
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
   } catch {
     built = null;
   }
@@ -15,18 +21,10 @@ function formatterFor(currency: string): Intl.NumberFormat | null {
   return built;
 }
 
-function exponentFor(currency: string): number {
-  const hit = exponents.get(currency);
-  if (hit !== undefined) return hit;
-  const exponent = formatterFor(currency)?.resolvedOptions().maximumFractionDigits ?? 2;
-  exponents.set(currency, exponent);
-  return exponent;
-}
-
 /** `minorToDecimal(1250, "AUD")` → `"12.50"`; `minorToDecimal(1000, "JPY")` → `"1000"`. */
 export function minorToDecimal(minor: number, currency: string): string {
-  const exponent = exponentFor(currency);
-  return (minor / 10 ** exponent).toFixed(exponent);
+  const decimals = decimalsOf(currency);
+  return (minor / 10 ** decimals).toFixed(decimals);
 }
 
 /**
@@ -38,11 +36,10 @@ export function minorToDecimal(minor: number, currency: string): string {
 export function formatMinor(minor: number, currency: string): string {
   const formatter = formatterFor(currency);
   if (!formatter) return `${minorToDecimal(minor, currency)} ${currency}`;
-  return formatter.format(minor / 10 ** exponentFor(currency));
+  return formatter.format(minor / 10 ** decimalsOf(currency));
 }
 
-/** Test-only: drop the memoised formatters and exponents so each test starts cold. */
+/** Test-only: drop the memoised formatters so each test starts cold. */
 export function resetMoneyCache(): void {
   formatters.clear();
-  exponents.clear();
 }

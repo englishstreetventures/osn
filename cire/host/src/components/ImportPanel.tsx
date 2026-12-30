@@ -22,6 +22,7 @@ import {
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { isChangeInProgress, isHeadMoved } from "../lib/change-revision";
 import { downloadBlob, downloadCsv } from "../lib/download";
+import { TOO_MANY_DOWNLOADS } from "../lib/download-limit";
 import { invalidateEvents } from "../lib/events-store";
 import { guestListChanged } from "../lib/guest-list-changed";
 import { invalidateGuests } from "../lib/guests-store";
@@ -38,6 +39,7 @@ import {
   buildEventsTemplateCsv,
   buildGuestsTemplateCsv,
 } from "../lib/import-templates";
+import { CLEAR_OF_SAVE_BAR } from "../lib/save-bar";
 import { scheduleChanged } from "../lib/schedule-changed";
 import { haptic } from "../lib/touch-feedback";
 import ChangeHistory from "./ChangeHistory";
@@ -165,6 +167,19 @@ const KIND = {
 const WITHJOY_SCOPE_HINT =
   "Guests only — your guest list will be updated from this file. Your events won't be touched.";
 
+const ROOM_FOR_THE_BAR =
+  "pb-[max(9rem,var(--save-bar-h,0px))] md:pb-[max(6rem,var(--save-bar-h,0px))] max-[20rem]:pb-[40svh]";
+
+const answerFirst = (open: number) =>
+  open === 1
+    ? "Answer the open question above first."
+    : `Answer the ${open} open questions above first.`;
+const UPDATE_FIRST = "Update the preview first.";
+const tickFirst = (boxes: number) =>
+  boxes === 1 ? "Tick the box above first." : "Tick both boxes above first.";
+const longest = (lines: readonly string[]) =>
+  lines.reduce((held, line) => (line.length > held.length ? line : held));
+
 const ONE_MB = 1 * 1024 * 1024;
 
 function readFile(file: File): Promise<string> {
@@ -224,6 +239,7 @@ export default function ImportPanel(props: {
   let sheet = "";
   let previewButton: HTMLButtonElement | undefined;
   let reportHeading: HTMLElement | undefined;
+  let panel!: HTMLDivElement;
   const besideApplyId = createUniqueId();
   const ticksMissing = () =>
     Number(needsAttestation() && !attested()) +
@@ -231,11 +247,9 @@ export default function ImportPanel(props: {
   const waitsFor = createMemo((): string | null => {
     const report = preview()?.withJoy;
     const open = report ? openQuestions(report, picks()) : 0;
-    if (open === 1) return "Answer the open question above first.";
-    if (open > 1) return `Answer the ${open} open questions above first.`;
-    if (report && picksDiffer(report, picks())) return "Update the preview above first.";
-    if (ticksMissing() > 1) return "Tick both boxes above first.";
-    return ticksMissing() === 1 ? "Tick the box above first." : null;
+    if (open > 0) return answerFirst(open);
+    if (report && picksDiffer(report, picks())) return UPDATE_FIRST;
+    return ticksMissing() > 0 ? tickFirst(ticksMissing()) : null;
   });
   const goesWithout = (): string | null => {
     const shown = preview();
@@ -245,6 +259,15 @@ export default function ImportPanel(props: {
       : null;
   };
   const besideApply = () => waitsFor() ?? goesWithout();
+  const longestBesideApply = createMemo((): string | null => {
+    const report = preview()?.withJoy;
+    if (!report) return null;
+    const boxes = Number(needsAttestation()) + Number(needsDeletionCheck());
+    const lines = [UPDATE_FIRST, goesWithout() ?? ""];
+    if (report.identity.length > 0) lines.push(answerFirst(report.identity.length));
+    if (boxes > 0) lines.push(tickFirst(boxes));
+    return longest(lines);
+  });
 
   async function requestPreview(asked: File) {
     const res = await authFetch(importUrl("preview"), {
@@ -416,6 +439,7 @@ export default function ImportPanel(props: {
         apiUrl(weddingPath(props.weddingId, `/export/${props.kind}.csv`)),
       );
       if (res.status === 401) return redirectToLogin();
+      if (res.status === 429) throw new Error(TOO_MANY_DOWNLOADS);
       if (!res.ok) throw new Error(`Export failed (${res.status})`);
       downloadBlob(`cire-export-${props.kind}.csv`, await res.blob());
       haptic("commit");
@@ -429,7 +453,14 @@ export default function ImportPanel(props: {
   }
 
   return (
-    <div class="flex flex-col gap-6">
+    <div
+      ref={panel}
+      class={[
+        "flex flex-col gap-6",
+        CLEAR_OF_SAVE_BAR,
+        { [ROOM_FOR_THE_BAR]: Boolean(preview()?.withJoy) },
+      ]}
+    >
       <Show when={copy().title}>{(title) => <SectionIntro title={title()} />}</Show>
 
       <div class="flex flex-wrap items-center gap-3">
@@ -531,6 +562,7 @@ export default function ImportPanel(props: {
                   onUpdate={() => void updatePreview()}
                   busy={busy()}
                   updating={updating()}
+                  coveredBox={() => panel}
                   headingRef={(heading) => (reportHeading = heading)}
                 />
               )}
@@ -581,10 +613,13 @@ export default function ImportPanel(props: {
               >
                 {busy() && !updating() ? "Applying…" : "Apply import"}
               </Button>
-              <Show when={besideApply()}>
-                <p id={besideApplyId} class="font-body text-text-muted text-ui-sm">
-                  {besideApply()}
-                </p>
+              <Show when={besideApply() !== null || longestBesideApply() !== null}>
+                <div
+                  class="font-body text-text-muted text-ui-sm holds-longest"
+                  data-longest={longestBesideApply() ?? ""}
+                >
+                  <p id={besideApplyId}>{besideApply()}</p>
+                </div>
               </Show>
             </div>
           </div>

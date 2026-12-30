@@ -249,10 +249,10 @@ the guard's warning regardless of how large or small the app's own baseline is:
 
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
-| cire/invites | worker | shared 239550 B; largest frame 14412 B | shared 239150 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
-| cire/host | static | 848316 B | 848316 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, editing a vendor or a task in its row, the late tasks at the top of the starter checklist, the details a couple sends with an enquiry, a budget line's vendor, an enquiry to a vendor being deleted, the agent tools, the Questions page with the form a host records a reply in, the import's preview, the Checklist by due date, text that follows the browser's own size, and the crop editor's text and the fit that follows its frame's size, then the Answers page, then 20 B for `SegmentedTabs`' scrolling strip, then setting a wedding up, then the portal filling the window, then My vendors by service, then the city on each event, then vendors on every plan, then a WithJoy file's preview, then an enquiry's messages drawn hollow, then the one Events page, then the reply circles' edge and envelopes, then the side column on RSVPs and Households two across, then the pages that are forms, then the people picker — see below, and the budgets file for what came between)* |
-| cire/vendor | static | 224095 B | 224095 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability, quotes in the wedding's own currency, the sign-out request that outlives its page and the details a couple sends with an enquiry, then text that follows the browser's own size, then 74 B for the dense choice of `SegmentedTabs`, then 11 B for its scrolling strip, then an enquiry's messages drawn hollow, then the thin edge on `AvailabilityDisc`, then the portal's other waits drawn hollow, then the Card's `snug` step — see below, and the budgets file for what came between)* |
-| cire/landing | static | 75635 B | 75635 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes, the brand's marks, `main`'s own changes since, the enquiry details' classes, text that follows the browser's own size and the Card's `snug` step — see below, and the budgets file for what came between)* |
+| cire/invites | worker | shared 243714 B; largest frame 14430 B | shared 243314 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
+| cire/host | static | 853692 B | 853692 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, editing a vendor or a task in its row, the late tasks at the top of the starter checklist, the details a couple sends with an enquiry, a budget line's vendor, an enquiry to a vendor being deleted, the agent tools, the Questions page with the form a host records a reply in, the import's preview, the Checklist by due date, text that follows the browser's own size, and the crop editor's text and the fit that follows its frame's size, then the Answers page, then 20 B for `SegmentedTabs`' scrolling strip, then setting a wedding up, then the portal filling the window, then My vendors by service, then the city on each event, then vendors on every plan, then a WithJoy file's preview, then an enquiry's messages drawn hollow, then the one Events page, then the reply circles' edge and envelopes, then the side column on RSVPs and Households two across, then the pages that are forms, then the people picker, then the designer's final marks, then the bar of a WithJoy file's preview at the foot of the window, then the plan in Settings — see below, and the budgets file for what came between)* |
+| cire/vendor | static | 226010 B | 226010 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability, quotes in the wedding's own currency, the sign-out request that outlives its page and the details a couple sends with an enquiry, then text that follows the browser's own size, then 74 B for the dense choice of `SegmentedTabs`, then 11 B for its scrolling strip, then an enquiry's messages drawn hollow, then the thin edge on `AvailabilityDisc`, then the portal's other waits drawn hollow, then the Card's `snug` step, then the designer's final marks — see below, and the budgets file for what came between)* |
+| cire/landing | static | 75636 B | 75636 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes, the brand's marks, `main`'s own changes since, the enquiry details' classes, text that follows the browser's own size and the Card's `snug` step — see below, and the budgets file for what came between)* |
 | musubi/landing | static | 35328 B | 35328 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
 | pulse/landing | static | 38452 B | 38452 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
 
@@ -1456,6 +1456,20 @@ build`, which ends with the guard's own total line, on
 `feat/cire-checklist-budget-clarity`; the same build with `cire/host/src` as `main` has it
 at `cca98cab3b`; bun 1.5.0, Node 24, macOS; each chunk by `gzip -9`.*
 
+### `cire/host` raised for the plan in Settings
+
+The card for the plan with what is used of it and the plans above it, the card for the
+style of the household codes ([[cire-entitlements#The portal]],
+englishstreetventures/osn#1310) and the downloads as a card of their own add 1605 B to
+`cire/host`, from 852087 B with `main`'s source to 853692 B across 63 files. No
+dependency comes with them. The guard on `main` holds 850630 B, so the threshold rises by
+3062 B, 1457 B of it for what `main` already ships.
+
+*Measured 2026-12-30 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd cire/host
+build`, which ends with the guard's own total line, on `feat/cire-settings-plan` with
+`main` at `c46adc2b0` merged in, macOS; the same build with `cire/host/src` as `main` has
+it.*
+
 ### Setting a wedding up
 
 Setup and the wave that ends it ([[cire-organiser#Setup]],
@@ -1715,22 +1729,22 @@ tell a frame from a library that slipped in.
 
 | Part | Gzip |
 |---|---:|
-| shared by every frame | 239550 B |
-| atelier | 14412 B |
-| gala | 13926 B |
-| classic | 13744 B |
-| the whole Worker, 51 files | 281632 B |
-| its source maps | 1102327 B |
+| shared by every frame | 243714 B |
+| atelier | 14430 B |
+| gala | 13945 B |
+| classic | 13761 B |
+| the whole Worker, 53 files | 285850 B |
+| its source maps | 1119912 B |
 
 The shared line is that reading, less 300 B a frame, plus 500 B; the frame line
 is the largest frame on 2026-12-23, 14465 B, plus 10%, rounded down to 100 B. A copy of classic added as
 a fourth frame put 297 B into the shared code. A frame uploads about 35 KB with
-its maps, and 1761769 B of the 3 MiB is left.
+its maps, and 1739966 B of the 3 MiB is left.
 
 Splitting the frames costs the total about 6 KB: chunks compress apart, and each
 names the shared chunks it imports.
 
-*Measured 2026-12-25 — `bun run --cwd cire/invites build`: the guard's own lines.
+*Measured 2026-12-30 — `bun run --cwd cire/invites build`: the guard's own lines.
 The cost of the split and the fourth frame were measured the same way on
 2026-12-23*
 

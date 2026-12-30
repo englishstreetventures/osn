@@ -18,6 +18,7 @@ import { createDb, seedDb } from "../../src/db/setup";
 import { createDirectoryService } from "../../src/services/directory";
 import { appRequest, beforeStatement, jsonBody, setTier } from "../test-helpers";
 import { makeOsnTestAuth, type OsnTestAuth } from "../test-helpers/osn-token";
+import { VENDOR_INVITE_SECRET } from "../test-helpers/vendor-invite-tags";
 
 const VENDORS = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/vendors`;
 const LIMITED = { error: "Too many requests" };
@@ -73,6 +74,7 @@ function setup() {
     osnTestKey: auth.key,
     directoryService: createDirectoryService({ vendorPortalOrigin: "https://vendor.test" }),
     emailLayer: email.layer,
+    vendorInviteSecret: VENDOR_INVITE_SECRET,
   });
   const req = async (profile: string, method: string, path: string, body?: unknown) =>
     appRequest(app, path, {
@@ -86,7 +88,7 @@ function setup() {
   const list = (profile: string, vendorId: string, categories = ["florals"]) =>
     req(profile, "POST", `${VENDORS}/${vendorId}/list-in-directory`, {
       name: "Hillside Flowers",
-      email: "contact@hillside.example",
+      email: `${vendorId}@hillside.example`,
       categories,
     });
   const stored = () => ({

@@ -1226,6 +1226,7 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
                             }}
                           >
                             <FloorTable
+                              id={id}
                               table={shownTable(table())}
                               at={placeOf(id)}
                               guests={guestsOf(id)}

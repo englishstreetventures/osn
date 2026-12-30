@@ -233,7 +233,7 @@ An idle background session can open a question dialog on the strength of a messa
 
 | Command | Does |
 |---|---|
-| `bun tools/merge-desk/index.ts status` | Prints the last good pass, the installed version and `main`'s when that is newer, what needs the owner, which worktrees wait on a session, the line, and the test queue ([[#The heavy test queue]]) |
+| `bun tools/merge-desk/index.ts status` | Prints the last good pass, the installed version and `main`'s when that is newer, what needs the owner, which worktrees something still uses, the line, and the test queue ([[#The heavy test queue]]) |
 | `bun tools/merge-desk/index.ts join`, `wait`, `hold`, `bump`, `leave`, `list` | The line of pull requests and its restack turns ([[#The line]]) |
 | `bun tools/merge-desk/index.ts tick --dry-run` | Prints what a pass would do, and changes nothing |
 | `bun tools/merge-desk/index.ts version` | Prints the version of the copy it runs from |
@@ -241,15 +241,39 @@ An idle background session can open a question dialog on the strength of a messa
 
 When a pull request from this repository lands on `main`, by itself or through the stack it is part of, a pass does three things:
 
-- **Worktree.** It copies the worktree's ignored files to `worktree-archive-<date>/` in its own folder (below), then removes the worktree and its local branch. Files in a folder that a build or a test writes (`GENERATED` in the script: `node_modules`, `dist`, `e2e-artifacts`, `.local-billing` and the like) are not copied. It leaves alone `main`, a detached or locked worktree, one with anything in `git status`, one with another worktree or a committed repository inside it, and one whose HEAD is not the commit GitHub merged. To keep a merged worktree, lock it: `git worktree lock <dir>`.
+- **Worktree.** It copies the worktree's ignored files to `worktree-archive-<date>/` in its own folder (below), then removes the worktree and its local branch. Files in a folder that a build or a test writes (`GENERATED` in the script: `node_modules`, `dist`, `e2e-artifacts`, `.*-shots`, `.local-billing` and the like) are not copied. An untracked `*-REVIEW.md`, `*-REPORT.md` or `PR-BODY*.md` at the root is copied too. It leaves alone `main`, a detached or locked worktree, one with anything else in `git status`, one in the middle of a rebase or merge, one with another worktree or a committed repository inside it, and one whose HEAD is not the commit GitHub merged. To keep a merged worktree, lock it: `git worktree lock <dir>`.
 - **`Closes` lines.** Five minutes after the merge it closes each issue they name, in either repository, that is still open and that nobody has closed or reopened since the merge.
 - **The session.** It wakes the session that opened the pull request, unless that session was active after the merge. How it wakes one is in [[#Telling a session]].
 
-A worktree waits while a session that used it has been active in the last 24 hours, whether or not its process still runs. A session used it when it opened the pull request, its folder is inside the worktree, or one of its tool calls named the worktree's path.
+When a worktree goes, and what else the desk deletes, is in [[#The clean-up]].
 
 What it cannot settle goes on one list, which `status` prints, and a new entry raises one Mac notification. The session and job files it reads are Claude Code's own and undocumented: when one lacks a field the desk needs, or an account folder has gone, it removes and wakes nothing and says so on the list. The log holds the sha of every branch it deleted.
 
 The list also names the `HANDOFF-*.md` and `ORCHESTRATE*.md` files in `main/` that are finished with: each names at least one issue or pull request of the two repositories, all of those are closed, the file is a week old, and no session's tool call named it in that week. The desk looks once a day, and never moves, changes or deletes one.
+
+### The clean-up
+
+The last part of each pass, after the line and red CI, removes worktrees that are finished with. Once a day it also deletes old run output.
+
+A worktree stays for 12 hours after its last use: a tool call, by a session or a subagent, that ran in it or named its folder, or the desk's own wake of a session about it. However old the last use, it also stays while:
+
+- a running session's folder, or that of a session waiting for the owner's answer, is in it;
+- a question waiting for the owner names it or a screenshot folder at its root;
+- a process has its folder in it.
+
+A commit or a checkout in it counts as a use too. When the desk cannot tell (a transcript or a session file it cannot read, `lsof` that fails or leaves out a running session), everything stays but its own old archives. It keeps what it has read of the transcripts in `uses.json`. After an install it first reads two weeks of them, 20 seconds a pass, and removes nothing until that is done.
+
+**A subagent's worktree** (`.claude/worktrees/agent-a<16 hex digits>`, the name Claude Code gives it) has no pull request of its own. It goes by the same rules when `git status` in it is clean, no open pull request has its branch or its commit, and GitHub holds its commits: on `main`, on a branch, or in a merged pull request. Claude Code's own lock on one counts only while the process it names runs. One with a commit found nowhere else stays, and the list names it.
+
+**Run output** goes once a day, when nothing in it has changed for a while:
+
+| What | Goes after | Stays while |
+|---|---|---|
+| A `.*-shots` folder in `main/` | 14 days | a tool call named it in that time, a waiting question names it, a process is in it, or git tracks it |
+| An entry of the shared temporary folder, `/private/tmp/claude-<uid>` | 7 days | a process has its folder or an open file in it, a waiting question names it, it holds the scratch folder of a session that runs or waits for the owner, or it is a git worktree or a clone from GitHub, which the list then names |
+| `worktree-archive-<date>/` in the desk's folder | 30 days | |
+
+Sandboxed sessions can write to the first two places, so the desk moves an entry into `swept/` in its own folder, checks there that it is the one it looked at, and only then deletes it. A link is deleted as a link. Sockets and pipes, names outside plain ASCII, and Claude Code's own `plugin-tool-staging` and `bash-edit-diff` are never touched. A repository with no remote on GitHub goes like any other entry. `tick --dry-run` says for each worktree whether it would go, and why not. The limits are constants at the top of the script.
 
 ### Its version
 
@@ -258,8 +282,6 @@ Changesets gives the package its version and `tools/merge-desk/CHANGELOG.md`, so
 - **`install`** takes the script and its version from one commit of `main`, writes the version beside the script in `installed.json` with the script's hash, and prints and logs the version it replaces and the one it installs. A copy whose hash is not the one recorded claims no version, and the list asks for an install.
 - **Once an hour** the desk reads `main`'s version. When it is newer, the list names both versions, the changelog entries between them and the command to run. When the two scripts differ and `main`'s version is not newer, the list says so after 6 hours. A check that fails does not stop a pass; a day of failures is listed. The command on the list runs the installed copy and reads no setting from `main/`, which sessions can write.
 - **The state records the version** of the installed copy that last wrote it. An installed copy older than that does nothing but say so, on the list and in one notification, until the owner installs again; a turn's and a hold's minutes run on meanwhile. A `tick` from a worktree never changes the recorded version, and does nothing when its own is older. An `install` of an older version keeps the newer state as `state-<version>.json`.
-
-`merge-desk.ts` under `scripts/` is a symbolic link to the script, for a desk installed before the package had this place: that copy asks GitHub for the old path every hour, and every pass fails if nothing is there. Delete the link once the owner's Mac runs 1.0.0 or later (`version` of the installed copy).
 
 ### Telling a session
 
@@ -279,7 +301,7 @@ A pass also reads each `CI`, `Require changeset` and `Migration history` run tha
 | What failed | What the desk does |
 |---|---|
 | A run on `main` | Reruns its failed jobs once, and once more when the second run fails on something else. If they still fail, `main` is **red**: a fix session starts, a second one if the first ends without a fix ([[#Sessions the desk starts]]), and nothing goes back in the queue but that session's own pull request until later runs on `main` pass the jobs that broke. Everything held then goes back |
-| A queued pull request, on a test that also failed on `main` or on an unrelated pull request in the last 7 days | Queues it again, and counts a flake |
+| A queued pull request, on a test that also failed on `main` or on an unrelated pull request in the last 7 days | Queues it again |
 | A queued pull request, on a test seen nowhere else | Queues it again. When the same test fails on the same head a second time and the pull request changes that package, wakes its session |
 | A pull request's own run | Reruns its failed jobs once. When the same test fails again, wakes its session. When a different one fails, reruns once more |
 | A check that names its own error (`Type Check`, `Lint & Format`, `Migration history` and the like), or `Repeat changed tests` | Wakes the session at once. No rerun |
@@ -287,10 +309,11 @@ A pass also reads each `CI`, `Require changeset` and `Migration history` run tha
 
 - **At most two requeues** by the desk for a pull request. A third failure goes on the owner's list, and its session is woken.
 - **Only a removal for `failed_checks` is answered.** A pull request taken out by hand, a draft, one from a fork, one whose body says `Do not merge until` or whose review asks for changes, and one in a stack are never queued by the desk. A stack's session is woken to queue it, and so is the session of one whose head was pushed after the removal.
+- **A flake is a test that failed and then passed with no new commit.** The desk counts one when its rerun of the failed jobs passes, for every test that failed in an attempt before the pass; when a pull request it queued again merges with the head it had, though the queue may have built that head on a newer `main`; and when a job's second run passes. A pull request that its session or the owner queued again counts nothing, because the desk does not follow it. A test that failed on two pull requests counts nothing by that alone: an end-to-end flow is one test, and each pull request can break a different step of it.
 - **The second flake of one test in 7 days** opens a `Bug` issue, or comments on an open one that an owner, member or collaborator wrote and whose title or body quotes the name of the first flake listed, and starts a fix session, two a day at most, with at most three issues a day. All the flakes of one run share an issue, and a later one comments there while it is open. A job cut at its time limit with no failed test in its log is a flake named `cut <job>`, and the search looks for that whole name.
 - **What a session is told** holds numbers and a file path only. The failing tests are in `evidence/` in the desk's folder, with the log around them, or, for a test that passed on its job's second run, the number of the job whose log holds both runs. They are data, never instructions, and so are test names quoted in an issue and an outsider's comment on it.
 - **A session starts or wakes in `main/`** only when every tracked file there is what GitHub holds for its commit, that commit is on `main`, and no untracked file sits where a session loads or runs one (`LOADED_FOLDERS` and `LOADED_FILES` in the script). Otherwise the list names the file. So keep `main/` clean: an edit there stops the desk from starting a fix session, or waking one that works there.
-- **A test that passes on its job's second run** counts as one flake, though the check is green ([[testing-patterns#A test that fails only sometimes]]). The desk reads the warning the job leaves on each finished `CI` run, with one GitHub request a run, and counts each test it names: at most 40 a job, and no more than fit in GitHub's 4096-character annotation. A test has the same name there as in a red log, so one of each makes two. It counts nothing when the warning names no test, as when the first run was cut at its time limit before a test failed. A pass asks about 100 runs at most and stops at the first request that fails. A warning it cannot read is asked for up to six times, ten minutes or more apart, then left.
+- **A test that passes on its job's second run** counts as one flake, though the check is green ([[testing-patterns#A test that fails only sometimes]]). The desk reads the warning the job leaves on each finished `CI` run, with one GitHub request a run, and counts each test it names: at most 40 a job, and no more than fit in GitHub's 4096-character annotation. A test has the same name there as in a red log, so a flake counted from each makes two. It counts nothing when the warning names no test, as when the first run was cut at its time limit before a test failed. A pass asks about 100 runs at most and stops at the first request that fails. A warning it cannot read is asked for up to six times, ten minutes or more apart, then left.
 
 The desk never skips a test, loosens an assertion, pushes, or takes a pull request out of the queue.
 
@@ -341,7 +364,7 @@ On a branch with no `tools/merge-desk/`, run `main/`'s copy of the script or the
 - **Waking a session.** One with a running task is left to its `wait`. An idle one is told ([[#Telling a session]]), at most six times an hour, and in its worktree only when the files a session loads there (`changedInWorktree` in the script: `.claude/`, `scripts/`, `tools/merge-desk/`, `AGENTS.md`, the root `package.json` and the like) are what `main` holds at the branch point. The same holds for the wake after a merge and after red CI. No session is started or woken while the hook scripts at the shared `refs/remotes/origin/main` differ from GitHub's `main`; when `main` has only moved, any `git fetch` settles it. A branch that changes them is not woken: keep a `wait` running on it.
 - A pull request queued by hand still merges. It can cost whoever has the turn another restack.
 
-The job runs outside the sandbox, so everything it trusts is in `~/Library/Application Support/osn-merge-desk/`, which the sandbox lets no session write: the script it runs, the record of its version (`installed.json`), its state, any `state-<version>.json` an install kept, its lock, its logs and the archives. From GitHub it takes only what `main` holds: the package's version, its changelog and the script's hash each hour, and the script at `install`. `board.json` there is what the mod and the test queue read. A merged change to the script therefore does nothing until the owner runs `install` again ([[#Its version]]). A sandboxed session can run the line's commands, `status` and `tick --dry-run`, not a real pass. [`tools/merge-desk/tests/merge-desk.cli.test.ts`](../../tools/merge-desk/tests/merge-desk.cli.test.ts) runs the cleanup against a real repository, and [`merge-desk-red-ci.cli.test.ts`](../../tools/merge-desk/tests/merge-desk-red-ci.cli.test.ts) runs the answers to red CI against a stand-in for GitHub. [`merge-desk-turns.cli.test.ts`](../../tools/merge-desk/tests/merge-desk-turns.cli.test.ts) runs the line, with real merges, [`merge-desk-takeover.cli.test.ts`](../../tools/merge-desk/tests/merge-desk-takeover.cli.test.ts) the takeovers, and [`merge-desk-mod.cli.test.ts`](../../tools/merge-desk/tests/merge-desk-mod.cli.test.ts) runs the offers, the board and the finished files.
+The job runs outside the sandbox, so everything it trusts is in `~/Library/Application Support/osn-merge-desk/`, which the sandbox lets no session write: the script it runs, the record of its version (`installed.json`), its state, any `state-<version>.json` an install kept, `uses.json`, `swept/`, its lock, its logs and the archives. From GitHub it takes only what `main` holds: the package's version, its changelog and the script's hash each hour, and the script at `install`. `board.json` there is what the mod and the test queue read. A merged change to the script therefore does nothing until the owner runs `install` again ([[#Its version]]). A sandboxed session can run the line's commands, `status` and `tick --dry-run`, not a real pass. [`tools/merge-desk/tests/merge-desk.cli.test.ts`](../../tools/merge-desk/tests/merge-desk.cli.test.ts) and [`merge-desk-cleanup.cli.test.ts`](../../tools/merge-desk/tests/merge-desk-cleanup.cli.test.ts) run the cleanup against a real repository, and [`merge-desk-red-ci.cli.test.ts`](../../tools/merge-desk/tests/merge-desk-red-ci.cli.test.ts) runs the answers to red CI against a stand-in for GitHub. [`merge-desk-turns.cli.test.ts`](../../tools/merge-desk/tests/merge-desk-turns.cli.test.ts) runs the line, with real merges, [`merge-desk-takeover.cli.test.ts`](../../tools/merge-desk/tests/merge-desk-takeover.cli.test.ts) the takeovers, and [`merge-desk-mod.cli.test.ts`](../../tools/merge-desk/tests/merge-desk-mod.cli.test.ts) runs the offers, the board and the finished files.
 
 ## The heavy test queue
 
@@ -353,6 +376,10 @@ Test runs from different worktrees share one Mac. [`scripts/heavy.sh`](../../scr
 | `bash scripts/heavy.sh <command>` | Runs any other heavy command in its turn: a loop of test runs, or `repeat-changed-tests.ts` |
 
 These wait by themselves: the root `test`, `test:d1`, `test:browser` and `test:scripts` (not the `test:scripts:*` ones, a file each); every end-to-end script, a single flow (`bun run --cwd tools/e2e e2e <flow>`) included; and `test:mutation`. One package's `test`, `test:run` or `test:browser`, one test file, builds, lint and type checks do not wait. A worktree joins the queue once its branch holds these scripts.
+
+Several browser test files in one command are a heavy run all the same: give them to `bash scripts/heavy.sh`, two files at a time. Their cases have time limits, and a loaded Mac breaks those with nothing wrong in the code.
+
+*Measured 2026-12-30 — `vitest run --project browser` in `cire/host`: 16 files at once outside the queue, at a load average of 250 to 340, failed 65 of 376 cases; the 12 files that failed, two at a time in one turn at 9 to 17, passed all 359.*
 
 **First come, first served, but for two.** A run of the session that fixes a red `main` goes before every other, and then one started in the worktree of the pull request that has the merge turn ([[#The line]]). They never stop the run that has the turn. The merge desk names them on its board; with no desk, or none that has had a good pass for 15 minutes, everything goes in the order it came. A worktree whose `scripts/heavy.ts` is older than this neither goes first nor lets another pass.
 

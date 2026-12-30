@@ -36,6 +36,7 @@ export const CIRE_METRICS = {
   giftSummaryWritten: "cire.gift_summary.written",
   giftSummaryUnmailed: "cire.gift_summary.unmailed",
   vendorClaimsSwept: "cire.vendor_claims.swept",
+  refundRecordsSwept: "cire.upgrade.refund_records.swept",
   vendorClaimReview: "cire.vendor_claim_review.events",
   vendorAvailabilitySaves: "cire.vendor_availability.saves",
   vendorBookings: "cire.vendors.bookings",
@@ -451,6 +452,7 @@ type SessionCreatedAttrs = { result: "ok" | "error" };
 type SessionSweptAttrs = { result: "ok" | "error" };
 
 type VendorClaimsSweptAttrs = { result: "ok" | "error" };
+type RefundRecordsSweptAttrs = { result: "ok" | "error" };
 
 /** What happened to a vendor claim held for operator review, or to an enquiry the daily run delivers. */
 type VendorClaimReviewEvent =
@@ -1026,6 +1028,13 @@ const giftSummaryUnmailed = createCounter<GiftSummaryUnmailedAttrs>({
   description:
     "Weddings whose written gift summary reached no owner, by reason — sends that fail are counted by template in osn.email.send.attempts",
   unit: "{wedding}",
+});
+
+const refundRecordsSwept = createCounter<RefundRecordsSweptAttrs>({
+  name: CIRE_METRICS.refundRecordsSwept,
+  description:
+    "Finished upgrade refund records the daily sweep deleted after their retention period — increment is the record count, or one on a failed run",
+  unit: "{record}",
 });
 
 const vendorClaimsSwept = createCounter<VendorClaimsSweptAttrs>({
@@ -1724,6 +1733,9 @@ export const metricVendorAvailabilitySave = (outcome: VendorAvailabilitySaveOutc
 export const metricVendorBooking = (attrs: VendorBookingAttrs): void => vendorBookings.inc(attrs);
 
 /** Same shape as `metricSessionSwept`, for expired vendor-claim tokens. */
+export const metricRefundRecordsSwept = (result: "ok" | "error", count = 1): void =>
+  refundRecordsSwept.add(count, { result });
+
 export const metricVendorClaimsSwept = (result: "ok" | "error", count = 1): void =>
   vendorClaimsSwept.add(count, { result });
 

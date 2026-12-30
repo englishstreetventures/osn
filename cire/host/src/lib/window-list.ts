@@ -251,6 +251,9 @@ interface Indexed<T> {
   joined: string;
 }
 
+const sizeKeyOf = (key: string, parts: number) => `${key}:${parts}`;
+const keyOfSize = (sizeKey: string) => sizeKey.slice(0, sizeKey.lastIndexOf(":"));
+
 export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   let boxEl: HTMLElement | undefined;
   const [boxSeen, setBoxSeen] = createSignal(false);
@@ -280,7 +283,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
       const list = [...o.items()];
       const keys = list.map(o.key);
       const parts = list.map(o.parts);
-      const sizeKeys = keys.map((key, i) => `${key}:${parts[i]}`);
+      const sizeKeys = keys.map((key, i) => sizeKeyOf(key, parts[i]!));
       partsByIndex = parts;
       listNow = list;
       return {
@@ -452,12 +455,10 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     if (fits.has(layoutNow)) return;
     const seen = samples.get(layoutNow) ?? [];
     const keyOf = itemKeyNow();
-    const pinned = new Set(o.pins());
     for (const el of els) {
       const index = Number(el.getAttribute("data-index") ?? Number.NaN);
       if (!Number.isInteger(index) || index < 0) continue;
-      const item = listNow[index];
-      if (item === undefined || pinned.has(o.key(item))) continue;
+      if (index >= listNow.length || pinnedNow.has(keyOf(index))) continue;
       const size = virtualizer.itemSizeCache.get(keyOf(index));
       if (size !== undefined) seen.push([partsByIndex[index] ?? 1, size]);
     }
@@ -469,17 +470,25 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     setFitted(fitCount);
   }
 
+  function nameRow(el: HTMLElement, key: string) {
+    const before = rowKeys.get(el);
+    if (before === key) return;
+    if (before !== undefined && elements.get(before) === el) elements.delete(before);
+    rowKeys.set(el, key);
+    elements.set(key, el);
+  }
+
   function row(item: T) {
-    const key = o.key(item);
     let el: HTMLElement | undefined;
     const ident = createMemo(() => {
       const { byKey, sizeKeys } = indexed();
-      const index = byKey.get(key);
+      const index = byKey.get(o.key(item));
       return index === undefined ? "" : `${index}|${sizeKeys[index]}`;
     });
     createEffect(ident, (now) => {
       if (!el) return;
       const sizeKey = now.slice(now.indexOf("|") + 1);
+      if (sizeKey !== "") nameRow(el, keyOfSize(sizeKey));
       const before = rowSizeKeys.get(el);
       if (before !== undefined && before !== sizeKey) {
         regrown.delete(before);
@@ -491,7 +500,8 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     });
     onCleanup(() => {
       if (!el) return;
-      if (elements.get(key) === el) elements.delete(key);
+      const key = rowKeys.get(el);
+      if (key !== undefined && elements.get(key) === el) elements.delete(key);
       pending.delete(el);
       unmeasured.delete(el);
       const sizeKey = rowSizeKeys.get(el);
@@ -499,8 +509,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     });
     return (next: HTMLElement) => {
       el = next;
-      rowKeys.set(next, key);
-      elements.set(key, next);
+      nameRow(next, o.key(item));
     };
   }
   createEffect(
@@ -520,7 +529,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     const at = new Map<string, { index: number; top: number; end: number }>();
     for (const item of virtualizer.getVirtualItems() as VirtualItem[]) {
       const sizeKey = String(item.key);
-      const index = byKey.get(sizeKey.slice(0, sizeKey.lastIndexOf(":")));
+      const index = byKey.get(keyOfSize(sizeKey));
       if (index === undefined || at.has(keys[index]!)) continue;
       rows.push(list[index]!);
       at.set(keys[index]!, { index, top: item.start - top, end: item.end - top });

@@ -354,6 +354,20 @@ const householdsStand = (page: Page): Promise<string> =>
     "Windowpane",
   ]);
 
+const settingsCardsStand = (page: Page, column: string): Promise<string> =>
+  standAcross(
+    page.getByRole("complementary", { name: column, exact: true }),
+    "section:not(section section)",
+    [
+      "What your guests see",
+      "Household codes",
+      "People",
+      "Plan",
+      "Downloads",
+      "Delete this wedding",
+    ],
+  );
+
 const columnStands = (page: Page, name: string): Promise<string> =>
   page.getByRole("complementary", { name, exact: true }).evaluate((side) => {
     const column = side.getBoundingClientRect();
@@ -686,15 +700,18 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
 
   const wideForms = await flow.step("window sizes: the form pages, 1920px and 669px", async () => {
     const DESKTOP = { width: 1920, height: 1080 };
+    const SETTINGS = "What guests see, people, codes, plan and downloads";
     const columns: string[] = [];
+    let cards = "";
     for (const [path, name] of [
-      ["settings", "What guests see, people and plan"],
+      ["settings", SETTINGS],
       ["settings/hosts", "What each role can do"],
       ["settings/export", "What's in the download"],
     ] as const) {
       await resize(page, DESKTOP);
       await open(page, `${WEDDING}/${path}`);
       const wideStand = await columnStands(page, name);
+      if (name === SETTINGS) cards = await settingsCardsStand(page, name);
       await shoot(`${path.replaceAll("/", "-")}-1920x1080`);
       await resize(page, UNFOLDED_UPRIGHT);
       columns.push(`${wideStand}, then ${await columnStands(page, name)}`);
@@ -712,7 +729,7 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
       .getByRole("figure", { name: /^Invite preview/ })
       .evaluateAll((all) => all.map((one) => one.getAttribute("aria-label")).join("; "));
     await shoot("invite-1920x1080");
-    return { columns, gifts, previews };
+    return { cards, columns, gifts, previews };
   });
   ["Settings", "Co-hosts", "Export"].forEach((name, i) => {
     flow.check(
@@ -721,6 +738,18 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
       wideForms.columns[i]!,
     );
   });
+  flow.check(
+    "1920x1080: the cards beside the Settings form, across and then down",
+    [
+      "What your guests see across both of row 1",
+      "People left of row 2",
+      "Household codes right of row 2",
+      "Plan across both of row 3",
+      "Downloads across both of row 4",
+      "Delete this wedding across both of row 5",
+    ].join("; "),
+    wideForms.cards,
+  );
   flow.check(
     "1920x1080: the gifts, across and then down",
     "Copper pan left of row 1; Kettle right of row 1; Picnic blanket left of row 2",

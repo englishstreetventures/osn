@@ -227,6 +227,39 @@ describe("an RSVP digest stop, replayed on the restored rows", () => {
     });
     expect(rowsOf(db)).toEqual(before);
   });
+
+  it("keeps the generation, and the next switch-on gives one no lost link carries", async () => {
+    const set = (db: TestDb, enabled: boolean, atMs: number) =>
+      run(
+        db,
+        rsvpChangeService.setDigest(W, P, enabled, Temporal.Instant.fromEpochMilliseconds(atMs)),
+      );
+    const seeded = () => {
+      const db = makeDb();
+      hosts(db);
+      notice(db, W, P, { generation: 5 });
+      return db;
+    };
+    const lost = seeded();
+    const carried = [5];
+    for (const minutes of [10, 20]) {
+      // oxlint-disable-next-line no-await-in-loop -- one switch after the other
+      await set(lost, false, at(minutes));
+      // oxlint-disable-next-line no-await-in-loop -- one switch after the other
+      await set(lost, true, at(minutes + 1));
+      carried.push(noticeOf(lost, W, P)!.digestGeneration);
+    }
+
+    const db = seeded();
+    await replayed(
+      db,
+      await bucketWith([digestStopped(W, P, at(10)), digestStopped(W, P, at(20))]),
+    );
+    expect(noticeOf(db, W, P)).toMatchObject({ digestEnabled: false, digestGeneration: 5 });
+
+    await set(db, true, UNTIL_MS + MIN);
+    expect(noticeOf(db, W, P)!.digestGeneration).toBeGreaterThan(Math.max(...carried));
+  });
 });
 
 describe("a guest's unlink, replayed on the restored rows", () => {

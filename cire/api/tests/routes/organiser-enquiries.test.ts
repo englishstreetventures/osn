@@ -851,6 +851,10 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without 
 });
 
 describe("POST /api/organiser/weddings/:weddingId/enquiries/:id/messages (reply)", () => {
+  afterEach(() => {
+    setSystemTime();
+  });
+
   it("posts a reply into a provisioned thread → 201", async () => {
     const { app } = buildApp();
     const opened = await openClaimed(app);
@@ -862,6 +866,52 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries/:id/messages (reply)
     expect(res.status).toBe(201);
     const body = (await res.json()) as { message: { body: string } };
     expect(body.message.body).toBe("Following up!");
+  });
+
+  it("answers with the enquiry as the inbox now lists it, at the server's time", async () => {
+    const { app, db } = buildApp();
+    const { id } = await openClaimed(app);
+    const lastYear = Temporal.Now.instant().subtract({ hours: 24 * 365 });
+    db.update(vendorEnquiries)
+      .set({ lastMessageAt: lastYear, updatedAt: lastYear })
+      .where(eq(vendorEnquiries.id, id))
+      .run();
+    const began = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) * 1000;
+    const res = await req(app, `${enquiriesPath}/${id}/messages`, {
+      method: "POST",
+      profileId: BOOTSTRAP_OWNER,
+      body: JSON.stringify({ message: "Following up!" }),
+    });
+    expect(res.status).toBe(201);
+    const { enquiry } = (await res.json()) as { enquiry: { lastMessageAt: number } };
+    expect(enquiry.lastMessageAt).toBeGreaterThanOrEqual(began);
+    const inbox = (await (
+      await req(app, enquiriesPath, { profileId: BOOTSTRAP_OWNER })
+    ).json()) as { enquiries: { id: string; vendorName: string; category: string }[] };
+    const {
+      vendorName: _name,
+      category: _category,
+      ...listed
+    } = inbox.enquiries.find((row) => row.id === id)!;
+    expect(enquiry as unknown).toEqual(listed);
+  });
+
+  it("is 404 when a co-host deletes the enquiry while the reply is on its way", async () => {
+    const { app, db, fakeZap } = buildApp();
+    const { id } = await openClaimed(app);
+    const { sendC2bMessage } = fakeZap.client;
+    fakeZap.client.sendC2bMessage = async (chatId, input) => {
+      db.delete(vendorEnquiries).where(eq(vendorEnquiries.id, id)).run();
+      return sendC2bMessage(chatId, input);
+    };
+    const res = await req(app, `${enquiriesPath}/${id}/messages`, {
+      method: "POST",
+      profileId: BOOTSTRAP_OWNER,
+      body: JSON.stringify({ message: "Following up!" }),
+    });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "enquiry_not_found" });
+    expect(fakeZap.posted.at(-1)).toMatchObject({ body: "Following up!" });
   });
 
   it("is 400 for a message past 8,000 characters, sending and storing nothing, and takes one at the limit", async () => {
@@ -977,6 +1027,7 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries/:id/messages (reply)
   });
 
   it("under one key twice is one message, and is 400 for a key that is no key", async () => {
+    setSystemTime(Temporal.Now.instant().epochMilliseconds);
     const { app, fakeZap } = buildApp({
       enquiryLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
     });
@@ -1206,8 +1257,9 @@ describe("one thread, both portals", () => {
   }
 
   it("shows a co-host's reply on the couple's side, a vendor's by name, and one person's messages on the side each came from", async () => {
-    const { couplePath, vendorPath, say, read, fakeZap } = await openThread();
+    const { id, couplePath, vendorPath, say, read, fakeZap } = await openThread();
     expect((await say(couplePath, COHOST, "from the co-host")).body).toEqual({
+      enquiry: expect.objectContaining({ id, lastMessageAt: expect.any(Number) }),
       message: {
         id: "msg_2",
         side: "couple",

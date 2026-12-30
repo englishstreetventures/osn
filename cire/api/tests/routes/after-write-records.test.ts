@@ -95,10 +95,17 @@ const digestOn = (db: TestDb, profile: string) =>
     .where(and(eq(hostRsvpNotices.weddingId, W), eq(hostRsvpNotices.osnProfileId, profile)))
     .get()?.on ?? true;
 
+const SEATS: Record<string, string> = {
+  [EDITOR]: "whost_after_editor",
+  [VIEWER]: "whost_after_viewer",
+};
+
 const stopRequest = async (profile: string) => {
   const token = await signDigestStopToken(await deriveDigestStopKey(SECRET), {
     weddingId: W,
     osnProfileId: profile,
+    seatId: SEATS[profile] ?? "whost_none",
+    generation: 0,
   });
   return new Request(`http://localhost/api/rsvp-digest/stop?t=${encodeURIComponent(token)}`, {
     method: "POST",
@@ -196,43 +203,46 @@ const STOPPED_PAGE = "You will not get the daily RSVP summary for this wedding a
 
 describe("the record a stopped RSVP digest leaves outside the database", () => {
   const ways = [
-    ["the stop link", (profile: string) => stopRequest(profile)],
-    ["the signed-in switch", (profile: string) => switchRequest(profile, false)],
+    ["the stop link", (profile: string) => stopRequest(profile), 400],
+    ["the signed-in switch", (profile: string) => switchRequest(profile, false), 200],
   ] as const;
 
-  it.each(ways)("%s records the stop once, by ids, at a time after its write", async (_n, off) => {
-    const records = memoryDeletionRecordStore();
-    const { db, app } = build(records);
-    const request = await off(EDITOR);
-    const committed = Temporal.Now.instant().epochMilliseconds + 5_000;
-    beforeStatement(db, /^insert into "host_rsvp_notices"/i, () => {
-      setSystemTime(committed);
-    });
+  it.each(ways)(
+    "%s records the stop once, by ids, at a time after its write",
+    async (_n, off, again) => {
+      const records = memoryDeletionRecordStore();
+      const { db, app } = build(records);
+      const request = await off(EDITOR);
+      const committed = Temporal.Now.instant().epochMilliseconds + 5_000;
+      beforeStatement(db, /^insert into "host_rsvp_notices"/i, () => {
+        setSystemTime(committed);
+      });
 
-    expect((await app.fetch(request)).status).toBe(200);
-    setSystemTime();
-    expect(digestOn(db, EDITOR)).toBe(false);
-    expect(records.records()).toEqual([
-      {
-        v: 1,
-        kind: "rsvp_digest_stopped",
-        at: expect.any(Number),
-        weddingId: W,
-        profileId: EDITOR,
-      },
-    ]);
-    expect(records.records()[0]!.at).toBeGreaterThanOrEqual(committed);
+      expect((await app.fetch(request)).status).toBe(200);
+      setSystemTime();
+      expect(digestOn(db, EDITOR)).toBe(false);
+      expect(records.records()).toEqual([
+        {
+          v: 1,
+          kind: "rsvp_digest_stopped",
+          at: expect.any(Number),
+          weddingId: W,
+          profileId: EDITOR,
+        },
+      ]);
+      expect(records.records()[0]!.at).toBeGreaterThanOrEqual(committed);
 
-    expect((await app.fetch(await off(EDITOR))).status).toBe(200);
-    expect(records.records()).toHaveLength(1);
-  });
+      expect((await app.fetch(await off(EDITOR))).status).toBe(again);
+      expect(records.records()).toHaveLength(1);
+    },
+  );
 
   it("nothing is recorded for a stop link of someone who gets no digest, a refused switch, or a digest turned on", async () => {
     const records = memoryDeletionRecordStore();
     const { db, app } = build(records);
     for (const [request, status] of [
-      [await stopRequest(VIEWER), 200],
-      [await stopRequest("usr_after_stranger"), 200],
+      [await stopRequest(VIEWER), 400],
+      [await stopRequest("usr_after_stranger"), 400],
       [await switchRequest(VIEWER, false), 403],
       [await switchRequest(EDITOR, true), 200],
     ] as const) {

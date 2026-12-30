@@ -318,6 +318,11 @@ blocks' rung, and where focus goes when the reserve form closes, are in
   already holds "Optional", and that line keeps its height without it. The line
   saying a choice is no longer on offer keeps its room, unseen, until the save;
   so do the words of an answer that "Cleared" stands in for.
+- **Choosing or typing a gift's amount moves nothing.** An offer keeps room for
+  its tick, half on each side of its words until it is chosen, so the rows never
+  wrap again. The line under the typed amount holds two lines on a phone. A text
+  the page will not take turns to the error colour once the guest leaves the
+  field, never while they type.
 - **Nothing that starts by itself moves for more than five seconds** without a
   way to stop it (WCAG 2.2.2): the scroll cue rests after 4.6s of motion. The
   sealed envelope is the one exception: it floats until the guest taps it, since

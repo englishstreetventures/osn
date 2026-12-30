@@ -107,9 +107,7 @@ export function viewerHostIdOf(weddingId: string): string | null {
   return seatFor(weddingId).seat();
 }
 
-/** Subscribes only when the entry already exists — a read from a cold cache
- *  registers no dependency. Never use it for a value a view must track; use
- *  the accessor for that. */
+/** For a load to ask, never a view: see `createSharedSignal`. */
 export function hasCachedTasks(weddingId: string): boolean {
   return cache.has(weddingId);
 }

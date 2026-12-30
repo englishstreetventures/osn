@@ -73,11 +73,31 @@ export async function chooseWhose(page: Page, row: string): Promise<void> {
 export const expectWhose = (page: Page, row: string): Promise<void> =>
   expect(peoplePicker(page, "Whose tasks")).toHaveAttribute("aria-label", `Whose tasks: ${row}`);
 
-/** Opens the starter list from the Add task form, opening the form first. */
+const roomAround = (target: Locator): Promise<void> =>
+  target.evaluate(async (el) => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    await frame();
+    await frame();
+    for (let box = el.parentElement; box; box = box.parentElement) {
+      await Promise.all(box.getAnimations().map((a) => a.finished.catch(() => undefined)));
+    }
+    await frame();
+  });
+
+/**
+ * Opens the starter list from the Add task form, opening the form first.
+ *
+ * The module panel takes the form's height over a moment and hides the rest
+ * meanwhile. A press on the button past its edge scrolls the panel, the button
+ * moves between the press and its release, and the browser makes no click, so
+ * this waits until every box round the button has finished growing.
+ */
 export async function openStarterList(page: Page): Promise<Locator> {
   const add = page.locator('[data-pick="new"]');
   if ((await add.getAttribute("aria-expanded")) === "false") await add.click();
-  await page.getByRole("button", { name: "Start from a list" }).click();
+  const fromList = page.getByRole("button", { name: "Start from a list" });
+  await roomAround(fromList);
+  await fromList.click();
   const list = page.getByRole("dialog", { name: "Start from a list" });
   await expect(list).toBeVisible();
   return list;
