@@ -1,5 +1,21 @@
 # @cire/api
 
+## 0.102.1
+
+### Patch Changes
+
+- Updated dependencies [278f799]
+  - @shared/temporal@0.4.0
+  - @cire/db@0.62.2
+  - @shared/crypto@0.20.10
+  - @shared/db-utils@0.16.5
+  - @shared/email@0.28.5
+  - @shared/feature-flags@0.3.24
+  - @shared/observability@0.30.9
+  - @shared/osn-auth-client@0.10.11
+  - @shared/rate-limit@0.4.8
+  - @shared/realtime@0.3.15
+
 ## 0.102.0
 
 ### Minor Changes

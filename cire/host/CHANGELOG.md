@@ -1,5 +1,18 @@
 # @cire/host
 
+## 0.104.1
+
+### Patch Changes
+
+- 278f799: The host portal reads time through `@shared/temporal/now` and `@shared/temporal/iso` instead of `Date`, counts calendar days in one place (`src/lib/days.ts`), and ships no Temporal polyfill. An enquiry whose last message has no time and a past change with no upload time show no date, and an invite whose opened time is missing is not called opened. `@shared/temporal/iso` gains `epochMillisecondsToLocalIso`, the reader's own clock as ISO text with no offset. In the date picker, the days of the months beside the one shown and the prompt of an empty field are drawn in the full muted ink, which reads at 4.5:1 or more.
+- Updated dependencies [278f799]
+  - @shared/temporal@0.4.0
+  - @cire/ui@0.19.1
+  - @shared/db-utils@0.16.5
+  - @shared/realtime@0.3.15
+  - @shared/rp-auth@0.3.7
+  - @shared/ui@0.31.7
+
 ## 0.104.0
 
 ### Minor Changes

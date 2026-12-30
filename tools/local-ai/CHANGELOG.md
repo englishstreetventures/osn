@@ -1,5 +1,12 @@
 # @tools/local-ai
 
+## 0.2.2
+
+### Patch Changes
+
+- @musubi/ai@0.2.2
+  - @musubi/infra@0.13.2
+
 ## 0.2.1
 
 ### Patch Changes

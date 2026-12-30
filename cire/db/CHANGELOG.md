@@ -1,5 +1,12 @@
 # @cire/db
 
+## 0.62.2
+
+### Patch Changes
+
+- Updated dependencies [278f799]
+  - @shared/temporal@0.4.0
+
 ## 0.62.1
 
 ### Patch Changes

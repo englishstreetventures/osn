@@ -1,5 +1,12 @@
 # @shared/feature-flags
 
+## 0.3.24
+
+### Patch Changes
+
+- Updated dependencies [278f799]
+  - @shared/temporal@0.4.0
+
 ## 0.3.23
 
 ### Patch Changes

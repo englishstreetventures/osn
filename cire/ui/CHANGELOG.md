@@ -1,5 +1,14 @@
 # @cire/ui
 
+## 0.19.1
+
+### Patch Changes
+
+- Updated dependencies [278f799]
+  - @shared/temporal@0.4.0
+  - @shared/rp-auth@0.3.7
+  - @shared/ui@0.31.7
+
 ## 0.19.0
 
 ### Minor Changes

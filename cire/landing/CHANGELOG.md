@@ -1,5 +1,12 @@
 # @cire/landing
 
+## 0.7.6
+
+### Patch Changes
+
+- @cire/ui@0.19.1
+  - @shared/ui@0.31.7
+
 ## 0.7.5
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @tools/lab
 
+## 0.4.66
+
+### Patch Changes
+
+- @cire/ui@0.19.1
+  - @osn/auth-ui@7.8.30
+  - @osn/client@5.7.2
+  - @shared/ui@0.31.7
+
 ## 0.4.65
 
 ### Patch Changes

@@ -1,5 +1,15 @@
 # @cire/vendor
 
+## 0.11.20
+
+### Patch Changes
+
+- Updated dependencies [278f799]
+  - @shared/temporal@0.4.0
+  - @cire/ui@0.19.1
+  - @shared/rp-auth@0.3.7
+  - @shared/ui@0.31.7
+
 ## 0.11.19
 
 ### Patch Changes
