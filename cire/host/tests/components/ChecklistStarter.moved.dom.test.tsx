@@ -47,7 +47,6 @@ const SETTINGS: WeddingSettings = {
   slug: "rosa-and-viktor",
   displayName: "Rosa & Viktor",
   weddingMonth: null,
-  weddingDate: null,
   guestCountEstimate: null,
   currency: "AUD",
   budgetTotalMinor: null,

@@ -30,8 +30,6 @@ type WeddingProfile = {
   country: string | null;
   /** The month the wedding starts in (`YYYY-MM`), or null while not decided. */
   weddingMonth: string | null;
-  // DEFER: weddingDate, the month's 1st, is answered beside weddingMonth until englishstreetventures/osn#2979 lands.
-  weddingDate: string | null;
   guestCountEstimate: number | null;
   currency: string;
   budgetTotalMinor: number | null;
@@ -128,21 +126,6 @@ type SettingsPatch = UpdateSettingsBody & {
   readonly onlyWhileCurrencyIs?: string;
 };
 
-type SavedProfile = Omit<WeddingProfile, "weddingDate">;
-
-const withLegacyDate = (profile: SavedProfile): WeddingProfile => ({
-  ...profile,
-  // DEFER: weddingDate is answered beside weddingMonth until englishstreetventures/osn#2979 lands.
-  weddingDate: profile.weddingMonth === null ? null : `${profile.weddingMonth}-01`,
-});
-
-const monthIn = (patch: UpdateSettingsBody): string | null | undefined => {
-  if (patch.weddingMonth !== undefined) return patch.weddingMonth;
-  // DEFER: weddingDate alone sets the month until englishstreetventures/osn#2979 lands.
-  if (patch.weddingDate === undefined || patch.weddingDate === null) return patch.weddingDate;
-  return patch.weddingDate.slice(0, 7);
-};
-
 const giftsSettleIn = (currency: string): SQL =>
   sql`not exists (select 1 from ${registrySettings} where ${registrySettings.weddingId} = ${outerColumn(weddings.id)} and ${registrySettings.cashGiftsEnabled} = 1 and ${registrySettings.stripeAccountId} is not null and (${registrySettings.stripeDefaultCurrency} is null or upper(${registrySettings.stripeDefaultCurrency}) <> ${currency}))`;
 
@@ -162,10 +145,8 @@ const deadlineAfter = (patch: UpdateSettingsBody, current: WeddingProfile) => {
   return { date, timezone, isSent, hasPassed };
 };
 
-const passedMonthIn = (patch: UpdateSettingsBody): string | null => {
-  const month = monthIn(patch);
-  return month && hasMonthPassed(month, Temporal.Now.instant()) ? month : null;
-};
+const passedMonthIn = ({ weddingMonth: month }: UpdateSettingsBody): string | null =>
+  month && hasMonthPassed(month, Temporal.Now.instant()) ? month : null;
 
 const refuseNewValues = (patch: SettingsPatch, current: WeddingProfile) =>
   Effect.gen(function* () {
@@ -241,7 +222,7 @@ export const weddingSettingsService = {
         db.select(PROFILE_COLUMNS).from(weddings).where(eq(weddings.id, weddingId)).limit(1).all(),
       );
       if (!row) return yield* new WeddingNotFound({ weddingId });
-      return withLegacyDate(row);
+      return row;
     }).pipe(Effect.withSpan("cire.wedding_settings.get"));
   },
 
@@ -271,7 +252,7 @@ export const weddingSettingsService = {
       if (!row) return yield* new WeddingNotFound({ weddingId });
       const { tier, guests, people, ...profile } = row;
       return {
-        wedding: withLegacyDate(profile),
+        wedding: profile,
         plan: { tier: normaliseTier(tier), guests, people, limits: PLAN_LIMITS },
       };
     }).pipe(Effect.withSpan("cire.wedding_settings.getWithPlan"));
@@ -332,7 +313,7 @@ export const weddingSettingsService = {
   > {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const weddingMonth = monthIn(patch);
+      const { weddingMonth } = patch;
       const starting = startingCurrencyIn(patch);
       const namesOneHalf =
         (patch.rsvpDeadline === undefined) !== (patch.rsvpDeadlineTimezone === undefined);
@@ -380,13 +361,13 @@ export const weddingSettingsService = {
             .returning(PROFILE_COLUMNS);
 
           return yield* Effect.tryPromise({
-            try: async (): Promise<[SavedProfile[], { id: string }[]]> => {
+            try: async (): Promise<[WeddingProfile[], { id: string }[]]> => {
               if (weddingMonth === undefined) return [await Promise.resolve(write.all()), []];
               const results = await commitBatchResults(db, [
                 write,
                 reanchorTemplateDueDates(db, weddingId),
               ]);
-              return [results[0] as SavedProfile[], results[1] as { id: string }[]];
+              return [results[0] as WeddingProfile[], results[1] as { id: string }[]];
             },
             catch: (cause) => new SettingsWriteError({ reason: "update", cause }),
           });
@@ -395,7 +376,7 @@ export const weddingSettingsService = {
       let current = yield* weddingSettingsService.get(weddingId);
       for (let tries = 0; tries < 2; tries++) {
         const [[saved], redated] = yield* writeAgainst(current);
-        if (saved) return { wedding: withLegacyDate(saved), tasksRedated: redated.length };
+        if (saved) return { wedding: saved, tasksRedated: redated.length };
         const now = yield* weddingSettingsService.get(weddingId);
         const deadlineMoved =
           now.rsvpDeadline !== current.rsvpDeadline ||

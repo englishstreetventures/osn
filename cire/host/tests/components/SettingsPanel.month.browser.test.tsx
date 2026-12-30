@@ -35,7 +35,6 @@ const PROFILE = {
   slug: "rosa-and-viktor",
   displayName: "Rosa & Viktor",
   weddingMonth: "2099-06" as string | null,
-  weddingDate: "2099-06-01" as string | null,
   guestCountEstimate: 120,
   currency: "AUD",
   budgetTotalMinor: null,
@@ -131,7 +130,7 @@ describe("Settings, the wedding month", () => {
 
   it("is set, moved and cleared from the keyboard", async () => {
     await page.viewport(390, 844);
-    await openSettings({ ...PROFILE, weddingMonth: null, weddingDate: null });
+    await openSettings({ ...PROFILE, weddingMonth: null });
     expect(year().disabled).toBe(true);
     await pictures("settings-not-decided");
 

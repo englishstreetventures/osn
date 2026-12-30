@@ -565,7 +565,7 @@ bucket by bucket.
 
 | Route | Body | Answer |
 |---|---|---|
-| `GET …/tasks/templates/:templateId` | — | `{ preview: { templateId, countsFrom, weddingDate, items } }`; each item `{ key, title, timeframeBucket, dueAt, state }` |
+| `GET …/tasks/templates/:templateId` | — | `{ preview: { templateId, countsFrom, items } }`; each item `{ key, title, timeframeBucket, dueAt, state }` |
 | `POST …/tasks/templates/:templateId` | `{ items: string[], undated?: string[] }`: the ticked keys that get their due date, and the ticked keys that get none | `{ added, tasks }`, the whole checklist after the apply |
 
 An unknown template answers 404 `template_not_found`; a key the template does
@@ -586,12 +586,10 @@ claiming it was added.
 couple deleted it). `countsFrom` is the anchor, `YYYY-MM-DD`, and null while the
 wedding has neither a month nor an event with a readable day. Every `dueAt` is
 null then: nothing is guessed, and the portal asks for a month or an event
-instead. `weddingDate` carries the same value as `countsFrom` for a portal from
-before the month, until englishstreetventures/osn#2979. The preview is one
-SELECT from `weddings`: the anchor, and two `json_group_array` subqueries. Each
-binds the wedding id rather than reading `weddings.id`, because drizzle writes a
-column in a selected `sql` field without its table, and inside a subquery over
-`tasks` a bare `id` is the task's.
+instead. The preview is one SELECT from `weddings`: the anchor, and two
+`json_group_array` subqueries. Each binds the wedding id rather than reading
+`weddings.id`, because drizzle writes a column in a selected `sql` field without
+its table, and inside a subquery over `tasks` a bare `id` is the task's.
 
 The apply is one batch with no read before it
 (`cire/api/src/services/task-templates.ts`):
@@ -654,7 +652,7 @@ two equal across a leap day.
 | Event | What happens to `due_at` |
 |---|---|
 | Apply | The anchor moved by the item's offset, passed or not; NULL without an anchor. An item in `undated` gets NULL and `due_source = 'manual'`, so neither a new anchor nor a reopen ever dates it |
-| A settings save that carries `weddingMonth`, or a `weddingDate` alone | `reanchorTemplateDueDates` re-dates every open task with `due_source = 'template'` whose date is not the one its anchor gives, in the same batch as the month's write; a new date that has already passed is stored as NULL unless it is later than the stored one ([[#A new date that has already passed]]). A save that does not move the anchor writes no task row. A done task keeps its date, a date the couple set is never touched, and a refused save stores no month, so the anchor stays where it was. Clearing the month leaves the first event of any kind as the anchor, and with no event clears these due dates |
+| A settings save that carries `weddingMonth` | `reanchorTemplateDueDates` re-dates every open task with `due_source = 'template'` whose date is not the one its anchor gives, in the same batch as the month's write; a new date that has already passed is stored as NULL unless it is later than the stored one ([[#A new date that has already passed]]). A save that does not move the anchor writes no task row. A done task keeps its date, a date the couple set is never touched, and a refused save stores no month, so the anchor stays where it was. Clearing the month leaves the first event of any kind as the anchor, and with no event clears these due dates |
 | An event is added, changed or removed | The same statement, once, in one group with the last statement that writes `events` in `applyImport` (`cire/api/src/services/import.ts`), so the two commit in one batch and a change too long for one batch cannot store its last event without the new dates. The Events page, the spreadsheet import and a revert all write through it, and nothing else writes an event's day. A change to the guests alone writes no task |
 | The couple sends a `dueAt` | The task's `due_source` becomes `'manual'`, unless the date sent is the one already there. The portal sends a date only when the couple changed it |
 | Reopening (`status: "open"` with no `dueAt`) | A seeded task done before the anchor moved catches up with it, by the same rule: the new date where it is later than the one it had, passed or not; NULL where an earlier one has passed; and the date it had where the anchor has not moved |
@@ -662,16 +660,17 @@ two equal across a leap day.
 Neither Settings nor a schedule change has a tier gate, so both re-date the
 tasks of a wedding below Gold too; they are correct when it comes back to Gold.
 
-**The old date, until englishstreetventures/osn#2979.** `weddings.wedding_date`
-is still in the table and no code reads or writes it. Two triggers from
-`20261222215205_wedding_month_and_setup.sql` keep it in step for a Worker from
-before that migration, should one serve again: `weddings_date_sets_month`
-carries a date in another month into `wedding_month`, and
-`weddings_month_sets_date` carries a month the date is not in into
-`wedding_date`, as its 1st. A date already in the month stays as it is.
-`GET …/settings` answers `weddingDate` as the month's 1st beside `weddingMonth`,
-and `PUT …/settings` takes a `weddingDate` alone as its month; with both keys,
-`weddingMonth` wins. The portal sends both.
+**The old date column, until englishstreetventures/osn#2979.**
+`weddings.wedding_date` is still in the table. `cire/db/src/schema.ts` does not
+declare it, so no statement the Worker sends names it. A Worker from a release
+that still declares the column names it in its inserts, so the drop waits until
+production, and any version it could roll back to, runs a Worker that does not.
+Two triggers keep it in step with the month: `weddings_date_sets_month` carries a date in
+another month into `wedding_month`, and `weddings_month_sets_date` carries a
+month the date is not in into `wedding_date`, as its 1st. So a save of the month
+still writes the old column. A date already in the month stays as it is.
+`PUT …/settings` ignores a `weddingDate` in a body, as it does any key it does
+not know.
 
 #### A new date that has already passed
 

@@ -57,8 +57,7 @@ const BudgetTotalMinor = Schema.Number.check(
  * be recalled — a rename feature needs slug tombstoning first.
  *
  * `weddingMonth` is the month the wedding starts in (`YYYY-MM`); `null` means
- * not decided. A body without it may carry a `weddingDate`, whose month is
- * saved; in a body with both, `weddingMonth` wins, `null` included.
+ * not decided.
  *
  * `country` is where the couple are based, one of `@cire/places`' codes; `null`
  * means they have not said. A currency off that package's list and a month that
@@ -79,8 +78,6 @@ export const UpdateSettingsBody = Schema.Struct({
   displayName: Schema.optional(WeddingNameInSettings),
   country: Schema.optional(Schema.NullOr(Country)),
   weddingMonth: Schema.optional(Schema.NullOr(CalendarMonth)),
-  // DEFER: weddingDate is accepted beside weddingMonth until englishstreetventures/osn#2979 lands.
-  weddingDate: Schema.optional(Schema.NullOr(CalendarDate)),
   guestCountEstimate: Schema.optional(Schema.NullOr(GuestCountEstimate)),
   currency: Schema.optional(Currency),
   startingCurrency: Schema.optional(StartingCurrency),

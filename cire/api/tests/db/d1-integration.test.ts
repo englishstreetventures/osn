@@ -2097,7 +2097,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         weddingSettingsService.save(BOOTSTRAP_WEDDING_ID, { weddingMonth: "2099-09" }, "usr_d1"),
       );
       expect(saved.tasksRedated).toBeGreaterThan(0);
-      expect(saved.wedding).toMatchObject({ weddingMonth: "2099-09", weddingDate: "2099-09-01" });
+      expect(saved.wedding).toMatchObject({ weddingMonth: "2099-09" });
       expect(saved.wedding).toEqual(await run(weddingSettingsService.get(BOOTSTRAP_WEDDING_ID)));
       const budgetTask = () =>
         db

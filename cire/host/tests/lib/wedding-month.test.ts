@@ -1,7 +1,7 @@
 import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { describe, expect, it } from "vitest";
 
-import { firstUpcomingEvent, formatMonth, legacyDate, monthOf } from "../../src/lib/wedding-month";
+import { firstUpcomingEvent, formatMonth } from "../../src/lib/wedding-month";
 import { two } from "../test-support/two";
 
 const at = (y: number, mo: number, d: number, h = 9) =>
@@ -18,38 +18,6 @@ describe("formatMonth", () => {
     for (const value of ["", "soon", "2027-13", "2027-00", "2027-6", "2027-06-01"]) {
       expect(formatMonth(value)).toBe(value);
     }
-  });
-});
-
-describe("monthOf", () => {
-  it("reads the month the API answers", () => {
-    expect(monthOf({ weddingMonth: "2027-06", weddingDate: "2027-06-01" })).toBe("2027-06");
-  });
-
-  it("reads the month of the date an old API answers alone", () => {
-    expect(monthOf({ weddingDate: "2027-06-20" })).toBe("2027-06");
-  });
-
-  it("is null for a wedding with neither, with and without the month's key", () => {
-    expect(monthOf({ weddingDate: null })).toBeNull();
-    expect(monthOf({ weddingMonth: null, weddingDate: null })).toBeNull();
-  });
-});
-
-describe("legacyDate", () => {
-  it("keeps the date given while it is in the chosen month", () => {
-    expect(legacyDate("2027-06", "2027-06-20")).toBe("2027-06-20");
-  });
-
-  it("is the 1st of a month the date given is not in, or of any month with no date given", () => {
-    expect(legacyDate("2027-09", "2027-06-20")).toBe("2027-09-01");
-    expect(legacyDate("2028-06", "2027-06-20")).toBe("2028-06-01");
-    expect(legacyDate("2027-09", null)).toBe("2027-09-01");
-  });
-
-  it("is null when the month is not decided, whatever date was given", () => {
-    expect(legacyDate(null, "2027-06-20")).toBeNull();
-    expect(legacyDate(null, null)).toBeNull();
   });
 });
 

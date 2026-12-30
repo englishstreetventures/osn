@@ -26,23 +26,6 @@ export function thisMonth(): string {
   return localDay(epochMilliseconds()).slice(0, 7);
 }
 
-/** The wedding's month (`YYYY-MM`), or null while it is not decided. An API
- *  from before the month answers a date alone, whose month it is. */
-export function monthOf(
-  profile: Pick<WeddingSettings, "weddingMonth" | "weddingDate">,
-): string | null {
-  // DEFER: weddingDate is read where weddingMonth is missing until englishstreetventures/osn#2979 lands.
-  return profile.weddingMonth ?? profile.weddingDate?.slice(0, 7) ?? null;
-}
-
-// DEFER: legacyDate gives the weddingDate sent beside weddingMonth until englishstreetventures/osn#2979 lands.
-/** The date to send beside `month`: `givenDate`, the one the API last
- *  answered, while it is in that month, or else the month's 1st. */
-export function legacyDate(month: string | null, givenDate: string | null): string | null {
-  if (month === null) return null;
-  return givenDate?.slice(0, 7) === month ? givenDate : `${month}-01`;
-}
-
 /**
  * The day a wedding's tasks count from (`YYYY-MM-DD`), as cire-api works it out
  * (`weddingAnchorDay` in its `services/tasks.ts`). With a month it is the first
@@ -51,10 +34,10 @@ export function legacyDate(month: string | null, givenDate: string | null): stri
  * it is held, and a start that is no real day is passed over.
  */
 export function weddingAnchorDay(
-  profile: Pick<WeddingSettings, "weddingMonth" | "weddingDate">,
+  profile: Pick<WeddingSettings, "weddingMonth">,
   events: readonly { startAt: string }[],
 ): string | null {
-  const month = monthOf(profile);
+  const month = profile.weddingMonth;
   const from = month === null ? "" : `${month}-01`;
   const days = events
     .map(({ startAt }) => startAt.slice(0, 10))
@@ -102,7 +85,7 @@ export type WeddingCountdown =
  *  `null` while they are unread or could not be read, and counts as none;
  *  the answer is `null` while no event is known and the settings are unread. */
 export function weddingCountdown(input: {
-  settings: Pick<WeddingSettings, "weddingMonth" | "weddingDate"> | null;
+  settings: Pick<WeddingSettings, "weddingMonth"> | null;
   events: readonly { name: string; startAt: string }[] | null;
   now: number;
 }): WeddingCountdown | null {
@@ -110,6 +93,6 @@ export function weddingCountdown(input: {
   const days = event && daysUntil(event.date, input.now);
   if (event && days !== null) return { kind: "event", days, ...event };
   if (!input.settings) return null;
-  const month = monthOf(input.settings);
+  const month = input.settings.weddingMonth;
   return month === null ? { kind: "none" } : { kind: "month", month };
 }

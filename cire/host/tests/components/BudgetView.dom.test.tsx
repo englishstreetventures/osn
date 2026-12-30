@@ -655,7 +655,6 @@ describe("BudgetView — amounts in the wedding's currency", () => {
         slug: "wed-1",
         displayName: "Wed 1",
         weddingMonth: null,
-        weddingDate: null,
         guestCountEstimate: null,
         currency: "AUD",
         budgetTotalMinor: 500_000,

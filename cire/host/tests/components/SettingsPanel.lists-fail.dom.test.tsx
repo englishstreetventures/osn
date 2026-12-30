@@ -27,7 +27,6 @@ const PROFILE = {
   displayName: "Aisha & Ben",
   country: "GB",
   weddingMonth: "2099-03",
-  weddingDate: "2099-03-01",
   guestCountEstimate: 120,
   currency: "GBP",
   budgetTotalMinor: null,

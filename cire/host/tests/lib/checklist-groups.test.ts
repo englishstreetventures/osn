@@ -319,7 +319,7 @@ describe("where a task is listed", () => {
 describe("the day a wedding counts from", () => {
   const day = (weddingMonth: string | null, ...starts: string[]) =>
     weddingAnchorDay(
-      { weddingMonth, weddingDate: null },
+      { weddingMonth },
       starts.map((startAt) => ({ startAt })),
     );
 

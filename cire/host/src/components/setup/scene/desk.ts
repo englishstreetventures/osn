@@ -2,7 +2,6 @@ import { type Accessor, createMemo, untrack } from "solid-js";
 
 import { theme } from "../../../lib/preferences";
 import { type Tier, tierOf } from "../../../lib/tiers";
-import { monthOf } from "../../../lib/wedding-month";
 import { splitTitle } from "../setup-flow";
 import { SETUP_PAGES, type SetupPage } from "../setup-pages";
 import type { SetupSession } from "../setup-session";
@@ -75,8 +74,7 @@ export function createDesk(
   const month = createMemo(() => {
     const { month: chosen } = session.live();
     if (chosen !== undefined) return chosen;
-    const profile = session.profile();
-    return profile && monthOf(profile);
+    return session.profile()?.weddingMonth ?? null;
   });
   const guests = createMemo(
     () => session.live().guests ?? session.profile()?.guestCountEstimate ?? 0,

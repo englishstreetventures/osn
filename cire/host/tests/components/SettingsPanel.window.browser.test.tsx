@@ -40,7 +40,6 @@ const PROFILE = {
   displayName: "Rosa & Viktor",
   country: "AU",
   weddingMonth: "2099-06",
-  weddingDate: "2099-06-01",
   guestCountEstimate: 120,
   currency: "AUD",
   budgetTotalMinor: null,
