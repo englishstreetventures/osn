@@ -24,6 +24,7 @@ const FILLED = [
 ] as const satisfies readonly AvailabilityStatus[];
 const RINGS = ["blocked", null] as const;
 const THEMES = ["light", "dark"] as const;
+const GROUNDS = ["bg-bg", "bg-surface"] as const;
 const HAIRLINE = "0px 0px 0px 1px inset";
 
 const css = (rgb: readonly number[]) => `rgb(${rgb.join(", ")})`;
@@ -32,8 +33,6 @@ const centreOf = (el: Element) => {
   const r = el.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 };
-
-const GROUNDS = ["bg-bg", "bg-surface"] as const;
 
 function inkOf(token: string, ground: string) {
   const probe = document.body.appendChild(document.createElement("span"));
