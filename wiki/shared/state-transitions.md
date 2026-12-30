@@ -58,7 +58,7 @@ Rules 1 and 6 are the D1 forms of shapes 2 and 3 in the "D1 has no interactive t
 ### Rule 1 in full
 
 - **Subject:** an `UPDATE`, upsert or `DELETE` that relies on what an earlier statement read, either to decide whether to write or to compute the value it writes.
-- **Assertion:** when what was read no longer holds as the write runs, the write changes nothing or fails, and the code learns that it did.
+- **Assertion:** when what was read has changed by the time the write runs, the write changes nothing or fails, and the code learns that it did.
 - **Purpose:** another request can commit between the read and the write, and without the guard one of the two changes is lost while both callers are told theirs was saved.
 - **Exceptions:**
   - The same request inserted the row, and nothing else can reach it yet.
