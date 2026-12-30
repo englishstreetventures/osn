@@ -69,8 +69,8 @@ A bespoke digital wedding invite: a tactile, animated guest site plus a portal w
 - Guest site — claim code unlocks the invite, then events, details and RSVP
 - Organiser portal — guest and event tables, spreadsheet import, per-section invite theming, co-hosts added by Musubi handle
 - Vendor portal — vendor profiles and couple enquiries
-- Two auth models that never overlap. Guests trade a family claim code for a hashed session cookie, and never need an OSN account. Organisers sign in with their OSN passkey, checked against wedding ownership
-- Optional account linking lets a guest attach their seat to an OSN account
+- Two auth models that never overlap. Guests trade a family claim code for a hashed session cookie, and never need a Musubi account. Organisers sign in with their Musubi passkey, checked against wedding ownership
+- Optional account linking lets a guest attach their seat to a Musubi account
 
 Detail lives in `wiki/cire/cire.md` and `wiki/cire/cire-auth.md`.
 
