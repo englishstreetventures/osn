@@ -46,7 +46,7 @@ jobs:
       - uses: ./.github/actions/e2e-setup
 
       # The job takes 18 to 31 minutes (daily runs to 2026-12-24), and the step
-      # has the room CI's two runs have. No retry:
+      # has room for two runs of 18 minutes. No retry:
       # a second chance would hide the difference this job exists to find.
       - name: E2E flows, twice, results.json compared byte for byte
         timeout-minutes: 38
