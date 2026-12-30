@@ -1133,11 +1133,8 @@ function FamilyCard(props: {
         </Chip>
       }
     >
-      <span
-        class="text-text-muted text-ui-xs font-ui-mono shrink-0"
-        title="This household's claim code — deleting the household disables it."
-      >
-        {props.family.publicId}
+      <span class="font-body text-text-muted text-ui-xs shrink-0">
+        Code <span class="font-ui-mono">{props.family.publicId}</span>
       </span>
     </Show>
   );
@@ -1148,7 +1145,6 @@ function FamilyCard(props: {
       size="form"
       class="shrink-0"
       onClick={() => props.store.removeFamily(props.family.key)}
-      title="Delete this household. Its claim code is disabled and any RSVPs are discarded — you'll confirm the impact before it's applied."
     >
       Delete household
     </Button>

@@ -250,6 +250,7 @@ describe("ModuleSidebar", () => {
         />
       ));
     const rowName = (b: HTMLElement) =>
+      b.querySelector("[data-rail-label]")?.textContent ??
       (b.getAttribute("aria-label") ?? b.textContent ?? "").split(" — ")[0];
 
     it("heads the planning and the people modules, in the rail's order", () => {

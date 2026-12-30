@@ -568,7 +568,7 @@ describe("the rail's wedding card", () => {
     await page.screenshot({ path: shot("light-event-open-focus") });
     await userEvent.tab();
     expect(document.activeElement).toBe(row("Overview"));
-    await vi.waitFor(() => expect(tip()).toBeNull());
+    await vi.waitFor(() => expect(tip()?.textContent).toBe("Your wedding at a glance"));
   });
 
   for (const state of ["open", "collapsed"] as const) {

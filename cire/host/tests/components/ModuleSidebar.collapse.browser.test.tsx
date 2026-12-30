@@ -488,8 +488,7 @@ describe("the collapsed rail at desktop width", () => {
       expect(box(glyph(toggle())).left).toBe(box(glyph(overviewRow)).left);
       expect(box(toggle()).bottom).toBeLessThan(box(overviewRow).top);
       await userEvent.hover(overviewRow);
-      await pause(700);
-      expect(tip()).toBeNull();
+      await vi.waitFor(() => expect(tip()?.textContent).toBe("Your wedding at a glance"));
       await userEvent.hover(toggle());
       await vi.waitFor(() => expect(tip()?.textContent).toBe("Collapse sidebar"));
       await restPointer();

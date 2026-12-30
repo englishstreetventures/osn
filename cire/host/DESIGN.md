@@ -2339,11 +2339,11 @@ Each choice, and what it was weighed against:
   opens nothing, and at once on keyboard focus, Escape's return to a locked
   row included; never on touch, the wedding card's apart (§The rail's wedding
   card). It is for the eye only:
-  `aria-hidden`, and nothing points at it. A collapsed row's name is still its
-  label and its description still its hint — a hidden copy it points at, where
-  the expanded row uses `title` — so a screen reader hears the same in both
-  states. `@shared/ui`'s `Tooltip` does not fit: it draws its own button
-  around the label and describes it with one string, where a rail row is
+  `aria-hidden`, and nothing points at it. A row's name is its label and its
+  description its hint, a hidden copy it points at, so a screen reader hears
+  the same in both states. On the open rail the same tooltip shows an unlocked
+  row's hint alone, since the row has its label and its count. `@shared/ui`'s
+  `Tooltip` does not fit: it draws its own button around the label and describes it with one string, where a rail row is
   already a button with its name and hint (inside it, the row would be a
   second tab stop and be heard twice), and its panel goes above the label with
   one line of text, not right of the rail with a label and a hint, on its own
@@ -2980,8 +2980,9 @@ any later stack of people:
   on a stack, letters read as a list of codes. The photo itself is drawn only
   from an https URL, checked at the `<img>`.
 - **The faces are pictures; the names are text.** Screen-reader text beside the
-  stack reads "Held by Sam Lee and @jo"; each face's name shows on hover from
-  an `aria-hidden` element, so it is not heard twice.
+  stack reads "Held by Sam Lee and @jo"; each face's name shows on hover in the
+  shell's tooltip, from an `aria-hidden` element, so it is not heard twice. The
+  Checklist's open task and the printed run sheet name the holders in words.
 - **An open task nobody holds shows an empty dotted circle**, "Nobody assigned
   yet", for every role; a done one shows nothing.
 
@@ -4323,7 +4324,7 @@ Setup asks for the month with twelve tiles; Settings asks with two lists
 - **Pointing at a tile lights the desk** after 110ms, and leaving the tiles gives
   the chosen month back after 60ms, for a mouse only.
 - **A month that has passed** keeps its place with a dashed edge and no light, is
-  disabled, and says so in its name and its `title`. The one saved stays open.
+  disabled, and says so in its name. The one saved stays open.
 - **"We haven’t decided"** is a wide pill-ground row under them, and is what stands
   chosen until a month is.
 - **The year** is a list on the legend's own line, from this year to ten ahead. It
@@ -5460,6 +5461,8 @@ layer 3 while its household is on screen and lets go at its end: the name in
 n/m", then four icon actions with their
 names as tooltips — Allow everyone, Allow no one, Copy message, Deactivate (or
 Reactivate). Deactivate's confirmation takes the icons' place in the same row.
+A guest's email line — whether wedding email may go there, the address, who
+added it — wraps rather than being cut, so all of it can be read without a hover.
 Narrow, the state is one word, and the
 actions sit behind a "⋯", where Copy message alone leads with its glyph (the
 copy glyph at 14px, 8px before its words in one `span`, as the invite
@@ -5472,9 +5475,9 @@ once the menu has gone and focus is back on the "⋯", so closing the dialog
 gives focus back to the "⋯" too. A "⋯" pressed while the last menu is still
 fading waits for it to go.
 
-**Edit.** A card's header — the name field, the claim code and Delete household,
-then the column heads — sticks at layer 2 inside its card and lets go at its
-end. It paints the card's `bg-surface/30` composited over `--bg` as one opaque
+**Edit.** A card's header — the name field, the household's code after the word
+"Code", and Delete household, then the column heads — sticks at layer 2 inside
+its card and lets go at its end. It paints the card's `bg-surface/30` composited over `--bg` as one opaque
 ground. The editor table is fixed layout with explicit column widths, shared by
 the header's head strip, which follows the table's sideways scroll through one
 capture-phase listener for the whole editor. An event name too long for its
@@ -5491,7 +5494,10 @@ name, or the guest's Email field when the address is all that is wrong,
 otherwise the guest's first field marked invalid. The field lands on screen
 below its card's header and above the bar, not the card's top, when the card
 is taller than the window. When every error is on an event, which the editor
-does not show, the line is words alone.
+does not show, the line is words alone. What deleting a household takes with it
+is said once, in the preview every save opens: "This deletes 1 household, with
+its guests, RSVPs and invite codes." in a `warn` notice over the counts, which
+Confirm & save names as its description. The cards do not repeat it.
 
 A guest with no event ticked carries the status mark "No event" (tone `maybe`,
 the `minus` glyph) on a line of its own under their row. A guest's row and the

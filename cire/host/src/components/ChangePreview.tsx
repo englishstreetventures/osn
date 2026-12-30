@@ -85,9 +85,9 @@ interface ChangePreviewProps {
    *  response). Absent from an older API, and then every event the change
    *  matched counts as updated. */
   eventsChanged?: number;
-  /** Set when the change removes every event or every household. Rendered as
-   *  its own warning, above the counts, because a whole list going is not the
-   *  kind of thing a diff table row says loudly enough. */
+  /** Set when the change removes every event or every household. Said in the
+   *  warning above the counts, where a change that deletes only some of the
+   *  households says what goes with them. */
   clears?: RemovalCounts | null;
   /** Impact warnings (RSVP loss on delete/un-invite, claim-code loss on
    *  household delete). Confirm-gated — surfaced but non-blocking. */
@@ -293,6 +293,11 @@ export function LinkedTasksChoice(props: {
   );
 }
 
+const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+const its = (n: number) => (n === 1 ? "its" : "their");
+const householdsGo = (n: number) =>
+  `This deletes ${count(n, "household")}, with ${its(n)} guests, RSVPs and invite codes.`;
+
 /**
  * The events and households a spreadsheet deletes, and the one tick its import
  * waits for. Controlled, and never ticked for the organiser. It is drawn in
@@ -307,8 +312,6 @@ export function DeletionCheck(props: {
 }) {
   const events = () => props.clears.events;
   const households = () => props.clears.households;
-  const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
-  const its = (n: number) => (n === 1 ? "its" : "their");
   const deleted = () =>
     [
       events() > 0 ? count(events(), "event") : null,
@@ -340,10 +343,7 @@ export function DeletionCheck(props: {
         </span>
       </Show>
       <Show when={households() > 0}>
-        <span class={["block", { "mt-2": events() > 0 }]}>
-          This deletes {count(households(), "household")}, with {its(households())} guests, RSVPs
-          and invite codes.
-        </span>
+        <span class={["block", { "mt-2": events() > 0 }]}>{householdsGo(households())}</span>
       </Show>
     </Notice>
   );
@@ -360,8 +360,11 @@ export default function ChangePreview(props: ChangePreviewProps) {
   const linkedId = createUniqueId();
   const linked = () => props.plan.linkedTasks ?? [];
   const [removeLinked, setRemoveLinked] = createSignal(false);
+  const someHouseholds = () =>
+    props.clears && props.clears.households > 0 ? 0 : props.plan.familyRemoves.length;
+  const goes = () => props.clears != null || someHouseholds() > 0;
   const describedBy = () =>
-    [props.clears ? clearsId : null, linked().length > 0 ? linkedId : null]
+    [goes() ? clearsId : null, linked().length > 0 ? linkedId : null]
       .filter((id) => id !== null)
       .join(" ") || undefined;
   const [attested, setAttested] = createSignal(false);
@@ -378,20 +381,24 @@ export default function ChangePreview(props: ChangePreviewProps) {
   return (
     <div class="border-border bg-bg/40 flex flex-col gap-4 rounded-sm border p-4">
       <h3 class="font-display text-gold-ink text-ui-md">Diff preview</h3>
-      <Show when={props.clears}>
-        {(clears) => (
-          <Notice tone="warn" id={clearsId}>
-            <Show when={clears().households > 0}>
+      <Show when={goes()}>
+        <Notice tone="warn" id={clearsId}>
+          <Show when={props.clears?.households}>
+            {(every) => (
               <p>
-                This deletes every household ({clears().households}), with their guests, RSVPs and
-                invite codes.
+                This deletes every household ({every()}), with their guests, RSVPs and invite codes.
               </p>
-            </Show>
-            <Show when={clears().events > 0}>
-              <p>This deletes every event ({clears().events}), with their invitations and RSVPs.</p>
-            </Show>
-          </Notice>
-        )}
+            )}
+          </Show>
+          <Show when={someHouseholds() > 0}>
+            <p>{householdsGo(someHouseholds())}</p>
+          </Show>
+          <Show when={props.clears?.events}>
+            {(every) => (
+              <p>This deletes every event ({every()}), with their invitations and RSVPs.</p>
+            )}
+          </Show>
+        </Notice>
       </Show>
       <PlanCounts
         plan={props.plan}

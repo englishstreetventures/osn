@@ -73,9 +73,6 @@ const UNDONE_LABEL = {
   part: "Partly undone by a later revert",
 } as const;
 
-const RESTORE_POINTS =
-  "Restore points are kept for the last ten changes to your events, and the last ten of everything else.";
-
 const KIND_LABEL = {
   import: "Spreadsheet import",
   editor: "In-app edit",
@@ -370,10 +367,7 @@ export default function ChangeHistory(props: { weddingId: string }) {
         </Show>
 
         <Show when={agedOut()}>
-          <span
-            class="font-body text-text-muted text-ui-xs shrink-0 self-start italic @lg/panel:max-w-48 @lg/panel:self-auto @lg/panel:text-right"
-            title={RESTORE_POINTS}
-          >
+          <span class="font-body text-text-muted text-ui-xs shrink-0 self-start italic @lg/panel:max-w-48 @lg/panel:self-auto @lg/panel:text-right">
             Restore point no longer available
           </span>
         </Show>

@@ -1170,13 +1170,17 @@ export default function ModuleSidebar(props: {
         when={locked()}
         fallback={
           <RailTip
-            enabled={railTips()}
-            label={mod.label}
+            enabled={!cardOpen()}
+            label={collapsed() ? mod.label : undefined}
             detail={
               <>
                 <span class={tipDetail}>{mod.hint}</span>
-                <Show when={note}>{(text) => <span class={tipDetail}>{text()()}</span>}</Show>
-                <Show when={count()}>{(c) => <span class={tipDetail}>{c().spoken}</span>}</Show>
+                <Show when={collapsed() && note}>
+                  {(text) => <span class={tipDetail}>{text()()}</span>}
+                </Show>
+                <Show when={collapsed() && count()}>
+                  {(c) => <span class={tipDetail}>{c().spoken}</span>}
+                </Show>
               </>
             }
           >
@@ -1184,22 +1188,14 @@ export default function ModuleSidebar(props: {
               ref={(mod.section === "footer" ? footerPill : pill).item(mod.id)}
               aria-current={isActive() ? "page" : undefined}
               aria-label={count() ? `${mod.label}, ${count()!.spoken}` : undefined}
-              title={collapsed() ? undefined : mod.hint}
               onClick={() => props.onSelect(mod.id)}
               class={`${rowClass()} ${isActive() ? railActive : rowIdle}`}
-              render={(attrs) => (
-                <button
-                  {...unreferenced(attrs)}
-                  aria-describedby={collapsed() ? hintId : undefined}
-                />
-              )}
+              render={(attrs) => <button {...unreferenced(attrs)} aria-describedby={hintId} />}
             >
               <Body />
-              <Show when={collapsed()}>
-                <span id={hintId} hidden>
-                  {mod.hint}
-                </span>
-              </Show>
+              <span id={hintId} hidden>
+                {mod.hint}
+              </span>
             </TooltipTrigger>
           </RailTip>
         }
