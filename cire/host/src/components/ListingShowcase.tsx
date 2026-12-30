@@ -148,7 +148,7 @@ export function ListingPhotos(props: {
             <p
               aria-live="polite"
               aria-atomic="true"
-              class="bg-ui-surface text-text text-ui-xs rounded-ui-pill px-2.5 py-1 tabular-nums"
+              class="bg-ui-surface text-text text-ui-xs rounded-ui-pill px-2.5 py-1 tabular-nums forced-colors:border"
             >
               <span class="sr-only">Photo </span>
               {`${at() + 1} of ${count()}`}

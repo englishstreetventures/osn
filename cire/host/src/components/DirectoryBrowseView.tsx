@@ -471,7 +471,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                       onOpen={() => openListing(item, viewButton(item.id))}
                     />
                   </Show>
-                  <div class="flex flex-col gap-1">
+                  <div class="flex min-w-0 flex-col gap-1 wrap-anywhere">
                     <span data-listing-name class="text-text text-ui-base font-medium">
                       {item.name}
                     </span>

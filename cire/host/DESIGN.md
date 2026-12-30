@@ -4687,6 +4687,8 @@ screen, and each box holds its room, so a list does not move as they land.
 - **A page with no covers has no plates** and is the cards alone. When a later
   page brings the first cover, plates start with that page, so the cards already
   read stay as they were.
+- **A long word breaks inside the card**: a name, a place and a description are a
+  vendor's own words.
 - **Columns keep their width** when few vendors match (`auto-grid-fill`), or one
   vendor's cover would fill the page.
 
@@ -4695,7 +4697,7 @@ scrolls sideways and stops on each, so twelve take the room of one. The card's
 cover is there as the dialog opens; the others join its end when the listing's
 read lands, and when the vendor has moved the cover since, the count follows the
 photo in view. With two or more, the count ("3 of 12") stands on the photo's
-lower corner on an opaque pill, read out whole as it changes, and two `round`
+lower corner on an opaque pill, with an edge in a contrast theme, read out whole as it changes, and two `round`
 buttons at `touch`, Previous photo and Next photo, on the other: 32px, and in a
 window under 40rem or under a finger a fixed 44px, which large text does not grow
 over the photo. At an end the
