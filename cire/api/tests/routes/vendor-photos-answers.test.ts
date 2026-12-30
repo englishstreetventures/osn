@@ -425,6 +425,89 @@ describe("what a write to a listing's photos answers and counts", () => {
     },
   );
 
+  it("stores a photo's two pictures at the same time", async () => {
+    const built = setup();
+    addListing(built.db, LISTING);
+    const put = built.assets.put.bind(built.assets);
+    const { promise: bothStoring, resolve: both } = Promise.withResolvers<void>();
+    let storing = 0;
+    Object.assign(built.assets, {
+      put: async (...args: Parameters<typeof put>) => {
+        storing += 1;
+        if (storing === 2) both();
+        await bothStoring;
+        return put(...args);
+      },
+    });
+    expect((await ask(built, "POST", PHOTOS, PNG)).status).toBe(201);
+    expect(built.assets._store.size).toBe(2);
+  });
+
+  it.each([1, 2])(
+    "keeps neither picture when number %i cannot be stored, though the other lands after it failed",
+    async (refused) => {
+      const built = setup();
+      addListing(built.db, LISTING);
+      const put = built.assets.put.bind(built.assets);
+      const { promise: failed, resolve: fails } = Promise.withResolvers<void>();
+      const { promise: landing, resolve: land } = Promise.withResolvers<void>();
+      let puts = 0;
+      Object.assign(built.assets, {
+        put: async (...args: Parameters<typeof put>) => {
+          puts += 1;
+          if (puts === refused) {
+            fails();
+            throw new Error("R2 is down");
+          }
+          await landing;
+          return put(...args);
+        },
+      });
+      const answering = answerOf(ask(built, "POST", PHOTOS, PNG));
+      await failed;
+      await new Promise((next) => setImmediate(next));
+      land();
+      expect(await answering).toEqual({ status: 503, error: "photo_unavailable" });
+      expect(puts).toBe(2);
+      expect(built.assets._store.size).toBe(0);
+      expect(built.db.select().from(directoryVendorPhotos).all()).toEqual([]);
+    },
+  );
+
+  it("looks up the listing while the file is still arriving", async () => {
+    const built = setup();
+    addListing(built.db, LISTING);
+    const { promise: lookedUp, resolve: looksUp } = Promise.withResolvers<void>();
+    beforeStatement(built.db, /org_spent/, () => looksUp());
+    const { promise: arrives, resolve: finish } = Promise.withResolvers<void>();
+    const slow = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        await arrives;
+        controller.enqueue(PNG);
+        controller.close();
+      },
+    });
+    const { request } = await onAWorker("POST", PHOTOS, slow);
+    const answering = built.app.handle(request);
+    await lookedUp;
+    finish();
+    expect((await answering).status).toBe(201);
+  });
+
+  it.each([
+    ["is empty", new Uint8Array(0), 400, "Missing or invalid fields"],
+    ["is over 5 MB", new Uint8Array(5 * 1024 * 1024 + 1), 413, "image_too_large"],
+    ["is no picture", text("no picture"), 415, "unsupported_image_type"],
+  ])(
+    "answers for a file that %s before it answers for the listing",
+    async (_what, file, status, error) => {
+      const built = setup();
+      expect(await answerOf(ask(built, "POST", PHOTOS, file))).toEqual({ status, error });
+      built.db.$client.exec("DROP TABLE directory_vendor_photos");
+      expect(await answerOf(ask(built, "POST", PHOTOS, file))).toEqual({ status, error });
+    },
+  );
+
   it("logs an object that will not go through the redacting logger, on a Worker", async () => {
     const built = setup();
     addListing(built.db, LISTING);
