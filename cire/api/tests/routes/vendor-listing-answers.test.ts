@@ -252,7 +252,7 @@ describe("what the other listing routes answer", () => {
     }
   });
 
-  it("refuses a save that does not say, for its claim, when the claim is approved before the answer", async () => {
+  it("answers a save that names no listing with the claim that refused it, though the claim is approved before the answer", async () => {
     const { db, send } = setup();
     addListing(db, { reviewOrgId: ORG });
     beforeStatement(db, READS_THE_CAUSE, () => {
@@ -262,6 +262,11 @@ describe("what the other listing routes answer", () => {
     expect(await send("PUT", `/api/vendor/orgs/${ORG}/listing`, ADMIN, save)).toEqual({
       status: 409,
       body: { error: "listing_awaiting_confirmation" },
+    });
+    expect(db.select().from(directoryVendors).get()).toMatchObject({
+      name: LISTING,
+      ownerOrgId: ORG,
+      reviewOrgId: null,
     });
   });
 
