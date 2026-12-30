@@ -142,7 +142,7 @@ async function wedding(currency: string) {
 
   return {
     sent,
-    async give(amount: string, currency: string) {
+    async give(amount: string) {
       const res = await appRequest(app, `/api/invite/${SLUG}/registry/contribute`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Cookie: cookie },
@@ -192,7 +192,7 @@ describe("a gift through the route and the webhook, and the model", () => {
         const expected = modelGift(text, currency)!;
         const before = { calls: sent.length, rows: rows().length };
 
-        const statuses = [await give(refused, currency), await give(text, currency)];
+        const statuses = [await give(refused), await give(text)];
         const call = sent.at(-1);
         const row = () => rows().find((gift) => gift.id === call?.gift);
         const opened = {
