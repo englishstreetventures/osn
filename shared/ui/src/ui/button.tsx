@@ -2,7 +2,7 @@ import type { OrbProps } from "@shared/ui/ui/orb";
 import type { ComponentProps, JSX } from "@solidjs/web";
 import { cva, type VariantProps } from "class-variance-authority";
 import { clsx } from "clsx";
-import { createSignal, omit, onSettled, Show, type Component } from "solid-js";
+import { createMemo, createSignal, omit, onSettled, Show, type Component } from "solid-js";
 
 const PRESS = "base:motion-safe:active:not-disabled:not-aria-disabled:scale-97";
 
@@ -173,14 +173,16 @@ const Button: Component<ButtonProps> = (props) => {
     "children",
   );
 
+  const busy = createMemo(() => own.busy);
+
   onSettled(() => {
-    if (own.busy === undefined || prefetchQueued || loadedOrb()) return;
+    if (busy() === undefined || prefetchQueued || loadedOrb()) return;
     prefetchQueued = true;
     whenIdle(loadOrb);
   });
 
   const click: JSX.EventHandler<HTMLButtonElement, MouseEvent> = (event) => {
-    if (own.busy) {
+    if (busy()) {
       event.preventDefault();
       return;
     }
@@ -194,14 +196,14 @@ const Button: Component<ButtonProps> = (props) => {
       {...others}
       class={clsx(
         buttonVariants({ variant: own.variant, size: own.size }),
-        own.busy && BUSY,
+        busy() && BUSY,
         own.class,
       )}
-      aria-busy={own.busy ? "true" : own["aria-busy"]}
-      aria-disabled={own.busy ? "true" : own["aria-disabled"]}
+      aria-busy={busy() ? "true" : own["aria-busy"]}
+      aria-disabled={busy() ? "true" : own["aria-disabled"]}
       onClick={click}
     >
-      <Show when={own.busy}>
+      <Show when={busy()}>
         <BusyMark />
       </Show>
       {own.children}

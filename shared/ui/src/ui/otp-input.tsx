@@ -1,6 +1,7 @@
 import { clsx } from "clsx";
 import {
   createEffect,
+  createMemo,
   createUniqueId,
   flush,
   For,
@@ -77,8 +78,9 @@ const OtpInput: Component<OtpInputProps> = (props) => {
   }
   onCleanup(() => clearTimeout(pending));
 
+  const autofocus = createMemo(() => props.autofocus);
   onSettled(() => {
-    if (props.autofocus) focusFirstSoon();
+    if (autofocus()) focusFirstSoon();
   });
 
   createEffect(

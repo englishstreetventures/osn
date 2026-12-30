@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { onSettled, Show, type Component, omit } from "solid-js";
+import { createMemo, onSettled, Show, type Component, omit } from "solid-js";
 
 import { FIRST_LINE } from "./choice";
 import type { SafeProps } from "./props";
@@ -67,9 +67,10 @@ const Switch: Component<SwitchProps> = (props) => {
   );
   const inert = () => props.readOnly === true || props.busy === true;
   const flag = (on: boolean | undefined) => (on ? "" : undefined);
+  const checked = createMemo(() => props.checked);
   let input!: HTMLInputElement;
   onSettled(() => {
-    input.checked = props.checked;
+    input.checked = checked();
   });
   const element = (
     <input
@@ -78,8 +79,8 @@ const Switch: Component<SwitchProps> = (props) => {
       role="switch"
       class="peer base:sr-only"
       name={props.name}
-      checked={props.checked}
-      aria-checked={props.checked ? "true" : "false"}
+      checked={checked()}
+      aria-checked={checked() ? "true" : "false"}
       disabled={props.disabled}
       aria-readonly={inert() ? "true" : undefined}
       aria-busy={props.busy ? "true" : undefined}
@@ -93,7 +94,7 @@ const Switch: Component<SwitchProps> = (props) => {
       }}
       onChange={(event) => {
         const next = event.currentTarget.checked;
-        event.currentTarget.checked = props.checked;
+        event.currentTarget.checked = checked();
         props.onChange?.(next);
       }}
     />
@@ -101,12 +102,12 @@ const Switch: Component<SwitchProps> = (props) => {
   const track = (
     <span
       aria-hidden="true"
-      data-checked={flag(props.checked)}
+      data-checked={flag(checked())}
       data-readonly={flag(inert())}
       data-disabled={flag(props.disabled)}
       class={SWITCH_TRACK_CLASS}
     >
-      <span data-checked={flag(props.checked)} class={SWITCH_THUMB_CLASS} />
+      <span data-checked={flag(checked())} class={SWITCH_THUMB_CLASS} />
     </span>
   );
   return (
