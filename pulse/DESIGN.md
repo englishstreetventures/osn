@@ -129,6 +129,15 @@ Built on oklch for perceptual uniformity. Extends the base shadcn token system w
 
 Light and dark modes use **warm-tinted greys** (hue 60–80) instead of pure neutral. This gives the app warmth without explicit color.
 
+### The browser's own parts
+
+`app.css` sets `color-scheme: light` on `:root` and `dark` on `.dark`, so what
+the browser draws follows the ramp: a date field's calendar mark and picked
+part, a number field's arrows, a select's list, an autofilled field, a
+scrollbar and the browser's own focus outline.
+`pulse/web/tests/styles/native-controls.browser.test.tsx` holds the calendar
+mark at 3:1 or more on its field in both themes.
+
 ### Choice controls
 
 Radios, boxes and switches are `@shared/ui`'s, drawn on its one rule
@@ -345,8 +354,9 @@ widths in light and dark.
    Copy link's glyph) in a `bg-card` box with a 60% `border` edge and the
    `rounded-md` corner, `hover:bg-accent`, the browser's own focus outline,
    and no press
-9. **A time is set in Geist Mono**: a series night, the venue page's "Next night"
-   line and an announcement's age, as on a card. A name beside the time stays in
+9. **A time is set in Geist Mono**: the event page's start and end, a series
+   night, the venue page's "Next night" line and an announcement's age, as on a
+   card. The event page's line breaks only after the dash, never inside a time. A name beside the time stays in
    Geist. The series night's line wraps to two lines and never splits the time
 10. **A series' nights are `@shared/ui`'s `Tabs`**, a list named "Nights" with
    Upcoming and Past, each with its own panel. Past is read when it is opened
