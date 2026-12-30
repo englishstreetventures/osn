@@ -57,8 +57,9 @@ export interface BrowseListing {
   instagram: string | null;
   inWedding: boolean;
   /**
-   * Whether the wedding has an enquiry with this listing's vendor. Optional because the portal can deploy before the API that sends it;
-   * absent reads as not written to.
+   * Whether the wedding has an enquiry with this listing's vendor. Optional
+   * because the portal can deploy before the API that sends it; absent reads
+   * as not written to.
    */
   enquired?: boolean;
   /**
