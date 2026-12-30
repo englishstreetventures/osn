@@ -12,10 +12,9 @@ import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddlewareByUser } from "../middleware/rate-limit";
 import { weddingEditor } from "../middleware/wedding-editor";
 import { weddingMember } from "../middleware/wedding-member";
-import { decideCapability } from "../middleware/wedding-role";
 import { runCire } from "../observability";
 import { MarkRsvpChangesSeenBody, RsvpDigestBody } from "../schemas/rsvp-changes";
-import { rsvpChangeService } from "../services/rsvp-changes";
+import { receivesDigest, rsvpChangeService } from "../services/rsvp-changes";
 
 const manualParse = { parse: () => ({}) };
 
@@ -78,7 +77,7 @@ export const createOrganiserRsvpChangeReadRoutes = (db: Db, osnAuthOptions: OsnA
                   return {
                     ...feed,
                     digest: {
-                      available: decideCapability(weddingRole, "editor").allowed,
+                      available: receivesDigest(weddingRole),
                       enabled: weddingRsvpDigest,
                     },
                   };

@@ -1,0 +1,1 @@
+ALTER TABLE `host_rsvp_notices` ADD `digest_generation` integer DEFAULT 0 NOT NULL;

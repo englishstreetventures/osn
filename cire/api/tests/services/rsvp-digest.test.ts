@@ -19,7 +19,11 @@ import { Effect, Layer } from "effect";
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
-import { deriveDigestStopKey, verifyDigestStopToken } from "../../src/lib/digest-stop";
+import {
+  deriveDigestStopKey,
+  verifyDigestStopToken,
+  type DigestStopTarget,
+} from "../../src/lib/digest-stop";
 import { CIRE_METRICS } from "../../src/metrics";
 import type { OsnOrganiserEmailLookup } from "../../src/services/osn-bridge";
 import { rsvpChangeService } from "../../src/services/rsvp-changes";
@@ -31,7 +35,7 @@ import {
   rsvpDigestService,
   type RsvpDigestResult,
 } from "../../src/services/rsvp-digest";
-import { beforeStatement } from "../test-helpers";
+import { beforeStatement, recordStatements } from "../test-helpers";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -157,6 +161,26 @@ async function run(
   );
 }
 
+const addNotice = (
+  db: TestDb,
+  osnProfileId: string,
+  digestGeneration: number,
+  digestEnabled = true,
+) =>
+  db
+    .insert(hostRsvpNotices)
+    .values({
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      osnProfileId,
+      digestEnabled,
+      digestGeneration,
+      updatedAt: SEATED,
+    })
+    .run();
+
+const stop = (db: TestDb, target: DigestStopTarget) =>
+  Effect.runPromise(rsvpDigestService.stop(target).pipe(Effect.provideService(DbService, db)));
+
 const recipients = (sent: readonly SendEmailInput[]) => sent.map((s) => s.to).toSorted();
 
 describe("rsvpDigestService — a soft-deleted wedding", () => {
@@ -252,6 +276,15 @@ describe("rsvpDigestService.sendDailyDigests", () => {
   it("gives each email a stop link signed for its own recipient and wedding", async () => {
     const { db, ada } = fixture();
     change(db, ada, "reply_new");
+    addNotice(db, EDITOR, 5);
+    const seats = new Map(
+      db
+        .select()
+        .from(weddingHosts)
+        .where(eq(weddingHosts.weddingId, BOOTSTRAP_WEDDING_ID))
+        .all()
+        .map((seat) => [seat.osnProfileId, seat.id]),
+    );
     const key = await deriveDigestStopKey("test-secret");
     const { sent, layer } = transport();
     await run(db, layer, lookupOf(ADDRESSES).lookup, {
@@ -266,8 +299,48 @@ describe("rsvpDigestService.sendDailyDigests", () => {
       expect(await verifyDigestStopToken(key, url.searchParams.get("t") ?? "")).toEqual({
         weddingId: BOOTSTRAP_WEDDING_ID,
         osnProfileId: byAddress[email.to]!,
+        seatId: seats.get(byAddress[email.to]!)!,
+        generation: byAddress[email.to] === EDITOR ? 5 : 0,
       });
     }
+  });
+
+  it("gives each email a link that stops the digest once the run has written its markers", async () => {
+    const { db, ada } = fixture();
+    change(db, ada, "reply_new");
+    addNotice(db, EDITOR, 5);
+    const key = await deriveDigestStopKey("test-secret");
+    const { sent, layer } = transport();
+    await run(db, layer, lookupOf(ADDRESSES).lookup, {
+      stopLinks: { apiOrigin: "https://api.example.test", secret: "test-secret" },
+    });
+    expect(sent).toHaveLength(3);
+    for (const email of sent) {
+      if (email.template !== "rsvp-change-digest") throw new Error("unexpected template");
+      const token = new URL(email.data.stopUrl ?? "").searchParams.get("t") ?? "";
+      // oxlint-disable-next-line no-await-in-loop -- one stop at a time
+      const target = await verifyDigestStopToken(key, token);
+      // oxlint-disable-next-line no-await-in-loop -- one stop at a time
+      expect(await stop(db, target!)).toBe(true);
+    }
+  });
+
+  it("runs as many statements for three recipients with stop links as for one without", async () => {
+    const statements = async (options: Parameters<typeof run>[3]) => {
+      const { db, ada } = fixture();
+      change(db, ada, "reply_new");
+      const recorded = recordStatements(db);
+      const { sent, layer } = transport();
+      await run(db, layer, lookupOf(ADDRESSES).lookup, options);
+      return { sent: sent.length, statements: recorded.length };
+    };
+    const one = await statements({ maxEmails: 1 });
+    expect(one.sent).toBe(1);
+    expect(
+      await statements({
+        stopLinks: { apiOrigin: "https://api.example.test", secret: "test-secret" },
+      }),
+    ).toEqual({ sent: 3, statements: one.statements });
   });
 
   it("still sends every email, without a stop link, when signing fails", async () => {
@@ -764,10 +837,53 @@ describe("rsvpDigestService.sendDailyDigests", () => {
   });
 });
 
+describe("rsvpDigestService.stop", () => {
+  const target = {
+    weddingId: BOOTSTRAP_WEDDING_ID,
+    osnProfileId: EDITOR,
+    seatId: "whost_d_editor",
+    generation: 0,
+  };
+  const noticeOf = (db: TestDb) =>
+    db.select().from(hostRsvpNotices).where(eq(hostRsvpNotices.osnProfileId, EDITOR)).get();
+
+  it("leaves a digest alone when a switch-on lands just before the write", async () => {
+    const { db } = fixture();
+    beforeStatement(db, /^insert into "host_rsvp_notices"/i, () => {
+      addNotice(db, EDITOR, 9);
+    });
+    expect(await stop(db, target)).toBe(false);
+    expect(noticeOf(db)).toMatchObject({ digestEnabled: true, digestGeneration: 9 });
+  });
+
+  it.each([
+    ["lower", 0],
+    ["higher", 8],
+  ])("refuses a link of a generation %s than the row's", async (_label, generation) => {
+    const { db } = fixture();
+    addNotice(db, EDITOR, 5);
+    expect(await stop(db, { ...target, generation })).toBe(false);
+    expect(noticeOf(db)?.digestEnabled).toBe(true);
+  });
+
+  it.each([
+    ["a viewer", VIEWER, "whost_d_viewer"],
+    ["a helper", HELPER, "whost_d_helper"],
+  ])("writes nothing for %s, whom the run does not mail", async (_label, osnProfileId, seatId) => {
+    const { db } = fixture();
+    addNotice(db, osnProfileId, 0);
+    const before = db.select().from(hostRsvpNotices).all();
+    expect(await stop(db, { ...target, osnProfileId, seatId })).toBe(false);
+    expect(db.select().from(hostRsvpNotices).all()).toEqual(before);
+  });
+});
+
 describe("chooseRecipients", () => {
   const r = (weddingId: string, osnProfileId: string, cursor: number) => ({
     weddingId,
     osnProfileId,
+    seatId: `whost_${osnProfileId}`,
+    generation: 0,
     cursor,
     since: 0,
   });
