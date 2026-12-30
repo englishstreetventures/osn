@@ -2,7 +2,7 @@ import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { buttonClass } from "@cire/ui/button";
 import { resetToasts } from "@shared/toast";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -60,6 +60,13 @@ let composer: () => Response;
 
 const answers = (given: Details) => () => json({ contact: CONTACT, ...given });
 
+beforeAll(async () => {
+  await Promise.all([
+    import("../../src/components/DirectoryBrowseView"),
+    import("../../src/components/EnquiriesView"),
+    import("../../src/components/VendorsView"),
+  ]);
+}, 60_000);
 beforeEach(() => {
   useFallbackFonts();
   rows = mixedPage();
