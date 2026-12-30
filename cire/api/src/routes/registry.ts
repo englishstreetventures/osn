@@ -4,7 +4,7 @@ import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
-import { afterWrite } from "../lib/deletion-records";
+import { afterWrite, runToTheEnd } from "../lib/deletion-records";
 import {
   metricRegistryGift,
   metricRegistryItemWrite,
@@ -240,7 +240,8 @@ export const createRegistryReadRoutes = (
  * orphans the object its `image_key` pointed at, and D1's cascade never reaches
  * R2. Optional, because a deployment without the binding must still be able to
  * delete items — the reaper logs and moves on, and the reconcile sweep
- * (`asset-reconcile.ts`) is the backstop for anything it misses.
+ * (`asset-reconcile.ts`) is the backstop for anything it misses. That route
+ * runs to its end even when the caller hangs up.
  *
  * `takesPayments` is the read factory's: the settings a save answers with name
  * why guests cannot give money (`moneyGiftsBlockedBy`), judged on this
@@ -376,7 +377,8 @@ export const createRegistryWriteRoutes = (
         )
         .delete("/registry/items/:itemId", async ({ weddingId, params, request, set }) => {
           if (!weddingId) return internalSync(set);
-          return runCire(
+          return runToTheEnd(
+            request,
             registryService.removeItem(weddingId, params.itemId).pipe(
               Effect.tap((removed) =>
                 Effect.sync(() => metricRegistryItemWrite("remove", itemKindAttr(removed))),

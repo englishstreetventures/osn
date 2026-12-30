@@ -5,7 +5,7 @@ import { Elysia } from "elysia";
 import { DbService } from "../db";
 import type { Db } from "../db";
 import { declaresMoreThan, PAYLOAD_TOO_LARGE, readBoundedJson } from "../lib/bounded-json";
-import { afterWrite } from "../lib/deletion-records";
+import { afterWrite, runToTheEnd } from "../lib/deletion-records";
 import { readBoundedBytes } from "../lib/webhook-body";
 import { metricVendorPhoto } from "../metrics";
 import type { VendorPhotoAction, VendorPhotoResult } from "../metrics";
@@ -165,6 +165,9 @@ export interface VendorPhotoWriteDeps {
  * organisation (403 `not_org_member`), admin (403 `forbidden`), then the body.
  * The limiter comes before the ARC membership call, so nobody makes one
  * without a limit.
+ *
+ * Adding and removing change the database and R2 both, so each runs to its end
+ * even when the caller hangs up.
  */
 export function createVendorPhotoWriteRoutes(
   db: Db,
@@ -184,7 +187,8 @@ export function createVendorPhotoWriteRoutes(
         const gate = await orgGate(orgMembership, params.orgId, osnProfileId, "admin", set);
         if (gate.refused) return gate.refused;
 
-        return runCire(
+        return runToTheEnd(
+          request,
           photoBytes(request).pipe(
             Effect.flatMap((bytes) => addPhoto(params.orgId, bytes, { images, requireTransform })),
             Effect.map((photos) => {
@@ -241,7 +245,8 @@ export function createVendorPhotoWriteRoutes(
         const gate = await orgGate(orgMembership, params.orgId, osnProfileId, "admin", set);
         if (gate.refused) return gate.refused;
 
-        return runCire(
+        return runToTheEnd(
+          request,
           removePhoto(params.orgId, params.photoId).pipe(
             Effect.tap(({ keys }) =>
               Effect.promise(() =>
