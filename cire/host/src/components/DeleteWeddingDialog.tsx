@@ -116,7 +116,7 @@ export default function DeleteWeddingDialog(props: {
               <a
                 href={props.exportPage.href}
                 class={proseLinkClass()}
-                onClick={followInApp(props.exportPage)}
+                onClick={(e) => followInApp(props.exportPage)(e)}
               >
                 Download the whole wedding
               </a>{" "}
