@@ -1,4 +1,8 @@
-import { currencyDecimals } from "./codes";
+const NO_DECIMALS = new Set(
+  "BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX VND VUV XAF XOF XPF".split(" "),
+);
+
+const THREE_DECIMALS = new Set("BHD IQD JOD KWD LYD OMR TND".split(" "));
 
 /**
  * How many decimals an amount in `currency` is kept and shown with: ISO 4217's,
@@ -6,8 +10,11 @@ import { currencyDecimals } from "./codes";
  * least and the most fraction digits, and never read the decimals back from
  * `Intl`: browsers disagree over them.
  */
-export const decimalsOf = (currency: string): number =>
-  currencyDecimals(currency.toUpperCase()) ?? 2;
+export function decimalsOf(currency: string): number {
+  const code = currency.toUpperCase();
+  if (NO_DECIMALS.has(code)) return 0;
+  return THREE_DECIMALS.has(code) ? 3 : 2;
+}
 
 /**
  * An amount written in digits with at most one point, in the smallest unit of a
