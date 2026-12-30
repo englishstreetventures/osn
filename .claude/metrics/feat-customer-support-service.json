@@ -1,0 +1,219 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "feat/customer-support-service",
+    "base_sha": "a89498b79ff86c63e838ab1aa140c2596aa0b454",
+    "head_sha": "bc68d79e51e1557b008bc5d09d59cbbd1d936e39",
+    "generated_at": "2026-12-30T15:47:18.689Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 3280,
+    "type": null,
+    "labels": [
+      "complexity:5",
+      "product:musubi"
+    ]
+  },
+  "complexity": {
+    "declared": 5,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-30T06:24:42.234Z",
+    "last_ts": "2026-12-30T15:47:04.677Z",
+    "span_seconds": 33742,
+    "active_seconds": 30989,
+    "compactions": 13
+  },
+  "spend": {
+    "usd_equivalent": 150.0523562,
+    "tokens": {
+      "input": 1969,
+      "output": 1712114,
+      "thinking": 625593,
+      "cache_write_5m": 15082275,
+      "cache_write_1h": 1062100,
+      "cache_read": 195113422
+    },
+    "by_model": {
+      "claude-opus-5-6": {
+        "tokens": {
+          "input": 1673,
+          "output": 1557677,
+          "thinking": 564993,
+          "cache_write_5m": 13998128,
+          "cache_write_1h": 1062100,
+          "cache_read": 166380125
+        },
+        "usd_equivalent": 142.923697,
+        "messages": 807
+      },
+      "<synthetic>": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 1
+      },
+      "claude-sonnet-5-6": {
+        "tokens": {
+          "input": 296,
+          "output": 154437,
+          "thinking": 60600,
+          "cache_write_5m": 1084147,
+          "cache_write_1h": 0,
+          "cache_read": 28733297
+        },
+        "usd_equivalent": 7.128659200000006,
+        "messages": 145
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 207,
+          "output": 111385,
+          "thinking": 20519,
+          "cache_write_5m": 0,
+          "cache_write_1h": 1062100,
+          "cache_read": 25802771
+        },
+        "usd_equivalent": 15.885882199999998,
+        "messages": 107
+      },
+      "subagent": {
+        "tokens": {
+          "input": 1762,
+          "output": 1600729,
+          "thinking": 605074,
+          "cache_write_5m": 15082275,
+          "cache_write_1h": 0,
+          "cache_read": 169310651
+        },
+        "usd_equivalent": 134.166474,
+        "messages": 846
+      }
+    },
+    "effort": {
+      "medium": 146,
+      "high": 784,
+      "xhigh": 22
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 11,
+      "test": 63,
+      "docs": 35,
+      "config": 12,
+      "source": 72
+    },
+    "loc": {
+      "generated": {
+        "added": 95,
+        "deleted": 0
+      },
+      "test": {
+        "added": 9111,
+        "deleted": 101
+      },
+      "docs": {
+        "added": 1285,
+        "deleted": 68
+      },
+      "config": {
+        "added": 240,
+        "deleted": 17
+      },
+      "source": {
+        "added": 6067,
+        "deleted": 158
+      }
+    },
+    "packages": [
+      "musubi/infra",
+      "musubi/support",
+      "osn/api",
+      "shared/dev-urls",
+      "shared/email",
+      "shared/infra",
+      "shared/observability",
+      "tools/e2e",
+      "tools/local-support",
+      "tools/merge-desk"
+    ],
+    "touches_migration": true,
+    "commits": 9
+  },
+  "interaction": {
+    "user_turns": 2,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": 526407,
+    "sessions_with_observed_edit": 1,
+    "tool_calls": {
+      "Bash": 1638,
+      "Read": 113,
+      "SubagentHandback": 30,
+      "Skill": 22,
+      "Agent": 22,
+      "SendMessage": 12,
+      "ToolSearch": 11,
+      "TaskStop": 11,
+      "Write": 5,
+      "Edit": 5,
+      "WebFetch": 3,
+      "ListAgents": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 2
+    },
+    "skills": {
+      "orchestrate": 1,
+      "stress-plan": 1,
+      "pick-agent": 1,
+      "rate-complexity": 1,
+      "design-system": 2,
+      "frontend-design:frontend-design": 1,
+      "web-design-guidelines": 1,
+      "write-wiki": 5,
+      "review-design": 1,
+      "prep-pr": 1,
+      "review-tests": 1,
+      "review-security": 1,
+      "review-state": 1,
+      "review-performance": 1,
+      "review-docs": 1,
+      "write-pr": 1,
+      "retro-v2": 1
+    },
+    "subagents": {
+      "attacker": 1,
+      "implementer": 6,
+      "reviewer": 11,
+      "designer": 1,
+      "design-mechanic": 1,
+      "mechanic": 2
+    },
+    "requests": {
+      "main": 106,
+      "subagent": 846,
+      "with_tools": 911,
+      "with_one_tool": 474,
+      "context_median": 229349,
+      "context_p90": 324232
+    }
+  },
+  "review": null
+}
