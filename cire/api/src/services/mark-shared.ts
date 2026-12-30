@@ -38,17 +38,6 @@ export const markSharedService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
 
-      const [row] = yield* dbQuery(() =>
-        db
-          .select({ id: families.id })
-          .from(families)
-          .where(and(eq(families.id, familyId), eq(families.weddingId, weddingId)))
-          .all(),
-      );
-      if (!row) {
-        return yield* Effect.fail(new FamilyNotInWedding());
-      }
-
       const sharedAt = Temporal.Now.instant();
       const marked = yield* Effect.tryPromise({
         try: () =>
@@ -56,7 +45,13 @@ export const markSharedService = {
             db
               .update(families)
               .set({ codeSharedAt: sharedAt, updatedAt: sharedAt })
-              .where(and(eq(families.id, familyId), eq(families.publicId, publicId)))
+              .where(
+                and(
+                  eq(families.id, familyId),
+                  eq(families.weddingId, weddingId),
+                  eq(families.publicId, publicId),
+                ),
+              )
               .returning({ id: families.id })
               .all(),
           ),
@@ -67,7 +62,16 @@ export const markSharedService = {
         ),
       );
 
-      if (marked.length === 0) return yield* Effect.fail(new CodeReplaced());
+      if (marked.length === 0) {
+        const [row] = yield* dbQuery(() =>
+          db
+            .select({ id: families.id })
+            .from(families)
+            .where(and(eq(families.id, familyId), eq(families.weddingId, weddingId)))
+            .all(),
+        );
+        return yield* Effect.fail(row ? new CodeReplaced() : new FamilyNotInWedding());
+      }
       return { familyId, codeSharedAt: sharedAt.epochMilliseconds };
     }).pipe(
       Effect.tap(() => Effect.sync(() => metricFamilyCodeShared("ok"))),
