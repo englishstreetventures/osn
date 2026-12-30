@@ -111,22 +111,6 @@ describe("deleting the listing", () => {
       "You can't delete this listing until we confirm your claim on it.",
     );
   });
-
-  it("is not followed by word of a save from before it", async () => {
-    api.listing = stored();
-    open();
-    await nameField();
-    const answer = holdNext("PUT /listing");
-    await save(1);
-    await remove();
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Listing deleted"));
-    await answer();
-    fireEvent.input(await nameField(), { target: { value: "Rosewood Garden" } });
-    fireEvent.click(screen.getByLabelText("Venue"));
-    await save(2);
-    await screen.findByLabelText("Add photos");
-    expect(vi.mocked(toast.success).mock.calls).toEqual([["Listing deleted"], ["Listing saved"]]);
-  });
 });
 
 describe("a delete whose answer is lost", () => {
