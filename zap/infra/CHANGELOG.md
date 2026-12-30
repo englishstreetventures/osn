@@ -1,5 +1,12 @@
 # @zap/infra
 
+## 0.5.18
+
+### Patch Changes
+
+- Updated dependencies [e4550bc]
+  - @shared/infra@0.21.1
+
 ## 0.5.17
 
 ### Patch Changes
