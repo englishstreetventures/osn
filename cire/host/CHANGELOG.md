@@ -1,5 +1,12 @@
 # @cire/host
 
+## 0.106.3
+
+### Patch Changes
+
+- Updated dependencies [b996d41]
+  - @cire/ui@0.21.0
+
 ## 0.106.2
 
 ### Patch Changes

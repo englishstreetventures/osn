@@ -1,5 +1,16 @@
 # @cire/invites
 
+## 0.47.0
+
+### Minor Changes
+
+- b996d41: The guest site counts visits with Cloudflare Web Analytics until the guest switches it off, with a "Visit counts" switch in the privacy choices, and the privacy notices say so. It adds the script only on pages whose address holds nothing private, and only in a build that has a site token.
+
+### Patch Changes
+
+- Updated dependencies [b996d41]
+  - @cire/ui@0.21.0
+
 ## 0.46.1
 
 ### Patch Changes

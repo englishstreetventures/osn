@@ -1,5 +1,11 @@
 # @tools/e2e
 
+## 0.3.84
+
+### Patch Changes
+
+- b996d41: The guest site counts visits with Cloudflare Web Analytics until the guest switches it off, with a "Visit counts" switch in the privacy choices, and the privacy notices say so. It adds the script only on pages whose address holds nothing private, and only in a build that has a site token.
+
 ## 0.3.83
 
 ### Patch Changes

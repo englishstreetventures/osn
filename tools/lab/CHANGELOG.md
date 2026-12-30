@@ -1,5 +1,12 @@
 # @tools/lab
 
+## 0.5.1
+
+### Patch Changes
+
+- Updated dependencies [b996d41]
+  - @cire/ui@0.21.0
+
 ## 0.5.0
 
 ### Minor Changes
