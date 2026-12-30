@@ -3,9 +3,9 @@
   "pr": {
     "number": null,
     "branch": "feat/cire-vendor-photos-packages",
-    "base_sha": "bdce55cec1a6e6813b733614ba751c4ce68854cb",
-    "head_sha": "be2498a19d67b410b4e670b8755128522e786012",
-    "generated_at": "2026-12-30T11:23:05.530Z",
+    "base_sha": "82c4f77de79464126ffaeae09d6137062e7ebbd1",
+    "head_sha": "682343cfb1f815038fb7dc37caef118d706c5ae1",
+    "generated_at": "2026-12-30T11:37:53.711Z",
     "merged_at": null,
     "phase": "at-open"
   },
@@ -128,7 +128,7 @@
       "generated": 2,
       "test": 113,
       "docs": 35,
-      "config": 7,
+      "config": 8,
       "source": 111
     },
     "loc": {
@@ -137,7 +137,7 @@
         "deleted": 0
       },
       "test": {
-        "added": 14733,
+        "added": 14734,
         "deleted": 77
       },
       "docs": {
@@ -145,7 +145,7 @@
         "deleted": 201
       },
       "config": {
-        "added": 50,
+        "added": 296,
         "deleted": 4
       },
       "source": {
@@ -170,7 +170,7 @@
       "tools/lab"
     ],
     "touches_migration": true,
-    "commits": 192
+    "commits": 195
   },
   "interaction": {
     "user_turns": 8,
