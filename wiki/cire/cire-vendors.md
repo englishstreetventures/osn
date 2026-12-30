@@ -548,7 +548,7 @@ The portal now shares `cire/host`'s design system: the two OKLCH ramps
 `data-theme`), self-hosted Schibsted Grotesk + Cormorant Garamond, the shared
 `ui/` primitives, and one sticky top bar in place of the old masthead-plus-nav-row.
 
-The deltas — narrower measure, no italic, a three-name haptics vocabulary,
+The deltas — narrower measure, no italic, a four-name haptics vocabulary,
 `cire.vendor.*` storage keys, a two-tab strip instead of a command palette, and
 account management as a link out rather than an in-portal panel — are recorded
 in **`cire/vendor/DESIGN.md`**, which is deliberately a delta document: the

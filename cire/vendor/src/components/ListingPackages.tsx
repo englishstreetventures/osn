@@ -2,7 +2,7 @@ import { CURRENCY_CODES, currencyOf, type PriceKind, priceWords } from "@cire/pl
 import Button from "@cire/ui/button";
 import ReorderControls, { reorderRowClass } from "@cire/ui/reorder-controls";
 import {
-  closestCenter,
+  closestSlot,
   createSortable,
   createSortableList,
   DragDropProvider,
@@ -233,9 +233,7 @@ export default function ListingPackages(props: { drafts: PackageDrafts }) {
     labelFor: nameOf,
     noun: "package",
     onMove: drafts.move,
-    onPhase: (phase) => {
-      if (phase === "commit") haptic("commit");
-    },
+    onPhase: (phase) => haptic(phase),
   });
 
   const focusOn = (selector: string) => {
@@ -383,7 +381,7 @@ export default function ListingPackages(props: { drafts: PackageDrafts }) {
       <div ref={section} class="flex flex-col gap-3">
         <Show when={count() > 0}>
           <CurrencyField drafts={drafts} />
-          <DragDropProvider {...reorder.dragHandlers} collisionDetector={closestCenter}>
+          <DragDropProvider {...reorder.dragHandlers} collisionDetector={closestSlot}>
             <DragDropSensors />
             <ol class="m-0 flex list-none flex-col gap-2 p-0" aria-label="Packages">
               <SortableProvider ids={ids()}>

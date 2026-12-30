@@ -42,7 +42,11 @@ export interface SortableListOptions {
   across?: boolean;
   /** Commit a move. Called for both pointer drops and keyboard moves. */
   onMove: (from: number, to: number) => void;
-  /** Optional feedback hook — haptics, sound. Kept out of the package. */
+  /**
+   * Optional feedback hook — haptics, sound. Kept out of the package. `pickup`
+   * as a drag begins, `step` as the row reaches another place, its own again
+   * included, and `commit` for a move made, by drag or by key.
+   */
   onPhase?: (phase: DragPhase) => void;
 }
 
@@ -118,8 +122,8 @@ export function createSortableList(options: SortableListOptions) {
   }
 
   const dragHandlers = {
-    onDragStart: () => {
-      lastOverId = null;
+    onDragStart: ({ draggable }: { draggable: { id: Id } }) => {
+      lastOverId = draggable.id;
       options.onPhase?.("pickup");
     },
     onDragOver: ({ droppable }: { droppable: { id: Id } | null }) => {

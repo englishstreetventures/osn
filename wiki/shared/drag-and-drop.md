@@ -78,9 +78,14 @@ swap and the existing 18 reorder tests stayed a true regression net.
 </DragDropProvider>
 ```
 
-`closestCenter` is the right detector for a single-column list, and
-`closestSlot` for one that can stand more than one across
-([[#A list more than one across]]). Inside a row:
+The detector says which place a dragged row is over. `closestSlot` takes the one
+nearest the middle of the dragged row, its own place among them, so a row dragged
+and put back stays where it was. It is the one for a list that can stand more
+than one across ([[#A list more than one across]]), and works as well for a
+single column: the vendor portal's photos and packages use it. `closestCenter`
+is for a single column alone and never answers with the row's own place: the
+nearest neighbour gives way as soon as the drag begins, and letting go there
+moves the row. Inside a row:
 
 ```tsx
 const sortable = createSortable(props.row.key);
@@ -166,7 +171,9 @@ is a different gesture from re-ordering, and has its own two primitives:
 
 ```tsx
 const zone = createDroppable(table.id); // on the container
-<section ref={zone.ref} data-over={zone.isOver()}>…</section>;
+<section ref={zone.ref} data-over={zone.isOver()}>
+  …
+</section>;
 
 const item = createDraggable(guest.id); // on the thing dragged
 <li ref={item.ref} style={maybeTransformStyle(item.transform())}>
@@ -262,11 +269,13 @@ which no jsdom-tier assertion can see.
 ### What stays with the consumer
 
 Haptics. The package reports drag **phases** (`pickup`, `step`, `commit`) through
-`onPhase`; what they feel like is the host portal's vocabulary
-(`cire/host/src/lib/touch-feedback.ts`, over `@cire/ui/lib/haptics`), not the
-package's. `onDragOver` reports only a
-_change_ of slot, so a consumer ticking per phase buzzes once per row crossed
-rather than continuously.
+`onPhase`; what they feel like is each portal's vocabulary
+(`src/lib/touch-feedback.ts` in `cire/host` and `cire/vendor`, over
+`@cire/ui/lib/haptics`), not the package's. `onDragOver` reports only a
+_change_ of slot, and the place a row starts in is not one, so a consumer
+ticking per phase buzzes once per row crossed rather than continuously, and
+nothing cuts the pick-up short: a phone drops a buzz that is still playing when
+the next begins.
 
 ### Geometry is measured once, at drag start
 

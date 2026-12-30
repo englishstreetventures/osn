@@ -102,13 +102,16 @@ account's initial (`PersonAvatar`, host §3).
 Lato is gone. It was the guest site's body face and this is not the guest site —
 the same split `cire/host` made.
 
-### Haptics: three names, not five
+### Haptics: four names, not five
 
-`commit`, `reject`, `dismiss`: the `names` `src/lib/touch-feedback.ts` passes
-to `createHaptics`, which plays no other. The host portal also has `pickup` and
-`step`, which follow a row while it is dragged. This portal drags a listing's
-photos and packages, and answers a move once, with `commit`, when it lands. A
-name with no call site is a name the next person will find a use for.
+`commit`, `reject`, `pickup`, `step`: the `names` `src/lib/touch-feedback.ts`
+passes to `createHaptics`, which plays no other. A photo or a package that is
+dragged is felt as a host's row is: `pickup` as it lifts, `step` at each place
+it passes, `commit` where it lands. One put back in its own place ends without a
+`commit`, and one whose new place could not be saved ends in `reject`. A move by
+the arrow keys or the up and down buttons plays `commit` alone. The host portal
+also has `dismiss`, for a dialog put away, and this portal has no dialog. A name
+with no call site is a name the next person will find a use for.
 
 ### Storage keys: `cire.vendor.*`
 
