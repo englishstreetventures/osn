@@ -5,6 +5,7 @@ import { createSignal, createEffect, For, Show } from "solid-js";
 import { composeLabel, type PhotonFeature } from "./utils";
 
 export function LocationInput(props: {
+  id?: string;
   value: string;
   onValue: (v: string) => void;
   onCoords?: (lat: number, lng: number) => void;
@@ -66,7 +67,7 @@ export function LocationInput(props: {
   return (
     <div class="relative">
       <Input
-        id="location"
+        id={props.id}
         type="text"
         value={inputValue()}
         onInput={handleInput}

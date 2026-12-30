@@ -3,12 +3,14 @@ import { toast } from "@shared/toast";
 import { Button } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { Checkbox } from "@shared/ui/ui/checkbox";
+import { Field } from "@shared/ui/ui/field";
 import { InfoPopover } from "@shared/ui/ui/info-popover";
 import { Input } from "@shared/ui/ui/input";
 import { Label } from "@shared/ui/ui/label";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
+import { Select } from "@shared/ui/ui/select";
 import { Textarea } from "@shared/ui/ui/textarea";
-import { createSignal, createMemo, For, Show } from "solid-js";
+import { createSignal, createMemo, createUniqueId, For, Show } from "solid-js";
 
 import { api } from "../lib/api";
 import { formatPrice } from "../lib/formatPrice";
@@ -53,6 +55,11 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
   const [priceInput, setPriceInput] = createSignal("");
   const [priceCurrency, setPriceCurrency] = createSignal<Currency>("USD");
   const [submitting, setSubmitting] = createSignal(false);
+  const [timesChecked, setTimesChecked] = createSignal(false);
+  const [priceChecked, setPriceChecked] = createSignal(false);
+  const formId = createUniqueId();
+  let endInput: HTMLInputElement | undefined;
+  let priceBox: HTMLInputElement | undefined;
 
   const parsedPrice = createMemo(() => {
     const raw = priceInput().trim();
@@ -82,6 +89,13 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
     commsChannels().size === 0 ? "Pick at least one channel" : "",
   );
 
+  const shownEndError = () => (timesChecked() ? endTimeError() : "");
+  const shownPriceError = () => (priceChecked() ? priceError() : "");
+
+  const leaveTimes = (e: FocusEvent) => {
+    if (!(e.relatedTarget instanceof HTMLButtonElement)) setTimesChecked(true);
+  };
+
   function toggleChannel(channel: CommsChannel) {
     setCommsChannels((prev) => {
       const next = new Set(prev);
@@ -93,7 +107,11 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
 
   async function handleSubmit(e: SubmitEvent) {
     e.preventDefault();
-    if (endTimeError() || commsError() || priceError()) return;
+    setTimesChecked(true);
+    setPriceChecked(true);
+    if (endTimeError()) return endInput?.focus();
+    if (priceError()) return priceBox?.focus();
+    if (commsError()) return;
     setSubmitting(true);
     try {
       const p = parsedPrice();
@@ -129,54 +147,68 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
   return (
     <Card padding="sm" class="mb-4">
       <form onSubmit={handleSubmit} class="flex flex-col gap-4">
-        <div class="flex flex-col gap-1">
-          <Label for="title">Title</Label>
-          <Input
-            id="title"
-            type="text"
-            required
-            value={title()}
-            onInput={(e) => setTitle(e.currentTarget.value)}
-          />
-        </div>
+        <Field labelTreatment="plain" label="Title">
+          {(field) => (
+            <Input
+              {...field}
+              type="text"
+              required
+              value={title()}
+              onInput={(e) => setTitle(e.currentTarget.value)}
+            />
+          )}
+        </Field>
 
         <div class="flex flex-col gap-3 md:flex-row">
-          <div class="flex flex-1 flex-col gap-1">
-            <Label for="startTime">Start time</Label>
-            <Input
-              id="startTime"
-              type="datetime-local"
-              required
-              value={startTime()}
-              onInput={(e) => setStartTime(e.currentTarget.value)}
-            />
-          </div>
-          <div class="flex flex-1 flex-col gap-1">
-            <Label for="endTime">End time</Label>
-            <Input
-              id="endTime"
-              type="datetime-local"
-              min={startTime()}
-              value={endTime()}
-              onInput={(e) => setEndTime(e.currentTarget.value)}
-              aria-invalid={endTimeError() ? "true" : undefined}
-            />
-            <Show when={endTimeError()}>
-              {(err) => <p class="text-destructive text-xs">{err()}</p>}
-            </Show>
-          </div>
+          <Field labelTreatment="plain" label="Start time" class="flex-1">
+            {(field) => (
+              <Input
+                {...field}
+                type="datetime-local"
+                required
+                value={startTime()}
+                onInput={(e) => {
+                  setStartTime(e.currentTarget.value);
+                  setTimesChecked(false);
+                }}
+                onBlur={leaveTimes}
+              />
+            )}
+          </Field>
+          <Field
+            labelTreatment="plain"
+            label="End time"
+            class="flex-1"
+            errors={shownEndError() ? [shownEndError()] : []}
+          >
+            {(field) => (
+              <Input
+                {...field}
+                ref={endInput}
+                type="datetime-local"
+                min={startTime()}
+                value={endTime()}
+                onInput={(e) => {
+                  setEndTime(e.currentTarget.value);
+                  setTimesChecked(false);
+                }}
+                onBlur={leaveTimes}
+                onInvalid={() => setTimesChecked(true)}
+              />
+            )}
+          </Field>
         </div>
 
         <Show when={!endTime()}>
-          <div class="flex flex-col gap-1">
+          <div class="flex flex-col gap-1.5">
             <div class="flex items-center">
-              <Label>How long will it run?</Label>
+              <Label id={`${formId}-duration`}>How long will it run?</Label>
               <InfoPopover
                 label="About event duration"
                 body="Pick a rough length so we can show guests when it wraps. You can also set an exact end time above, or leave it open if you're not sure."
               />
             </div>
-            <div class="flex flex-wrap gap-2">
+            <div role="group" aria-labelledby={`${formId}-duration`} class="flex flex-wrap gap-2">
               <For each={DURATION_PRESETS}>
                 {(preset) => (
                   <Button
@@ -199,36 +231,39 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
           </div>
         </Show>
 
-        <div class="flex flex-col gap-1">
-          <Label for="location">Location</Label>
-          <LocationInput
-            value={location()}
-            onValue={(v) => {
-              setLocation(v);
-              setLatitude(undefined);
-              setLongitude(undefined);
-            }}
-            onCoords={(lat, lng) => {
-              setLatitude(lat);
-              setLongitude(lng);
-            }}
-          />
-        </div>
+        <Field labelTreatment="plain" label="Location">
+          {(field) => (
+            <LocationInput
+              id={field.id}
+              value={location()}
+              onValue={(v) => {
+                setLocation(v);
+                setLatitude(undefined);
+                setLongitude(undefined);
+              }}
+              onCoords={(lat, lng) => {
+                setLatitude(lat);
+                setLongitude(lng);
+              }}
+            />
+          )}
+        </Field>
 
-        <div class="flex flex-col gap-1">
-          <Label for="description">Description</Label>
-          <Textarea
-            id="description"
-            rows={3}
-            value={description()}
-            onInput={(e) => setDescription(e.currentTarget.value)}
-            class="resize-none"
-          />
-        </div>
+        <Field labelTreatment="plain" label="Description">
+          {(field) => (
+            <Textarea
+              {...field}
+              rows={3}
+              value={description()}
+              onInput={(e) => setDescription(e.currentTarget.value)}
+              class="resize-none"
+            />
+          )}
+        </Field>
 
-        <div class="flex flex-col gap-1">
+        <div class="flex flex-col gap-1.5">
           <div class="flex items-center">
-            <Label for="priceAmount">Price</Label>
+            <Label for={`${formId}-price`}>Price</Label>
             <InfoPopover
               label="About event price"
               body="Optional. Leave blank (or 0) for free events. Shown as a badge on the event card."
@@ -236,7 +271,8 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
           </div>
           <div class="flex gap-2">
             <Input
-              id="priceAmount"
+              id={`${formId}-price`}
+              ref={priceBox}
               type="number"
               inputmode="decimal"
               min={0}
@@ -244,36 +280,49 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
               step={priceCurrency() === "JPY" ? 1 : 0.01}
               placeholder="0"
               value={priceInput()}
-              onInput={(e) => setPriceInput(e.currentTarget.value)}
+              onInput={(e) => {
+                setPriceInput(e.currentTarget.value);
+                setPriceChecked(false);
+              }}
+              onBlur={() => setPriceChecked(true)}
+              onInvalid={() => setPriceChecked(true)}
               class="flex-1"
-              aria-invalid={priceError() ? "true" : undefined}
+              aria-describedby={`${formId}-price-note`}
+              aria-invalid={shownPriceError() ? "true" : undefined}
             />
-            <select
+            <Select
               aria-label="Currency"
-              class="border-input bg-background rounded-md border px-2 text-sm"
+              class="w-auto"
               value={priceCurrency()}
               onChange={(e) => setPriceCurrency(e.currentTarget.value as Currency)}
             >
               {CURRENCIES.map((c) => (
                 <option value={c}>{c}</option>
               ))}
-            </select>
+            </Select>
           </div>
-          <p class="text-muted-foreground text-xs">Preview: {pricePreview()}</p>
-          <Show when={priceError()}>
-            {(err) => <p class="text-destructive text-xs">{err()}</p>}
-          </Show>
+          <div id={`${formId}-price-note`}>
+            <Show
+              when={shownPriceError()}
+              fallback={<p class="text-muted-foreground text-xs">Preview: {pricePreview()}</p>}
+            >
+              <p role="alert" class="text-destructive text-ui-sm">
+                {shownPriceError()}
+              </p>
+            </Show>
+          </div>
         </div>
 
-        <div class="flex flex-col gap-1">
+        <div class="flex flex-col gap-1.5">
           <div class="flex items-center">
-            <Label>Event visibility</Label>
+            <Label id={`${formId}-visibility`}>Event visibility</Label>
             <InfoPopover
               label="About event visibility"
               body="Public events can appear in Discover and the Pulse feed. Private events are only reachable by direct link or invite — they won't show up in anyone else's feed."
             />
           </div>
           <RadioGroup
+            aria-labelledby={`${formId}-visibility`}
             value={visibility()}
             onChange={(v) => setVisibility(v as Visibility)}
             name="visibility"
@@ -283,15 +332,16 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
           </RadioGroup>
         </div>
 
-        <div class="flex flex-col gap-1">
+        <div class="flex flex-col gap-1.5">
           <div class="flex items-center">
-            <Label>Guest list visibility</Label>
+            <Label id={`${formId}-guestListVisibility`}>Guest list visibility</Label>
             <InfoPopover
               label="About guest list visibility"
               body="Public = anyone who can see the event sees who's going. Connections = only your connections can see the list. Private = only you can see — others see counts only."
             />
           </div>
           <RadioGroup
+            aria-labelledby={`${formId}-guestListVisibility`}
             value={guestListVisibility()}
             onChange={(v) => setGuestListVisibility(v as GuestListVisibility)}
             name="guestListVisibility"
@@ -302,15 +352,16 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
           </RadioGroup>
         </div>
 
-        <div class="flex flex-col gap-1">
+        <div class="flex flex-col gap-1.5">
           <div class="flex items-center">
-            <Label>Who can RSVP?</Label>
+            <Label id={`${formId}-joinPolicy`}>Who can RSVP?</Label>
             <InfoPopover
               label="About join policy"
               body="Open = anyone with the link can RSVP going or maybe. Guest list = you invite specific people first, and only invited users can RSVP going."
             />
           </div>
           <RadioGroup
+            aria-labelledby={`${formId}-joinPolicy`}
             value={joinPolicy()}
             onChange={(v) => setJoinPolicy(v as JoinPolicy)}
             name="joinPolicy"
@@ -320,15 +371,16 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
           </RadioGroup>
         </div>
 
-        <div class="flex flex-col gap-1">
+        <div class="flex flex-col gap-1.5">
           <div class="flex items-center">
-            <Label>Allow "Maybe" replies?</Label>
+            <Label id={`${formId}-allowInterested`}>Allow "Maybe" replies?</Label>
             <InfoPopover
               label="About Maybe replies"
               body="When enabled, guests can RSVP Maybe in addition to Going / Can't make it. Turn off for strict Yes/No events."
             />
           </div>
           <RadioGroup
+            aria-labelledby={`${formId}-allowInterested`}
             value={allowInterested() ? "yes" : "no"}
             onChange={(v) => setAllowInterested(v === "yes")}
             name="allowInterested"
@@ -338,15 +390,20 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
           </RadioGroup>
         </div>
 
-        <div class="flex flex-col gap-1">
+        <div class="flex flex-col gap-1.5">
           <div class="flex items-center">
-            <Label>How to reach guests</Label>
+            <Label id={`${formId}-comms`}>How to reach guests</Label>
             <InfoPopover
               label="About announcement channels"
               body="The channels you'll use to send reminders and announcements (blasts) to guests. Pick one or both — actual sending lands later; for now you can preview how blasts will appear on the event page."
             />
           </div>
-          <div class="flex flex-wrap gap-x-4 gap-y-2">
+          <div
+            role="group"
+            aria-labelledby={`${formId}-comms`}
+            aria-describedby={commsError() ? `${formId}-comms-error` : undefined}
+            class="flex flex-wrap gap-x-4 gap-y-2"
+          >
             <Checkbox
               checked={commsChannels().has("email")}
               onChange={() => toggleChannel("email")}
@@ -359,7 +416,11 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
             />
           </div>
           <Show when={commsError()}>
-            {(err) => <p class="text-destructive text-xs">{err()}</p>}
+            {(err) => (
+              <p id={`${formId}-comms-error`} role="alert" class="text-destructive text-ui-sm">
+                {err()}
+              </p>
+            )}
           </Show>
         </div>
 
