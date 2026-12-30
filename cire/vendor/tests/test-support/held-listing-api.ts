@@ -12,6 +12,7 @@ interface Held {
 
 const held = new Map<string, Held[]>();
 const refused = new Map<string, Answer[]>();
+const lost = new Set<string>();
 
 function signal() {
   let resolve = () => {};
@@ -30,6 +31,7 @@ const routeOf = (input: RequestInfo | URL, init?: RequestInit) =>
 export function resetHeld(): void {
   held.clear();
   refused.clear();
+  lost.clear();
 }
 
 /**
@@ -53,6 +55,11 @@ export function refuseNext(route: string, status: number, error: string): void {
   push(refused, route, { status, error });
 }
 
+/** Do what the next request on a route asks, and answer it with a fault. */
+export function loseNext(route: string): void {
+  lost.add(route);
+}
+
 /** `listingFetch`, with the answers held or refused as a test asked. */
 export async function heldListingFetch(
   input: RequestInfo | URL,
@@ -61,9 +68,12 @@ export async function heldListingFetch(
   const route = routeOf(input, init);
   const wait = held.get(route)?.shift();
   const refusal = refused.get(route)?.shift();
-  const answer = refusal
+  let answer = refusal
     ? Response.json({ error: refusal.error }, { status: refusal.status })
     : await listingFetch(input, init);
+  if (!refusal && lost.delete(route)) {
+    answer = Response.json({ error: "Internal error" }, { status: 500 });
+  }
   if (!wait) return answer;
   await wait.landed;
   const body: unknown = await answer.json();

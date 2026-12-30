@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import ListingEditor from "../../src/components/ListingEditor";
 import { haptic } from "../../src/lib/touch-feedback";
-import { holdNext, refuseNext, resetHeld } from "../test-support/held-listing-api";
+import { holdNext, loseNext, refuseNext, resetHeld } from "../test-support/held-listing-api";
 import { aPackage, api, photo, resetApi, sentTo, stored } from "../test-support/listing-api";
 
 vi.mock("@shared/rp-auth/solid", async () => {
@@ -126,6 +126,79 @@ describe("deleting the listing", () => {
     await save(2);
     await screen.findByLabelText("Add photos");
     expect(vi.mocked(toast.success).mock.calls).toEqual([["Listing deleted"], ["Listing saved"]]);
+  });
+});
+
+describe("a delete whose answer is lost", () => {
+  it("is a delete still, once the listing is seen to have gone", async () => {
+    api.listing = stored({ name: "Rosewood" });
+    const { onGone } = open();
+    loseNext("DELETE /listing");
+    await remove();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledExactlyOnceWith("Listing deleted"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(await nameField()).toHaveValue("");
+    expect(onGone).toHaveBeenCalledOnce();
+  });
+
+  it("says that it can't tell when nothing can be read, and blames nobody on the next try", async () => {
+    api.listing = stored({ name: "Rosewood" });
+    open();
+    await nameField();
+    loseNext("DELETE /listing");
+    refuseNext("GET /listing", 500, "Internal error");
+    await remove();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We can't tell whether your listing was deleted. Reload the page to see.",
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    fireEvent.click(await button("Delete listing"));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledExactlyOnceWith("Listing deleted"));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("a first save whose answer is lost", () => {
+  const typeFirst = async () => {
+    fireEvent.input(await nameField(), { target: { value: "Rosewood Barn" } });
+    fireEvent.click(screen.getByLabelText("Venue"));
+  };
+
+  it("is a save still once the listing is read, and keeps what was typed since", async () => {
+    open();
+    await typeFirst();
+    loseNext("PUT /listing");
+    const read = holdNext("GET /listing");
+    await save(1);
+    const words = screen.getByRole("textbox", { name: "Description" });
+    fireEvent.input(words, { target: { value: "By the river" } });
+    await read();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledExactlyOnceWith("Listing saved"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(words).toHaveValue("By the river");
+    expect(await screen.findByLabelText("Add photos")).toBeInTheDocument();
+    await save(2);
+    expect(lastSaved()).toMatchObject({
+      listingId: api.listing!.id,
+      description: "By the river",
+    });
+  });
+
+  it("says that it can't tell when nothing can be read, and the next save goes to that listing", async () => {
+    open();
+    await typeFirst();
+    loseNext("PUT /listing");
+    refuseNext("GET /listing", 500, "Internal error");
+    await save(1);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We can't tell whether your listing was saved. Reload the page to see.",
+    );
+    fireEvent.input(await nameField(), { target: { value: "Rosewood Barn and Garden" } });
+    await waitFor(async () => expect(await button("Save listing")).toBeEnabled());
+    fireEvent.click(await button("Save listing"));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledExactlyOnceWith("Listing saved"));
+    expect(api.listing!.name).toBe("Rosewood Barn and Garden");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 
