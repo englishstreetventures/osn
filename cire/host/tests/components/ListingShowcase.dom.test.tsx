@@ -85,6 +85,25 @@ describe("a vendor's card in the directory", () => {
     expect((await browse()).queryByRole("img")).toBeNull();
   });
 
+  it("draws the letter of a vendor with no photo for the eye alone", async () => {
+    rows = [
+      { ...LISTING, cover: COVER },
+      { ...LISTING, id: "LB", name: "Quiet Quartet", cover: null },
+    ];
+    await browse();
+    const plate = screen.getByText("Q");
+    expect(plate.closest("[data-cover]")).not.toBeNull();
+    expect(plate.closest("[aria-hidden='true']")).not.toBeNull();
+  });
+
+  it("draws the letter in place of a cover that does not load, and keeps its words", async () => {
+    const card = await browse();
+    fireEvent.error(card.getByRole("img"));
+    const plate = await card.findByText("A");
+    expect(plate.closest("[aria-hidden='true']")).not.toBeNull();
+    expect(card.getByText("The barn at dusk")).toBeInTheDocument();
+  });
+
   it("opens the listing from its cover, and closing hands the focus to View", async () => {
     const card = await browse();
     fireEvent.click(card.getByRole("img"));
@@ -134,6 +153,16 @@ describe("an opened listing's photos", () => {
     expect(await dialog.findByText("1 of 2")).toBeInTheDocument();
   });
 
+  it("says which photo it is as a whole each time it turns", async () => {
+    details = () => json({ contact: CONTACT, photos: [COVER, photo("dvp_2")], packages: [] });
+    const dialog = await opened();
+    const said = dialog.getByText("1 of 2").closest("[aria-live='polite']")!;
+    expect(said).toHaveAttribute("aria-atomic", "true");
+    expect(said.textContent).toBe("Photo 1 of 2");
+    fireEvent.click(dialog.getByRole("button", { name: "Next photo" }));
+    await waitFor(() => expect(said.textContent).toBe("Photo 2 of 2"));
+  });
+
   it("offers nothing to turn for one photo", async () => {
     const dialog = await opened();
     expect(photosIn(dialog)).toHaveLength(1);
@@ -149,6 +178,7 @@ describe("an opened listing's photos", () => {
       expect(dialog.queryByRole("img", { name: "Photo from Acme Venue" })).toBeNull(),
     );
     expect(photosIn(dialog)).toHaveLength(2);
+    expect(photosIn(dialog)[1]).toHaveTextContent("Photo from Acme Venue");
   });
 
   it("come with the packages on the read that is tried again", async () => {
@@ -189,6 +219,16 @@ describe("an opened listing's packages", () => {
     ]);
     const add = dialog.getByRole("button", { name: "Add to wedding" });
     expect(add.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("run the way the vendor's own words do", async () => {
+    details = () => json({ contact: CONTACT, photos: [], packages: PACKAGES.slice(0, 1) });
+    const [name, price, holds] = within(
+      (await opened()).getByRole("list", { name: "Packages" }),
+    ).getAllByText(/./, { selector: "p" });
+    expect(name).toHaveAttribute("dir", "auto");
+    expect(price).not.toHaveAttribute("dir");
+    expect(holds).toHaveAttribute("dir", "auto");
   });
 
   it("show no price, and no kind of one, for a package that has none", async () => {

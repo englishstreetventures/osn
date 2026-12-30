@@ -1,8 +1,10 @@
-import { cleanup, render, screen } from "@tools/solid-testing";
+import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import EnquiryThread from "../../src/components/EnquiryThread";
+import { EnquiryApiError } from "../../src/lib/enquiries-api";
 import type { EnquiryListItem, EnquiryMessage } from "../../src/lib/enquiries-store";
 import { enquiryRow, NOT_IN_BUDGET } from "../test-support/vendor-budget-server";
 
@@ -131,6 +133,23 @@ describe("an enquiry whose vendor has left Cire", () => {
     thread(closed("conversation"), { messages: [], error: "Something went wrong." });
     expect(said()).toEqual([LEFT]);
     expect(screen.getByText("Something went wrong.")).toBeInTheDocument();
+  });
+
+  it("drops the note that a reply must wait, once a list read again says they left", async () => {
+    const [enquiry, setEnquiry] = createSignal(
+      enquiryRow({ vendorName: "Rosewood Barn", quotedMinor: null, zapChatId: "chat_1" }),
+    );
+    const onSend = () => Promise.reject(new EnquiryApiError("awaiting_vendor", 409));
+    render(() => (
+      <EnquiryThread {...base} enquiry={enquiry()} messages={[sent("msg_1")]} onSend={onSend} />
+    ));
+    fireEvent.input(screen.getByRole("textbox"), { target: { value: "Lovely!" } });
+    fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+    await screen.findByText(/write again/);
+    setEnquiry(closed("nothing"));
+    flush();
+    expect(said()).toEqual([SAYS.nothing]);
+    expect(screen.queryByText(/write again/)).toBeNull();
   });
 
   it("says the same to a co-host who can only look, with no Delete", () => {

@@ -440,7 +440,7 @@ describe("a listing's contact details, painted", () => {
     await waitFor(() => expect(getComputedStyle(wait).opacity).toBe("1"));
     await picture("contact-loading", look);
     land(json({ error: "x" }, 500));
-    const failed = await barn.findByText("This vendor's contact details didn't load.");
+    const failed = await barn.findByText("The rest of this listing didn't load.");
     const again = barn.getByRole("button", { name: "Try again" });
     expectRead(failed, again);
     await picture("contact-failed", look);

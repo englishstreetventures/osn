@@ -1,5 +1,5 @@
 import { resetToasts } from "@shared/toast";
-import { cleanup, fireEvent, render, waitFor, within } from "@tools/solid-testing";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,7 +8,12 @@ vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
 
 import VendorsView from "../../src/components/VendorsView";
 import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
-import { __resetVendorsCache, setCachedVendors, type VendorRow } from "../../src/lib/vendors-store";
+import {
+  __resetVendorsCache,
+  hasCachedVendors,
+  setCachedVendors,
+  type VendorRow,
+} from "../../src/lib/vendors-store";
 import { NO_BUDGET, vendorRow } from "../test-support/vendor-budget-server";
 import { openVendor, vendorDetails } from "../test-support/vendor-page";
 
@@ -78,4 +83,23 @@ it.each([
   const details = show(row);
   expect(details.getByRole("button", { name: `Enquire with ${row.name}` })).toBeInTheDocument();
   expect(details.queryByText(LEFT)).toBeNull();
+});
+
+it("a vendor found gone as an enquiry is sent says so in its details, and keeps the focus", async () => {
+  authFetch.mockImplementation(async (url: string) =>
+    url.endsWith("/reach")
+      ? Response.json({ listing: { canReceive: true }, mustWait: null })
+      : Response.json({ error: "enquiry_not_found" }, { status: 404 }),
+  );
+  const details = show({ ...GONE, listingGone: false });
+  fireEvent.click(details.getByRole("button", { name: `Enquire with ${GONE.name}` }));
+  const box = await screen.findByRole("textbox", { name: "Your message" });
+  fireEvent.input(box, { target: { value: "Free in March?" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await screen.findByRole("alert");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(details.getByText(LEFT)).toBeInTheDocument();
+  expect(details.queryByRole("button", { name: /^Enquire/ })).toBeNull();
+  expect(hasCachedVendors("wed_1")).toBe(false);
+  expect(vendorDetails()).toContainElement(document.activeElement as HTMLElement);
 });

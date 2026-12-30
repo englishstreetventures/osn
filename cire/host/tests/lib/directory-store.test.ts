@@ -5,12 +5,12 @@ import {
   beginDirectoryRead,
   type BrowseListing,
   dropDirectoryPage,
-  freshListingContact,
+  freshOpenedListing,
   hasDeletedEnquiry,
   markDirectoryEnquiryGone,
   markDirectoryEnquiryLeaving,
   markDirectoryListingEnquired,
-  readListingContact,
+  readOpenedListing,
 } from "../../src/lib/directory-store";
 import { __resetWeddingScope, closeWeddingScope } from "../../src/lib/wedding-scope";
 import { LISTING } from "../test-support/vendor-days";
@@ -59,29 +59,29 @@ describe("a directory read and an enquiry's delete", () => {
   });
 });
 
-describe("a listing's contact details", () => {
+describe("an opened listing's details", () => {
   const CONTACT = { email: "hello@acme.example", phone: null };
   const read = (weddingId: string, listingId = "dv_1") =>
-    readListingContact(weddingId, listingId, async () => CONTACT);
+    readOpenedListing(weddingId, listingId, async () => CONTACT);
 
   it("are held once read, and forgotten with their own wedding's page alone", async () => {
     await read("wed_1");
     await read("wed_2");
-    expect(freshListingContact("wed_1", "dv_1")).toEqual(CONTACT);
+    expect(freshOpenedListing("wed_1", "dv_1")).toEqual(CONTACT);
     dropDirectoryPage("wed_1");
-    expect(freshListingContact("wed_1", "dv_1")).toBeNull();
-    expect(freshListingContact("wed_2", "dv_1")).toEqual(CONTACT);
+    expect(freshOpenedListing("wed_1", "dv_1")).toBeNull();
+    expect(freshOpenedListing("wed_2", "dv_1")).toEqual(CONTACT);
   });
 
   it("are not held for a wedding that has been closed", async () => {
     closeWeddingScope("wed_1");
     expect(await read("wed_1")).toEqual(CONTACT);
-    expect(freshListingContact("wed_1", "dv_1")).toBeNull();
+    expect(freshOpenedListing("wed_1", "dv_1")).toBeNull();
   });
 
   it("are asked for again after a read that failed", async () => {
     const fails = vi.fn(async () => Promise.reject(new Error("down")));
-    await expect(readListingContact("wed_1", "dv_1", fails)).rejects.toThrow("down");
+    await expect(readOpenedListing("wed_1", "dv_1", fails)).rejects.toThrow("down");
     expect(await read("wed_1")).toEqual(CONTACT);
   });
 });

@@ -12,7 +12,7 @@ import DirectoryBrowseView from "../../src/components/DirectoryBrowseView";
 import { __resetDirectoryCache } from "../../src/lib/directory-store";
 import { json, LISTING } from "../test-support/vendor-days";
 
-const FAILED = "This vendor's contact details didn't load.";
+const FAILED = "The rest of this listing didn't load.";
 let contact: (listingId: string) => Response | Promise<Response>;
 
 beforeEach(() => {

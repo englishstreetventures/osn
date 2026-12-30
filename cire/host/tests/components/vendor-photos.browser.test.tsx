@@ -56,6 +56,7 @@ let details: () => Response | Promise<Response>;
 let inbox: EnquiryListItem[];
 let vendors: object[];
 let ended: boolean;
+let composer: () => Response;
 
 const answers = (given: Details) => () => json({ contact: CONTACT, ...given });
 
@@ -66,10 +67,12 @@ beforeEach(() => {
   inbox = [];
   vendors = [];
   ended = false;
+  composer = () => json({ listing: { canReceive: true }, mustWait: null });
   authFetch.mockImplementation(async (url: string) => {
     const path = new URL(url, location.href).pathname.split("/wed_1")[1] ?? "";
     if (path === "/directory") return json({ listings: rows, total: rows.length });
     if (path.endsWith("/contact")) return details();
+    if (path.endsWith("/reach")) return composer();
     if (path.endsWith("/availability")) return json({ availability: calendar() });
     if (path === "/enquiries") return json({ enquiries: inbox, nextCursor: null });
     if (path.endsWith("/messages")) {
@@ -93,7 +96,8 @@ beforeEach(() => {
     return json({});
   });
 });
-afterEach(() => {
+afterEach(async () => {
+  await commands.emulateMedia({ forcedColors: "none" });
   resetToasts();
   cleanup();
   __resetBudgetCache();
@@ -197,12 +201,56 @@ describe.each(WIDTHS)("the directory's photos at %ipx", (width) => {
     expect(await places()).toEqual(without);
   });
 
+  it("gives a cover that did not load the ground and letter of a vendor with none", async () => {
+    rows = [
+      { ...BARN, cover: UNREAD },
+      { ...BARN, id: "dv_quartet", name: "Quiet Quartet", cover: null },
+    ];
+    await show(width);
+    const [barn, quartet] = await cards();
+    const letter = await within(barn as HTMLElement).findByText("R");
+    expect(letter).toBeVisible();
+    if (width === 390) return;
+    const none = within(quartet as HTMLElement).getByText("Q");
+    for (const theme of THEMES) {
+      document.documentElement.dataset.theme = theme;
+      await settle();
+      expect(backdrop(letter)).toBe(backdrop(none));
+      expect(getComputedStyle(letter).color).toBe(getComputedStyle(none).color);
+    }
+  });
+
   it.each(Object.keys(GRIDS) as (keyof typeof GRIDS)[])("draws %s", async (name) => {
     rows = GRIDS[name]();
     await show(width);
     expect(await cards()).toHaveLength(rows.length);
     await shoot(name, width, true);
   });
+});
+
+it("keeps the width of a card when one vendor matches", async () => {
+  await show(1440);
+  const among = box((await cards())[0]!).width;
+  cleanup();
+  __resetDirectoryCache();
+  rows = [BARN];
+  await show(1440);
+  expect(box((await cards())[0]!).width).toBe(among);
+});
+
+it("gives a plate and a photo that did not load an edge in a contrast theme", async () => {
+  rows = [
+    { ...BARN, cover: UNREAD },
+    { ...BARN, id: "dv_quartet", name: "Quiet Quartet", cover: null },
+  ];
+  await show(834);
+  const all = await cards();
+  await within(all[0] as HTMLElement).findByText("R");
+  const edges = () =>
+    all.map((card) => getComputedStyle(pictureOf(card)!.firstElementChild!).borderTopWidth);
+  expect(edges()).toEqual(["0px", "0px"]);
+  await commands.emulateMedia({ forcedColors: "active" });
+  expect(edges()).toEqual(["1px", "1px"]);
 });
 
 it("keeps the first page as it stood when a later page brings the first photo", async () => {
@@ -327,6 +375,47 @@ describe.each(WIDTHS)("an opened listing at %ipx", (width) => {
     expect(box(opened.dialog).right).toBeLessThanOrEqual(width);
   });
 
+  it("counts the photo in view when the vendor has moved the cover since", async () => {
+    let land: (res: Response) => void = () => {};
+    details = () => new Promise((resolve) => (land = resolve));
+    await show(width);
+    const opened = await openBarn();
+    const [cover, ...others] = photosOf(4);
+    land(answers({ photos: [others[0]!, others[1]!, cover!, others[2]!], packages: [] })());
+    await landed(opened.within);
+    await pictures();
+    await settle();
+    const { photos } = parts(opened);
+    const at = [...photos.children].findIndex(
+      (one) => Math.abs(box(one).left - box(photos).left) < 1,
+    );
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(opened.within.getByText(/^\d of 4$/)).toHaveTextContent(`${at + 1} of 4`);
+  });
+
+  it("comes to rest on a whole photo wherever a scroll stops", async () => {
+    details = answers({ photos: photosOf(4), packages: [] });
+    await show(width);
+    const opened = await openBarn();
+    await landed(opened.within);
+    const { photos } = parts(opened);
+    photos.scrollTo({ left: photos.clientWidth * 1.3, behavior: "instant" });
+    await opened.within.findByText("2 of 4");
+    await settle();
+    expect(box(photos.children[1]!).left).toBeCloseTo(box(photos).left, 0);
+  });
+
+  it("keeps the lines a package was written in", async () => {
+    const description = "Arrive at noon.\nDinner at six.";
+    details = answers({ photos: [], packages: [{ ...PACKAGES[0], description }] });
+    await show(width);
+    const opened = await openBarn();
+    const words = await opened.within.findByText(/^Arrive at noon/);
+    const range = document.createRange();
+    range.selectNodeContents(words);
+    expect(new Set([...range.getClientRects()].map((line) => Math.round(line.top))).size).toBe(2);
+  });
+
   it("gives every photo and package to the keyboard, with a ring that shows", async () => {
     details = answers({ photos: photosOf(3), packages: PACKAGES });
     await show(width);
@@ -366,6 +455,22 @@ describe.each(WIDTHS)("an opened listing at %ipx", (width) => {
 });
 
 it.each([
+  [390, 16, 44],
+  [390, 32, 44],
+  [834, 16, 32],
+])("draws the strip's buttons, at %ipx with %ipx text, %ipx wide", async (width, text, size) => {
+  document.documentElement.style.fontSize = `${text}px`;
+  details = answers({ photos: photosOf(3), packages: [] });
+  await show(width);
+  const opened = await openBarn();
+  await landed(opened.within);
+  for (const name of ["Previous photo", "Next photo"]) {
+    const { width: wide, height } = box(opened.within.getByRole("button", { name }));
+    expect([wide, height]).toEqual([size, size]);
+  }
+});
+
+it.each([
   [320, 32],
   [280, 16],
 ])(
@@ -402,7 +507,12 @@ it.each([
 
 const CLOSED = {
   conversation: { routing: "thread", zapChatId: "chat_1" },
-  conversation_and_email: { routing: "thread", zapChatId: "chat_1", emailed: true },
+  conversation_and_email: {
+    routing: "thread",
+    zapChatId: "chat_1",
+    emailed: true,
+    emailCarriesAddress: true,
+  },
   email_with_address: { routing: "email", emailed: true, emailCarriesAddress: true },
   email: { routing: "email", emailed: true },
   email_unsure: { routing: "email", emailFailed: true },
@@ -433,6 +543,37 @@ describe.each(WIDTHS)("a vendor who has left Cire, at %ipx", (width) => {
       WCAG_TEXT_MIN,
     );
     await shoot(`closed-${after}`, width);
+  });
+
+  it("draws a listing and a composer that find it gone", async () => {
+    details = composer = () => json({ error: "listing_not_found" }, 404);
+    await show(width);
+    const opened = await openBarn();
+    const line = await opened.within.findByText("This vendor is no longer on Cire.");
+    const under = backdrop(line);
+    expect(contrastRatio(over(getComputedStyle(line).color, under), under)).toBeGreaterThanOrEqual(
+      WCAG_TEXT_MIN,
+    );
+    expect(opened.dialog.scrollWidth).toBeLessThanOrEqual(opened.dialog.clientWidth);
+    await shoot("listing-left", width);
+    await userEvent.click(opened.within.getByRole("button", { name: "Close" }));
+    await settle();
+    await shoot("grid-left", width);
+    const [, bloom] = await cards();
+    const enquire = within(bloom as HTMLElement).getByRole("button", { name: /^Enquire/ });
+    await userEvent.click(enquire);
+    const dialog = within(await screen.findByRole("dialog", { name: /^Enquire with/ }));
+    await dialog.findByText("This vendor is no longer on Cire.");
+    await shoot("composer-left", width);
+  });
+
+  it("draws a listing whose read failed", async () => {
+    details = () => json({ error: "x" }, 500);
+    await show(width);
+    const opened = await openBarn();
+    const line = await opened.within.findByText("The rest of this listing didn't load.");
+    expect(line).toBeVisible();
+    await shoot("listing-failed", width);
   });
 
   it("breaks a long name inside the line", async () => {
