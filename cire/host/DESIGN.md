@@ -2732,8 +2732,9 @@ choice):
   on `--dur-slow` and `--ease-spring`, opacity on `--dur-base`, never the focus
   ring. The button is clipped only while hidden; shown, its clip sits 4px
   outside it, so the focus ring shows whole. A failed send keeps the words; a
-  caller's error shows under the box. It takes 8,000 characters, as the API
-  does.
+  caller's error shows under the box. A send refused because the session has
+  ended goes to sign-in with no toast, and sign-in loads the page afresh, so the
+  box starts empty. It takes 8,000 characters, as the API does.
 - **One message, one key.** The box makes a key for its draft
   (`@cire/ui/lib/draft-key`) and sends the same words again after a failure
   under the same key, so a message the API already took is not posted twice.
@@ -2838,20 +2839,23 @@ choice):
   the vendor's email replies and a vendor that can't take an enquiry before the
   delete goes, and says each in these places, with Undo still there.
 - **A wait is said as the composer opens**, where the API already knows of one:
-  the same words in an `info` `Notice` directly under the message box, never an
-  `alert`. It stands there and not above Send because on a phone Send is below
+  the same words in an `info` `Notice` directly under the message box and its
+  hint, never an `alert`. It stands there and not above Send because on a phone Send is below
   the fold, and the couple should know before they write. It comes in the same
   read as the details, so nothing moves twice, and the box stays where it was.
   Send stays on, since the time may pass while they write. A send refused after
   that takes this notice away and says the words above Send instead, once. An
   enquiry that is already stored is never held back by a wait, and shows none.
-- **The composer says who can read a message before it is written.** The
-  thread's standing words, "Enquiries aren't end-to-end encrypted. Cire can read
-  these messages to keep the marketplace safe — please don't share passwords or
-  card details.", stand over the message box as a muted `text-ui-sm` line, not a
-  `Notice`, so the notices about the vendor and the send stay the only boxed
-  ones. It is there from the moment the dialog opens, so nothing moves, and the
-  box names it in its `aria-describedby`.
+- **The composer says who can read a message before it is written**, in two
+  lines, neither a `Notice`, so the notices about the vendor and the send stay
+  the only boxed ones. The thread's standing words, "Enquiries aren't end-to-end
+  encrypted. Cire can read these messages to keep the marketplace safe — please
+  don't share passwords or card details.", stand over the message box as a muted
+  `text-ui-sm` line at `leading-ui-normal`, there from the moment the dialog
+  opens. "Everyone at this vendor can read your message, and we may email them a
+  copy." is the box's `Field` hint, under it, whenever the box can be written
+  in. The box names both in its `aria-describedby`, the line over it last, so a
+  wait or a refusal is read first.
 - **A vendor the couple has already written to takes no details.** Where
   nothing would change, the box and Send are off and the notice points to
   Enquiries. Where Send can move an emailed enquiry into a conversation, both

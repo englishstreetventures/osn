@@ -8,12 +8,13 @@ import { Notice } from "@shared/ui/ui/notice";
 import { Textarea } from "@shared/ui/ui/textarea";
 import { createEffect, createMemo, createSignal, createUniqueId, flush, Show } from "solid-js";
 
-import { redirectToLogin } from "../lib/api";
+import { isAuthExpired, redirectToLogin } from "../lib/api";
 import { isEnquiryDeleted } from "../lib/deleted-enquiries";
 import { isVendorDeleted } from "../lib/deleted-vendors";
 import { markDirectoryListingEnquired } from "../lib/directory-store";
 import {
   enquiryErrorMessage,
+  enquirySignedOut,
   EnquiryApiError,
   type EnquiryReach,
   type EnquirySharing,
@@ -33,7 +34,7 @@ import {
   keepsNames,
   previewDetails,
 } from "../lib/enquiry-draft";
-import { ENQUIRY_PRIVACY_NOTE } from "../lib/enquiry-privacy";
+import { ENQUIRY_AUDIENCE_NOTE, ENQUIRY_PRIVACY_NOTE } from "../lib/enquiry-privacy";
 import { haptic } from "../lib/touch-feedback";
 import {
   type LeavingRows,
@@ -303,7 +304,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
       onClose();
     } catch (err) {
       const code = err instanceof EnquiryApiError ? err.code : "";
-      if (err instanceof EnquiryApiError && err.status === 401) {
+      if (isAuthExpired(err) || enquirySignedOut(err)) {
         redirectToLogin();
       } else if (code === "already_enquired") {
         await showFound();
@@ -353,21 +354,21 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         </h3>
       </header>
 
-      <p id={privacyId} class="text-text-muted text-ui-sm">
+      <p id={privacyId} class="text-text-muted text-ui-sm leading-ui-normal">
         {ENQUIRY_PRIVACY_NOTE}
       </p>
 
-      <Field label="Your message">
+      <Field label="Your message" hint={canWrite() ? ENQUIRY_AUDIENCE_NOTE : undefined}>
         {(field) => (
           <Textarea
             {...field}
             aria-describedby={[
-              privacyId,
               standingWait() ? waitId : undefined,
               vendorLine() ? noticeId : undefined,
               check() ? checkId : undefined,
               refusal() ? refusalId : undefined,
               field["aria-describedby"],
+              privacyId,
             ]
               .filter(Boolean)
               .join(" ")}
