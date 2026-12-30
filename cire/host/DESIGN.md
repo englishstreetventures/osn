@@ -1713,7 +1713,9 @@ whether it is narrower than 20rem (The narrow frame, below).
 - `auto-grid` — as many whole columns of at least `--auto-grid-min` as fit, then
   equal shares of the remainder. Two invariants are load-bearing and documented at
   the utility: **no `col-span-*` on a child**, and **the track minimum must stay a
-  fixed length**.
+  fixed length**. `auto-grid-fill` is the same for a list that may hold one or
+  two cards: columns with nothing in them keep their place, so a card is no wider
+  for being alone.
 
 **A list with a side column** (`Bench.tsx`, the `bench` utilities). Where the
 panel is 48rem or wider, a planning page, Guests → RSVPs and the gift list put
@@ -2592,13 +2594,14 @@ three tabs, so an address means one place whatever the plan.
   the panel's top left, never a dialog and never a blurred copy of the list. The
   words are the dwell card's own parts (`LockWords`): the accent `Eyebrow`
   "Included with Crimson", the title in the display face, one sentence in
-  `--text-muted`, and for an owner a `primary` `sm` "Upgrade to Crimson",
-  gold as the other locked pages' is (the owner's choice), that opens `UpgradeDialog`. The title is an `h3` here, since the page's outline
-  reads it. A co-host sees "An owner can upgrade this wedding." in the button's
-  place. The tab loads none of the list's code, and asks for no settings of its
-  own. When the plan rises or falls and takes away what held the focus, the
-  panel takes it (`keepFocusThrough`) and shows the ring, and focus that was
-  elsewhere stays there. An open composer goes with the list.
+  `--text-muted`, and for an owner a `primary` `sm` "Upgrade to Crimson", gold as
+  the other locked pages' is (the owner's choice), that opens `UpgradeDialog`.
+  The title is an `h3` here, since the page's outline reads it. A co-host sees
+  "An owner can upgrade this wedding." in the button's place. The tab loads none
+  of the list's code, and asks for no settings of its own. When the plan rises or
+  falls and takes away what held the focus, the panel takes it
+  (`keepFocusThrough`) and shows the ring, and focus that was elsewhere stays
+  there. An open composer goes with the list.
 - **Browse offers Enquire where it offers "Add to wedding" on Crimson**
   (`ListingEnquiry`), as the card's one `primary` button, `sm` on the card and
   `md` in the listing's dialog. A listing the wedding has written to shows a
@@ -2789,7 +2792,9 @@ choice):
   the email; the message was emailed, or may have been; or the vendor left before
   it arrived. It wins over the ended line, so a lost conversation blames nobody's
   account. Delete stays. A reply refused because of it shows the line as an
-  `alert`, as above, and the box goes with what was typed in it.
+  `alert`, as above, and the box goes with what was typed in it, whether or not
+  the messages loaded. So does "Move to a conversation" once the vendor has left:
+  the line is all that is said, with no toast.
 - **The composer says how a vendor replies before the couple sends.**
   `EnquireDialog` draws at most one standing `Notice` about it, at `sm`, `info`,
   above Send and Cancel, and under it one more for what a send finds out. The
@@ -2815,7 +2820,10 @@ choice):
   send this enquiry today at 4:20 pm." It is `info`: nothing broke. Under all
   three, the words stay in the box, Send stays on and holds the focus, and the
   dialog scrolls so that the notice and Send both show. A vendor that can't take an
-  enquiry turns off the box and Send, and the notice says why. While a delete of
+  enquiry turns off the box and Send, and the notice says why. So does a vendor
+  who has left Cire: "This vendor is no longer on Cire." as the composer opens, or
+  "Nothing was sent: this vendor is no longer on Cire." when Send finds out,
+  which is a toast once the composer is shut. While a delete of
   this vendor or its enquiry waits on its toast, Send finds out about a wait,
   the vendor's email replies and a vendor that can't take an enquiry before the
   delete goes, and says each in these places, with Undo still there.
@@ -4563,8 +4571,9 @@ glyph can drift. A marked chair's ring repeats the edge's mix as a stroke
 
 ### A vendor's photos and packages
 
-`ListingShowcase.tsx` draws them, each photo in `@cire/ui`'s `PhotoBox`: 4:3,
-plain until the photo is in and plain if it never is.
+`ListingShowcase.tsx` draws them, each photo in `@cire/ui`'s `PhotoBox`: 4:3, the
+ink at 5% until the photo is in and if it never is, and with an edge in a
+contrast theme. A photo that does not load keeps its words for a screen reader.
 
 **On a card** the cover stands at the top, inside the card's padding, as wide as
 the words under it. Pressing it opens the listing as View does, and closing hands
@@ -4572,25 +4581,27 @@ the focus to View; it is not a tab stop. Covers load as they come near the
 screen, and each box holds its room, so a list does not move as they land.
 
 - **A vendor with no photo gets a plate** in a grid of two columns or more: the
-  same 4:3 box in the ink at 5%, with the first letter of its name in the display
-  face at `2xl`, hidden from a screen reader. The names in a row stay level, and
-  the page reads as one grid.
+  same box, with the first letter of its name in the display face at `2xl`,
+  hidden from a screen reader. The names in a row stay level, and the page reads
+  as one grid. A cover that does not load gets the letter too, at every width,
+  since its card already has the room.
 - **One column has no plates**, so a phone gives no room to a vendor with nothing
   to show. The line is 39rem of the list's own width, where the second column
   starts.
 - **A page with no covers has no plates** and is the cards alone. When a later
   page brings the first cover, plates start with that page, so the cards already
   read stay as they were.
-- **Columns keep their width** when few vendors match (`auto-fill`), or one
+- **Columns keep their width** when few vendors match (`auto-grid-fill`), or one
   vendor's cover would fill the page.
 
 **In the opened listing** the photos come first, one at a time in a strip that
 scrolls sideways and stops on each, so twelve take the room of one. The card's
 cover is there as the dialog opens; the others join its end when the listing's
-read lands. With two or more, the count ("3 of 12") stands on the photo's lower
-corner on an opaque pill, read out as it changes, and two `round` buttons,
-Previous photo and Next photo, on the other: 32px, and 44px in a window under
-48rem. At an end the button is `aria-disabled` and keeps the focus. They turn the
+read lands, and when the vendor has moved the cover since, the count follows the
+photo in view. With two or more, the count ("3 of 12") stands on the photo's
+lower corner on an opaque pill, read out whole as it changes, and two `round`
+buttons, Previous photo and Next photo, on the other: 32px, and in a window under
+48rem a fixed 44px, which large text does not grow over the photo. At an end the button is `aria-disabled` and keeps the focus. They turn the
 strip at once, as the calendar turns its month; only a finger or a wheel slides
 it. At large text the count goes under the buttons.
 
@@ -4598,11 +4609,22 @@ it. At large text the count goes under the buttons.
 details and that button show with the photo, before any scroll. A heading as
 Availability's, then a row for each with a hairline between: its name, its price
 at the end of the line (under the name where both do not fit) and what it holds
-in `--text-muted` at `sm`. The price is `priceWords`' own: "From A$1,200.00",
+in `--text-muted` at `sm`, in the lines and the direction the vendor wrote it.
+The price is `priceWords`' own: "From A$1,200.00",
 "A$95.00 per person" or "A$2,400.00". A package with no price has no price line.
 
 A vendor with neither gets no heading and no empty space. Photos, packages and
 the contact details are one read, so one "Try again" brings all three.
+
+**A vendor who has left Cire since the page was read** is found out by opening
+the listing, by "Add to wedding" or by the composer. "This vendor is no longer on
+Cire." then stands as an inline `info` notice, an `alert`, in place of the
+contact details in the opened listing and over the buttons on the card. Neither
+offers Enquire, "Add to wedding" or "Try again" any more, the opened listing
+shows no packages and no days, and View and the way to an enquiry already sent
+stay. Only the API's `listing_not_found` says this; any other answer is a failed
+read. My vendors marks the vendor at once, and both lists are read again when
+they next open (`noteVendorLeftCire`).
 
 `vendor-photos.browser.test.tsx` holds all of this at 390, 834 and 1440px, and
 draws it, the closed threads, "No longer on Cire" and the locked card in both
@@ -4638,9 +4660,9 @@ its email over its phone. A page of the directory holds neither, so the listing
 asks for them as it opens, once while the page is fresh, and draws them hollow
 until they come (`HollowWait`). The block holds two lines from the start,
 whatever the answer, so the button and the days under it do not move. A read
-that failed says "This vendor's contact details didn't load." in an inline
-`danger` notice with "Try again", which hands the block the focus it held. A
-vendor who gave neither gets "This vendor hasn't given an email or phone
+that failed says "The rest of this listing didn't load." in an inline `danger`
+notice with "Try again", which hands the block the focus it held. A vendor who
+gave neither gets "This vendor hasn't given an email or phone
 number."
 
 **In the opened listing** an Availability section holds the same lines for

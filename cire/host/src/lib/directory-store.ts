@@ -245,47 +245,47 @@ export function beginDirectoryRead(
 /** A directory read was refused: the cached page is not drawn again. */
 export const refuseDirectoryPage = (weddingId: string) => cache.refuse(weddingId);
 
-interface HeldContact {
+interface HeldListing {
   askedAt: number;
   read: Promise<OpenedListing>;
-  contact: OpenedListing | null;
+  listing: OpenedListing | null;
 }
-const contacts = new Map<string, HeldContact>();
+const openedListings = new Map<string, HeldListing>();
 
-const heldContact = (weddingId: string, listingId: string): HeldContact | null => {
-  const held = contacts.get(placeOf(weddingId, listingId));
+const heldListing = (weddingId: string, listingId: string): HeldListing | null => {
+  const held = openedListings.get(placeOf(weddingId, listingId));
   return held && Date.now() - held.askedAt < CACHE_MAX_AGE_MS ? held : null;
 };
 
 /** An opened listing's details, when they have been read and are still fresh. */
-export const freshListingContact = (weddingId: string, listingId: string): OpenedListing | null =>
-  heldContact(weddingId, listingId)?.contact ?? null;
+export const freshOpenedListing = (weddingId: string, listingId: string): OpenedListing | null =>
+  heldListing(weddingId, listingId)?.listing ?? null;
 
 /**
  * An opened listing's details, asked for once while what was asked is as fresh
  * as the page may be: a listing opened again before they land waits for the
  * same answer. A failed read is not held.
  */
-export function readListingContact(
+export function readOpenedListing(
   weddingId: string,
   listingId: string,
   fetcher: () => Promise<OpenedListing>,
 ): Promise<OpenedListing> {
-  const held = heldContact(weddingId, listingId);
+  const held = heldListing(weddingId, listingId);
   if (held) return held.read;
   const place = placeOf(weddingId, listingId);
   const read = fetcher().then(
-    (contact) => {
-      if (contacts.get(place) === asked) asked.contact = contact;
-      return contact;
+    (listing) => {
+      if (openedListings.get(place) === asked) asked.listing = listing;
+      return listing;
     },
     (error: unknown) => {
-      if (contacts.get(place) === asked) contacts.delete(place);
+      if (openedListings.get(place) === asked) openedListings.delete(place);
       throw error;
     },
   );
-  const asked: HeldContact = { askedAt: Date.now(), read, contact: null };
-  if (!isWeddingClosed(weddingId)) contacts.set(place, asked);
+  const asked: HeldListing = { askedAt: Date.now(), read, listing: null };
+  if (!isWeddingClosed(weddingId)) openedListings.set(place, asked);
   return read;
 }
 
@@ -293,13 +293,15 @@ export function readListingContact(
 export const dropDirectoryPage = (weddingId: string) => {
   cache.drop(weddingId);
   const theirs = placeOf(weddingId, "");
-  for (const place of contacts.keys()) if (place.startsWith(theirs)) contacts.delete(place);
+  for (const place of openedListings.keys()) {
+    if (place.startsWith(theirs)) openedListings.delete(place);
+  }
 };
 /** Test-only. */
 export const __resetDirectoryCache = () => {
   setLeft(new Map<string, symbol>());
   setSent(new Map<string, symbol>());
   setUnsent(new Map<string, Unsent>());
-  contacts.clear();
+  openedListings.clear();
   cache.reset();
 };

@@ -55,7 +55,8 @@ export class EnquiryApiError extends Error implements SendWait {
   }
 }
 
-async function ensureOk(res: Response): Promise<void> {
+/** Throws an {@link EnquiryApiError} that carries the API's own code, unless `res` is a success. */
+export async function ensureOk(res: Response): Promise<void> {
   if (res.ok) return;
   const body = (await res.json().catch(() => null)) as WaitBody | null;
   const code = typeof body?.error === "string" ? body.error : `http_${res.status}`;
@@ -135,6 +136,8 @@ export interface EnquiryReach {
   canReceive: boolean;
   /** Absent when the read failed, or from an API that takes no details and would drop them. */
   sharing?: EnquirySharing;
+  /** The vendor has left Cire, so there is nothing to write to. */
+  gone?: boolean;
   /** Why a new enquiry would be refused now; `null` when it would not. Absent when the read failed. */
   mustWait?: SendWait | null;
 }
@@ -143,9 +146,9 @@ const UNKNOWN_REACH: EnquiryReach = { repliesByEmail: false, canReceive: true };
 
 /**
  * Whether a listing's vendor replies by email, and whether it can take an
- * enquiry, as cire-api would route one now. Never rejects: any failure, an
- * aborted read included, reads as {@link UNKNOWN_REACH}, so a failed read
- * never blocks a send. A thread asks `forThread`: it wants to know only whether
+ * enquiry, as cire-api would route one now. Never rejects: a listing that is
+ * not there reads as `gone`, and any other failure, an aborted read included,
+ * as {@link UNKNOWN_REACH}, so a failed read never blocks a send. A thread asks `forThread`: it wants to know only whether
  * its enquiry can move.
  */
 export async function fetchEnquiryReach(
@@ -165,7 +168,7 @@ export async function fetchEnquiryReach(
           }
         : { method: "POST", signal: options.signal },
     );
-    if (!res.ok) return UNKNOWN_REACH;
+    await ensureOk(res);
     const body = (await res.json()) as {
       listing?: { repliesByEmail?: unknown; canReceive?: unknown };
       sharing?: EnquirySharing;
@@ -181,8 +184,8 @@ export async function fetchEnquiryReach(
       reach.mustWait = waitOf(body.mustWait.error, body.mustWait);
     }
     return reach;
-  } catch {
-    return UNKNOWN_REACH;
+  } catch (err) {
+    return listingNotFound(err) ? { ...UNKNOWN_REACH, gone: true } : UNKNOWN_REACH;
   }
 }
 
@@ -319,6 +322,13 @@ const CLOSED_WORDS = {
 /** What a thread says once its vendor has deleted their listing, in place of the reply box. */
 export const closedWords = (closedAfter: ClosedAfter, vendorName: string): string =>
   CLOSED_WORDS[closedAfter](vendorName);
+
+/** Said of a listing found gone, where it was offered. */
+export const VENDOR_GONE = "This vendor is no longer on Cire.";
+
+/** Whether the API answered that the directory has no such listing, which a wedding it cannot read is not. */
+export const listingNotFound = (err: unknown): boolean =>
+  err instanceof EnquiryApiError && err.code === "listing_not_found";
 
 /** Whether the API refused because the vendor has deleted their listing. */
 export const listingIsGone = (err: unknown): boolean =>

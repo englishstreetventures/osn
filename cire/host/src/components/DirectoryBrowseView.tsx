@@ -33,13 +33,14 @@ import {
   refuseDirectoryPage,
   setFreshDirectoryPage,
 } from "../lib/directory-store";
+import { ensureOk, listingNotFound, VENDOR_GONE } from "../lib/enquiries-api";
 import { formatDay } from "../lib/event-display";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
 import type { InAppLink } from "../lib/link-click";
 import { createListingRead } from "../lib/listing-read";
 import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
 import { haptic } from "../lib/touch-feedback";
-import { readVendors, settleVendorDelete } from "../lib/vendor-writes";
+import { noteVendorLeftCire, readVendors, settleVendorDelete } from "../lib/vendor-writes";
 import { invalidateVendors, upsertCachedVendor, type VendorRow } from "../lib/vendors-store";
 import EnquireDialog from "./EnquireDialog";
 import { FilterSearch, FilterSelect } from "./FilterField";
@@ -133,6 +134,10 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     return /^[A-Za-z0-9._]+$/.test(cleaned) ? `https://instagram.com/${cleaned}` : null;
   };
 
+  const shownDays = () => {
+    const listing = shownListing();
+    return listing?.availability !== undefined && !isGone(listing.id);
+  };
   const shownWebsite = createMemo(() => safeHref(shownListing()?.website));
   const shownInstagram = createMemo(() => safeInstagramHref(shownListing()?.instagram));
 
@@ -270,6 +275,16 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     viewButton(listingId)?.focus({ preventScroll: true });
   };
 
+  const [gone, setGone] = createSignal<ReadonlySet<string>>(new Set());
+  const isGone = (listingId: string) => gone().has(listingId);
+  const drawGone = (listingId: string) => setGone((ids) => new Set(ids).add(listingId));
+  const foundGone = (listingId: string) => {
+    noteVendorLeftCire(props.weddingId, listingId);
+    drawGone(listingId);
+  };
+  const offersAdd = (listing: BrowseListing) =>
+    props.canEdit && !props.enquiriesLink && (inWedding(listing) || !isGone(listing.id));
+
   const closeEnquiry = (listingId: string) => {
     setEnquireListing(null);
     focusIfLost(listingId);
@@ -301,14 +316,14 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
         else invalidateVendors(props.weddingId);
         readVendors(props.weddingId, authFetch);
         haptic("commit");
-      } else if (!res.ok) {
-        haptic("reject");
-        setAddError("Couldn't add this vendor. Please try again.");
+      } else {
+        await ensureOk(res);
       }
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
       haptic("reject");
-      setAddError("Couldn't add this vendor. Please try again.");
+      if (listingNotFound(err)) foundGone(listingId);
+      else setAddError("Couldn't add this vendor. Please try again.");
     } finally {
       setAddingId(null);
       setPickerListingId(null);
@@ -431,7 +446,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
 
       <Show when={listings().length > 0}>
         <div class="@container/listings">
-          <ul class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] items-start gap-4">
+          <ul class="auto-grid-fill items-start [--auto-grid-min:19rem]">
             <For each={listings()}>
               {(item, index) => (
                 <li class={LISTING_CLASS}>
@@ -470,6 +485,12 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                     {(events) => <CardEvents events={events()} />}
                   </Show>
 
+                  <Show when={isGone(item.id)}>
+                    <Notice tone="info" size="inline" alert>
+                      {VENDOR_GONE}
+                    </Notice>
+                  </Show>
+
                   <div class="flex flex-wrap items-center gap-2 pt-1">
                     <Button
                       variant="link"
@@ -485,7 +506,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                         <ListingEnquiry
                           name={item.name}
                           enquired={enquired(item)}
-                          canEdit={props.canEdit ?? false}
+                          canEdit={props.canEdit === true && !isGone(item.id)}
                           size="sm"
                           enquiriesLink={link()}
                           onEnquire={() => setEnquireListing(item)}
@@ -493,7 +514,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                       )}
                     </Show>
 
-                    <Show when={props.canEdit && !props.enquiriesLink}>
+                    <Show when={offersAdd(item)}>
                       <Show
                         when={!inWedding(item)}
                         fallback={
@@ -594,7 +615,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
         onClose={closeModal}
         label={shownListing()?.name ?? "Vendor"}
         class={`mt-[5vh] max-h-[90vh] w-full gap-4 overflow-y-auto open:flex open:flex-col ${
-          shownListing()?.availability ? "max-w-4xl" : "max-w-lg"
+          shownDays() ? "max-w-4xl" : "max-w-lg"
         }`}
       >
         <Show when={shownListing()}>
@@ -624,6 +645,10 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                         untrack(() => props.weddingId),
                         id,
                         authFetch,
+                        () => {
+                          foundGone(id);
+                          if (modalListing()?.id === id) focusIfLost(id);
+                        },
                       );
                       const photos = () =>
                         read.opened()?.photos ?? (ml().cover ? [ml().cover!] : []);
@@ -690,21 +715,21 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                             </div>
                           </Show>
 
-                          <ListingContact read={read} />
+                          <ListingContact read={read} gone={isGone(id)} />
 
                           <Show when={props.enquiriesLink}>
                             {(link) => (
                               <ListingEnquiry
                                 name={ml().name}
                                 enquired={enquired(ml())}
-                                canEdit={props.canEdit ?? false}
+                                canEdit={props.canEdit === true && !isGone(ml().id)}
                                 enquiriesLink={link()}
                                 onEnquire={() => setEnquireListing(ml())}
                               />
                             )}
                           </Show>
 
-                          <Show when={props.canEdit && !props.enquiriesLink}>
+                          <Show when={offersAdd(ml())}>
                             <Show
                               when={!inWedding(ml())}
                               fallback={
@@ -772,13 +797,15 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                             </Show>
                           </Show>
 
-                          <ListingPackages packages={read.opened()?.packages ?? []} />
+                          <ListingPackages
+                            packages={isGone(id) ? [] : (read.opened()?.packages ?? [])}
+                          />
                         </div>
                       );
                     }}
                   </Show>
 
-                  <Show when={shownListing()?.availability && shownListing()?.id} keyed>
+                  <Show when={shownDays() && shownListing()?.id} keyed>
                     {(id) => (
                       <div class="min-w-0 @2xl/listing:w-104 @2xl/listing:shrink-0">
                         <LoadingBoundary>
@@ -809,6 +836,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
             vendorName={listing().name}
             listLocked={props.enquiriesLink !== undefined}
             onInWedding={markEnquired}
+            onListingGone={drawGone}
             onClose={() => closeEnquiry(listing().id)}
           />
         )}

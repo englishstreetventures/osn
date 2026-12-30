@@ -1,22 +1,29 @@
 import { priceWords } from "@cire/places";
 import Button from "@cire/ui/button";
 import PhotoBox from "@cire/ui/photo-box";
-import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 
 import type { ListingPackage, ListingPhoto } from "../lib/directory-store";
 import { graphemes } from "../lib/graphemes";
 import { listingPhotoUrl } from "../lib/listing-photo";
 import { shortName } from "../lib/short-name";
 
-const PLATE =
-  "bg-ui-ink/5 rounded-ui-sm font-display text-text-muted text-ui-2xl grid aspect-4/3 w-full place-items-center font-light select-none";
+const Letter = (props: { name: string }) => (
+  <span
+    aria-hidden="true"
+    class="font-display text-text-muted text-ui-2xl grid size-full place-items-center font-light select-none"
+  >
+    {graphemes(shortName(props.name))[0]?.toUpperCase()}
+  </span>
+);
 
 /**
  * The top of a vendor's card on a page that has covers: its photo, or for a
  * vendor with none a plain plate of the same size with the first letter of its
  * name, so the names in a row stay level. One column has nothing to level, so
- * there the plate is out and the card is as short as its words. Pressing either
- * does what `onOpen` does; the card's View button is the way in for a keyboard.
+ * there the plate is out and the card is as short as its words. A photo that does
+ * not load gets the letter too, in the room it has. Pressing any of them does what
+ * `onOpen` does; the card's View button is the way in for a keyboard.
  */
 export function ListingCover(props: {
   cover: ListingPhoto | null;
@@ -32,8 +39,8 @@ export function ListingCover(props: {
       <Show
         when={props.cover}
         fallback={
-          <span aria-hidden="true" class={PLATE}>
-            {graphemes(shortName(props.name))[0]?.toUpperCase()}
+          <span class="bg-ui-ink/5 rounded-ui-sm block aspect-4/3 w-full forced-colors:border">
+            <Letter name={props.name} />
           </span>
         }
       >
@@ -43,7 +50,9 @@ export function ListingCover(props: {
             altText={cover().altText}
             business={props.name}
             class="w-full"
-          />
+          >
+            <Letter name={props.name} />
+          </PhotoBox>
         )}
       </Show>
     </div>
@@ -56,7 +65,7 @@ function Turn(props: { label: string; d: string; end: boolean; onTurn: () => voi
       variant="round"
       size="md"
       type="button"
-      class="pointer-events-auto max-md:size-11"
+      class="pointer-events-auto [--turn-size:44px] max-md:size-(--turn-size)"
       aria-label={props.label}
       aria-disabled={props.end ? "true" : undefined}
       onClick={() => {
@@ -83,25 +92,37 @@ function Turn(props: { label: string; d: string; end: boolean; onTurn: () => voi
  * An opened listing's photos, one at a time in a strip, so twelve take the room
  * of one. A finger or a wheel moves the strip and two buttons turn it, at once
  * and with no slide. Photos that arrive later join its end, and the one in view
- * stays. Draws nothing for no photos.
+ * stays, with its number when the vendor has moved it. Draws nothing for no
+ * photos.
  */
 export function ListingPhotos(props: { photos: readonly ListingPhoto[]; business: string }) {
-  const [at, setAt] = createSignal(0);
+  const [shownId, setShownId] = createSignal<string | null>(null);
+  const place = createMemo(() => props.photos.findIndex((photo) => photo.id === shownId()));
+  const at = () => Math.max(0, place());
   const count = createMemo(() => props.photos.length);
+  const show = (index: number) => setShownId(props.photos[index]?.id ?? null);
   let strip: HTMLUListElement | undefined;
 
   const turnTo = (next: number) => {
     const photo = strip?.children[next];
     if (!strip || !(photo instanceof HTMLElement)) return;
     strip.scrollTo({ left: photo.offsetLeft, behavior: "instant" });
-    setAt(next);
+    show(next);
   };
   const follow = () => {
     const [first, second] = strip?.children ?? [];
     if (!strip || !(first instanceof HTMLElement) || !(second instanceof HTMLElement)) return;
     const step = Math.abs(second.offsetLeft - first.offsetLeft);
-    if (step > 0) setAt(Math.min(count() - 1, Math.round(Math.abs(strip.scrollLeft) / step)));
+    if (step > 0) show(Math.min(count() - 1, Math.round(Math.abs(strip.scrollLeft) / step)));
   };
+  createEffect(
+    () => count() > 0 && place() === -1,
+    (lost) => {
+      if (!lost) return;
+      show(0);
+      follow();
+    },
+  );
 
   return (
     <Show when={count() > 0}>
@@ -129,6 +150,7 @@ export function ListingPhotos(props: { photos: readonly ListingPhoto[]; business
           <div class="pointer-events-none absolute inset-x-2 bottom-2 flex flex-wrap-reverse items-center gap-x-2 gap-y-1">
             <p
               aria-live="polite"
+              aria-atomic="true"
               class="bg-ui-surface text-text text-ui-xs rounded-ui-pill px-2.5 py-1 tabular-nums"
             >
               <span class="sr-only">Photo </span>
@@ -175,7 +197,9 @@ export function ListingPackages(props: { packages: readonly ListingPackage[] }) 
             {(one) => (
               <li class="flex flex-col gap-1 py-3 last:pb-0">
                 <div class="flex flex-wrap items-baseline justify-between gap-x-4">
-                  <p class="text-text text-ui-base min-w-0">{one().name}</p>
+                  <p dir="auto" class="text-text text-ui-base min-w-0">
+                    {one().name}
+                  </p>
                   <Show when={one().price}>
                     {(price) => (
                       <p class="text-text text-ui-sm tabular-nums">{priceWords(price())}</p>
@@ -183,7 +207,12 @@ export function ListingPackages(props: { packages: readonly ListingPackage[] }) 
                   </Show>
                 </div>
                 <Show when={one().description}>
-                  <p class="text-text-muted text-ui-sm leading-ui-normal">{one().description}</p>
+                  <p
+                    dir="auto"
+                    class="text-text-muted text-ui-sm leading-ui-normal whitespace-pre-line"
+                  >
+                    {one().description}
+                  </p>
                 </Show>
               </li>
             )}

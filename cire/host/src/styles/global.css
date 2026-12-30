@@ -1194,6 +1194,16 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--auto-grid-min, 18rem)), 1fr));
 }
 
+/**
+ * `auto-grid` for a list of cards that may hold very few: `auto-fill` keeps the
+ * columns nothing stands in, so one card is as wide as it is among twenty.
+ */
+@utility auto-grid-fill {
+  display: grid;
+  gap: var(--auto-grid-gap, 1rem);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--auto-grid-min, 18rem)), 1fr));
+}
+
 /* ── A list with a side column ──────────────────────────────────────────────
  * `bench` holds a page's list and, beside it, one column for what is open
  * (`components/Bench.tsx`). The script draws the column and says so with

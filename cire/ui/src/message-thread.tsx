@@ -455,7 +455,7 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
         {(ended) => (
           <StateLine onLeaveWithFocus={regainFocus} class="base:rounded-ui-sm">
             <Notice tone="info" size="sm" alert={ended().justNow}>
-              {ended().words}
+              <span class="base:wrap-anywhere">{ended().words}</span>
             </Notice>
           </StateLine>
         )}

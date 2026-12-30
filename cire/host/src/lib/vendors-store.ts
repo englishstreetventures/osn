@@ -104,6 +104,21 @@ export function invalidateVendors(weddingId: string): void {
   generation.set(weddingId, generationOf(weddingId) + 1);
 }
 
+/** A vendor has deleted the listing `directoryVendorId` names: its row says so
+ *  at once, and the list is read again when it next opens. */
+export function markListingGone(weddingId: string, directoryVendorId: string): void {
+  const cur = peekCachedVendors(weddingId);
+  if (cur?.some((v) => v.directoryVendorId === directoryVendorId)) {
+    setCachedVendors(
+      weddingId,
+      cur.map((v) =>
+        v.directoryVendorId === directoryVendorId ? Object.assign({}, v, { listingGone: true }) : v,
+      ),
+    );
+  }
+  invalidateVendors(weddingId);
+}
+
 const generation = new Map<string, number>();
 const generationOf = (weddingId: string) => generation.get(weddingId) ?? 0;
 

@@ -1,7 +1,8 @@
 import { type AuthFetch, redirectToLogin } from "./api";
+import { invalidateDirectoryPage } from "./directory-store";
 import type { EnquiryListItem } from "./enquiries-store";
 import { isDeleting, settleDelete } from "./undo-delete";
-import { ensureVendors, type VendorRow } from "./vendors-store";
+import { ensureVendors, markListingGone, type VendorRow } from "./vendors-store";
 import { needsSignIn } from "./wedding-read";
 
 /** A vendor's name in the undo helper. */
@@ -68,6 +69,15 @@ export async function settleListingDeletes(weddingId: string, listingId: string)
     settleVendorDelete(weddingId, listingId),
     enquiryId === null ? undefined : settleDelete(enquiryKey(enquiryId)),
   ]);
+}
+
+/**
+ * A vendor has left Cire, and an answer has just said so: My vendors and Browse
+ * stop offering them, and each is read again when it next opens.
+ */
+export function noteVendorLeftCire(weddingId: string, listingId: string): void {
+  markListingGone(weddingId, listingId);
+  invalidateDirectoryPage(weddingId);
 }
 
 /** Read the vendors again when the list is marked stale, for a view that only draws them. */

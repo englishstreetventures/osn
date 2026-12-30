@@ -390,7 +390,7 @@ describe.each(WIDTHS)("an opened listing at %ipx", (width) => {
       (one) => Math.abs(box(one).left - box(photos).left) < 1,
     );
     expect(at).toBeGreaterThanOrEqual(0);
-    expect(opened.within.getByText(/^\d of 4$/)).toHaveTextContent(`${at + 1} of 4`);
+    expect(opened.within.getByText(/^\d of 4$/)).toHaveTextContent(`Photo ${at + 1} of 4`);
   });
 
   it("comes to rest on a whole photo wherever a scroll stops", async () => {
@@ -458,17 +458,20 @@ it.each([
   [390, 16, 44],
   [390, 32, 44],
   [834, 16, 32],
-])("draws the strip's buttons, at %ipx with %ipx text, %ipx wide", async (width, text, size) => {
-  document.documentElement.style.fontSize = `${text}px`;
-  details = answers({ photos: photosOf(3), packages: [] });
-  await show(width);
-  const opened = await openBarn();
-  await landed(opened.within);
-  for (const name of ["Previous photo", "Next photo"]) {
-    const { width: wide, height } = box(opened.within.getByRole("button", { name }));
-    expect([wide, height]).toEqual([size, size]);
-  }
-});
+] as const)(
+  "draws the strip's buttons, at %ipx with %ipx text, %ipx wide",
+  async (width, text, size) => {
+    document.documentElement.style.fontSize = `${text}px`;
+    details = answers({ photos: photosOf(3), packages: [] });
+    await show(width);
+    const opened = await openBarn();
+    await landed(opened.within);
+    for (const name of ["Previous photo", "Next photo"]) {
+      const { width: wide, height } = box(opened.within.getByRole("button", { name }));
+      expect([wide, height]).toEqual([size, size]);
+    }
+  },
+);
 
 it.each([
   [320, 32],
@@ -558,7 +561,7 @@ describe.each(WIDTHS)("a vendor who has left Cire, at %ipx", (width) => {
     await shoot("listing-left", width);
     await userEvent.click(opened.within.getByRole("button", { name: "Close" }));
     await settle();
-    await shoot("grid-left", width);
+    await shoot("grid-left", width, true);
     const [, bloom] = await cards();
     const enquire = within(bloom as HTMLElement).getByRole("button", { name: /^Enquire/ });
     await userEvent.click(enquire);
@@ -582,7 +585,9 @@ describe.each(WIDTHS)("a vendor who has left Cire, at %ipx", (width) => {
     await userEvent.click(await screen.findByRole("button", { name: /^RosewoodRosewood/ }));
     const line = await screen.findByText(/left Cire/);
     await settle();
-    expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth);
+    const notice = line.closest("[data-thread-line]")!.firstElementChild!;
+    expect(box(line).right).toBeLessThanOrEqual(box(notice).right);
+    expect(notice.scrollWidth).toBeLessThanOrEqual(notice.clientWidth);
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
   });
 

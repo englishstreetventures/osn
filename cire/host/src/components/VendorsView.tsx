@@ -756,7 +756,16 @@ export default function VendorsView(props: VendorsViewProps) {
             directoryVendorId={v().directoryVendorId!}
             category={v().category}
             vendorName={v().name}
-            onClose={() => setEnquireVendor(null)}
+            onClose={() => {
+              const key = vendorKey(v().id);
+              setEnquireVendor(null);
+              flush();
+              if (document.activeElement === document.body) {
+                document
+                  .querySelector<HTMLElement>(`[data-edit-key="${CSS.escape(key)}"]`)
+                  ?.focus();
+              }
+            }}
           />
         )}
       </Show>

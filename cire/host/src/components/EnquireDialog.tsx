@@ -14,13 +14,16 @@ import { isVendorDeleted } from "../lib/deleted-vendors";
 import { markDirectoryListingEnquired } from "../lib/directory-store";
 import {
   enquiryErrorMessage,
+  enquiryIsGone,
   EnquiryApiError,
   type EnquiryReach,
   type EnquirySharing,
   fetchEnquiryReach,
+  listingNotFound,
   movedWords,
   openEnquiry,
   stillWaits,
+  VENDOR_GONE,
   waitToSend,
   waitWords,
 } from "../lib/enquiries-api";
@@ -37,6 +40,7 @@ import { haptic } from "../lib/touch-feedback";
 import {
   type LeavingRows,
   leavingRows,
+  noteVendorLeftCire,
   readVendors,
   settleListingDeletes,
 } from "../lib/vendor-writes";
@@ -46,6 +50,7 @@ import EnquireDetails from "./EnquireDetails";
 type Reach = EnquiryReach & { leaving?: LeavingRows | null };
 
 const NOTHING_SENT = "Nothing was sent: you've already enquired with this vendor.";
+const SENT_TO_NOBODY = "Nothing was sent: this vendor is no longer on Cire.";
 
 const enquiryIsLeaving = (read: Reach | null): boolean => {
   if (!read?.sharing?.enquired || !read.leaving) return false;
@@ -69,6 +74,8 @@ interface EnquireDialogProps {
   listLocked?: boolean;
   /** The wedding has this vendor: the enquiry was sent, or an earlier one was found. */
   onInWedding?: (directoryVendorId: string) => void;
+  /** The vendor has left Cire: their listing is not in the directory any more. */
+  onListingGone?: (directoryVendorId: string) => void;
   onClose: () => void;
 }
 
@@ -90,12 +97,17 @@ export default function EnquireDialog(props: EnquireDialogProps) {
   const [checkFirst, setCheckFirst] = createSignal<keyof typeof CHECK_FIRST | null>(null);
   const [foundSent, setFoundSent] = createSignal(false);
   const [foundShut, setFoundShut] = createSignal(false);
+  const [foundGone, setFoundGone] = createSignal(false);
   const [areaRefused, setAreaRefused] = createSignal(false);
   const [refusedUntil, setRefusedUntil] = createSignal<string | null>(null);
   let areaBox: HTMLInputElement | undefined;
   let cancelButton: HTMLButtonElement | undefined;
   let sendButton: HTMLButtonElement | undefined;
   let visit = { open: false };
+  const listingGone = (weddingId: string, directoryVendorId: string) => {
+    noteVendorLeftCire(weddingId, directoryVendorId);
+    props.onListingGone?.(directoryVendorId);
+  };
   createEffect(
     () => [props.open, props.weddingId, props.directoryVendorId] as const,
     ([open, weddingId, directoryVendorId]) => {
@@ -105,6 +117,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
       setCheckFirst(null);
       setFoundSent(false);
       setFoundShut(false);
+      setFoundGone(false);
       setAreaRefused(false);
       setRefusedUntil(null);
       setSending(false);
@@ -117,7 +130,9 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         const answer = await fetchEnquiryReach(authFetch, weddingId, directoryVendorId, {
           signal: controller.signal,
         });
-        if (here.open) setReach({ ...answer, leaving });
+        if (!here.open) return;
+        setReach({ ...answer, leaving });
+        if (answer.gone) listingGone(weddingId, directoryVendorId);
       };
       void load();
       return () => {
@@ -127,13 +142,15 @@ export default function EnquireDialog(props: EnquireDialogProps) {
     },
   );
   const repliesByEmail = () => emailIsNews() || reach()?.repliesByEmail === true;
-  const canReceive = () => reach()?.canReceive !== false;
+  const gone = () => foundGone() || reach()?.gone === true;
+  const canReceive = () => !gone() && reach()?.canReceive !== false;
   const told = () => toldBy(reach());
   const enquired = () => {
     const stored = told()?.enquired ?? (foundSent() ? "stands" : null);
     return stored === "sender_left" ? "stands" : stored;
   };
-  const canWrite = () => enquired() !== "stands" && (enquired() !== null || canReceive());
+  const canWrite = () =>
+    !gone() && enquired() !== "stands" && (enquired() !== null || canReceive());
   const sharing = () => (enquired() === null && canReceive() ? told() : undefined);
   const noticeId = createUniqueId();
   const checkId = createUniqueId();
@@ -141,6 +158,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
   const refusalId = createUniqueId();
 
   const vendorLine = (): string | null => {
+    if (gone()) return foundGone() ? SENT_TO_NOBODY : VENDOR_GONE;
     if (enquired() === "stands") {
       return "You've already enquired with this vendor. Find it under Enquiries.";
     }
@@ -249,6 +267,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
             else toast.error(wait);
             return;
           }
+          if (now.gone) throw new EnquiryApiError("listing_not_found", 404);
           if (!now.canReceive) {
             if (!here.open) throw new EnquiryApiError("vendor_cannot_receive", 409);
             haptic("reject");
@@ -305,6 +324,15 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         redirectToLogin();
       } else if (code === "already_enquired") {
         await showFound();
+      } else if (listingNotFound(err) || enquiryIsGone(err)) {
+        haptic("reject");
+        listingGone(weddingId, directoryVendorId);
+        if (!here.open) {
+          toast.error(SENT_TO_NOBODY);
+          return;
+        }
+        setFoundGone(true);
+        if (document.activeElement === document.body) cancelButton?.focus();
       } else {
         haptic("reject");
         if (!here.open) {
@@ -414,6 +442,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
             size="sm"
             id={noticeId}
             alert={
+              gone() ||
               emailIsNews() ||
               foundSent() ||
               (foundShut() && enquired() === null) ||

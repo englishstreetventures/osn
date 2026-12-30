@@ -6,8 +6,15 @@ import PhotoBox, { StillPhotoBox } from "../src/photo-box";
 
 import "./test-support/tailwind.css";
 
+const setForcedColors = (forcedColors: "active" | "none") =>
+  (
+    commands as unknown as {
+      emulateMedia: (o: { forcedColors: "active" | "none" }) => Promise<void>;
+    }
+  ).emulateMedia({ forcedColors });
+
 afterEach(async () => {
-  await commands.emulateMedia({ forcedColors: "none" });
+  await setForcedColors("none");
   cleanup();
 });
 
@@ -57,6 +64,6 @@ it("has an edge in a contrast theme, with a photo, without one and in an outline
   boxes.push(render(() => <StillPhotoBox class="w-32" />).container.firstElementChild!);
   const edges = () => boxes.map((box) => getComputedStyle(box).borderTopWidth);
   expect(edges()).toEqual(["0px", "0px", "0px"]);
-  await commands.emulateMedia({ forcedColors: "active" });
+  await setForcedColors("active");
   expect(edges()).toEqual(["1px", "1px", "1px"]);
 });

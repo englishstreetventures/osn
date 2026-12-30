@@ -308,7 +308,8 @@ gap needs.
 - A photo refused because the listing's claim waits stops every file still
   queued, names them, and reads the listing again, so the page shows "awaiting
   confirmation" once it is so.
-- A photo that does not load leaves its box plain, on the sunk surface.
+- A photo that does not load leaves its box plain, in the ink at 5%, and keeps
+  its description for a screen reader.
 - Removing a photo is one press, with no undo: it is gone from storage. The
   focus goes to the photo that takes its place, or to the picker after the last,
   whoever removed it.

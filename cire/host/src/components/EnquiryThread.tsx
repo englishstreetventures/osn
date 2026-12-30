@@ -233,16 +233,14 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
         {(details) => <EnquiryDetailsBox title="Sent with your enquiry" details={details()} />}
       </Show>
 
-      <div class="wrap-anywhere">
-        <MessageThread
-          messages={messages()}
-          loading={props.loading}
-          error={props.error}
-          emptyHint="Your message will start the thread."
-          reply={props.canEdit && !byEmail() && !waiting() ? { onSend: send } : undefined}
-          ended={ended()}
-        />
-      </div>
+      <MessageThread
+        messages={messages()}
+        loading={props.loading}
+        error={props.error}
+        emptyHint="Your message will start the thread."
+        reply={props.canEdit && !byEmail() && !waiting() ? { onSend: send } : undefined}
+        ended={ended()}
+      />
 
       <Show when={waiting() || (refusedAsWaiting() && closed() === null)}>
         <Notice tone="info" size="sm" alert={refusedAsWaiting()}>

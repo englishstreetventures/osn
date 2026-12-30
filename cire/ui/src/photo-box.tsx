@@ -1,7 +1,8 @@
+import type { JSX } from "@solidjs/web";
 import { createSignal, Show } from "solid-js";
 
 const BOX =
-  "base:block base:aspect-4/3 base:overflow-hidden base:rounded-ui-sm base:bg-ui-surface-sunk";
+  "base:relative base:block base:aspect-4/3 base:overflow-hidden base:rounded-ui-sm base:bg-ui-ink/5 base:forced-colors:border";
 
 interface PhotoBoxProps {
   src: string;
@@ -11,20 +12,32 @@ interface PhotoBoxProps {
   business: string;
   /** The box's width; its height follows, at 4:3. */
   class?: string;
+  /** Drawn in the box in place of a photo that does not load. */
+  children?: JSX.Element;
 }
 
 /**
  * One of a listing's photos in a 4:3 box that holds its room: plain until the
- * photo is in, and plain if it never is, so no broken picture shows.
+ * photo is in, and plain, or with its `children`, if it never is, so no broken
+ * picture shows. The photo's words stay for a screen reader either way.
  */
 export default function PhotoBox(props: PhotoBoxProps) {
   const [failed, setFailed] = createSignal<string | null>(null);
+  const words = () => props.altText || `Photo from ${props.business}`;
   return (
     <span class={`${BOX} ${props.class ?? ""}`}>
-      <Show when={failed() !== props.src}>
+      <Show
+        when={failed() !== props.src}
+        fallback={
+          <>
+            {props.children}
+            <span class="base:sr-only">{words()}</span>
+          </>
+        }
+      >
         <img
           src={props.src}
-          alt={props.altText || `Photo from ${props.business}`}
+          alt={words()}
           class="base:size-full base:object-cover"
           loading="lazy"
           decoding="async"

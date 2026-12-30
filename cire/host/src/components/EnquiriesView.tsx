@@ -43,7 +43,12 @@ import { createLinePanel, type LineAction } from "../lib/line-panel";
 import { haptic } from "../lib/touch-feedback";
 import { deleteWithUndo } from "../lib/undo-delete";
 import { inBudgetText, linesByVendor, linkableLines, saidOfAdd } from "../lib/vendor-budget";
-import { enquiryKey, noteEnquiryDelete, readVendors } from "../lib/vendor-writes";
+import {
+  enquiryKey,
+  noteEnquiryDelete,
+  noteVendorLeftCire,
+  readVendors,
+} from "../lib/vendor-writes";
 import { invalidateVendors } from "../lib/vendors-store";
 import { needsSignIn } from "../lib/wedding-read";
 import { isWeddingClosed } from "../lib/wedding-scope";
@@ -104,9 +109,10 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     return enquiries().find((e) => e.id === id) ?? null;
   };
 
+  type ThreadEnded = { justNow: boolean } | null;
   type Thread =
-    | { enquiryId: string; items: EnquiryMessage[]; ended: { justNow: boolean } | null }
-    | { enquiryId: string; error: unknown };
+    | { enquiryId: string; items: EnquiryMessage[]; ended: ThreadEnded }
+    | { enquiryId: string; error: unknown; ended: ThreadEnded };
   const [messages, setMessages] = createSignal<Thread | null>(null);
   const [messagesLoading, setMessagesLoading] = createSignal(false);
   let readSeq = 0;
@@ -125,7 +131,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
       if (isAuthExpired(error)) redirectToLogin();
       const row = enquiries().find((e) => e.id === id);
       if (enquiryIsGone(error) && row) return enquiryGone(row);
-      next = { enquiryId: id, error };
+      next = { enquiryId: id, error, ended: null };
     }
     if (mine !== readSeq) return;
     setMessages(next);
@@ -142,7 +148,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
 
   const endedFor = (enquiryId: string) => {
     const loaded = messages();
-    return loaded && "items" in loaded && loaded.enquiryId === enquiryId ? loaded.ended : null;
+    return loaded?.enquiryId === enquiryId ? loaded.ended : null;
   };
 
   const messagesError = () => {
@@ -150,16 +156,16 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     return !messagesLoading() && loaded && "error" in loaded ? loaded.error : undefined;
   };
 
-  const vendorLeft = (id: string) => {
-    const row = enquiries().find((e) => e.id === id);
-    if (!row) return;
-    upsertCachedEnquiry(props.weddingId, {
-      ...row,
-      status: "closed",
-      closedAfter: "conversation",
-    });
-    if (selectedId() !== id || messagesError()) return;
-    setMessages({ enquiryId: id, items: messagesFor(id), ended: { justNow: true } });
+  const vendorLeft = (closed: EnquiryListItem) => {
+    const { id } = closed;
+    upsertCachedEnquiry(props.weddingId, closed);
+    noteVendorLeftCire(props.weddingId, closed.directoryVendorId);
+    if (selectedId() !== id) return;
+    const error = messagesError();
+    const ended = { justNow: true };
+    setMessages(
+      error ? { enquiryId: id, error, ended } : { enquiryId: id, items: messagesFor(id), ended },
+    );
   };
 
   const handleSend = async (message: string, key: string) => {
@@ -175,7 +181,10 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
         setMessages({ enquiryId: id, items: [], ended: { justNow: true } });
         setMessagesLoading(false);
       }
-      if (listingIsGone(err)) vendorLeft(id);
+      if (listingIsGone(err)) {
+        const now = enquiries().find((e) => e.id === id);
+        if (now) vendorLeft({ ...now, status: "closed", closedAfter: "conversation" });
+      }
       if (enquiryIsGone(err)) enquiryGone(row);
       throw err;
     }
@@ -214,9 +223,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
 
   const open = (id: string | null) => {
     choice.drop(selectedId() ?? "");
-    setMessages((held) =>
-      held && "items" in held && held.ended ? { ...held, ended: { justNow: false } } : held,
-    );
+    setMessages((held) => (held?.ended ? { ...held, ended: { justNow: false } } : held));
     setSelectedId(id);
   };
 
@@ -378,6 +385,10 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
         if (selectedId() !== from.id) return;
         void readThread(from.id);
         focusIfLost(() => inThread("textarea") ?? inThread("button"));
+      },
+      onClosed: (from, now) => {
+        if (!isEnquiryDeleted(from.id)) haptic("reject");
+        vendorLeft({ ...from, ...now });
       },
       onUnchanged: (enquiry) => {
         if (isEnquiryDeleted(enquiry.id)) return;

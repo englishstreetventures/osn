@@ -40,10 +40,18 @@ export const Loaded = () => (
   </BothThemes>
 );
 
-/** A photo that never loads leaves the box plain, with no broken picture. */
+/** A photo that never loads leaves the box plain, or with what it is given to draw there. */
 export const Dead = () => (
   <BothThemes>
     <PhotoBox src={DEAD} altText="" business="The Barn" class="w-60 max-w-full" />
+    <PhotoBox src={DEAD} altText="" business="The Barn" class="w-60 max-w-full">
+      <span
+        aria-hidden="true"
+        class="text-ui-ink-secondary text-ui-2xl grid size-full place-items-center font-light"
+      >
+        B
+      </span>
+    </PhotoBox>
   </BothThemes>
 );
 

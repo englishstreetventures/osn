@@ -22,7 +22,7 @@ const enquiriesLink = { href: "#/w/w1/vendors/enquiries", onOpen: vi.fn() };
 const missing = (error: string) => () => json({ error }, 404);
 
 let row: object;
-let contact: () => Response;
+let contact: () => Response | Promise<Response>;
 let add: () => Response;
 
 beforeEach(() => {
@@ -89,6 +89,17 @@ describe("a listing that was deleted while its card is on screen", () => {
     expect(gone.getByText(LEFT)).toBeInTheDocument();
     expect(gone.queryByRole("button", OFFERS)).toBeNull();
     expect((await card("Quiet Quartet")).queryByText(LEFT)).toBeNull();
+  });
+
+  it("keeps the focus in the dialog when it takes away what held it", async () => {
+    let land: (res: Response) => void = () => {};
+    contact = () => new Promise((resolve) => (land = resolve));
+    await browse();
+    const dialog = await open();
+    dialog.getByRole("button", { name: "Add to wedding" }).focus();
+    land(json({ error: "listing_not_found" }, 404));
+    await dialog.findByRole("alert");
+    expect(document.activeElement).toBe(dialog.getByRole("button", { name: "Close" }));
   });
 
   it("says so on its card as it is added, and keeps the focus there", async () => {

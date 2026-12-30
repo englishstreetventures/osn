@@ -3,6 +3,7 @@ import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import { Match, Show, Switch } from "solid-js";
 
 import type { ListingContact as Contact } from "../lib/directory-store";
+import { VENDOR_GONE } from "../lib/enquiries-api";
 import type { ListingRead } from "../lib/listing-read";
 import HollowWait from "./HollowWait";
 
@@ -19,9 +20,10 @@ function Lines(props: Contact) {
  * How to reach a vendor outside Cire, from the read its opened listing makes. The block
  * holds the height of its two lines from the start, whatever the answer, so
  * nothing under it moves when the answer lands; a longer one, at large text or
- * for a long address, opens the block to its height.
+ * for a long address, opens the block to its height. For a vendor who has left
+ * Cire it says that alone.
  */
-export default function ListingContact(props: { read: ListingRead }) {
+export default function ListingContact(props: { read: ListingRead; gone: boolean }) {
   const size = createAutoSize();
   let block: HTMLDivElement | undefined;
   const retry = () => {
@@ -49,6 +51,11 @@ export default function ListingContact(props: { read: ListingRead }) {
             </HollowWait>
           }
         >
+          <Match when={props.gone}>
+            <Notice tone="info" size="inline" alert>
+              {VENDOR_GONE}
+            </Notice>
+          </Match>
           <Match when={props.read.failed()}>
             <Notice
               tone="danger"
@@ -56,7 +63,7 @@ export default function ListingContact(props: { read: ListingRead }) {
               alert
               action={<NoticeAction onClick={retry}>Try again</NoticeAction>}
             >
-              This vendor's contact details didn't load.
+              The rest of this listing didn't load.
             </Notice>
           </Match>
           <Match when={props.read.opened()}>
