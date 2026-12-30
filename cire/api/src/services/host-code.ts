@@ -1,10 +1,9 @@
 import { events, families, guests, guestEvents } from "@cire/db";
 import { Temporal } from "@shared/temporal";
-import { and, eq } from "drizzle-orm";
-import type { BatchItem } from "drizzle-orm/batch";
+import { and, eq, sql } from "drizzle-orm";
 import { Effect, Data } from "effect";
 
-import { commitBatch, DbService, dbQuery } from "../db";
+import { bound, DbService, dbQuery } from "../db";
 import { metricHostCodeEnsured } from "../metrics";
 
 export class HostCodeError extends Data.TaggedError("HostCodeError")<{
@@ -36,7 +35,8 @@ export const hostCodeService = {
    * event list — including events added by a later spreadsheet import (which
    * deliberately skips host families). Two first calls at once end on one
    * family and one guest: the wedding's unique host family, and a guest id made
-   * from it, decide which insert stands.
+   * from it, decide which insert stands. A host family that holds several
+   * guests has one linked: the lowest `sortOrder`, then the lowest id.
    *
    * weddingId is caller-supplied and already membership-checked by
    * `weddingMember()` upstream (any role — previewing is the read experience);
@@ -64,7 +64,8 @@ export const hostCodeService = {
           .select({ id: families.id, publicId: families.publicId, guestId: guests.id })
           .from(families)
           .leftJoin(guests, eq(guests.familyId, families.id))
-          .where(and(eq(families.weddingId, weddingId), eq(families.kind, "host")))
+          // WARNING: a literal, not a bound value: SQLite uses the partial families_one_host_per_wedding only when this WHERE visibly implies its own.
+          .where(and(eq(families.weddingId, weddingId), eq(families.kind, sql`'host'`)))
           .orderBy(guests.sortOrder, guests.id)
           .limit(1)
           .all(),
@@ -123,15 +124,22 @@ export const hostCodeService = {
           .where(eq(events.weddingId, weddingId))
           .all(),
       );
-      const missing = eventRows.filter((e) => e.linkedGuestId === null);
-      if (missing.length > 0) {
-        const statements = missing.map((e) =>
+      if (eventRows.some((e) => e.linkedGuestId === null)) {
+        yield* write("link events", () =>
           db
             .insert(guestEvents)
-            .values({ guestId: hostGuestId, eventId: e.id })
-            .onConflictDoNothing(),
-        ) as BatchItem<"sqlite">[];
-        yield* write("link events", () => commitBatch(db, statements));
+            .select(
+              db
+                .select({
+                  guestId: bound(hostGuestId, guestEvents.guestId),
+                  eventId: events.id,
+                })
+                .from(events)
+                .where(eq(events.weddingId, weddingId)),
+            )
+            .onConflictDoNothing()
+            .run(),
+        );
       }
 
       return { publicId, slug };

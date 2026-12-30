@@ -12,7 +12,7 @@ import type { TestDb } from "../../src/db/setup";
 import { claimService } from "../../src/services/claim";
 import { hostCodeService, HostCodeError } from "../../src/services/host-code";
 import { TestDbLayer } from "../db/test-layer";
-import { beforeStatement, effWith, recordStatements } from "../test-helpers";
+import { beforeStatement, effWith, recordStatements, statementShapes } from "../test-helpers";
 
 const withDb = effWith(TestDbLayer);
 
@@ -27,18 +27,18 @@ const press = (db: TestDb, weddingId: string = BOOTSTRAP_WEDDING_ID) =>
     hostCodeService.ensureForWedding(weddingId, "w").pipe(Effect.provideService(DbService, db)),
   );
 
-const shapes = (statements: { sql: string }[]) =>
-  statements.map(
-    ({ sql }) => `${sql.split(" ")[0]} ${/(?:from|into|update) "(\w+)"/.exec(sql)?.[1]}`,
-  );
-
-function addHostFamily(db: TestDb) {
+function addHostFamily(
+  db: TestDb,
+  weddingId: string = BOOTSTRAP_WEDDING_ID,
+  id = "fam_host",
+  publicId = "HOST-SEEDED",
+) {
   const now = Temporal.Now.instant();
   db.insert(families)
     .values({
-      id: "fam_host",
-      weddingId: BOOTSTRAP_WEDDING_ID,
-      publicId: "HOST-SEEDED",
+      id,
+      weddingId,
+      publicId,
       familyName: "Host Preview",
       kind: "host",
       createdAt: now,
@@ -102,7 +102,7 @@ const linksOf = (db: TestDb, guestId: string) =>
     .map(({ eventId }) => eventId)
     .toSorted();
 
-const hostSeats = (db: TestDb) =>
+const hostGuests = (db: TestDb) =>
   db.select({ id: guests.id }).from(guests).where(eq(guests.familyId, "fam_host")).all();
 
 describe("hostCodeService.ensureForWedding", () => {
@@ -275,24 +275,24 @@ describe("hostCodeService.ensureForWedding", () => {
     const again = await press(db);
 
     expect(again).toEqual(first);
-    expect(shapes(statements)).toEqual(["select families", "select events"]);
+    expect(statementShapes(statements)).toEqual(["select families", "select events"]);
   });
 
   it("keeps a host guest stored under any id, and links that guest", async () => {
     const db = seeded();
     addHostFamily(db);
-    addGuest(db, "guest_elsewise");
+    addGuest(db, "guest_other_id");
     const statements = recordStatements(db);
 
     await press(db);
 
-    expect(shapes(statements)).toEqual([
+    expect(statementShapes(statements)).toEqual([
       "select families",
       "select events",
-      ...eventIds(db).map(() => "insert guest_events"),
+      "insert guest_events",
     ]);
-    expect(hostSeats(db)).toEqual([{ id: "guest_elsewise" }]);
-    expect(linksOf(db, "guest_elsewise")).toEqual(eventIds(db));
+    expect(hostGuests(db)).toEqual([{ id: "guest_other_id" }]);
+    expect(linksOf(db, "guest_other_id")).toEqual(eventIds(db));
   });
 
   it("gives a host household with no guest its one guest", async () => {
@@ -303,13 +303,13 @@ describe("hostCodeService.ensureForWedding", () => {
     const { publicId } = await press(db);
 
     expect(publicId).toBe("HOST-SEEDED");
-    expect(shapes(statements)).toEqual([
+    expect(statementShapes(statements)).toEqual([
       "select families",
       "insert guests",
       "select events",
-      ...eventIds(db).map(() => "insert guest_events"),
+      "insert guest_events",
     ]);
-    expect(hostSeats(db)).toEqual([{ id: "fam_host-host" }]);
+    expect(hostGuests(db)).toEqual([{ id: "fam_host-host" }]);
     expect(linksOf(db, "fam_host-host")).toEqual(eventIds(db));
   });
 
@@ -323,7 +323,7 @@ describe("hostCodeService.ensureForWedding", () => {
 
     await press(db);
 
-    expect(shapes(statements).filter((s) => s.startsWith("select"))).toEqual([
+    expect(statementShapes(statements).filter((s) => s.startsWith("select"))).toEqual([
       "select families",
       "select events",
     ]);
@@ -339,7 +339,7 @@ describe("hostCodeService.ensureForWedding", () => {
 
     const first = await press(db, "wed_bare");
 
-    expect(shapes(statements)).toEqual([
+    expect(statementShapes(statements)).toEqual([
       "select families",
       "insert families",
       "select families",
@@ -348,7 +348,7 @@ describe("hostCodeService.ensureForWedding", () => {
     ]);
     statements.length = 0;
     expect(await press(db, "wed_bare")).toEqual(first);
-    expect(shapes(statements)).toEqual(["select families", "select events"]);
+    expect(statementShapes(statements)).toEqual(["select families", "select events"]);
   });
 
   it("links only the event added since the last press, whoever else holds a link to it", async () => {
@@ -370,8 +370,54 @@ describe("hostCodeService.ensureForWedding", () => {
 
     await press(db);
 
-    expect(shapes(statements)).toEqual(["select families", "select events", "insert guest_events"]);
+    expect(statementShapes(statements)).toEqual([
+      "select families",
+      "select events",
+      "insert guest_events",
+    ]);
     expect(linksOf(db, "fam_host-host")).toEqual(eventIds(db));
     expect(linksOf(db, "fam_host-host")).toContain("evt_added");
+  });
+
+  it("links a wedding with more than 50 events whole, by one insert", async () => {
+    const db = seeded();
+    addHostFamily(db);
+    addGuest(db, "fam_host-host");
+    for (let i = 0; i < 55; i += 1) addEvent(db, `evt_many_${i}`);
+    const statements = recordStatements(db);
+
+    await press(db);
+
+    expect(statementShapes(statements)).toEqual([
+      "select families",
+      "select events",
+      "insert guest_events",
+    ]);
+    expect(eventIds(db).length).toBeGreaterThan(50);
+    expect(linksOf(db, "fam_host-host")).toEqual(eventIds(db));
+  });
+
+  it("answers each wedding with its own host code", async () => {
+    const db = seeded();
+    addHostFamily(db);
+    addWedding(db, "wed_other");
+    addHostFamily(db, "wed_other", "fam_host_other", "HOST-OTHER");
+
+    expect((await press(db, "wed_other")).publicId).toBe("HOST-OTHER");
+    expect((await press(db)).publicId).toBe("HOST-SEEDED");
+  });
+
+  it("succeeds when a link lands just before the insert", async () => {
+    const db = seeded();
+    addHostFamily(db);
+    addGuest(db, "fam_host-host");
+    const [first] = eventIds(db);
+    beforeStatement(db, /^insert into "guest_events"/i, () => {
+      db.insert(guestEvents).values({ guestId: "fam_host-host", eventId: first! }).run();
+    });
+
+    await press(db);
+
+    expect(linksOf(db, "fam_host-host")).toEqual(eventIds(db));
   });
 });

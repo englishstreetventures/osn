@@ -23,8 +23,9 @@ interface MarkSharedResult {
 export const markSharedService = {
   /**
    * Record that `publicId`, the code the caller copied, went to `familyId`.
-   * Fails `FamilyNotInWedding` when `weddingId` has no such family, and
-   * `CodeReplaced`, marking nothing, when the family has another code by now.
+   * Fails `FamilyNotInWedding` when `weddingId` has no such guest family (the
+   * host preview family is not one), and `CodeReplaced`, marking nothing, when
+   * the family has another code by now.
    */
   markShared(
     weddingId: string,
@@ -49,6 +50,7 @@ export const markSharedService = {
                 and(
                   eq(families.id, familyId),
                   eq(families.weddingId, weddingId),
+                  eq(families.kind, "guest"),
                   eq(families.publicId, publicId),
                 ),
               )
@@ -67,7 +69,13 @@ export const markSharedService = {
           db
             .select({ id: families.id })
             .from(families)
-            .where(and(eq(families.id, familyId), eq(families.weddingId, weddingId)))
+            .where(
+              and(
+                eq(families.id, familyId),
+                eq(families.weddingId, weddingId),
+                eq(families.kind, "guest"),
+              ),
+            )
             .all(),
         );
         return yield* Effect.fail(row ? new CodeReplaced() : new FamilyNotInWedding());

@@ -9,9 +9,9 @@ import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { markSharedService } from "../../src/services/mark-shared";
-import { recordStatements } from "../test-helpers";
+import { recordStatements, statementShapes } from "../test-helpers";
 
-function aFamily(db: TestDb) {
+function guestFamilies(db: TestDb) {
   return db
     .select({
       id: families.id,
@@ -20,10 +20,10 @@ function aFamily(db: TestDb) {
     })
     .from(families)
     .where(and(eq(families.weddingId, BOOTSTRAP_WEDDING_ID), ne(families.kind, "host")))
-    .all()[0]!;
+    .all();
 }
 
-const verbs = (statements: { sql: string }[]) => statements.map(({ sql }) => sql.split(" ")[0]);
+const aFamily = (db: TestDb) => guestFamilies(db)[0]!;
 
 const refusalOf = (db: TestDb, weddingId: string, familyId: string, publicId: string) =>
   Effect.runPromise(
@@ -55,7 +55,7 @@ describe("markSharedService.markShared", () => {
     expect(after.codeSharedAt).not.toBeNull();
   });
 
-  it("marks in one statement, a write scoped to the household, its wedding and the code", async () => {
+  it("marks in one statement", async () => {
     const db = createDb(":memory:");
     seedDb(db);
     const fam = aFamily(db);
@@ -67,16 +67,7 @@ describe("markSharedService.markShared", () => {
         .pipe(Effect.provideService(DbService, db)),
     );
 
-    expect(verbs(statements)).toEqual(["update"]);
-    const [{ sql, params }] = statements as [(typeof statements)[number]];
-    const where = sql.slice(sql.indexOf(" where "), sql.indexOf(" returning "));
-    expect(where.match(/"families"\."(\w+)" = \?/g)).toEqual([
-      '"families"."id" = ?',
-      '"families"."wedding_id" = ?',
-      '"families"."public_id" = ?',
-    ]);
-    expect(where).not.toContain(" or ");
-    expect(params.slice(-3)).toEqual([fam.id, BOOTSTRAP_WEDDING_ID, fam.publicId]);
+    expect(statementShapes(statements)).toEqual(["update families"]);
   });
 
   it("fails FamilyNotInWedding for another wedding's household, whatever code is sent", async () => {
@@ -99,7 +90,7 @@ describe("markSharedService.markShared", () => {
       statements.length = 0;
       const error = await refusalOf(db, "wed_other", fam.id, code);
       expect(error._tag).toBe("FamilyNotInWedding");
-      expect(verbs(statements)).toEqual(["update", "select"]);
+      expect(statementShapes(statements)).toEqual(["update families", "select families"]);
     }
     expect(aFamily(db).codeSharedAt).toBeNull();
   });
@@ -114,8 +105,44 @@ describe("markSharedService.markShared", () => {
     const error = await refusalOf(db, BOOTSTRAP_WEDDING_ID, fam.id, fam.publicId);
 
     expect(error._tag).toBe("CodeReplaced");
-    expect(verbs(statements)).toEqual(["update", "select"]);
-    expect(statements[1]!.params).toEqual([fam.id, BOOTSTRAP_WEDDING_ID]);
+    expect(statementShapes(statements)).toEqual(["update families", "select families"]);
     expect(aFamily(db).codeSharedAt).toBeNull();
+  });
+
+  it("fails CodeReplaced, and marks neither household, for another household's code", async () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    const [mine, theirs] = guestFamilies(db);
+
+    const error = await refusalOf(db, BOOTSTRAP_WEDDING_ID, mine!.id, theirs!.publicId);
+
+    expect(error._tag).toBe("CodeReplaced");
+    expect(guestFamilies(db).map(({ codeSharedAt }) => codeSharedAt)).toEqual(
+      guestFamilies(db).map(() => null),
+    );
+  });
+
+  it("fails FamilyNotInWedding for the host preview household, and writes nothing to its row", async () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    const before = Temporal.Instant.from("2026-01-01T00:00:00Z");
+    db.insert(families)
+      .values({
+        id: "fam_host",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        publicId: "HOST-SEEDED",
+        familyName: "Host Preview",
+        kind: "host",
+        createdAt: before,
+        updatedAt: before,
+      })
+      .run();
+    const row = () => db.select().from(families).where(eq(families.id, "fam_host")).all();
+    const stored = row();
+
+    const error = await refusalOf(db, BOOTSTRAP_WEDDING_ID, "fam_host", "HOST-SEEDED");
+
+    expect(error._tag).toBe("FamilyNotInWedding");
+    expect(row()).toEqual(stored);
   });
 });
