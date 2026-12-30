@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 
 import { subscribe } from "../../src/billing";
 import { billingRef, DB_FILES, MUSUBI_ORG, ORIGINS } from "../../src/config";
@@ -46,6 +46,7 @@ const NEXT = {
 
 const DAY_S = 24 * 60 * 60;
 const EARLIER_SENDS = 19;
+const RETURN_AFTER_MS = 15_000;
 
 const HOST = `${ORIGINS.cireHost}/#/w/${WEDDING.id}`;
 const WEDDING_API = `${ORIGINS.cireApi}/api/organiser/weddings/${WEDDING.id}`;
@@ -54,6 +55,8 @@ const VENDOR_ENQUIRIES = `${ORIGINS.cireVendor}/#/enquiries`;
 const FIRST = "We marry on 20 June 2099 in Sydney. Could you photograph the day?";
 const REPLY = "I would love to. Shall we meet at the venue first?";
 const ANSWER = "Yes please. Any Saturday in May suits us.";
+const MEANWHILE = "The first Saturday is free. I have put it in my diary.";
+const DRAFT = "Thank you, could we";
 const REFUSED = "We marry on 20 June 2099 in Sydney. Could you bake for ninety?";
 
 const nowS = (): number => Math.floor(suiteNow() / 1000);
@@ -199,8 +202,8 @@ test("cire-vendor-every-plan", async ({ page, context, browser, flow }) => {
     const catalogue = page.waitForResponse((r) => r.url() === `${WEDDING_API}/upgrade/catalogue`);
     await panel.getByRole("button", { name: "Upgrade to Crimson" }).click();
     const dialog = page.getByRole("dialog", { name: "Upgrade: Crimson" });
-    const price = dialog.locator("p", { hasText: "one-off" }).first();
-    await expect(price).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Continue to payment" })).toBeEnabled();
+    const price = dialog.locator("p", { hasText: "paid once" });
     const status = (await catalogue).status();
     const words = (await price.textContent()) ?? "";
     await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -254,22 +257,25 @@ test("cire-vendor-every-plan", async ({ page, context, browser, flow }) => {
     notices[0]?.text.includes(VENDOR_ENQUIRIES) ?? false,
   );
 
-  const replied = await flow.step("vendor portal: the vendor reads it and answers", async () => {
-    const theirs = await browser.newContext();
+  const theirs = await browser.newContext();
+  const vendorAnswers = async (reads: string, words: string) => {
+    const vendor = await flow.newPage(theirs);
     try {
-      await holdOrganiserSession(theirs, "every-plan-vendor", VENDOR);
-      const vendor = await flow.newPage(theirs);
       await vendor.goto(VENDOR_ENQUIRIES);
       await vendor
         .getByRole("button", { name: new RegExp(`^${WEDDING.name}`) })
         .click({ timeout: 60_000 });
-      const { side } = await messageOnPage(vendor, FIRST);
-      const answer = await replyAsVendor(vendor, REPLY);
-      await messageOnPage(vendor, REPLY);
+      const { side } = await messageOnPage(vendor, reads);
+      const answer = await replyAsVendor(vendor, words);
+      await messageOnPage(vendor, words);
       return { side, answer };
     } finally {
-      await theirs.close();
+      await vendor.close();
     }
+  };
+  const replied = await flow.step("vendor portal: the vendor reads it and answers", async () => {
+    await holdOrganiserSession(theirs, "every-plan-vendor", VENDOR);
+    return vendorAnswers(FIRST, REPLY);
   });
   flow.check("the vendor reads the couple's message", FROM_THE_OTHER_SIDE, replied.side);
   flow.check("cire-api takes the vendor's reply", "201 under a key", replied.answer);
@@ -304,6 +310,62 @@ test("cire-vendor-every-plan", async ({ page, context, browser, flow }) => {
     `consumer: ${FIRST} | business: ${REPLY} | consumer: ${ANSWER}`,
     chat?.messages.map(({ side, body }) => `${side}: ${body}`).join(" | ") ?? "none",
   );
+
+  const backInTab = await flow.step(
+    "the vendor answers while the couple are in another tab with a reply begun",
+    async () => {
+      const inbox = `${WEDDING_API}/enquiries`;
+      const reads: string[] = [];
+      const note = (request: Request) => {
+        if (request.method() === "GET" && request.url().startsWith(inbox)) {
+          reads.push(request.url().endsWith("/messages") ? "thread" : "list");
+        }
+      };
+      const box = page.getByRole("textbox", { name: "Reply", exact: true });
+      await box.fill(DRAFT);
+      await page.evaluate(() => {
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          get: () => "hidden",
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      page.on("request", note);
+      const { answer } = await vendorAnswers(ANSWER, MEANWHILE);
+      await page.clock.setSystemTime((await page.evaluate(() => Date.now())) + RETURN_AFTER_MS);
+      const hiddenReads = reads.length;
+      await page.evaluate(() => {
+        Reflect.deleteProperty(document, "visibilityState");
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      const { side } = await messageOnPage(page, MEANWHILE);
+      page.off("request", note);
+      await shoot(page, FLOW, "couple-back-in-tab.png");
+      const row = page.getByRole("button", { name: new RegExp(`^${ANSWERS.name}`) });
+      const seen = {
+        answer,
+        hiddenReads,
+        reads: reads.join(", "),
+        side,
+        draft: await box.inputValue(),
+        row: (await row.getAttribute("aria-current")) ?? "none",
+      };
+      await box.fill("");
+      await page.clock.setSystemTime(suiteNow());
+      return seen;
+    },
+  );
+  flow.check("cire-api takes the vendor's second reply", "201 under a key", backInTab.answer);
+  flow.check("the couple's page reads nothing while hidden", 0, backInTab.hiddenReads);
+  flow.check(
+    "back in front, it reads the list and the thread once",
+    "list, thread",
+    backInTab.reads,
+  );
+  flow.check("the vendor's answer is in the open thread", FROM_THE_OTHER_SIDE, backInTab.side);
+  flow.check("the reply begun is still in the box", DRAFT, backInTab.draft);
+  flow.check("the enquiry's row is still the open one", "true", backInTab.row);
+  await theirs.close();
 
   const deleted = await flow.step("the couple delete their enquiry in its thread", async () => {
     const answer = page.waitForResponse(

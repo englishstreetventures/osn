@@ -484,6 +484,14 @@ describe("an invite past the daily limit", () => {
     expect(screen.getByRole("alert")).not.toHaveTextContent(STOPPED);
   });
 
+  it("says the old link has stopped at the limit on a day's invites too", async () => {
+    await sendTo("new@bower.test");
+    await refuse({ error: "invite_day_limit", addressChanged: true });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      `Cire limits how many vendor invites go out in a day, from you, from your wedding and to one address. Try again tomorrow. ${STOPPED}`,
+    );
+  });
+
   it("says both in a toast once the panel has closed", async () => {
     await sendTo("new@bower.test");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));

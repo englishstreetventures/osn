@@ -107,6 +107,9 @@ ZAP_API_URL = "http://localhost:3002"
 # fixed local key when unset. Required on every deployed tier
 # (shared/infra/src/secrets/inventory.ts). Absent or shorter ⇒ the
 # payout-holder email goes to every owner and no mark is read or written.
+# The tags in the day's counts of vendor invites are keyed from it too
+# (src/lib/vendor-invite-tags.ts); absent or shorter ⇒ listing a vendor and
+# sending its invite again answer 503.
 #
 # CIRE_GUEST_LINK_SECRET — seals the unsubscribe and confirm links in emails
 # to a wedding's guests, and tags a mailbox in the day's count of confirmation

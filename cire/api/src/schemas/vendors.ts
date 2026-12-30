@@ -1,5 +1,6 @@
 import { VENDOR_AVAILABILITY_STATUSES, VENDOR_STATUSES } from "@cire/db";
-import { Schema } from "effect";
+import { parseGuestEmail } from "@cire/guest-email";
+import { Effect, Schema, SchemaIssue, SchemaTransformation } from "effect";
 
 import { SERVICE_CATEGORIES } from "../lib/service-categories";
 import { CalendarDate } from "./settings";
@@ -11,7 +12,22 @@ const NonEmpty = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2
 const OptText = Schema.optional(
   Schema.Union([Schema.String.check(Schema.isMaxLength(2000)), Schema.Null]),
 );
-const Email = Schema.String.check(Schema.isMinLength(3), Schema.isMaxLength(200));
+const Email = Schema.String.pipe(
+  Schema.decodeTo(
+    Schema.String,
+    SchemaTransformation.transformEffect({
+      decode: (s: string, options) => {
+        const address = parseGuestEmail(s);
+        return address === null
+          ? Effect.fail(
+              new SchemaIssue.InvalidValue({ message: "not an email address" }, s, options),
+            )
+          : Effect.succeed(address);
+      },
+      encode: (s: string) => Effect.succeed(s),
+    }),
+  ),
+);
 /** An amount in minor units, up to the most a money column takes from a request. */
 export const Minor = Schema.Number.check(
   Schema.isInt(),

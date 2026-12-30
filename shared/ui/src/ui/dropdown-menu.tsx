@@ -32,6 +32,7 @@ import {
   type ParentComponent,
 } from "solid-js";
 
+import { passRef } from "../lib/pass-ref";
 import {
   MENU_CHECK_CLASS,
   menuLabelClass,
@@ -431,12 +432,10 @@ function DropdownMenuTrigger(props: DropdownMenuTriggerProps) {
   const others = omit(props, ownOrRefused("class", "treatment", "ref"));
   return (
     <SdkMenuTrigger
-      ref={[
-        (el: HTMLElement) => {
-          state.trigger.el = el;
-        },
-        props.ref,
-      ]}
+      ref={(el) => {
+        state.trigger.el = el;
+        passRef(props.ref, el);
+      }}
       class={clsx(DROPDOWN_MENU_TRIGGER_TREATMENT[props.treatment ?? "bare"], props.class)}
       {...others}
     />
@@ -570,12 +569,10 @@ const DropdownMenuContent: ParentComponent<DropdownMenuContentProps> = (props) =
   };
   return (
     <SdkMenuContent
-      ref={[
-        (el: HTMLElement) => {
-          state.content.el = el;
-        },
-        props.ref,
-      ]}
+      ref={(el) => {
+        state.content.el = el;
+        passRef(props.ref, el);
+      }}
       side={state.side()}
       align={align()}
       sideOffset={state.gutter()}

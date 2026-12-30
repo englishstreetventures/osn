@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CONSENT_CATEGORIES, isConsentCategory } from "../src/consent-categories";
+import { CATEGORY_LIST, CONSENT_CATEGORIES, isConsentCategory } from "../src/consent-categories";
 import {
   CONSENT_VENDORS,
   gatedVendorsInCategory,
@@ -27,7 +27,11 @@ describe("vendor registry shape", () => {
         vendor.runsInPage,
       ]),
     );
-    expect(runsInPage).toEqual({ "google-maps": false, pinterest: true });
+    expect(runsInPage).toEqual({
+      "cloudflare-web-analytics": true,
+      "google-maps": false,
+      pinterest: true,
+    });
   });
 
   it("never marks a `necessary` vendor as gated", () => {
@@ -59,10 +63,23 @@ describe("vendor registry shape", () => {
   });
 });
 
+describe("what applies before a guest decides", () => {
+  it("is the visit count and nothing else that a guest can switch off", () => {
+    expect(
+      CATEGORY_LIST.filter((category) => category.defaultGranted && !category.required).map(
+        (category) => category.id,
+      ),
+    ).toEqual(["visits"]);
+  });
+});
+
 describe("category partitioning", () => {
   it("gives each consent switch exactly its own vendor", () => {
     expect(gatedVendorsInCategory("pinterest").map((vendor) => vendor.id)).toEqual(["pinterest"]);
     expect(gatedVendorsInCategory("maps").map((vendor) => vendor.id)).toEqual(["google-maps"]);
+    expect(gatedVendorsInCategory("visits").map((vendor) => vendor.id)).toEqual([
+      "cloudflare-web-analytics",
+    ]);
   });
 
   it("gates every vendor that is not strictly necessary", () => {
@@ -74,7 +91,7 @@ describe("category partitioning", () => {
     }
   });
 
-  it("defines no advertising, marketing, analytics or preferences category", () => {
+  it("defines no advertising, marketing or preferences category, and reuses no id a stored cookie may still carry", () => {
     for (const absent of ["marketing", "analytics", "functional", "embeds"]) {
       expect(CONSENT_CATEGORIES as readonly string[]).not.toContain(absent);
     }

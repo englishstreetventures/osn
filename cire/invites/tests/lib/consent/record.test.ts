@@ -17,14 +17,24 @@ import {
 const NOW = isoToEpochMilliseconds("2026-07-29T10:00:00.000Z");
 
 describe("defaultGrants — the floor", () => {
-  it("switches both consent switches OFF and the required category ON", () => {
-    expect(defaultGrants()).toEqual({ necessary: true, pinterest: false, maps: false });
+  it("switches every consent switch OFF and the required category ON", () => {
+    expect(defaultGrants()).toEqual({
+      necessary: true,
+      pinterest: false,
+      maps: false,
+      visits: false,
+    });
   });
 });
 
 describe("preDecisionGrants — what applies before the guest decides", () => {
-  it("keeps both switches OFF for an undecided guest: nothing loads before a yes", () => {
-    expect(preDecisionGrants()).toEqual({ necessary: true, pinterest: false, maps: false });
+  it("keeps both embeds OFF for an undecided guest, and counts visits", () => {
+    expect(preDecisionGrants()).toEqual({
+      necessary: true,
+      pinterest: false,
+      maps: false,
+      visits: true,
+    });
   });
 
   it("is less than accept-all", () => {
@@ -39,13 +49,13 @@ describe("normaliseGrants", () => {
 
   it("drops unknown keys instead of carrying them into the record", () => {
     const grants = normaliseGrants({ maps: true, marketing: true });
-    expect(grants).toEqual({ necessary: true, pinterest: false, maps: true });
+    expect(grants).toEqual({ necessary: true, pinterest: false, maps: true, visits: false });
     expect("marketing" in grants).toBe(false);
   });
 
   it("ignores the keys of categories the site no longer has", () => {
     const grants = normaliseGrants({ functional: true, analytics: true, embeds: true, maps: true });
-    expect(grants).toEqual({ necessary: true, pinterest: false, maps: true });
+    expect(grants).toEqual({ necessary: true, pinterest: false, maps: true, visits: false });
   });
 
   it("does not pollute Object.prototype from a JSON-parsed __proto__ key", () => {
@@ -65,6 +75,7 @@ describe("normaliseGrants", () => {
   it("fills in missing categories as refused", () => {
     expect(normaliseGrants({}).pinterest).toBe(false);
     expect(normaliseGrants({}).maps).toBe(false);
+    expect(normaliseGrants({}).visits).toBe(false);
   });
 
   it("returns the safe default for non-object input", () => {
@@ -110,7 +121,12 @@ describe("encode/decode round trip", () => {
       }),
     );
     const decoded = decodeConsentRecord(raw);
-    expect(decoded?.grants).toEqual({ necessary: true, pinterest: false, maps: true });
+    expect(decoded?.grants).toEqual({
+      necessary: true,
+      pinterest: false,
+      maps: true,
+      visits: false,
+    });
   });
 });
 
@@ -231,6 +247,7 @@ describe("isGranted", () => {
     expect(isGranted(null, "pinterest")).toBe(false);
     expect(isGranted(null, "maps")).toBe(false);
     expect(isGranted(null, "necessary")).toBe(true);
+    expect(isGranted(null, "visits")).toBe(true);
   });
 
   it("reads each switch of the stored decision on its own", () => {

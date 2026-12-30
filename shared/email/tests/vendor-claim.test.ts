@@ -5,7 +5,6 @@ import { renderTemplate } from "../src/templates";
 const render = () =>
   renderTemplate("vendor-claim-invite", {
     claimUrl: "https://vendor.example.test/claim/?token=abc",
-    vendorName: "Bloom & Co",
     noticeUrl: "https://example.test/privacy/vendors/?from=invite&lang=en",
     contactEmail: "privacy@example.test",
   });
@@ -25,5 +24,11 @@ describe("vendor-claim-invite", () => {
       expect(part).toContain("https://vendor.example.test/claim/?token=abc");
       expect(part.indexOf("/claim/")).toBeLessThan(part.indexOf("/privacy/vendors/"));
     }
+  });
+
+  it("opens with no name", () => {
+    const { text, html } = render();
+    expect(text.split("\n")[0]).toBe("Hi,");
+    expect(html).toContain("<p>Hi,</p>");
   });
 });

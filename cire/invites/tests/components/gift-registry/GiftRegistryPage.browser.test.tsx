@@ -1,3 +1,5 @@
+import { decimalsOf } from "@cire/places/amount";
+import { giftAmounts } from "@cire/places/gift-amount";
 import { resetToasts } from "@shared/toast";
 import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -37,6 +39,21 @@ const LIST: GiftRegistry = {
     },
   ],
 };
+
+async function openMoneyPanel(currency: string): Promise<HTMLElement> {
+  document.cookie = "cire_claimed=1; Path=/";
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) =>
+      json(String(input).endsWith("/registry/mine") ? { claims: [] } : { ...LIST, currency }),
+    ),
+  );
+  const { container } = render(() => (
+    <GiftRegistryPage apiUrl={API} slug={SLUG} inviteHref={`/${SLUG}`} />
+  ));
+  await screen.findByRole("radio", { name: "Another amount" });
+  return container.querySelector<HTMLElement>("[data-gift-money]")!;
+}
 
 afterEach(async () => {
   cleanup();
@@ -116,29 +133,26 @@ describe("GiftRegistryPage — the closed-fund toast", () => {
 
 describe("GiftRegistryPage — the money panel on a phone, at the reader's text size", () => {
   it.each([
-    { width: 390, text: 16 },
-    { width: 390, text: 32 },
-    { width: 320, text: 32 },
+    { width: 390, text: 16, currency: "AUD" },
+    { width: 390, text: 32, currency: "IRR" },
+    { width: 320, text: 32, currency: "AUD" },
+    { width: 320, text: 32, currency: "IRR" },
   ])(
-    "holds every fund, amount and field inside it, at $width px wide and $text px text",
-    async ({ width, text }) => {
+    "holds every fund, amount and field inside it, in $currency at $width px wide and $text px text",
+    async ({ width, text, currency }) => {
       await page.viewport(width, 800);
       await setBrowserText(text);
-      document.cookie = "cire_claimed=1; Path=/";
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (input: RequestInfo | URL) =>
-          json(String(input).endsWith("/registry/mine") ? { claims: [] } : LIST),
-        ),
-      );
-      const { container } = render(() => (
-        <GiftRegistryPage apiUrl={API} slug={SLUG} inviteHref={`/${SLUG}`} />
-      ));
-      await screen.findByRole("radio", { name: /Honeymoon in Kyoto/ });
-      const panel = container.querySelector("[data-gift-money]")!;
+      const panel = await openMoneyPanel(currency);
+      fireEvent.click(screen.getByRole("radio", { name: "Another amount" }));
+      const field = await screen.findByLabelText<HTMLInputElement>(/^Amount \(/);
+      fireEvent.input(field, { target: { value: "1," } });
       const edge = panel.getBoundingClientRect().right;
       expect(edge).toBeLessThanOrEqual(width);
-      const parts = [...panel.querySelectorAll("label, input:not(.sr-only), textarea, button")];
+      const parts = [
+        ...panel.querySelectorAll(
+          "label, input:not(.sr-only), textarea, button, [data-gift-money-amount-help]",
+        ),
+      ];
       expect(parts.length).toBeGreaterThan(5);
       expect(
         parts
@@ -147,4 +161,102 @@ describe("GiftRegistryPage — the money panel on a phone, at the reader's text 
       ).toEqual([]);
     },
   );
+});
+
+describe("GiftRegistryPage — the money panel holds still on a phone", () => {
+  const settled = async (el: Element) =>
+    Promise.all(
+      (el.closest("form") ?? el)
+        .getAnimations({ subtree: true })
+        .map((move) => move.finished.catch(() => undefined)),
+    );
+
+  it.each([
+    { currency: "AUD", width: 320 },
+    { currency: "AUD", width: 390 },
+    { currency: "HUF", width: 360 },
+    { currency: "IDR", width: 320 },
+    { currency: "IDR", width: 390 },
+    { currency: "IRR", width: 360 },
+  ])(
+    "keeps the button where it is whatever is typed, in $currency at $width px",
+    async ({ currency, width }) => {
+      await page.viewport(width, 900);
+      const panel = await openMoneyPanel(currency);
+      fireEvent.click(screen.getByRole("radio", { name: "Another amount" }));
+      const field = await screen.findByLabelText<HTMLInputElement>(/^Amount \(/);
+      await settled(field);
+      const button = screen.getByRole("button", { name: "Continue to payment" });
+      const line = panel.querySelector("[data-gift-money-amount-help]")!;
+      const { offered, least, most } = giftAmounts(currency);
+      const whole = 10 ** decimalsOf(currency);
+      const seen: { typed: string; says: string; top: number }[] = [];
+      for (const typed of [
+        "",
+        "5,",
+        String(least / whole / 5),
+        String((most / whole) * 2),
+        String(offered[1] / whole),
+      ]) {
+        fireEvent.input(field, { target: { value: typed } });
+        await vi.waitFor(() => expect(field.value).toBe(typed));
+        seen.push({
+          typed,
+          says: line.textContent ?? "",
+          top: button.getBoundingClientRect().top - panel.getBoundingClientRect().top,
+        });
+      }
+      expect(new Set(seen.map(({ says }) => says)).size).toBe(5);
+      expect(seen.map(({ top }) => top)).toEqual(seen.map(() => seen[0]?.top));
+    },
+  );
+
+  it.each([
+    { currency: "AUD", width: 320 },
+    { currency: "HUF", width: 360 },
+    { currency: "IDR", width: 360 },
+    { currency: "NGN", width: 375 },
+    { currency: "LBP", width: 390 },
+  ])(
+    "keeps the offers in their rows whichever is chosen, in $currency at $width px",
+    async ({ currency, width }) => {
+      await page.viewport(width, 900);
+      await openMoneyPanel(currency);
+      const group = screen.getByRole("group", { name: "How much to give" });
+      const offers = [...group.querySelectorAll<HTMLInputElement>("input[type=radio]")];
+      expect(offers).toHaveLength(4);
+      const boxes: string[] = [];
+      for (const offer of offers) {
+        fireEvent.click(offer);
+        await vi.waitFor(() =>
+          expect(offer.closest("label")!.querySelector("[data-gift-choice-mark]")).not.toBeNull(),
+        );
+        const from = group.getBoundingClientRect();
+        boxes.push(
+          offers
+            .map((each) => each.closest("label")!.getBoundingClientRect())
+            .map((box) => [box.left - from.left, box.top - from.top, box.width].map(Math.round))
+            .join(" / "),
+        );
+      }
+      expect([...new Set(boxes)]).toEqual([boxes[0]]);
+    },
+  );
+
+  it("draws a refused amount in the error colour once the guest leaves the field", async () => {
+    await page.viewport(390, 900);
+    const panel = await openMoneyPanel("AUD");
+    fireEvent.click(screen.getByRole("radio", { name: "Another amount" }));
+    const field = await screen.findByLabelText<HTMLInputElement>(/^Amount \(/);
+    const line = panel.querySelector("[data-gift-money-amount-help]")!;
+    const ink = () => getComputedStyle(line).color;
+    const quiet = ink();
+    fireEvent.input(field, { target: { value: "2" } });
+    await vi.waitFor(() => expect(line.textContent).toContain("The least"));
+    expect(ink()).toBe(quiet);
+    fireEvent.blur(field);
+    await vi.waitFor(() => expect(ink()).not.toBe(quiet));
+    fireEvent.input(field, { target: { value: "20" } });
+    await vi.waitFor(() => expect(ink()).toBe(quiet));
+  });
 });

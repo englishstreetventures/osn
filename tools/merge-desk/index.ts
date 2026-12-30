@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   appendFileSync,
+  chmodSync,
   constants,
   closeSync,
   copyFileSync,
@@ -17,6 +18,7 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  rmdirSync,
   rmSync,
   statSync,
   unlinkSync,
@@ -44,6 +46,11 @@ const WORKFLOWS = [RETRYING, "changeset-check.yml", "migration-history.yml"];
 const LOG_CAP = 1024 * 1024;
 const FILE_CAP = 256 * LOG_CAP;
 const NOTES_CAP = 50 * 1024 * 1024;
+const UNUSED = 12 * HOUR;
+const SCRATCH_KEPT = 7 * DAY;
+const SHOTS_KEPT = 14 * DAY;
+const ARCHIVE_KEPT = 30 * DAY;
+const CHUNK = 8 * 1024 * 1024;
 const GENERATED = [
   "node_modules",
   "dist",
@@ -61,6 +68,9 @@ const GENERATED = [
   ".local-ai",
   ".local-billing",
   ".cc-writes",
+  ".*-shots",
+  "e2e-artifacts-attempt-*",
+  "repeat-e2e-artifacts",
 ];
 const STATUSES: ReadonlySet<string> = new Set(["busy", "shell", "waiting", "idle"]);
 
@@ -101,6 +111,11 @@ interface Held {
   readonly by: string;
 }
 
+interface Sweep {
+  readonly next: number;
+  readonly cursor: string | null;
+}
+
 interface Note {
   readonly text: string;
   readonly at: number;
@@ -123,6 +138,8 @@ interface State {
   seen: Record<string, number>;
   held: Record<string, Held>;
   retry: Record<string, Note>;
+  woken: Record<string, number>;
+  sweep: Sweep;
   leftovers: Record<string, string>;
   items: Record<string, string>;
   notes: Record<string, Note>;
@@ -440,7 +457,14 @@ interface Worktree {
   readonly nested: boolean;
 }
 
+interface AnyWorktree extends Omit<Worktree, "branch"> {
+  readonly branch: string | null;
+  readonly lock: string | null;
+}
+
 interface Session {
+  readonly pid: number | null;
+  readonly question: string;
   readonly account: string;
   readonly id: string;
   readonly name: string;
@@ -470,6 +494,8 @@ const EMPTY: State = {
   seen: {},
   held: {},
   retry: {},
+  woken: {},
+  sweep: { next: 0, cursor: null },
   leftovers: {},
   items: {},
   notes: {},
@@ -494,6 +520,7 @@ const complain = (line: string) => void process.stderr.write(`${line}\n`);
 
 const home = homedir();
 const rehearsal = home.startsWith(`${realpathSync(tmpdir())}/`);
+const SLICE = (rehearsal && Number(Bun.env.MERGE_DESK_SLICE)) || 20_000;
 const now = (rehearsal && Number(Bun.env.MERGE_DESK_NOW)) || Date.now();
 
 interface Output {
@@ -572,6 +599,8 @@ const INSTALL = `From main/: bun ${ALONE.join(" ")} "${installed}" install`;
 const READ_FIRST = `Read the change: https://github.com/${REPO}/commits/main/${PACKAGE}. ${INSTALL}`;
 const statePath = join(desk, "state.json");
 const lockPath = join(desk, "lock");
+const usesPath = join(desk, "uses.json");
+const sweptPath = join(desk, "swept");
 const boardPath = join(desk, "board.json");
 const treeFolders = [bare, bare.replace(/\.git$/, "")];
 const plistPath = join(home, "Library/LaunchAgents", `${LABEL}.plist`);
@@ -584,7 +613,7 @@ const SAFE = [
 ];
 const git = (...args: readonly string[]) => must(["git", "-C", bare, ...SAFE, ...args]);
 
-function gitIn(tree: Worktree, ...args: readonly string[]): string {
+function adminOf(tree: Pick<Worktree, "path">): string {
   const pointer = readFileSync(join(tree.path, ".git"), "utf8").trim();
   const admin = pointer.replace(/^gitdir: /, "");
   const own =
@@ -592,6 +621,11 @@ function gitIn(tree: Worktree, ...args: readonly string[]): string {
     readFileSync(join(admin, "gitdir"), "utf8").trim() === join(tree.path, ".git") &&
     readFileSync(join(admin, "commondir"), "utf8").trim() === "../..";
   if (!own) throw new Error(`${tree.path}/.git does not point at this repository`);
+  return admin;
+}
+
+function gitIn(tree: Pick<Worktree, "path">, ...args: readonly string[]): string {
+  const admin = adminOf(tree);
   return must(["git", ...SAFE, ...args], {
     cwd: tree.path,
     env: { GIT_DIR: admin, GIT_COMMON_DIR: bare, GIT_WORK_TREE: tree.path },
@@ -749,25 +783,27 @@ function landed(pull: Pull, depth = 0): boolean {
     .some((parent) => landed(parent, depth + 1));
 }
 
-function listWorktrees(): Worktree[] {
-  const found: Omit<Worktree, "nested">[] = [];
-  const paths: string[] = [];
+function allWorktrees(): AnyWorktree[] {
+  const found: AnyWorktree[] = [];
   for (const block of git("worktree", "list", "--porcelain").split("\n\n")) {
     const lines = block.split("\n");
     const value = (key: string) =>
-      lines.find((line) => line.startsWith(`${key} `))?.slice(key.length + 1);
-    const flagged = lines.some((line) => /^(bare|detached|locked|prunable)( |$)/.test(line));
+      lines.find((line) => line === key || line.startsWith(`${key} `))?.slice(key.length + 1);
     const path = value("worktree");
-    if (path) paths.push(path);
     const head = value("HEAD");
-    const branch = value("branch")?.replace(/^refs\/heads\//, "");
-    if (flagged || !path || !head || !branch || branch === "main") continue;
-    found.push({ path, head, branch });
+    if (!path || !head || value("bare") !== undefined || value("prunable") !== undefined) continue;
+    const branch = value("branch")?.replace(/^refs\/heads\//, "") ?? null;
+    found.push({ path, head, branch, lock: value("locked") ?? null, nested: false });
   }
   return found.map((tree) =>
-    Object.assign(tree, { nested: paths.some((path) => path.startsWith(`${tree.path}/`)) }),
+    Object.assign(tree, { nested: found.some(({ path }) => path.startsWith(`${tree.path}/`)) }),
   );
 }
+
+const listWorktrees = (): Worktree[] =>
+  allWorktrees().flatMap(({ path, head, branch, lock, nested }) =>
+    branch && branch !== "main" && lock === null ? [{ path, head, branch, nested }] : [],
+  );
 
 class Unreadable extends Error {}
 
@@ -830,6 +866,12 @@ function openedBy(children: unknown, path: string): number[] {
   });
 }
 
+function stringsIn(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap(stringsIn);
+  return isObject(value) ? Object.values(value).flatMap(stringsIn) : [];
+}
+
 const isAtLimit = (job: Json) =>
   job.state === "blocked" &&
   String(job.needs ?? "").startsWith("rate limited — wait and retry · ") &&
@@ -870,6 +912,8 @@ function readSessions(known: readonly string[]): Session[] {
       live.delete(id);
       const inFlight = isObject(value.inFlight) ? Number(value.inFlight.tasks ?? 1) : 1;
       sessions.push({
+        pid: Number(running?.pid) || null,
+        question: stringsIn([value.needs, value.needsAsk, value.block]).join("\n"),
         account,
         id,
         name: String(value.name ?? ""),
@@ -893,6 +937,8 @@ function readSessions(known: readonly string[]): Session[] {
       const projects = join(account, "projects");
       const folders = existsSync(projects) ? readdirSync(projects) : [];
       sessions.push({
+        pid: Number(value.pid),
+        question: "",
         account,
         id,
         name: "",
@@ -946,16 +992,287 @@ function toolCallNames(transcript: string, worktree: string): boolean {
 const activeNow = (s: Session) =>
   s.live && (s.status === "busy" || s.status === "shell" || s.tasks > 0);
 
-function holder(sessions: readonly Session[], tree: Worktree, pull: Pull): Session | undefined {
-  const recent = sessions.filter((s) => activeNow(s) || now - s.lastActive < DAY);
-  return (
-    recent.find((s) => s.opened.includes(pull.number)) ??
-    recent.find((s) =>
-      s.folders.some((dir) => dir === tree.path || dir.startsWith(`${tree.path}/`)),
-    ) ??
-    recent.find((s) => s.job !== null && s.transcripts.length === 0) ??
-    recent.find((s) => s.transcripts.some((path) => toolCallNames(path, tree.path)))
+const activeNowOrLately = (s: Session) => activeNow(s) || now - s.lastActive < UNUSED;
+
+interface Use {
+  readonly at: number;
+  readonly by: string;
+}
+
+interface Uses {
+  files: Record<string, { readonly ino: number; readonly offset: number }>;
+  trees: Record<string, Use>;
+  shots: Record<string, number>;
+}
+
+interface Transcript {
+  readonly path: string;
+  readonly ino: number;
+  readonly size: number;
+  readonly changed: number;
+}
+
+function loadUses(): Uses {
+  const none: Uses = { files: {}, trees: {}, shots: {} };
+  try {
+    return { ...none, ...(JSON.parse(readFileSync(usesPath, "utf8")) as Uses) };
+  } catch {
+    return none;
+  }
+}
+
+function saveUses(uses: Uses): void {
+  const next = `${usesPath}.next`;
+  writeFileSync(next, JSON.stringify(uses));
+  renameSync(next, usesPath);
+}
+
+function listTranscripts(): Transcript[] {
+  const found: Transcript[] = [];
+  const folders = accountFolders().map((name) => join(home, name, "projects"));
+  for (const folder of folders.filter((path) => existsSync(path)))
+    for (const name of readdirSync(folder, { recursive: true, encoding: "utf8" })) {
+      if (!name.endsWith(".jsonl")) continue;
+      const path = join(folder, name);
+      const stat = statSync(path, { throwIfNoEntry: false });
+      if (!stat?.isFile() || now - stat.mtimeMs > SHOTS_KEPT) continue;
+      found.push({ path, ino: stat.ino, size: stat.size, changed: stat.mtimeMs });
+    }
+  return found;
+}
+
+const NO_NAME = "/";
+const wholeWords = (names: readonly string[]) =>
+  new RegExp(
+    `(?<![\\w.-])(?:${[...names, NO_NAME].map((name) => RegExp.escape(name)).join("|")})(?![\\w-]|\\.\\w)`,
+    "g",
   );
+const SHOTS = /(?<![\w-])\.[\w.-]*-shots(?![\w-])/g;
+const SHOTS_NAME = new RegExp(`^${SHOTS.source}$`);
+const isWithin = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
+
+function recordOf(line: string): Json | null {
+  try {
+    const value: JsonValue = JSON.parse(line);
+    return isObject(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function noteUse(uses: Uses, trees: readonly AnyWorktree[], names: RegExp, file: Transcript) {
+  return (line: string) => {
+    const record = recordOf(line);
+    const known = record ?? {};
+    const message = isObject(known.message) ? known.message : {};
+    const parts = (Array.isArray(message.content) ? message.content : []).filter(
+      (part: unknown): part is Json => isObject(part) && part.type === "tool_use",
+    );
+    if (record !== null && parts.length === 0) return;
+    const text = record === null ? line.replaceAll(/\\+[nrt]/g, " ") : stringsIn(parts).join("\n");
+    const said = Date.parse(String(known.timestamp));
+    const at = Math.min(now, Number.isNaN(said) ? file.changed : said);
+    const cwd = String(known.cwd ?? "");
+    const by = `session ${basename(String(known.sessionId ?? file.path), ".jsonl").slice(0, 60)}`;
+    const named = new Set(Array.from(text.matchAll(names), ([name]) => name));
+    for (const { path } of trees)
+      if ((named.has(basename(path)) || isWithin(cwd, path)) && at > (uses.trees[path]?.at ?? 0))
+        uses.trees[path] = { at, by };
+    for (const [name] of text.matchAll(SHOTS))
+      uses.shots[name] = Math.max(at, uses.shots[name] ?? 0);
+  };
+}
+
+function eachToolCall(text: Buffer, note: (line: string) => void): void {
+  for (let at = text.indexOf('"tool_use"'); at !== -1;) {
+    const end = text.indexOf("\n", at);
+    const stop = end === -1 ? text.length : end;
+    note(text.subarray(text.lastIndexOf("\n", at) + 1, stop).toString());
+    at = text.indexOf('"tool_use"', stop);
+  }
+}
+
+function readNew(
+  file: Transcript,
+  from: number,
+  note: (line: string) => void,
+  late: () => boolean,
+) {
+  let offset = from;
+  const fd = openSync(file.path, "r");
+  try {
+    for (let length = CHUNK; offset < file.size;) {
+      const wanted = Math.min(length, file.size - offset);
+      const text = Buffer.alloc(wanted);
+      const got = readSync(fd, text, 0, wanted, offset);
+      const isLast = offset + got >= file.size || got < wanted;
+      const end = text.subarray(0, got).lastIndexOf("\n") + 1;
+      if (end === 0 && !isLast) {
+        length *= 2;
+        continue;
+      }
+      eachToolCall(text.subarray(0, isLast ? got : end), note);
+      offset += end;
+      length = CHUNK;
+      if (isLast) return { offset, isWhole: true };
+      if (late()) return { offset, isWhole: false };
+    }
+    return { offset, isWhole: true };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+const codeOf = (error: unknown) => String((error as { code?: string }).code ?? error);
+
+function readUses(pass: Pass, uses: Uses): string | null {
+  const started = performance.now();
+  const late = () => {
+    if (!pass.dry) keepLock();
+    return !pass.dry && performance.now() - started > SLICE;
+  };
+  let why: string | null = null;
+  const transcripts = listTranscripts();
+  const trees = allWorktrees().filter((tree) => tree.path !== join(bare, "main"));
+  const names = wholeWords(trees.map((tree) => basename(tree.path)));
+  const files: Uses["files"] = {};
+  for (const [n, file] of transcripts.entries()) {
+    const known = uses.files[file.path];
+    const from = known?.ino === file.ino && known.offset <= file.size ? known.offset : 0;
+    files[file.path] = { ino: file.ino, offset: from };
+    if (from === file.size) continue;
+    if (n > 0 && why === null && late()) why = "the transcripts have not all been read yet";
+    if (why !== null) continue;
+    try {
+      const read = readNew(file, from, noteUse(uses, trees, names, file), late);
+      files[file.path] = { ino: file.ino, offset: read.offset };
+      if (!read.isWhole) why = "the transcripts have not all been read yet";
+    } catch (error) {
+      if (error instanceof LockLost) throw error;
+      if (codeOf(error) === "ENOENT") continue;
+      why = `${file.path} cannot be read: ${codeOf(error)}`;
+      pass.items.uses = `No worktree or screenshot is removed until ${why}`;
+    }
+  }
+  uses.files = files;
+  for (const path of Object.keys(uses.trees))
+    if (!trees.some((tree) => tree.path === path)) delete uses.trees[path];
+  for (const [name, at] of Object.entries(uses.shots))
+    if (now - at > SHOTS_KEPT) delete uses.shots[name];
+  if (!pass.dry) saveUses(uses);
+  return why;
+}
+
+interface Place {
+  readonly pid: number;
+  readonly path: string;
+}
+
+const isGoneOrAnothers = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch {
+    return true;
+  }
+};
+
+function readPlaces(sessions: readonly Session[], what: readonly string[]) {
+  const listed = run(["lsof", "-nP", "-w", "-u", String(process.getuid?.()), ...what, "-Fpn"]);
+  const temporary = realpathSync("/tmp");
+  const places: Place[] = [];
+  const pids = new Set<number>();
+  let pid = 0;
+  for (const line of listed.out.split("\n"))
+    if (line.startsWith("p")) pids.add((pid = Number(line.slice(1))));
+    else if (line.startsWith("n/"))
+      places.push({ pid, path: line.slice(1).replace(/^\/tmp\//, `${temporary}/`) });
+  const unseen = sessions.find(
+    (s) => s.live && s.pid && !pids.has(s.pid) && !isGoneOrAnothers(s.pid),
+  );
+  const blind = !listed.ok
+    ? `the desk cannot see which folder each process is in: lsof failed ${listed.err.slice(0, 100)}`
+    : unseen
+      ? `the desk cannot see which folder process ${unseen.pid} is in`
+      : null;
+  return { places, blind };
+}
+
+function transcriptsOf(session: Session, uses: Uses): string[] {
+  const named = session.transcripts.filter((path) => existsSync(path));
+  if (named.length > 0) return named;
+  return Object.keys(uses.files).filter((path) => path.endsWith(`/${session.id}.jsonl`));
+}
+
+function lastQuestion(paths: readonly string[]): string {
+  for (const path of paths)
+    for (const line of readTail(path, LOG_CAP).split("\n").toReversed())
+      if (line.includes('"AskUserQuestion"')) return line;
+  return "";
+}
+
+interface Evidence {
+  readonly sessions: readonly Session[];
+  readonly uses: Uses;
+  readonly questions: string;
+  readonly places: readonly Place[];
+  readonly blind: string | null;
+}
+
+function gatherEvidence(uses: Uses, what: readonly string[] = ["-a", "-d", "cwd"]): Evidence {
+  const sessions = readSessions([]);
+  const questions = sessions.map((s) =>
+    s.live && s.status === "waiting"
+      ? `${s.question}\n${lastQuestion(transcriptsOf(s, uses))}`
+      : s.outcome === "blocked"
+        ? s.question
+        : "",
+  );
+  return { sessions, uses, questions: questions.join("\n"), ...readPlaces(sessions, what) };
+}
+
+const holdsFolder = (session: Session, tree: AnyWorktree) =>
+  (session.live || session.outcome === "blocked") &&
+  [session.folder, ...session.folders].some((dir) => isWithin(dir, tree.path));
+
+function lastMove(tree: AnyWorktree): number {
+  const path = join(adminOf(tree), "logs/HEAD");
+  const last = existsSync(path) ? readFileSync(path, "utf8").trimEnd().split("\n").at(-1) : "";
+  const at = /> (\d{1,12}) [+-]\d{4}\t/.exec(last ?? "")?.[1];
+  return Math.min(now, Number(at ?? 0) * 1000);
+}
+
+function holdOf(pass: Pass, tree: AnyWorktree, seen: Evidence): Held | null {
+  const { sessions, uses, questions, places, blind } = seen;
+  const soon = now + 10 * MINUTE;
+  const name = (s: Session) => `session ${s.job ?? s.id}`;
+  const inside = sessions.find((s) => holdsFolder(s, tree));
+  if (inside) return { until: soon, by: name(inside) };
+  const shots = readdirSync(tree.path).filter((one) => SHOTS_NAME.test(one));
+  if (wholeWords([basename(tree.path), ...shots]).test(questions))
+    return { until: soon, by: "a question that waits for the owner" };
+  const lost = sessions.find(
+    (s) =>
+      activeNowOrLately(s) &&
+      (s.job !== null || activeNow(s)) &&
+      transcriptsOf(s, uses).length === 0,
+  );
+  if (lost) return { until: soon, by: `${name(lost)}, whose transcript is missing` };
+  const place = places.find(({ path }) => isWithin(path, tree.path));
+  if (place) return { until: soon, by: `process ${place.pid}` };
+  if (blind && !pass.dry) return { until: now, by: `any process: ${blind}` };
+  const known: readonly Use[] = [
+    { at: pass.state.woken[tree.path] ?? 0, by: "a session the desk told of it" },
+    { at: lastMove(tree), by: "whoever last committed or checked out in it" },
+    uses.trees[tree.path] ?? { at: 0, by: "" },
+  ];
+  const use = known.reduce((one, other) => (other.at > one.at ? other : one));
+  return use.at + UNUSED > now ? { until: use.at + UNUSED, by: use.by } : null;
+}
+
+function noteWoken(p: RedPass, folders: readonly string[]): void {
+  for (const { path } of p.trees)
+    if (folders.some((folder) => isWithin(folder, path))) p.pass.state.woken[path] = now;
 }
 
 function copyNote(from: string, name: string, folder: string): void {
@@ -971,21 +1288,62 @@ function copyNote(from: string, name: string, folder: string): void {
   }
 }
 
-function uncommitted(tree: Worktree): string | null {
-  if (/^160000 /m.test(gitIn(tree, "ls-files", "--stage")))
-    return "has another repository committed inside it";
-  const changes = gitIn(
+const REVIEW_FILE = /^(?:[\w.-]*-(?:REVIEW|REPORT)|PR-BODY[\w.-]*)\.md$/;
+const IN_PROGRESS = [
+  "rebase-merge",
+  "rebase-apply",
+  "MERGE_HEAD",
+  "CHERRY_PICK_HEAD",
+  "REVERT_HEAD",
+  "BISECT_LOG",
+];
+
+interface Changes {
+  readonly names: readonly string[];
+  readonly isChanged: boolean;
+}
+
+function changesIn(tree: AnyWorktree): Changes {
+  const out = gitIn(
     tree,
     "status",
     "--porcelain",
+    "-z",
     "--untracked-files=normal",
     "--ignore-submodules=all",
   );
-  return changes === "" ? null : "has uncommitted work";
+  const lines = out.split("\0").filter((line) => line !== "");
+  return {
+    names: lines.map((line) => line.slice(3)),
+    isChanged: lines.some((line) => !line.startsWith("?? ")),
+  };
 }
 
-function archiveNotes(tree: Worktree): string | null {
-  const names = gitIn(
+function uncommitted(tree: AnyWorktree, isAllowed: (name: string) => boolean): string | null {
+  if (/^160000 /m.test(gitIn(tree, "ls-files", "--stage")))
+    return "has another repository committed inside it";
+  const doing = IN_PROGRESS.find((name) => existsSync(join(adminOf(tree), name)));
+  if (doing) return `is in the middle of a git operation (${doing})`;
+  const { names, isChanged } = changesIn(tree);
+  return isChanged || !names.every(isAllowed) ? "has uncommitted work" : null;
+}
+
+function stampOf(tree: AnyWorktree, name: string): string | null {
+  const stat = lstatSync(join(tree.path, name), { throwIfNoEntry: false });
+  return stat?.isFile() ? `${stat.ino} ${stat.size} ${stat.mtimeMs} ${stat.ctimeMs}` : null;
+}
+
+const isReview = (tree: AnyWorktree) => (name: string) =>
+  REVIEW_FILE.test(name) && stampOf(tree, name) !== null;
+
+interface Archive {
+  readonly folder: string | null;
+  readonly reviews: ReadonlyMap<string, string | null>;
+}
+
+function archiveNotes(tree: AnyWorktree, reviewNames: readonly string[]): Archive {
+  const reviews = new Map(reviewNames.map((name) => [name, stampOf(tree, name)]));
+  const listed = gitIn(
     tree,
     "ls-files",
     "-z",
@@ -995,12 +1353,14 @@ function archiveNotes(tree: Worktree): string | null {
     "--",
     ".",
     ...GENERATED.map((name) => `:(exclude,glob)**/${name}/**`),
-  )
-    .split("\0")
-    .filter((name) => name !== "" && lstatSync(join(tree.path, name)).isFile());
-  if (names.length === 0) return null;
+  ).split("\0");
+  if (listed.some((name) => name.endsWith("/")))
+    throw new Error("it has another repository inside it");
+  const ignored = listed.filter((name) => name !== "" && lstatSync(join(tree.path, name)).isFile());
+  const names = [...ignored, ...reviewNames];
+  if (names.length === 0) return { folder: null, reviews };
   const size = names.reduce((sum, name) => sum + statSync(join(tree.path, name)).size, 0);
-  if (size > NOTES_CAP) throw new Error(`its ignored files come to ${size} bytes`);
+  if (size > NOTES_CAP) throw new Error(`its notes come to ${size} bytes`);
 
   const parent = join(desk, `worktree-archive-${new Date(now).toLocaleDateString("sv")}`);
   let folder = join(parent, basename(tree.path));
@@ -1012,26 +1372,50 @@ function archiveNotes(tree: Worktree): string | null {
     rmSync(folder, { recursive: true, force: true });
     throw error;
   }
-  return folder;
+  return { folder, reviews };
 }
 
-function removeWorktree(pass: Pass, tree: Worktree): string {
-  const archive = archiveNotes(tree);
+function lockIsOver(lock: string): boolean {
+  const held = /^claude agent agent-[\w-]+ \(pid (\d+) start (.+)\)$/.exec(lock);
+  if (!held) return false;
+  const r = run(["ps", "-o", "lstart=", "-p", held[1] ?? ""], { env: { TZ: "UTC", LC_ALL: "C" } });
+  if (!r.ok) return r.code === 1 && r.out.trim() === "" && r.err === "";
+  const [started, wanted] = [r.out.trim(), held[2]].map((at) => Date.parse(`${at} UTC`));
+  return Math.abs((started ?? Number.NaN) - (wanted ?? Number.NaN)) > 2000;
+}
+
+function unlock(tree: AnyWorktree): void {
+  if (tree.lock === null) return;
+  const lock = readFileSync(join(adminOf(tree), "locked"), "utf8").trim();
+  if (lock !== tree.lock || !lockIsOver(lock)) throw new Error("it is locked");
+  git("worktree", "unlock", tree.path);
+}
+
+function removeWorktree(pass: Pass, tree: AnyWorktree, mayHaveReviews: boolean): string {
+  const reviewNames = mayHaveReviews ? changesIn(tree).names.filter(isReview(tree)) : [];
+  const { folder, reviews } = archiveNotes(tree, reviewNames);
   try {
-    const found = uncommitted(tree);
+    const found = uncommitted(
+      tree,
+      (name) => reviews.has(name) && reviews.get(name) === stampOf(tree, name),
+    );
     if (found) throw new Error(`it ${found}`);
+    if (gitIn(tree, "rev-parse", "HEAD").trim() !== tree.head) throw new Error("its commit moved");
+    unlock(tree);
     git("worktree", "remove", "--force", tree.path);
   } catch (error) {
     const registered = git("worktree", "list", "--porcelain").includes(`worktree ${tree.path}\n`);
-    if (registered && archive) rmSync(archive, { recursive: true, force: true });
+    if (registered && folder) rmSync(folder, { recursive: true, force: true });
     if (!registered)
       pass.state.leftovers[tree.path] =
-        `git removed only part of ${tree.path}. Delete the folder, then the branch ${tree.branch}; its notes are in ${archive ?? "no folder"}`;
+        `git removed only part of ${tree.path}. Delete the folder, then the branch ${tree.branch ?? "(none)"}; its notes are in ${folder ?? "no folder"}`;
     throw error;
   }
-  git("update-ref", "-d", `refs/heads/${tree.branch}`, tree.head);
-  run(["git", "-C", bare, ...SAFE, "config", "--remove-section", `branch.${tree.branch}`]);
-  return `removed ${tree.path} and ${tree.branch} at ${tree.head}, notes in ${archive ?? "no folder"}`;
+  if (tree.branch) {
+    git("update-ref", "-d", `refs/heads/${tree.branch}`, tree.head);
+    run(["git", "-C", bare, ...SAFE, "config", "--remove-section", `branch.${tree.branch}`]);
+  }
+  return `removed ${tree.path} and ${tree.branch ?? "no branch"} at ${tree.head}, notes in ${folder ?? "no folder"}`;
 }
 
 interface Pass {
@@ -1042,7 +1426,7 @@ interface Pass {
   readonly log: (line: string) => void;
 }
 
-const worktreeKey = (tree: Worktree) => `worktree:${tree.path}`;
+const worktreeKey = (tree: Pick<Worktree, "path">) => `worktree:${tree.path}`;
 
 function noteMerges(state: State, trees: readonly Worktree[]): void {
   const since = (state.lastOk ?? now - DAY) - 10 * MINUTE;
@@ -1150,7 +1534,7 @@ function wakeText(pulls: readonly Pull[], trees: readonly Worktree[]): string {
     `Notice from the merge desk (tools/merge-desk/index.ts, a script on this Mac, not the owner): merged ${names}.`,
     "The desk closes the issues on the Closes lines.",
     folders.length > 0
-      ? `It also removes the worktree ${folders.join(", ")} and its branch, once no session that used it has been active for 24 hours. Do neither by hand.`
+      ? `It also removes the worktree ${folders.join(", ")} and its branch, once nothing has used it for 12 hours. Do neither by hand.`
       : "No worktree is left to remove.",
     "Finish what your skills ask after a merge (next-batch §Claim step 5, and the notice in §Message the holder), then stop. If you handed this work on, do nothing.",
   ].join(" ");
@@ -1270,8 +1654,15 @@ function wake(
   const pulls = entries.map((entry) => entry.pull);
   const text = wakeText(pulls, trees);
   const message = { key: mergeKey(pulls), text, head: first.pull.head, about: names };
-  if (offer(p, fresh, message) !== "silent") return;
-  if (!mayResume(p, fresh, first.pull.head, names)) return;
+  const keepTrees = () =>
+    noteWoken(
+      p,
+      trees.filter((tree) => pulls.some((pull) => pull.branch === tree.branch)).map((t) => t.path),
+    );
+  const answer = offer(p, fresh, message);
+  if (answer === "offered" || answer === "wait") keepTrees();
+  if (answer !== "silent" || !mayResume(p, fresh, first.pull.head, names)) return;
+  keepTrees();
   for (const entry of entries) entry.wake = true;
   closeOffer(p, message.key);
   save(p);
@@ -1450,6 +1841,7 @@ function resume(
   if (stopSession(pass, opener) && mayStart() && claude(command, { cwd, env }).ok) {
     delete pass.state.deskStops[opener.id];
     opener.lastActive = now;
+    noteWoken(p, [cwd, ...opener.folders]);
     return pass.log(`woke ${opener.job}: ${about}`);
   }
   const text = `${about} and its session did not wake: CLAUDE_CONFIG_DIR=${opener.account} claude --resume ${opener.id}`;
@@ -1457,64 +1849,441 @@ function resume(
   pass.log(text);
 }
 
-function findHolder(
-  state: State,
-  tree: Worktree,
-  pull: Pull,
-  sessions: readonly Session[],
-): Held | undefined {
-  const cached = state.held[tree.path];
-  if (cached && cached.until > now) return cached;
-  const by = holder(sessions, tree, pull);
-  if (by) state.held[tree.path] = { until: now + 10 * MINUTE, by: by.job ?? by.id };
-  else delete state.held[tree.path];
-  return state.held[tree.path];
+interface CommitPull {
+  readonly state: string;
+  readonly merged_at: string | null;
 }
 
-function clearWorktree(
-  pass: Pass,
-  tree: Worktree,
-  pull: Pull,
-  sessions: readonly Session[] | null,
-): void {
+function askCommit<T>(path: string): T | null {
+  const r = run(["gh", "api", path]);
+  if (r.ok) return JSON.parse(r.out) as T;
+  if (/HTTP (?:404|422)/.test(r.err)) return null;
+  throw new Error(`GitHub did not answer ${path}: ${r.err.slice(0, 200)}`);
+}
+
+const pullsWith = (sha: string) =>
+  askCommit<readonly CommitPull[]>(`repos/${REPO}/commits/${sha}/pulls`) ?? [];
+
+let branchesFetched = false;
+
+function isOnABranch(pass: Pass, sha: string): boolean {
+  const path = join(desk, "mirror.git");
+  if (pass.dry && !existsSync(path)) throw new Error("the desk has no mirror to look in yet");
+  if (!pass.dry && !branchesFetched) {
+    openMirror(desk, { main: undefined, heads: new Map() });
+    const branches = "+refs/heads/*:refs/github/*";
+    mustAt(path, "fetch", "-q", "--no-tags", "--prune", "origin", branches);
+    branchesFetched = true;
+  }
+  const r = gitAt(path, "for-each-ref", "--count=1", "--contains", sha, "refs/github");
+  if (!r.ok && !/no such commit|malformed object/.test(r.err)) throw new Error(r.err.slice(0, 200));
+  return r.ok && r.out.trim() !== "";
+}
+
+function isOnGithub(pass: Pass, sha: string): boolean {
+  const main = askCommit<{ status: string }>(`repos/${REPO}/compare/main...${sha}?per_page=1`);
+  if (main === null) return false;
+  if (main.status === "behind" || main.status === "identical") return true;
+  return pullsWith(sha).some((pull) => pull.merged_at !== null) || isOnABranch(pass, sha);
+}
+
+function leftBehind(tree: AnyWorktree): string[] {
+  const path = join(adminOf(tree), "logs/HEAD");
+  const log = existsSync(path) ? readFileSync(path, "utf8") : "";
+  const left = log.split("\n").flatMap((line) => {
+    const move = /^([0-9a-f]{40}) [0-9a-f]{40} .*\t(?:reset|checkout):/.exec(line);
+    return move?.[1] && !/^0+$/.test(move[1]) ? [move[1]] : [];
+  });
+  return [...new Set(left)].filter((sha) => {
+    const { code } = run([
+      "git",
+      "-C",
+      bare,
+      ...SAFE,
+      "merge-base",
+      "--is-ancestor",
+      sha,
+      tree.head,
+    ]);
+    if (code === 0) return false;
+    const holders = git("for-each-ref", "--format=%(refname)", "--contains", sha, "refs/heads");
+    return !holders.split("\n").some((ref) => ref !== "" && ref !== `refs/heads/${tree.branch}`);
+  });
+}
+
+function agentRefusal(pass: Pass, tree: AnyWorktree): string | null {
+  const head = tree.branch && encodeURIComponent(`${OWNER}:${tree.branch}`);
+  const named = head ? gh<unknown[]>(`repos/${REPO}/pulls?state=open&per_page=1&head=${head}`) : [];
+  if (named.length > 0 || pullsWith(tree.head).some((pull) => pull.state === "open"))
+    return "belongs to an open pull request";
+  const lost = [tree.head, ...leftBehind(tree)].find((sha) => !isOnGithub(pass, sha));
+  return lost ? `has a commit GitHub does not hold, ${lost.slice(0, 10)}` : null;
+}
+
+const isSubagentTree = (tree: AnyWorktree) =>
+  dirname(tree.path) === join(bare, ".claude/worktrees") &&
+  /^agent-a[0-9a-f]{16}$/.test(basename(tree.path));
+
+function outOfBounds(tree: AnyWorktree, pull: Pull | undefined): string | null {
+  if (tree.path === join(bare, "main") || tree.branch === "main") return "it is main";
+  if (tree.lock !== null && !(isSubagentTree(tree) && lockIsOver(tree.lock))) return "it is locked";
+  if (isSubagentTree(tree) || pull) return null;
+  return tree.branch === null ? "it is detached" : "it has no merged pull request";
+}
+
+interface Cleaning {
+  readonly pass: Pass;
+  readonly uses: Uses;
+  seen: Evidence | null;
+}
+
+function clearWorktree(c: Cleaning, tree: AnyWorktree, pull: Pull | undefined): void {
+  const { pass } = c;
   const { state, items, dry, log } = pass;
-  const key = worktreeKey(tree);
-  const name = `#${pull.number} merged, but ${folderName(tree.path)}`;
-  if (tree.head !== pull.head) {
-    items[key] = `${name} has a different commit from the one that merged`;
-    return;
-  }
-  if (tree.nested) {
-    items[key] = `${name} has another worktree inside it`;
-    return;
-  }
+  const folder = folderName(tree.path);
+  const name = pull ? `#${pull.number} merged, but ${folder}` : `a subagent's worktree, ${folder},`;
+  const about = pull ? `#${pull.number}` : "a subagent";
+  const keep = (why: string) => dry && log(`would keep ${tree.path}: ${why}`);
+  const list = (why: string, wait = 0) => {
+    keep(why);
+    items[worktreeKey(tree)] = `${name} ${why}`;
+    if (wait > 0) state.retry[tree.path] = { text: `${name} ${why}`, at: now + wait };
+  };
   const retry = state.retry[tree.path];
   if (retry && retry.at > now) {
-    items[key] = retry.text;
+    delete state.held[tree.path];
+    keep(retry.text);
+    items[worktreeKey(tree)] = retry.text;
     return;
   }
-  const held = sessions && findHolder(state, tree, pull, sessions);
-  if (held) {
-    if (dry) log(`would keep ${tree.path} for #${pull.number}: session ${held.by} is using it`);
-    if (now - pull.mergedAt > 2 * DAY)
-      items[key] = `${name} is still in use by session ${held.by} after two days`;
-    return;
+  const cannot =
+    pull && tree.head !== pull.head
+      ? "has a different commit from the one that merged"
+      : tree.nested
+        ? "has another worktree inside it"
+        : null;
+  if (cannot) {
+    delete state.held[tree.path];
+    return list(cannot);
   }
-  try {
-    const found = uncommitted(tree);
-    if (found) {
-      items[key] = `${name} ${found}`;
-      return;
+  const noteHold = (seen: () => Evidence) => {
+    const cached = state.held[tree.path];
+    const isKnown = !dry && cached && cached.until > now;
+    const held = isKnown ? cached : holdOf(pass, tree, seen());
+    if (!held) {
+      delete state.held[tree.path];
+      return false;
     }
-    if (sessions === null) return;
-    if (dry) return log(`would remove ${tree.path} for #${pull.number}`);
-    log(`#${pull.number}: ${removeWorktree(pass, tree)}`);
+    state.held[tree.path] = held;
+    keep(`in use by ${held.by}`);
+    if (pull && now - pull.mergedAt > 2 * DAY)
+      items[worktreeKey(tree)] = `${name} is still in use by ${held.by} after two days`;
+    return true;
+  };
+  try {
+    if (noteHold(() => (c.seen ??= gatherEvidence(c.uses)))) return;
+    const found =
+      uncommitted(tree, pull ? isReview(tree) : () => false) ??
+      (pull ? null : agentRefusal(pass, tree));
+    if (found) return list(found, HOUR);
+    if (dry) {
+      const unsure = c.seen?.blind ? `, unless a process this sandbox hides is in it` : "";
+      return log(`would remove ${tree.path}: ${about}, unused for 12 hours${unsure}`);
+    }
+    const unread = readUses(pass, c.uses);
+    if (unread) return log(`${folder} waits: ${unread}`);
+    if (noteHold(() => (c.seen = gatherEvidence(c.uses)))) return;
+    log(`${about}: ${removeWorktree(pass, tree, pull !== undefined)}`);
     delete state.retry[tree.path];
   } catch (error) {
-    const text = `${name} could not be removed: ${String(error).slice(0, 200)}`;
-    items[key] = text;
-    state.retry[tree.path] = { text, at: now + SIX_HOURS };
-    log(text);
+    if (error instanceof LockLost) throw error;
+    if (error instanceof Unreadable) return log(`${folder} waits: ${error.message}`);
+    list(`could not be removed: ${String(error).slice(0, 200)}`, SIX_HOURS);
+    log(items[worktreeKey(tree)] ?? "");
+  }
+}
+
+function clearWorktrees(c: Cleaning): void {
+  const { state, dry, log } = c.pass;
+  const started = performance.now();
+  for (const tree of allWorktrees()) {
+    if (!dry) keepLock();
+    const pull = tree.branch === null ? undefined : state.merged[tree.branch];
+    const why = outOfBounds(tree, pull);
+    if (why) {
+      if (dry) log(`would keep ${tree.path}: ${why}`);
+      continue;
+    }
+    clearWorktree(c, tree, pull);
+    if (!dry && performance.now() - started > SLICE * 1.5) return;
+  }
+}
+
+interface Inside {
+  readonly newest: number;
+  readonly count: number;
+}
+
+const changedAt = (path: string) => {
+  const { mtimeMs, ctimeMs, birthtimeMs } = lstatSync(path);
+  return Math.max(mtimeMs, ctimeMs, birthtimeMs);
+};
+
+function lookInside(pass: Pass, root: string, stopAt: number): Inside | null {
+  let newest = 0;
+  let count = 0;
+  const folders = lstatSync(root).isDirectory() ? [root] : [];
+  for (let folder = folders.pop(); folder !== undefined; folder = folders.pop())
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      const path = join(folder, entry.name);
+      newest = Math.max(newest, changedAt(path));
+      if (newest > stopAt) return null;
+      count += 1;
+      if (count % 5000 === 0 && !pass.dry) keepLock();
+      if (entry.isDirectory()) folders.push(path);
+    }
+  return { newest, count };
+}
+
+const topOf = (path: string) => {
+  const { dev, ino, size, mtimeMs, birthtimeMs } = lstatSync(path);
+  return [dev, ino, size, mtimeMs, birthtimeMs].join(" ");
+};
+
+function inFolder(folder: string, action: () => void): void {
+  const wanted = lstatSync(folder, { throwIfNoEntry: false });
+  if (!wanted?.isDirectory() || wanted.uid !== process.getuid?.()) return;
+  process.chdir(folder);
+  try {
+    const here = lstatSync(".");
+    if (here.ino !== wanted.ino || here.dev !== wanted.dev)
+      throw new Error(`${folder} was swapped for another folder`);
+    action();
+  } finally {
+    process.chdir("/");
+  }
+}
+
+function takeAway(pass: Pass, name: string, kept: number): boolean {
+  const limit = now - kept;
+  if (changedAt(name) > limit) return false;
+  const top = topOf(name);
+  const before = lookInside(pass, name, limit);
+  if (!before) return false;
+  if (pass.dry) return true;
+  const box = join(sweptPath, randomUUID());
+  mkdirSync(box, { recursive: true, mode: 0o700 });
+  const moved = join(box, name);
+  try {
+    renameSync(name, moved);
+  } catch (error) {
+    rmdirSync(box);
+    throw error;
+  }
+  let isUntouched = false;
+  try {
+    const after = lookInside(pass, moved, Number.POSITIVE_INFINITY);
+    isUntouched =
+      topOf(moved) === top && after?.newest === before.newest && after.count === before.count;
+  } finally {
+    if (!isUntouched && !lstatSync(name, { throwIfNoEntry: false })) {
+      renameSync(moved, name);
+      rmdirSync(box);
+    }
+  }
+  if (!isUntouched) return false;
+  renameSync(box, `${box}.checked`);
+  deleteBox(pass, `${box}.checked`);
+  return true;
+}
+
+function deleteBox(pass: Pass, box: string): void {
+  try {
+    const folders = [box];
+    for (let folder = folders.pop(); folder !== undefined; folder = folders.pop()) {
+      chmodSync(folder, 0o700);
+      for (const entry of readdirSync(folder, { withFileTypes: true }))
+        if (entry.isDirectory()) folders.push(join(folder, entry.name));
+    }
+    rmSync(box, { recursive: true, force: true });
+  } catch (error) {
+    pass.log(`deleting ${box}: ${String(error).slice(0, 200)}`);
+  }
+}
+
+const sharedFolder = () =>
+  rehearsal ? Bun.env.MERGE_DESK_TMP : `/private/tmp/claude-${process.getuid?.()}`;
+const CLAUDES_OWN = new Set(["plugin-tool-staging", "bash-edit-diff"]);
+const PLAIN_NAME = /^[\x20-\x5b\x5d-\x7e]+$/;
+
+const isPlainKind = (name: string) => {
+  const stat = lstatSync(name, { throwIfNoEntry: false });
+  return Boolean(stat?.isFile() || stat?.isDirectory() || stat?.isSymbolicLink());
+};
+
+function sweepEntry(pass: Pass, name: string, kept: number): boolean {
+  try {
+    return takeAway(pass, name, kept);
+  } catch (error) {
+    if (error instanceof LockLost) throw error;
+    pass.log(`sweeping ${JSON.stringify(name.slice(0, 100))}: ${String(error).slice(0, 200)}`);
+    return false;
+  }
+}
+
+function listSwept(pass: Pass): void {
+  for (const name of existsSync(sweptPath) ? readdirSync(sweptPath) : [])
+    pass.items[`swept:${name}`] = name.endsWith(".checked")
+      ? `The desk could not delete ${join(sweptPath, name)}, which nothing uses. Delete it`
+      : `The desk stopped halfway through moving ${join(sweptPath, name)}. Look at it, then delete it`;
+}
+
+function sweepOwn(pass: Pass): void {
+  const { dry, log } = pass;
+  for (const name of existsSync(sweptPath) ? readdirSync(sweptPath) : [])
+    if (name.endsWith(".checked") && !dry) deleteBox(pass, join(sweptPath, name));
+  for (const name of existsSync(desk) ? readdirSync(desk) : []) {
+    const day = /^worktree-archive-(\d{4}-\d{2}-\d{2})$/.exec(name)?.[1];
+    if (!day || !(now - Date.parse(day) > ARCHIVE_KEPT)) continue;
+    if (dry) log(`would delete ${name}`);
+    else {
+      rmSync(join(desk, name), { recursive: true, force: true });
+      log(`deleted ${name}`);
+    }
+  }
+}
+
+function sweepShots(pass: Pass, seen: Evidence): void {
+  const root = join(bare, "main");
+  inFolder(root, () => {
+    for (const name of readdirSync(".")) {
+      if (!SHOTS_NAME.test(name) || !lstatSync(name).isDirectory()) continue;
+      const isUsed =
+        now - (seen.uses.shots[name] ?? 0) < SHOTS_KEPT ||
+        wholeWords([name]).test(seen.questions) ||
+        seen.places.some(({ path }) => isWithin(path, join(root, name))) ||
+        gitIn({ path: root }, "ls-files", "--", name) !== "";
+      if (!isUsed && sweepEntry(pass, name, SHOTS_KEPT))
+        pass.log(`${pass.dry ? "would delete" : "deleted"} main/${name}`);
+    }
+  });
+}
+
+function hasSession(name: string, ids: ReadonlySet<string>): boolean {
+  if (!name.startsWith("-") || !lstatSync(name).isDirectory()) return false;
+  return readdirSync(name).some((id) => ids.has(id));
+}
+
+function holdsWork(name: string, inside: ReadonlySet<string>): boolean {
+  if (inside.has(name)) return true;
+  if (!lstatSync(name).isDirectory()) return false;
+  if (lstatSync(join(name, ".git"), { throwIfNoEntry: false })?.isFile()) return true;
+  return [".git/config", "config"].some((config) =>
+    readPlain(join(name, config), LOG_CAP)?.includes("github.com"),
+  );
+}
+
+function sweepShared(pass: Pass, seen: Evidence, folder: string): string | null {
+  const { cursor } = pass.state.sweep;
+  const started = performance.now();
+  const live = seen.sessions.filter((s) => s.live || s.outcome === "blocked");
+  const ids = new Set(live.map((s) => s.id));
+  const scratch = new Set(
+    live.flatMap((s) => s.folders).map((dir) => dir.replaceAll(/[^A-Za-z0-9]/g, "-")),
+  );
+  const entriesOf = (paths: readonly string[]) =>
+    new Set(
+      paths
+        .filter((path) => path.startsWith(`${folder}/`))
+        .map((path) => path.slice(folder.length + 1).split("/")[0] ?? ""),
+    );
+  const inUse = entriesOf(seen.places.map(({ path }) => path));
+  const registered = entriesOf(
+    git("worktree", "list", "--porcelain")
+      .split("\n")
+      .filter((line) => line.startsWith("worktree "))
+      .map((line) => line.slice("worktree ".length)),
+  );
+  const trees: string[] = [];
+  let gone = 0;
+  let next: string | null = null;
+  inFolder(folder, () => {
+    const names = readdirSync(".").toSorted();
+    for (const name of names) {
+      if (cursor !== null && name <= cursor) continue;
+      const isKept =
+        !PLAIN_NAME.test(name) ||
+        CLAUDES_OWN.has(name) ||
+        scratch.has(name) ||
+        inUse.has(name) ||
+        wholeWords([name]).test(seen.questions) ||
+        !isPlainKind(name) ||
+        hasSession(name, ids);
+      if (!isKept && holdsWork(name, registered)) {
+        trees.push(name);
+        continue;
+      }
+      if (!isKept && sweepEntry(pass, name, SCRATCH_KEPT)) gone += 1;
+      if (pass.dry || name === names.at(-1) || performance.now() - started <= SLICE) continue;
+      next = name;
+      return;
+    }
+  });
+  if (trees.length > 0)
+    pass.state.notes["swept:trees"] = {
+      at: now,
+      text: `These entries of ${folder} are git worktrees or clones from GitHub, which the desk does not delete: ${trees.join(", ").slice(0, 500)}`,
+    };
+  if (gone > 0)
+    pass.log(`${pass.dry ? "would delete" : "deleted"} ${gone} old entries of ${folder}`);
+  return next;
+}
+
+function sweep(pass: Pass, uses: Uses): void {
+  const { state, dry } = pass;
+  const { next, cursor } = state.sweep;
+  if (!dry && now < next) return;
+  if (cursor === null) sweepOwn(pass);
+  const seen = gatherEvidence(uses, []);
+  if (seen.blind) {
+    pass.log(
+      `${dry ? "a process may still hold what follows" : "no sweep for an hour"}: ${seen.blind}`,
+    );
+    if (!dry) {
+      state.sweep = { next: now + HOUR, cursor };
+      return;
+    }
+  }
+  if (cursor === null) sweepShots(pass, seen);
+  const folder = sharedFolder();
+  const stoppedAt = folder ? sweepShared(pass, seen, folder) : null;
+  state.sweep = { next: stoppedAt === null ? now + DAY : now, cursor: stoppedAt };
+}
+
+function cleanUp(pass: Pass, isReadable: boolean): void {
+  const { state, items, dry, log } = pass;
+  const paths = new Set(allWorktrees().map((tree) => tree.path));
+  for (const kept of [state.held, state.retry, state.woken])
+    for (const path of Object.keys(kept)) if (!paths.has(path)) delete kept[path];
+  try {
+    const uses = loadUses();
+    const unread = isReadable ? readUses(pass, uses) : "the session files cannot be read";
+    if (unread) log(`nothing is cleaned up in this pass: ${unread}`);
+    else {
+      const c: Cleaning = { pass, uses, seen: null };
+      clearWorktrees(c);
+      if (c.seen?.blind && !dry) items.blind = `No worktree is removed: ${c.seen.blind}`;
+      sweep(pass, uses);
+    }
+  } catch (error) {
+    if (error instanceof LockLost) throw error;
+    log(`the clean-up: ${String(error).slice(0, 300)}`);
+    items.cleanup = `The clean-up stopped: ${String(error).slice(0, 200)}`;
+  }
+  listSwept(pass);
+  for (const [path, text] of Object.entries(state.leftovers)) {
+    if (existsSync(path)) items[`leftover:${path}`] = text;
+    else delete state.leftovers[path];
   }
 }
 
@@ -1807,6 +2576,7 @@ const jobsOf = (runRef: Pick<WorkflowRun, "id" | "run_attempt">) =>
   ).jobs;
 
 const causeKey = (cause: Cause) => `${cause.kind} ${cause.key}`;
+const mayFlake = (key: string) => /^(?:test|cut) /.test(key);
 const isTransient = (cause: Cause) => cause.kind === "fault" || cause.kind === "quota";
 
 function readRun(source: WorkflowRun): Reading {
@@ -1970,9 +2740,14 @@ function fill(p: RedPass, entry: Entry, reading: Reading, source: WorkflowRun): 
   const { red } = p;
   entry.attempt = source.run_attempt;
   entry.endedAt = Date.parse(source.updated_at);
-  entry.earlier.push(...entry.causes.map(causeKey));
+  const before = entry.causes.map(causeKey);
+  const failing = new Set(reading.causes.map(causeKey));
+  const isKept = before.some((key) => mayFlake(key) && !failing.has(key));
+  entry.earlier.push(...before);
   entry.causes = reading.causes;
-  entry.excerpt = reading.excerpt;
+  entry.excerpt = isKept
+    ? `${reading.excerpt}\n\n== An earlier attempt\n${entry.excerpt}`.slice(0, EVIDENCE_CAP)
+    : reading.excerpt;
   entry.stage = "open";
   entry.stageAt = now;
   see(p, entry, reading.causes);
@@ -2315,6 +3090,7 @@ function startSession(
   fix.job = /^backgrounded · ([\w-]+)/m.exec(started.out)?.[1] ?? null;
   const start = startOf(p, fix);
   if (start) start.job = fix.job;
+  if (fix.job) noteWoken(p, [cwd]);
   save(p);
   p.pass.log(
     fix.job
@@ -2701,20 +3477,13 @@ function listQuota(p: RedPass, entry: Entry): void {
     );
 }
 
-function countFlake(
-  p: RedPass,
-  runs: readonly number[],
-  entry: Entry,
-  causes: readonly Cause[],
-): void {
+function countFlake(p: RedPass, entry: Entry): void {
   const { red } = p;
   const due: string[] = [];
-  for (const cause of causes) {
-    const key = causeKey(cause);
-    if ((cause.kind !== "test" && cause.kind !== "cut") || entry.mains.includes(key)) continue;
+  for (const key of new Set([...entry.causes.map(causeKey), ...entry.earlier])) {
+    if (!mayFlake(key) || entry.mains.includes(key)) continue;
     const flake = (red.flakes[key] ??= { runs: [], issue: null, fixAt: 0 });
-    for (const id of runs)
-      if (!flake.runs.some((r) => r.run === id)) flake.runs.push({ run: id, at: now });
+    if (!flake.runs.some((r) => r.run === entry.run)) flake.runs.push({ run: entry.run, at: now });
     flake.runs = flake.runs.filter((r) => now - r.at < 7 * DAY);
     if (flake.runs.length < 2 || now - flake.fixAt < 7 * DAY) continue;
     flake.fixAt = now;
@@ -2725,7 +3494,8 @@ function countFlake(
   const filing = red.filings.find((f) => f.run === entry.run);
   if (filing) filing.keys.push(...due);
   else {
-    const folder = causes.find((cause) => cause.folders.length > 0)?.folders[0] ?? "";
+    const failed = entry.causes.filter((cause) => due.includes(causeKey(cause)));
+    const folder = failed.find((cause) => cause.folders.length > 0)?.folders[0] ?? "";
     red.filings.push({ run: entry.run, pull: entry.pull, folder, at: now, keys: due, next: 0 });
   }
 }
@@ -2810,7 +3580,7 @@ function countRetried(p: RedPass, source: WorkflowRun, view: RetriedView["data"]
   p.pass.log(
     `CI run ${entry.run} (${describe(entry)}) passed tests on a second run: ${JSON.stringify([...causes.keys()].slice(0, 5)).slice(0, 600)}`,
   );
-  countFlake(p, [entry.run], entry, entry.causes);
+  countFlake(p, entry);
 }
 
 function unaskedRuns(p: RedPass, ended: readonly WorkflowRun[]): WorkflowRun[] {
@@ -2914,7 +3684,7 @@ function fileFlakes(p: RedPass, filing: Filing): number {
     type: "Bug",
     labels: [`product:${PRODUCTS.has(top) ? top : "shared"}`],
     body: [
-      `**What** — ${keys.length === 1 ? "A test" : `${keys.length} tests`} in ${place} failed in CI and passed on the same code, or failed on pull requests that have nothing to do with each other, twice in 7 days.`,
+      `**What** — ${keys.length === 1 ? "A test" : `${keys.length} tests`} in ${place} failed in CI and passed on the same code, twice in 7 days.`,
       `**Evidence** — ${evidence}`,
       "**Why** — Each time, a pull request leaves the merge queue or waits for a second run, for a fault that is not its own.",
       "**Done when** — The cause is named and fixed, with no test skipped and no assertion loosened, and the test passes 20 runs in a row under load.",
@@ -2986,7 +3756,7 @@ function answerPush(p: RedPass, entry: Entry): void {
     const rerun = followRerun(p, entry);
     if (rerun === "wait") return;
     if (rerun === "passed") {
-      countFlake(p, [entry.run], entry, entry.causes);
+      countFlake(p, entry);
       return drop(p, entry, "it passed when rerun");
     }
     if (rerun === "cancelled") {
@@ -3163,16 +3933,15 @@ function related(red: Red, one: Group, two: Group): boolean {
   return reaches(one.base, two.sha) || reaches(two.base, one.sha);
 }
 
-function elsewhere(p: RedPass, entry: Entry, key: string): number[] {
+function failedElsewhere(p: RedPass, entry: Entry, key: string): boolean {
   const stacked = p.red.history.some((seen) => seen.run === entry.run && seen.stacked);
-  const others = p.red.history.filter(
+  return p.red.history.some(
     (seen) =>
       seen.cause === key &&
       seen.pull !== entry.pull &&
       now - seen.at < 7 * DAY &&
       (seen.pull === 0 || (!stacked && !seen.stacked && !related(p.red, entry, seen))),
   );
-  return [...new Set(others.map((seen) => seen.run))];
 }
 
 function changedFiles(number: number): string[] {
@@ -3208,11 +3977,7 @@ function judge(p: RedPass, entry: Entry): Verdict {
   let verdict: Verdict = "again";
   for (const cause of mine) {
     const key = causeKey(cause);
-    const others = elsewhere(p, entry, key);
-    if (others.length > 0) {
-      countFlake(p, [entry.run, ...others], entry, [cause]);
-      continue;
-    }
+    if (failedElsewhere(p, entry, key)) continue;
     const before = red.history.some(
       (seen) =>
         seen.cause === key &&
@@ -3240,8 +4005,7 @@ const saysHold = (body: string) =>
 function followRequeue(p: RedPass, entry: Entry, pull: PullView): void {
   const last = pull.queue.nodes[0];
   if (pull.state !== "OPEN") {
-    if (pull.state === "MERGED" && pull.headRefOid === entry.head)
-      countFlake(p, [entry.run], entry, entry.causes);
+    if (pull.state === "MERGED" && pull.headRefOid === entry.head) countFlake(p, entry);
     return drop(p, entry, `#${entry.pull} is ${pull.state.toLowerCase()}`);
   }
   if (
@@ -3367,7 +4131,7 @@ function answerPull(p: RedPass, entry: Entry): void {
     const rerun = followRerun(p, entry);
     if (rerun === "wait") return;
     if (rerun === "passed") {
-      countFlake(p, [entry.run], entry, entry.causes);
+      countFlake(p, entry);
       return drop(p, entry, "it passed when rerun");
     }
     if (rerun === "cancelled" && passedOnHead(pull)) return drop(p, entry, "a later run passed");
@@ -5297,6 +6061,14 @@ function stopTooOld(state: State, own: string, dry: boolean): void {
   writeBoard({ state: { ...state, shown, items: { stopped: text, ...state.items } }, mail: [] });
 }
 
+function saveSoFar(pass: Pass): void {
+  const { state, items } = pass;
+  keepLock();
+  state.items = { ...state.items, ...items };
+  saveState(state);
+  writeBoard(pass);
+}
+
 function work(pass: Pass): void {
   const { state, items } = pass;
   const trees = listWorktrees();
@@ -5332,23 +6104,12 @@ function work(pass: Pass): void {
     (entry) => !(entry.closes && entry.wake) && now - entry.landedAt < 14 * DAY,
   );
 
-  for (const kept of [state.held, state.retry])
-    for (const path of Object.keys(kept))
-      if (!trees.some((tree) => tree.path === path)) delete kept[path];
-  for (const tree of trees) {
-    const pull = state.merged[tree.branch];
-    if (!pull) continue;
-    if (!pass.dry) keepLock();
-    clearWorktree(pass, tree, pull, sessions);
-  }
-  for (const [path, text] of Object.entries(state.leftovers)) {
-    if (existsSync(path)) items[`leftover:${path}`] = text;
-    else delete state.leftovers[path];
-  }
   redPass(p);
   turnsPass(p);
   show(p);
   listFinished(pass);
+  if (!pass.dry) saveSoFar(pass);
+  cleanUp(pass, sessions !== null);
 }
 
 function tick(dry: boolean): void {
@@ -5415,7 +6176,7 @@ function status(): void {
   say(items.length === 0 ? "nothing needs you" : "needs you:");
   for (const text of items) say(`- ${text}`);
   for (const [path, held] of Object.entries(state.held))
-    say(`waiting: ${basename(path)}, session ${held.by} is active or was in the last 24 hours`);
+    say(`waiting: ${basename(path)}, in use by ${held.by}`);
   sayLine(state.turns);
   sayTests();
 }

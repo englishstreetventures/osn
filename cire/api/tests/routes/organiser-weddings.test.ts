@@ -31,7 +31,7 @@ import { localD1Binding } from "../../src/db/local-d1";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { organiserSessionService } from "../../src/services/organiser-session";
-import { appRequest, jsonBody, recordStatements, setTier } from "../test-helpers";
+import { appRequest, failStatements, jsonBody, recordStatements, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -1175,6 +1175,35 @@ describe("POST /api/organiser/weddings/:weddingId/families/:familyId/mark-shared
       .where(eq(families.id, id))
       .all();
     expect(stored!.codeSharedAt).toBeNull();
+  });
+
+  it("answers a failed marking write with 500, not as a replaced code", async () => {
+    const { db, app } = buildApp();
+    const fam = aBootstrapFamily(db);
+    const failure = failStatements(db, (sql) => /^update "families"/i.test(sql));
+
+    const res = await postMark(app, BOOTSTRAP_WEDDING_ID, fam, BOOTSTRAP_OWNER);
+
+    expect(failure.failed()).toBe(1);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "Could not mark shared" });
+  });
+
+  it("answers a failed read on a refusal with 500, not as a replaced code", async () => {
+    const { db, app } = buildApp();
+    const { id } = aBootstrapFamily(db);
+    const failure = failStatements(db, (sql) => /^select "id" from "families"/i.test(sql));
+
+    const res = await postMark(
+      app,
+      BOOTSTRAP_WEDDING_ID,
+      { id, publicId: "OLD-CODE" },
+      BOOTSTRAP_OWNER,
+    );
+
+    expect(failure.failed()).toBe(1);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "Internal error" });
   });
 });
 

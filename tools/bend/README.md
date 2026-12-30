@@ -4,7 +4,8 @@ The Bend toolchain every law set in the repository shares: the pinned release
 (`bend.env`), its installer (`install-bend.sh`), the pinned Lean toolchain that
 builds Bend's BendTT kernel and that kernel's hash (`lean.env`), Lean's
 installer for CI (`install-lean.sh`), the proof kit every set's proofs import
-(`kit.bend`), and `bend.sh`, the only way to run Bend here. A law set lives
+(`kit.bend`), a model of an amount of money (`amount.bend`), and `bend.sh`,
+the only way to run Bend here. A law set lives
 beside the code it is about, in `<workspace>/laws/<topic>/`, with its own
 `LAWS.bend` and `PROOF.bend`; `wiki/osn/account-deletion-laws.md` describes
 the account-deletion sets and how to add one.
@@ -18,6 +19,15 @@ bun run --cwd tools/bend build     # rebuild every model.mjs after changing a .b
 bun run --cwd tools/bend verdict   # recheck every set with the BendTT kernel (needs the Lean lean.env pins, or $BENDTT)
 bash tools/bend/bend.sh prove osn/api/laws/account-deletion   # one set
 ```
+
+`amount.bend` reads typed text to a currency's smallest unit, shows it back in
+a field and prints it, for any number of decimals and any limit. It names no
+product. `amount_spec.bend` says what a typed amount is and what it is worth;
+`amount_proof.bend` has the lemmas, with the ones a law set calls marked
+`# Theorem:`. A set about money imports them by relative path, as it imports
+`kit.bend`, and states its own laws in its `LAWS.bend`
+(`cire/api/laws/gift-amount` does). No set is checked for these files
+alone: they are checked whenever a set that imports them is.
 
 `prove` and `check` also run `bend PROOF.bend --verdict` after each set when
 this machine has the Lean version `lean.env` pins (elan's toolchain for it, or

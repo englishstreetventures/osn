@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 
 import { SERVICE_CATEGORIES } from "../lib/service-categories";
 import type { ServiceCategory } from "../lib/service-categories";
+import { Currency } from "./settings";
 
 const MAX_NAME_CHARS = 200;
 const MAX_LABEL_CHARS = 80;
@@ -93,11 +94,9 @@ export const UpdatePaymentBody = Schema.Struct({
 });
 export type UpdatePaymentBody = Schema.Schema.Type<typeof UpdatePaymentBody>;
 
-const BudgetTotal = Schema.Number.check(
-  Schema.isInt(),
-  Schema.isBetween({ minimum: 0, maximum: 100_000_000_000 }),
-);
+/** `currency` is the one the total was typed in. It is checked, never saved. */
 export const SetBudgetTotalBody = Schema.Struct({
-  budgetTotalMinor: Schema.NullOr(BudgetTotal),
+  budgetTotalMinor: Schema.NullOr(Minor),
+  currency: Currency,
 });
 export type SetBudgetTotalBody = Schema.Schema.Type<typeof SetBudgetTotalBody>;

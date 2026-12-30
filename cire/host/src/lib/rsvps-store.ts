@@ -3,7 +3,7 @@ import { onCleanup } from "solid-js";
 import type { AuthFetch } from "./api";
 import type { RsvpChanges } from "./rsvp-changes";
 import type { RsvpFilterEvent } from "./rsvp-filter";
-import { CACHE_MAX_AGE_MS, createWeddingCache } from "./wedding-cache";
+import { CACHE_MAX_AGE_MS, createWeddingCache, RETURN_FRESH_MS } from "./wedding-cache";
 import { lostAccess, readWeddingJson } from "./wedding-read";
 
 /** One event's replies and tallies as `GET …/rsvps` gives them. */
@@ -73,10 +73,6 @@ const sameEvents = (a: RsvpReplies, b: RsvpReplies) =>
  *  limit in cire-api (60 a minute), with room for several tabs. */
 export const REPLIES_REFRESH_MS = 60_000;
 
-/** A tab coming back to the front reads the replies again once they are
- *  older than this, so switching tabs and straight back sends nothing. */
-export const REPLIES_FOCUS_FRESH_MS = 10_000;
-
 /**
  * Keep the wedding's replies live while the tab is in front: read again every
  * {@link REPLIES_REFRESH_MS} (unless a reader read them in the last half of
@@ -104,7 +100,7 @@ export function watchReplies(
       .catch(onError);
   };
   const timer = setInterval(() => read(REPLIES_REFRESH_MS / 2), REPLIES_REFRESH_MS);
-  const onVisible = () => read(REPLIES_FOCUS_FRESH_MS);
+  const onVisible = () => read(RETURN_FRESH_MS);
   document.addEventListener("visibilitychange", onVisible);
   onCleanup(() => {
     clearInterval(timer);

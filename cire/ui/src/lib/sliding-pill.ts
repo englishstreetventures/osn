@@ -136,11 +136,12 @@ export function createSlidingPill(
   let trackEl: HTMLElement | undefined;
   let observer: ResizeObserver | undefined;
   let mounted = false;
+  let sitsOn: string | undefined;
   let last: PillBox | null = null;
   let lastWidth: number | null = null;
 
   function measure() {
-    const el = items.get(active());
+    const el = sitsOn === undefined ? undefined : items.get(sitsOn);
     if (!trackEl || !el?.isConnected) {
       last = null;
       lastWidth = null;
@@ -168,18 +169,16 @@ export function createSlidingPill(
     observer.observe(el);
   }
 
+  createEffect(active, (key) => {
+    sitsOn = key;
+    if (mounted) measure();
+  });
+
   onSettled(() => {
     mounted = true;
     measure();
     return () => observer?.disconnect();
   });
-
-  createEffect(
-    () => active(),
-    () => {
-      if (mounted) measure();
-    },
-  );
 
   return {
     track: (el) => {

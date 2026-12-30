@@ -31,6 +31,7 @@ import {
   type ParentComponent,
 } from "solid-js";
 
+import { passRef } from "../lib/pass-ref";
 import { readsLinearEasing, settleCurve } from "../lib/spring";
 import {
   CLOSE_GLYPH,
@@ -762,12 +763,10 @@ const DialogContent: ParentComponent<DialogContentProps> = (props) => {
         )}
       />
       <SdkDialogContent
-        ref={[
-          (el: HTMLElement) => {
-            setPanel(el);
-          },
-          props.ref,
-        ]}
+        ref={(el) => {
+          setPanel(el);
+          passRef(props.ref, el);
+        }}
         initialFocus={props.initialFocus}
         finalFocus={props.finalFocus}
         class={clsx(

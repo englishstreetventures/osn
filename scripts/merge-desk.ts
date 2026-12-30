@@ -1,1 +1,0 @@
-../tools/merge-desk/index.ts

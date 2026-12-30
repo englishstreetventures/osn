@@ -64,7 +64,7 @@ const registryVars = filterThemeVars(sectionVars(initialInvite?.theme ?? null, '
     {preloadHeroHref && <script is:inline set:html={HERO_PHOTO_BOOT_SCRIPT}></script>}
     {envelopeKey && <style is:inline set:html={envelopeStyle(Z_LAYER.ENVELOPE)}></style>}
     {envelopeKey && <script is:inline set:html={ENVELOPE_BOOT_SCRIPT}></script>}
-    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta name="referrer" content={initialInvite === null ? 'no-referrer' : 'strict-origin-when-cross-origin'} />
     <title>{pageTitle}</title>
     {previewTags.map((tag) => (tag.attr === 'property' ? <meta property={tag.key} content={tag.content} /> : <meta name={tag.key} content={tag.content} />))}
     {apiPreconnect && <link rel="preconnect" href={apiPreconnect} />}
@@ -102,7 +102,7 @@ const registryVars = filterThemeVars(sectionVars(initialInvite?.theme ?? null, '
       </div>
     )}
     <GuestFooter closing={initialInvite?.hero.title ?? null} />
-    <ConsentBanner client:idle />
+    <ConsentBanner client:idle countVisits={initialInvite !== null} />
     <div class={`${EDGE_STRIP_CLASS} edge-bottom ${Z_CLASS.EDGE}`} aria-hidden="true"></div>
   </body>
 </html>

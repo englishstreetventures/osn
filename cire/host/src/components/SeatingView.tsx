@@ -48,9 +48,15 @@ import {
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { browserHasSwiped } from "../lib/browser-swipe";
+import { TOO_MANY_DOWNLOADS } from "../lib/download-limit";
 import { ensureEventsLoaded, type EventRow, eventsAccessor } from "../lib/events-store";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
-import { downloadLockedExport, SEATING_VENUE_FILE } from "../lib/locked-exports";
+import {
+  downloadLockedExport,
+  LockedExportError,
+  SEATING_VENUE_FILE,
+  sessionExpired,
+} from "../lib/locked-exports";
 import { createPrintSheet } from "../lib/print-sheet";
 import {
   LAYOUT_BUDGET_WORDS,
@@ -865,8 +871,13 @@ export default function SeatingView(props: SeatingViewProps) {
     setDownloading(true);
     try {
       await downloadLockedExport(authFetch, props.weddingId, props.weddingSlug, SEATING_VENUE_FILE);
-    } catch {
-      say("Could not download the seating chart. Try again.");
+    } catch (err) {
+      if (sessionExpired(err)) return redirectToLogin();
+      say(
+        err instanceof LockedExportError && err.status === 429
+          ? TOO_MANY_DOWNLOADS
+          : "Could not download the seating chart. Try again.",
+      );
     } finally {
       setDownloading(false);
     }

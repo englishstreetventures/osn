@@ -22,6 +22,7 @@ import { Switch } from "@shared/ui/ui/switch";
 import { Table, Td, Th } from "@shared/ui/ui/table";
 import type { JSX } from "@solidjs/web";
 import {
+  type Accessor,
   createEffect,
   createProjection,
   createSignal,
@@ -829,7 +830,7 @@ export default function GuestTable(props: GuestTableProps) {
   function wideActions(
     family: FamilyGroup,
     permission: () => { allowed: number; total: number },
-    householdScope: PlusOneScope,
+    householdScope: () => PlusOneScope,
     plusOneControls: () => boolean,
   ) {
     return (
@@ -854,8 +855,8 @@ export default function GuestTable(props: GuestTableProps) {
                     size="icon"
                     label="Allow everyone"
                     aria-disabled={permission().allowed === permission().total ? "true" : "false"}
-                    aria-busy={isBusy(busyKey(householdScope)) ? "true" : undefined}
-                    onClick={() => requestPermission(householdScope, true)}
+                    aria-busy={isBusy(busyKey(householdScope())) ? "true" : undefined}
+                    onClick={() => requestPermission(householdScope(), true)}
                   >
                     <UserCheck aria-hidden="true" strokeWidth={1.75} class="size-4" />
                   </IconButton>
@@ -864,8 +865,8 @@ export default function GuestTable(props: GuestTableProps) {
                     size="icon"
                     label="Allow no one"
                     aria-disabled={permission().allowed === 0 ? "true" : "false"}
-                    aria-busy={isBusy(busyKey(householdScope)) ? "true" : undefined}
-                    onClick={() => requestPermission(householdScope, false)}
+                    aria-busy={isBusy(busyKey(householdScope())) ? "true" : undefined}
+                    onClick={() => requestPermission(householdScope(), false)}
                   >
                     <UserX aria-hidden="true" strokeWidth={1.75} class="size-4" />
                   </IconButton>
@@ -961,10 +962,9 @@ export default function GuestTable(props: GuestTableProps) {
     if (confirm) setConfirmingDialog(confirm);
   }
   createEffect(
-    () => [visibleFamilies(), menuOpen()],
-    () => {
-      const id = menuFamilyId();
-      if (!menuOpen() || id === null) return;
+    () => ({ shown: visibleFamilies(), id: menuOpen() ? menuFamilyId() : null }),
+    ({ id }) => {
+      if (id === null) return;
       queueMicrotask(() => {
         if (menuFamilyId() === id && !actionsButton(id)) householdMenu?.close();
       });
@@ -1012,28 +1012,31 @@ export default function GuestTable(props: GuestTableProps) {
     );
   }
 
-  function menuItems(family: FamilyGroup) {
-    const permission = householdPermission(family.members);
-    const householdScope: PlusOneScope = { kind: "household", familyId: family.familyId };
-    const plusOneControls = plusOnesShown() && canEdit() && permission.total > 0;
+  function menuItems(family: Accessor<FamilyGroup>) {
+    const permission = createMemo(() => householdPermission(family().members));
+    const householdScope = (): PlusOneScope => ({
+      kind: "household",
+      familyId: family().familyId,
+    });
+    const plusOneControls = () => plusOnesShown() && canEdit() && permission().total > 0;
     return (
       <>
-        <Show when={plusOneControls}>
+        <Show when={plusOneControls()}>
           <DropdownMenuItem
-            disabled={permission.allowed === permission.total}
-            onSelect={() => requestPermission(householdScope, true)}
+            disabled={permission().allowed === permission().total}
+            onSelect={() => requestPermission(householdScope(), true)}
           >
             Everyone may bring a +1
           </DropdownMenuItem>
           <DropdownMenuItem
-            disabled={permission.allowed === 0}
-            onSelect={() => requestPermission(householdScope, false)}
+            disabled={permission().allowed === 0}
+            onSelect={() => requestPermission(householdScope(), false)}
           >
             No one may bring a +1
           </DropdownMenuItem>
           <DropdownMenuSeparator />
         </Show>
-        <DropdownMenuItem disabled={!messageSettled()} onSelect={() => void copyMessage(family)}>
+        <DropdownMenuItem disabled={!messageSettled()} onSelect={() => void copyMessage(family())}>
           <span class="flex items-center gap-2">
             <Copy aria-hidden="true" strokeWidth={1.75} class="size-3.5 shrink-0" />
             Copy message
@@ -1041,19 +1044,19 @@ export default function GuestTable(props: GuestTableProps) {
         </DropdownMenuItem>
         <Show when={props.canManage}>
           <Show
-            when={isDeactivated(family)}
+            when={isDeactivated(family())}
             fallback={
               <DropdownMenuItem
-                disabled={togglingId() === family.familyId}
-                onSelect={() => (confirmAfterMenu = family)}
+                disabled={togglingId() === family().familyId}
+                onSelect={() => (confirmAfterMenu = family())}
               >
                 Deactivate
               </DropdownMenuItem>
             }
           >
             <DropdownMenuItem
-              disabled={togglingId() === family.familyId}
-              onSelect={() => void toggleDeactivated(family, false)}
+              disabled={togglingId() === family().familyId}
+              onSelect={() => void toggleDeactivated(family(), false)}
             >
               Reactivate
             </DropdownMenuItem>
@@ -1080,7 +1083,7 @@ export default function GuestTable(props: GuestTableProps) {
         aria-label={`Actions for ${menuFamily()?.familyName ?? "this household"}`}
         finalFocus={menuActionsButton}
       >
-        <Show when={menuFamily()}>{(family) => menuItems(family())}</Show>
+        <Show when={menuFamily()}>{(family) => menuItems(family)}</Show>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -1563,10 +1566,10 @@ export default function GuestTable(props: GuestTableProps) {
     const at = typeof place === "string" ? undefined : place;
     const visibleMembers = createMemo(() => membersShown(family));
     const permission = createMemo(() => householdPermission(family.members));
-    const householdScope: PlusOneScope = {
+    const householdScope = (): PlusOneScope => ({
       kind: "household",
       familyId: family.familyId,
-    };
+    });
     const inviterName = (member: FamilyMember) => {
       const inviter = family.members.find((m) => m.guestId === member.plusOneOf);
       return inviter ? fullName(inviter) : "";
@@ -1580,7 +1583,7 @@ export default function GuestTable(props: GuestTableProps) {
         labelHidden={labelHidden}
         aria-label={labelHidden ? undefined : `${fullName(member)} may bring a plus-one`}
         readOnly={!canEdit()}
-        busy={isBusy(`guest:${member.guestId}`) || isBusy(busyKey(householdScope))}
+        busy={isBusy(`guest:${member.guestId}`) || isBusy(busyKey(householdScope()))}
         onChange={(allowed) =>
           requestPermission({ kind: "guest", guestId: member.guestId }, allowed)
         }

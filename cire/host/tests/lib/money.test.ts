@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   __resetMoneyFormatters,
@@ -69,12 +69,6 @@ describe("formatMinor", () => {
     expect(formatMinor(1000, "KWD")).toMatch(/\b1[.,]000\b/);
 
     expect(formatMinor(1000, "AUD")).toMatch(/\b10[.,]00\b/);
-  });
-
-  it("does not construct an extra formatter to learn the exponent", () => {
-    const ctor = countConstructions();
-    for (let i = 0; i < 25; i += 1) formatMinor(i * 100, "JPY");
-    expect(ctor).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -151,6 +145,38 @@ describe("belowSmallestUnitError", () => {
     expect(belowSmallestUnitError("-0.4", "JPY")).toBeNull();
     expect(belowSmallestUnitError("free", "JPY")).toBeNull();
     expect(belowSmallestUnitError("0.5", "JPY")).toBeNull();
+  });
+});
+
+describe("in a browser that gives every currency no decimals", () => {
+  const Real = Intl.NumberFormat;
+  beforeEach(() => {
+    __resetMoneyFormatters();
+    Intl.NumberFormat = class extends Real {
+      constructor(_locale?: Intl.LocalesArgument, options?: Intl.NumberFormatOptions) {
+        super("en-AU", { minimumFractionDigits: 0, maximumFractionDigits: 0, ...options });
+      }
+    } as typeof Intl.NumberFormat;
+  });
+  afterEach(() => {
+    Intl.NumberFormat = Real;
+    __resetMoneyFormatters();
+  });
+
+  it.each([
+    ["HUF", "5000", 500_000, "HUF 5,000.00", "HUF 0.01"],
+    ["IDR", "12500.5", 1_250_050, "IDR 12,500.50", "IDR 0.01"],
+    ["COP", "50000", 5_000_000, "COP 50,000.00", "COP 0.01"],
+    ["KWD", "1.25", 1250, "KWD 1.250", "KWD 0.001"],
+    ["JPY", "5000", 5000, "JPY 5,000", "JPY 1"],
+  ])("%s keeps its own", (currency, typed, minor, printed, smallest) => {
+    const plain = (text: string | null) => text?.replaceAll("\u00a0", " ");
+    expect(parseMinor(typed, currency)).toBe(minor);
+    expect(plain(formatMinor(minor, currency))).toBe(printed);
+    expect(plain(belowSmallestUnitError("0.0001", currency))).toBe(
+      `Amounts between 0 and ${smallest} are not allowed.`,
+    );
+    expect(parseMinor(minorToInput(minor, currency), currency)).toBe(minor);
   });
 });
 

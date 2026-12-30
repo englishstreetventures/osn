@@ -57,6 +57,28 @@ describe("cropBackgroundStyle", () => {
   });
 });
 
+describe('an address inside url("…")', () => {
+  const HOSTILE = 'a"b\\c\nd\re\u0000f\u001fg h';
+  const ESCAPED = 'url("a\\"b\\\\cdefg h")';
+  const CROP = { x: 0, y: 0, w: 0.5, h: 0.5 };
+
+  it("cropBackgroundStyle escapes quotes and backslashes and drops control characters", () => {
+    expect(cropBackgroundStyle(HOSTILE, CROP)!["background-image"]).toBe(ESCAPED);
+  });
+
+  it("heroCropBackgroundStyle does the same", () => {
+    expect(heroCropBackgroundStyle(HOSTILE, CROP)!["background-image"]).toBe(ESCAPED);
+  });
+
+  it("cropBackgroundImageSetDeclaration does the same to both addresses", () => {
+    const decl = cropBackgroundImageSetDeclaration(`1${HOSTILE}`, `2${HOSTILE}`, CROP)!;
+    const one = 'url("1a\\"b\\\\cdefg h")';
+    const two = 'url("2a\\"b\\\\cdefg h")';
+    expect(decl).toContain(`background-image:${one};`);
+    expect(decl).toContain(`background-image:image-set(${one} 1x, ${two} 2x);`);
+  });
+});
+
 describe("cropAspectRatio (box adopts the crop's true pixel aspect)", () => {
   it("falls back rather than emitting an aspect CSS cannot parse", () => {
     expect(cropAspectRatio({ x: 0, y: 0, w: 0.5, h: 0.5, natW: 1e308, natH: 1e-300 }, 3)).toBe(3);

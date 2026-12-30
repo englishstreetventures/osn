@@ -30,6 +30,7 @@ import type { HouseholdRegistryDto, PublicRegistryDto } from "../../src/services
 import { StripeError, type StripeClient } from "../../src/services/stripe";
 import type { Tier } from "../../src/services/tiers";
 import { appRequest, jsonBody, recordStatements, setTier } from "../test-helpers";
+import { countedStream, streamedInit } from "../test-helpers/streamed-body";
 import { insertWedding } from "../test-helpers/wedding";
 
 const SLUG = "cire-wedding";
@@ -907,6 +908,37 @@ describe("guest claim request bodies", () => {
       body: "{not json",
     });
     expect(res.status).toBe(400);
+  });
+
+  it("answers 413 to a body over 8 KB, claiming nothing, and reads one of exactly 8 KB", async () => {
+    const { app } = buildApp();
+    const cookie = await guestCookie(app);
+    const send = (bytes: number) =>
+      appRequest(app, `${guestBase()}/items/${PAN}/claim`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: "{}".padEnd(bytes, " "),
+      });
+
+    const over = await send(8 * 1024 + 1);
+    expect(over.status).toBe(413);
+    expect(await jsonBody(over)).toEqual({ error: "Payload too large" });
+    expect((await mine(app, cookie)).claims).toEqual([]);
+
+    expect((await send(8 * 1024)).status).toBe(200);
+  });
+
+  it("stops reading a claim that declares no length once it is over 8 KB", async () => {
+    const { app } = buildApp();
+    const { body, seen } = countedStream(new Uint8Array(1024).fill(0x20), 1000);
+    const headers = { "Content-Type": "application/json", Cookie: await guestCookie(app) };
+    const res = await appRequest(app, `${guestBase()}/items/${PAN}/claim`, {
+      ...streamedInit(body, headers),
+      method: "POST",
+    });
+    expect(res.status).toBe(413);
+    expect(seen.cancelled).toBe(true);
+    expect(seen.pulled).toBeLessThan(40);
   });
 
   it("defaults an empty body to one reserved, and bounds the free text", async () => {

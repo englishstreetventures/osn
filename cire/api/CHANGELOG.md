@@ -1,5 +1,76 @@
 # @cire/api
 
+## 0.103.3
+
+### Patch Changes
+
+- f5a355c: Listing a vendor and sending its invite again share four limits per UTC day, counted in the database: 3 invites to one mailbox, 2 from one organiser to one mailbox, 20 from one organiser and 20 for one wedding. Past any of them, both routes answer 429 `invite_day_limit`, and My vendors says to try again tomorrow. Both routes take only a valid email address and store it trimmed and in lower case. The claim email opens "Hi," and shows nothing an organiser typed. Both routes need `CIRE_OWNER_NOTICE_MARK_SECRET`, which every deployed tier holds.
+- Updated dependencies [f5a355c]
+  - @cire/db@0.62.5
+  - @shared/email@0.28.6
+
+## 0.103.2
+
+### Patch Changes
+
+- e052d25: A budget total is saved only in the currency it was typed in. `PUT …/budget/total` requires the `currency` beside the number, and answers 409 `budget_currency_changed`, saving nothing, when the wedding is in another. The Budget page then shows the new currency, keeps the last total typed and says why it was not saved.
+
+## 0.103.1
+
+### Patch Changes
+
+- 71f074f: Marking a household's code as sent is one database write, with a read only to name a
+  refusal. Once the host preview household is set up, "Preview invite" reads it
+  and the wedding's events in two queries.
+
+## 0.103.0
+
+### Minor Changes
+
+- 433e5a6: Settings shows a wedding's plan with how many guests and people it uses of its limits, to owners and co-hosts alike. An owner sees each higher plan there, what it adds and its limits, and can upgrade to it or use a code. A wedding over a limit is told that everyone keeps their place. Settings also says which style new household codes are made in, and links an owner to the page that changes it.
+
+  The upgrade dialog says a price is "paid once", as setup does. When a price does not load it says so in an alert with "Try again", which reads it again in place; opened again, it shows no failure from the last time. A code that takes a wedding to Crimson from Settings puts the focus on the plan's heading.
+
+  The warning before every code is re-minted is a `Notice`, under the heading "Change the codes' style".
+
+  For API callers: `GET …/settings` answers `codeStyle`, and with `?include=plan` a `plan` with the tier, the counts of guests and people, and every tier's limits.
+
+## 0.102.8
+
+### Patch Changes
+
+- 1d75af0: A daily sweep deletes a finished upgrade refund record seven years after its last change. A refund still being made, or one that failed, keeps its record.
+
+## 0.102.7
+
+### Patch Changes
+
+- 7106eb0: The stop link in the daily RSVP summary email works until its recipient turns the summary off and on again. `host_rsvp_notices.digest_generation` goes up each time the summary is turned back on, and each link is signed with it and with the recipient's seat on the wedding, so it stops nothing for a seat given later. A `v1` link holds neither: it reads as generation 0 of whichever seat the person holds. A link says "Done" only when it turned a summary off; when there was none to turn off it says so, on one page. Links do not expire.
+- Updated dependencies [7106eb0]
+  - @cire/db@0.62.4
+
+## 0.102.6
+
+### Patch Changes
+
+- cc8c5d7: The couple's enquiry inbox shows a vendor's reply or quote when they come back to the tab, with the pages they loaded, the open conversation, their draft and the focus kept, and a screen reader says that the message has arrived. An enquiry open at the time stays open while the wedding has it. After a reply the enquiry takes its date and place from the server: the answer to a couple's reply carries the enquiry beside the message, and a later quote already in the inbox stays. A reply to an enquiry deleted while it was on its way answers 404 `enquiry_not_found`. Load more reads the inbox again first when its rows are out of date, and a server error on it keeps the inbox, the open conversation and the draft. Opening an enquiry redraws only the rows that change.
+
+## 0.102.5
+
+### Patch Changes
+
+- 9badc4c: A money gift charges the amount the guest typed, in every currency. A currency's decimals come from one table in `@cire/places/amount`, not from the browser, which gave the forint, the rupiah and others none in some versions and charged a hundredth of the gift. The guest site sends the text as typed and the API reads it with the same function, sends Stripe the figure Stripe expects for the króna, the Ugandan shilling and the ariary, and records a refund in the gift's own units, never as more than the gift. The amounts on offer, the least and the most suit the size of the currency. Budgets and quotes read the same table, and a budget total goes up to 9,000,000,000,000 minor units.
+- Updated dependencies [9badc4c]
+  - @cire/places@0.3.0
+
+## 0.102.4
+
+### Patch Changes
+
+- a69a316: A gift whose dispute the couple won stays received when Stripe delivers the dispute's opening late or twice. The gift records when the newest dispute they won was opened, in `won_dispute_created_at`. A gift held by a bank's inquiry is received again once the inquiry closes, and a refund is recorded when it is made while a gift is held, or as the dispute opens or closes in the couple's favour; a lost dispute already ends the gift refunded.
+- Updated dependencies [a69a316]
+  - @cire/db@0.62.3
+
 ## 0.102.3
 
 ### Patch Changes

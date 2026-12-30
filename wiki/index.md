@@ -8,7 +8,7 @@ related:
   - "[[osn-and-musubi]]"
   - "[[monorepo-structure]]"
   - "[[compliance/index]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-30
 ---
 
 # OSN Wiki
@@ -25,7 +25,7 @@ Applies to every product: architecture, platform systems, observability, deploys
 - [[monorepo-structure]] — workspace layout, domain prefixes, directory tree
 - [[backend-patterns]] — Elysia route factories, Effect pipelines, service layer
 - [[schema-layers]] — Elysia TypeBox (HTTP) vs Effect Schema (domain)
-- [[state-transitions]] — writes of a status, flag or lifecycle timestamp: the prior state in the WHERE, paired columns in one statement, first-time values, batches, unique-index races, triggers for a value set, and the tests that prove each guard
+- [[state-transitions]] — writes of a status, flag or lifecycle timestamp, or of a value computed from an earlier read: the prior state in the WHERE, paired columns in one statement, first-time values, batches, unique-index races, triggers for a value set, and the tests that prove each guard
 - [[effect-v4-api]] — the v3 forms that no longer compile, and the v4 form to write instead
 - [[dates-and-times]] — `Temporal` from `@shared/temporal` on every runtime: which type for which value, formatting, the `temporal` flag on every Worker, fake timers, and the lint rules that refuse `Date` and the global
 - [[s2s-patterns]] — graphBridge, cross-package calls, ARC token flow
@@ -132,6 +132,7 @@ Weddings: guest site, organiser portal, vendor portal, API.
 - [[cire-invite-look-study]] — investigation: how a leading digital-invite service builds its invites and envelope, cire's gaps, and the open questions for iPhone, App Clips, Pulse iOS and AI-made materials
 - [[cire-registry]] — the gift registry: list, household claims, gift log, one-primary-currency money rule
 - [[cire-gift-payout-laws]] — the payout account's rules as a Bend model: the laws proved about it, the test that ties it to the code, and what it does not cover
+- [[cire-gift-amount-laws]] — one amount from the guest's typing to Stripe, the couple's row and a refund: each currency's decimals, what a guest is offered, the laws proved about it and the tests that tie them to the code
 - [[cire-rsvp-deadline]] — the "respond by" date and how the invite locks past it
 - [[cire-plus-ones]] — a guest's plus-one: the organiser's permission, the household's naming, how the change pipeline treats them
 - [[cire-guest-comms]] — every email to a wedding's guests: who is mailed, unsubscribing and confirming, keyed sends and the comms log, the unsubscribe and confirm links, linked Musubi accounts
@@ -170,7 +171,7 @@ How we work: tests, comments, commands, pull requests, agent tooling.
 - [[component-lab]] — the in-repo Storybook replacement: prototyping components, three.js and canvas
 - [[bundle-size-guards]] — the two rules any guard with a threshold obeys, and the guards that hold them: per-app Astro bundle size (which warns) and the public source-map refusal beside it, what each page downloads first (which fails CI for a wedding invite), the src/pages test-route check, D1 migration-cost, and the monorepo-wide lint-warning ceiling
 - [[wiki-search]] — the three ways to search this vault, which exist where, and the guard that stops a branch reading stale
-- [[house-lint-rules]] — the `house/*` oxlint rules this repo writes for itself, and the code rule each one enforces
+- [[house-lint-rules]] — the `house/*` oxlint rules this repo writes for itself, the code rule each one enforces, and how to write a rule lint cannot decide
 - [[agent-tooling]] — where agent sessions start, skills and their evals, third-party skills, subagent definitions, vendored trees
 - [[github-issues-setup]] — the labels, issue types and Project behind the two issue repositories
 

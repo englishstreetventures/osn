@@ -1,5 +1,92 @@
 # @cire/host
 
+## 0.106.5
+
+### Patch Changes
+
+- b27eb5c: A checklist row shows a task's new time as soon as it changes, and a household's open menu follows a change to who may bring a plus-one. Both kept the first value they drew. The printed run sheet's end day is now read the same way; its rows are drawn again on every change, so it never showed an old day. Solid's dev build also reports far fewer untracked reads.
+- Updated dependencies [b27eb5c]
+- Updated dependencies [b27eb5c]
+  - @cire/ui@0.21.1
+  - @shared/ui@0.31.8
+
+## 0.106.4
+
+### Patch Changes
+
+- f5a355c: Listing a vendor and sending its invite again share four limits per UTC day, counted in the database: 3 invites to one mailbox, 2 from one organiser to one mailbox, 20 from one organiser and 20 for one wedding. Past any of them, both routes answer 429 `invite_day_limit`, and My vendors says to try again tomorrow. Both routes take only a valid email address and store it trimmed and in lower case. The claim email opens "Hi," and shows nothing an organiser typed. Both routes need `CIRE_OWNER_NOTICE_MARK_SECRET`, which every deployed tier holds.
+
+## 0.106.3
+
+### Patch Changes
+
+- Updated dependencies [b996d41]
+  - @cire/ui@0.21.0
+
+## 0.106.2
+
+### Patch Changes
+
+- e052d25: A budget total is saved only in the currency it was typed in. `PUT …/budget/total` requires the `currency` beside the number, and answers 409 `budget_currency_changed`, saving nothing, when the wedding is in another. The Budget page then shows the new currency, keeps the last total typed and says why it was not saved.
+
+## 0.106.1
+
+### Patch Changes
+
+- 58eaa21: A CSV download refused by the rate limit now says to wait a minute, instead of saying it failed and to try again. The seating chart's download now sends a lapsed session to sign-in.
+
+## 0.106.0
+
+### Minor Changes
+
+- 433e5a6: Settings shows a wedding's plan with how many guests and people it uses of its limits, to owners and co-hosts alike. An owner sees each higher plan there, what it adds and its limits, and can upgrade to it or use a code. A wedding over a limit is told that everyone keeps their place. Settings also says which style new household codes are made in, and links an owner to the page that changes it.
+
+  The upgrade dialog says a price is "paid once", as setup does. When a price does not load it says so in an alert with "Try again", which reads it again in place; opened again, it shows no failure from the last time. A code that takes a wedding to Crimson from Settings puts the focus on the plan's heading.
+
+  The warning before every code is re-minted is a `Notice`, under the heading "Change the codes' style".
+
+  For API callers: `GET …/settings` answers `codeStyle`, and with `?include=plan` a `plan` with the tier, the counts of guests and people, and every tier's limits.
+
+## 0.105.4
+
+### Patch Changes
+
+- c46adc2: The enquiry composer says that enquiries are not end-to-end encrypted and Cire can read them, that everyone at the vendor can read your message, and that we may email them a copy.
+- c46adc2: An enquiry or a reply sent after your session has expired takes you to sign in.
+
+## 0.105.3
+
+### Patch Changes
+
+- 4491b84: In the preview of a WithJoy guest file, the bar that counts your open questions and holds "Update preview" now slides up from the foot of the window. The counts, "Apply import" and the rest of the page stay where they are when it comes and goes. On a computer, that bar and the guests editor's "Unsaved changes" bar start at the edge of the sidebar, so every row of the sidebar stays in view.
+
+## 0.105.2
+
+### Patch Changes
+
+- cc8c5d7: The couple's enquiry inbox shows a vendor's reply or quote when they come back to the tab, with the pages they loaded, the open conversation, their draft and the focus kept, and a screen reader says that the message has arrived. An enquiry open at the time stays open while the wedding has it. After a reply the enquiry takes its date and place from the server: the answer to a couple's reply carries the enquiry beside the message, and a later quote already in the inbox stays. A reply to an enquiry deleted while it was on its way answers 404 `enquiry_not_found`. Load more reads the inbox again first when its rows are out of date, and a server error on it keeps the inbox, the open conversation and the draft. Opening an enquiry redraws only the rows that change.
+
+## 0.105.1
+
+### Patch Changes
+
+- 9badc4c: A money gift charges the amount the guest typed, in every currency. A currency's decimals come from one table in `@cire/places/amount`, not from the browser, which gave the forint, the rupiah and others none in some versions and charged a hundredth of the gift. The guest site sends the text as typed and the API reads it with the same function, sends Stripe the figure Stripe expects for the króna, the Ugandan shilling and the ariary, and records a refund in the gift's own units, never as more than the gift. The amounts on offer, the least and the most suit the size of the currency. Budgets and quotes read the same table, and a budget total goes up to 9,000,000,000,000 minor units.
+- Updated dependencies [9badc4c]
+  - @cire/places@0.3.0
+
+## 0.105.0
+
+### Minor Changes
+
+- cbeec11: Every Cire site draws the designer's final monogram and lettering in place of the ones traced from the brand sheet: the host and vendor top bars, the landing nav, every browser tab icon and the invite site's touch icons.
+
+  The component lab has a `cire/Brand` page with the marks, the tab icon and each site's colours.
+
+### Patch Changes
+
+- Updated dependencies [cbeec11]
+  - @cire/ui@0.20.0
+
 ## 0.104.3
 
 ### Patch Changes

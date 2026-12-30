@@ -158,3 +158,15 @@ describe("changing the wedding's currency while money gifts are on", () => {
     }
   });
 });
+
+describe("weddingSettingsService.getWithPlan", () => {
+  it("answers not found, with the id asked for, for a wedding that is not there", async () => {
+    const failure = await Effect.runPromise(
+      weddingSettingsService
+        .getWithPlan("wed_nobody")
+        .pipe(Effect.flip, Effect.provideService(DbService, db0())),
+    );
+    expect(failure).toBeInstanceOf(WeddingNotFound);
+    expect(failure.weddingId).toBe("wed_nobody");
+  });
+});

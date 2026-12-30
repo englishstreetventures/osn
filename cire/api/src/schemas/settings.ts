@@ -41,7 +41,7 @@ const GuestCountEstimate = Schema.Number.check(
 
 const BudgetTotalMinor = Schema.Number.check(
   Schema.isInt(),
-  Schema.isBetween({ minimum: 0, maximum: 100_000_000_000 }),
+  Schema.isBetween({ minimum: 0, maximum: 9_000_000_000_000 }),
 );
 
 /**

@@ -23,8 +23,9 @@ interface MarkSharedResult {
 export const markSharedService = {
   /**
    * Record that `publicId`, the code the caller copied, went to `familyId`.
-   * Fails `FamilyNotInWedding` when `weddingId` has no such family, and
-   * `CodeReplaced`, marking nothing, when the family has another code by now.
+   * Fails `FamilyNotInWedding` when `weddingId` has no such guest family (the
+   * host preview family is not one), and `CodeReplaced`, marking nothing, when
+   * the family has another code by now.
    */
   markShared(
     weddingId: string,
@@ -38,17 +39,6 @@ export const markSharedService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
 
-      const [row] = yield* dbQuery(() =>
-        db
-          .select({ id: families.id })
-          .from(families)
-          .where(and(eq(families.id, familyId), eq(families.weddingId, weddingId)))
-          .all(),
-      );
-      if (!row) {
-        return yield* Effect.fail(new FamilyNotInWedding());
-      }
-
       const sharedAt = Temporal.Now.instant();
       const marked = yield* Effect.tryPromise({
         try: () =>
@@ -56,7 +46,14 @@ export const markSharedService = {
             db
               .update(families)
               .set({ codeSharedAt: sharedAt, updatedAt: sharedAt })
-              .where(and(eq(families.id, familyId), eq(families.publicId, publicId)))
+              .where(
+                and(
+                  eq(families.id, familyId),
+                  eq(families.weddingId, weddingId),
+                  eq(families.kind, "guest"),
+                  eq(families.publicId, publicId),
+                ),
+              )
               .returning({ id: families.id })
               .all(),
           ),
@@ -67,7 +64,22 @@ export const markSharedService = {
         ),
       );
 
-      if (marked.length === 0) return yield* Effect.fail(new CodeReplaced());
+      if (marked.length === 0) {
+        const [row] = yield* dbQuery(() =>
+          db
+            .select({ id: families.id })
+            .from(families)
+            .where(
+              and(
+                eq(families.id, familyId),
+                eq(families.weddingId, weddingId),
+                eq(families.kind, "guest"),
+              ),
+            )
+            .all(),
+        );
+        return yield* Effect.fail(row ? new CodeReplaced() : new FamilyNotInWedding());
+      }
       return { familyId, codeSharedAt: sharedAt.epochMilliseconds };
     }).pipe(
       Effect.tap(() => Effect.sync(() => metricFamilyCodeShared("ok"))),

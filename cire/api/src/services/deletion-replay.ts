@@ -1045,7 +1045,9 @@ const applyDigestStop = (subject: ReplaySubject<DigestStopRecord>, step: Subject
       ? (yield* digestQuery(() => digestStopQuery(db, seat, bounds).all())).length > 0
       : rowsChanged(
           yield* digestQuery(() =>
-            stopDigestStatement(db, seat, Temporal.Instant.fromEpochMilliseconds(at), bounds).run(),
+            stopDigestStatement(db, seat, Temporal.Instant.fromEpochMilliseconds(at), {
+              bounds,
+            }).run(),
           ),
         ) > 0;
     for (const { key, record } of subject.records) {

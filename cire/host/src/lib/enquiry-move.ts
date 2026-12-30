@@ -3,9 +3,9 @@ import { createEffect, createSignal, untrack } from "solid-js";
 import {
   enquiryIsGone,
   fetchEnquiryReach,
-  type MovedEnquiry,
   moveEnquiry,
   type MoveOutcome,
+  type WrittenEnquiry,
 } from "./enquiries-api";
 import type { EnquiryListItem } from "./enquiries-store";
 
@@ -29,7 +29,7 @@ interface EnquiryMoveOptions {
   /** The open thread's enquiry, when the reader can write; `null` otherwise. */
   enquiry: () => EnquiryListItem | null;
   /** The enquiry is a conversation now. */
-  onMoved: (from: EnquiryListItem, now: MovedEnquiry) => void;
+  onMoved: (from: EnquiryListItem, now: WrittenEnquiry) => void;
   /** The move changed nothing. */
   onUnchanged: (enquiry: EnquiryListItem) => void;
   /** The wedding has no such enquiry any more. */
