@@ -237,14 +237,10 @@ describe("sending an invite again", () => {
     [
       429,
       "invite_day_limit",
-      "Cire limits how many invites you can send in a day, and how many one address can get. Try again tomorrow.",
+      "Cire limits how many vendor invites go out in a day, from you, from your wedding and to one address. Try again tomorrow.",
     ],
     [503, "invites_unavailable", "Couldn't send that invite. Try again."],
-    [
-      400,
-      "Missing or invalid fields",
-      "That email address doesn't look right. Check it, then try again.",
-    ],
+    [400, "Missing or invalid fields", "Couldn't send that invite. Try again."],
   ])("on a %i %s says so and keeps the form", async (status, error, words) => {
     mount([LISTED]);
     fireEvent.click(againButton()!);
@@ -262,8 +258,8 @@ describe("sending an invite again", () => {
   });
 
   it.each([
-    [429, "invite_day_limit", /Cire limits how many invites you can send in a day/],
-    [400, "Missing or invalid fields", /That email address doesn't look right\./],
+    [429, "invite_day_limit", /Cire limits how many vendor invites go out in a day/],
+    [400, "Missing or invalid fields", /Couldn't list that vendor in the directory\. Try again\./],
   ])("on a first listing's %i %s says so and keeps the form", async (status, error, words) => {
     mount([UNLISTED]);
     fireEvent.click(listButton()!);
@@ -274,6 +270,22 @@ describe("sending an invite again", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(words);
     expect(address()).toHaveValue("jo@bower.test");
     expect(againButton()).toBeNull();
+  });
+
+  it.each([
+    ["an invite", LISTED, "Send invite"],
+    ["a first listing", UNLISTED, "List + invite"],
+  ])("on %s refused with 400, blames the address where it is not one", async (_what, row, send) => {
+    mount([row]);
+    fireEvent.click((againButton() ?? listButton())!);
+    type("jo@bower");
+    press(send);
+    await answer(0, { error: "Missing or invalid fields" }, 400);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "That email address doesn't look right. Check it, then try again.",
+    );
+    expect(address()).toHaveValue("jo@bower");
   });
 
   it("says so when no answer comes, and can send again", async () => {

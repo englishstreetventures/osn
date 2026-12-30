@@ -10,34 +10,33 @@ const documented = (info: string, value: string) =>
     .update(value)
     .digest("hex");
 
+const INVITE = { osnProfileId: "usr_a", weddingId: "wed_a", email: "vic@example.com" };
+
 describe("vendorInviteTagsFor", () => {
-  it("tags the mailbox and the organiser by the documented keys, the same on every call", async () => {
+  it("tags each count by its documented key, the same on every call", async () => {
     const tagsOf = vendorInviteTagsFor(SECRET)!;
     const expected = {
-      mailbox: documented("cire-vendor-invite-mailbox-v1", "vic@gmail.com"),
+      mailbox: documented("cire-vendor-invite-mailbox-v1", "vic@example.com"),
+      pair: documented("cire-vendor-invite-pair-v1", '["usr_a","vic@example.com"]'),
       organiser: documented("cire-vendor-invite-organiser-v1", "usr_a"),
+      wedding: documented("cire-vendor-invite-wedding-v1", "wed_a"),
     };
-    expect(await tagsOf("usr_a", "vic@gmail.com")).toEqual(expected);
-    expect(await tagsOf("usr_a", "v.i.c+flowers@googlemail.com")).toEqual(expected);
+    expect(await tagsOf(INVITE)).toEqual(expected);
+    expect(await tagsOf({ ...INVITE, email: "vic+flowers@example.com" })).toEqual(expected);
   });
 
-  it("gives another tag to another mailbox, organiser and secret, and to a guest's", async () => {
+  it("gives no tag twice over other people, weddings, secrets and guests", async () => {
     const tagsOf = vendorInviteTagsFor(SECRET)!;
-    const { mailbox, organiser } = await tagsOf("usr_a", "vic@example.com");
-    const other = await tagsOf("usr_b", "vi@example.com");
-    const elsewhere = await vendorInviteTagsFor(`${SECRET}-other`)!("usr_a", "vic@example.com");
-    const guest = await mailboxTag((await deriveGuestLinkKeys(SECRET)).mailbox, "vic@example.com");
-    expect(
-      new Set([
-        mailbox,
-        organiser,
-        other.mailbox,
-        other.organiser,
-        elsewhere.mailbox,
-        elsewhere.organiser,
-        guest,
-      ]).size,
-    ).toBe(7);
+    const one = await tagsOf(INVITE);
+    const other = await tagsOf({
+      osnProfileId: "usr_b",
+      weddingId: "wed_b",
+      email: "b@example.com",
+    });
+    const elsewhere = await vendorInviteTagsFor(`${SECRET}-other`)!(INVITE);
+    const guest = await mailboxTag((await deriveGuestLinkKeys(SECRET)).mailbox, INVITE.email);
+    const all = [one, other, elsewhere].flatMap((tags) => Object.values(tags));
+    expect(new Set([...all, guest]).size).toBe(13);
   });
 
   it.each([[undefined], [null], [""], ["x".repeat(31)]])("is null for the secret %p", (secret) => {

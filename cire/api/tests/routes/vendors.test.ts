@@ -397,15 +397,21 @@ describe("vendor CRM routes", () => {
     expect(held()).toEqual({ links: 2, emails: 2 });
   });
 
-  it("invite greets the vendor by the name it has now", async () => {
-    const { app } = buildWithDb();
+  it("invite gives the listing the name the vendor has now", async () => {
+    const { app, db } = buildWithDb();
     const vendorId = await listedVendor(app);
-    expect(lastEmail.recorded().at(-1)?.text).toContain("Hi Hillside Flowers,");
+    const names = () =>
+      db
+        .select()
+        .from(directoryVendors)
+        .all()
+        .map(({ name }) => name);
+    expect(names()).toEqual(["Hillside Flowers"]);
     await req(app, "PATCH", `${base}/${vendorId}`, EDITOR, { name: "Hillside & Daughters" });
 
     await req(app, "POST", `${base}/${vendorId}/invite`, EDITOR, { email: INVITE.email });
 
-    expect(lastEmail.recorded().at(-1)?.text).toContain("Hi Hillside & Daughters,");
+    expect(names()).toEqual(["Hillside & Daughters"]);
   });
 
   it("invite keeps the earlier link when the same address is typed in capitals", async () => {
@@ -425,11 +431,11 @@ describe("vendor CRM routes", () => {
     setSystemTime(Temporal.Instant.from("2026-12-24T23:00:00Z").epochMilliseconds);
     const { app, db } = buildWithDb();
     const vendorId = await listedVendor(app);
-    const invite = (email: string) =>
-      req(app, "POST", `${base}/${vendorId}/invite`, EDITOR, { email });
-    for (let i = 0; i < 2; i++) expect((await invite(INVITE.email)).status).toBe(200);
+    const invite = (email: string, as = EDITOR) =>
+      req(app, "POST", `${base}/${vendorId}/invite`, as, { email });
+    for (const as of [EDITOR, OWNER]) expect((await invite(INVITE.email, as)).status).toBe(200);
     setSystemTime(Temporal.Instant.from("2026-12-25T01:00:00Z").epochMilliseconds);
-    for (let i = 0; i < 2; i++) expect((await invite(INVITE.email)).status).toBe(200);
+    for (const as of [EDITOR, OWNER]) expect((await invite(INVITE.email, as)).status).toBe(200);
     const tokens = lastEmail.recorded().map(({ text }) => /token=([\w-]+)/.exec(text)![1]!);
     const previews = async () =>
       (

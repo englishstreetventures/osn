@@ -1128,9 +1128,9 @@ export const realtimeSubscribeBudget = sqliteTable(
 );
 
 /**
- * How many claim invites one mailbox was sent, and one organiser caused, on one
- * UTC day, over every wedding and vendor. `tag` stands for either: an HMAC of
- * the mailbox, or of the organiser's profile id, each under a key of its own
+ * How many vendor claim invites counted under one tag on one UTC day. An invite
+ * counts under four: its mailbox, its organiser, the two together, and its
+ * wedding, each an HMAC under a key of its own
  * (`cire/api/src/lib/vendor-invite-tags.ts`), so a row names nobody. The daily
  * cron deletes earlier days' rows. `day` leads the primary key, so that delete
  * reads only the rows it removes.

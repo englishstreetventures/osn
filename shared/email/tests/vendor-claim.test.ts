@@ -2,10 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { renderTemplate } from "../src/templates";
 
-const render = (vendorName = "Bloom & Co") =>
+const render = () =>
   renderTemplate("vendor-claim-invite", {
     claimUrl: "https://vendor.example.test/claim/?token=abc",
-    vendorName,
     noticeUrl: "https://example.test/privacy/vendors/?from=invite&lang=en",
     contactEmail: "privacy@example.test",
   });
@@ -27,29 +26,9 @@ describe("vendor-claim-invite", () => {
     }
   });
 
-  it.each([
-    ["Bloom & Co", "Bloom & Co", "Bloom &amp; Co"],
-    ["  Zoë’s   Café, No. 4 ", "Zoë’s Café, No. 4", "Zoë’s Café, No. 4"],
-  ])("greets %j by its plain name", (name, inText, inHtml) => {
-    const { text, html } = render(name);
-    expect(text.split("\n")[0]).toBe(`Hi ${inText},`);
-    expect(html).toContain(`<p>Hi ${inHtml},</p>`);
-  });
-
-  it.each([
-    [""],
-    ["prize.example"],
-    ["https://prize.example/claim"],
-    ["Write to win@prize.example"],
-    ["Ring 0400 000 000 now"],
-    ['<a href="//prize">Bloom</a>'],
-    ["Bloom\u2024example"],
-    ["B".repeat(61)],
-  ])("greets nobody by name for %j, and shows it nowhere", (name) => {
-    const { text, html, subject } = render(name);
+  it("opens with no name", () => {
+    const { text, html } = render();
     expect(text.split("\n")[0]).toBe("Hi,");
     expect(html).toContain("<p>Hi,</p>");
-    if (name === "") return;
-    for (const part of [text, html, subject]) expect(part).not.toContain(name);
   });
 });

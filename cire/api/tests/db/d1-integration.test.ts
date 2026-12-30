@@ -53,9 +53,9 @@ import {
   unlockCodes,
   vendorAvailability,
   vendorClaims,
-  vendorInviteCounts,
   vendorEnquiries,
   vendorEnquirySends,
+  vendorInviteCounts,
   vendors,
   weddingFaqs,
   platformSales,
@@ -93,6 +93,7 @@ import { EffectDbService, effectDbFor } from "../../src/db/effect-handle";
 import { commitBatch, createD1Db, DbService, driverErrorText } from "../../src/db/index";
 import type { Db } from "../../src/db/index";
 import { DDL } from "../../src/db/setup";
+import { utcDay } from "../../src/lib/calendar-day";
 import { CHECKLIST_TEMPLATES } from "../../src/lib/checklist-templates";
 import type { DigestStopTarget } from "../../src/lib/digest-stop";
 import { decodeEnquiryCursor, type EnquiryCursor } from "../../src/lib/enquiry-page";
@@ -3107,6 +3108,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
     return { raced, reached: () => atBatch };
   };
 
+  const NOON = Temporal.Instant.from("2026-12-24T12:00:00Z");
   const invitesOf = async (name: string) =>
     (
       await db
@@ -3220,43 +3222,56 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(await linkOf("ven_seed_fails")).toBe(id);
       expect(await held(email)).toEqual({ listings: [id], claims: [id] });
       expect(await categoryRows()).toBe(categoriesBefore + 2);
-      expect(await invitesOf("seed-fails")).toEqual([1, 1]);
+      expect(await invitesOf("seed-fails")).toEqual([1, 1, 1, 1]);
     });
 
-    it("gives the mailbox's last place of the day to one of two listings at once", async () => {
-      const email = "seed-last@example.com";
-      const tags = inviteTags("seed-last");
-      const listVendor = (on: Db, id: string, organiser: string) =>
-        Effect.runPromiseExit(
-          createDirectoryService()
-            .seedFromCrm(BOOTSTRAP_WEDDING_ID, id, { ...listing, email }, { ...tags, organiser })
-            .pipe(Effect.provideService(DbService, on)),
+    it.each([
+      ["mailbox", 3],
+      ["pair", 2],
+      ["organiser", 20],
+      ["wedding", 20],
+    ] as const)("gives the last of the %s's %i to one of two at once", async (ceiling, most) => {
+      setSystemTime(NOON.epochMilliseconds);
+      try {
+        const email = `last-${ceiling}@example.com`;
+        const full = inviteTags("last")[ceiling];
+        await db
+          .insert(vendorInviteCounts)
+          .values({ day: utcDay(NOON), tag: full, invites: most - 1 });
+        const ids = [`ven_last_${ceiling}_1`, `ven_last_${ceiling}_2`];
+        for (const id of ids) await addVendor(id);
+        const { raced, reached } = twoAtTheBatch();
+
+        const exits = await Promise.all(
+          ids.map((id) =>
+            Effect.runPromiseExit(
+              createDirectoryService()
+                .seedFromCrm(
+                  BOOTSTRAP_WEDDING_ID,
+                  id,
+                  { ...listing, email },
+                  { ...inviteTags(id), [ceiling]: full },
+                )
+                .pipe(Effect.provideService(DbService, raced)),
+            ),
+          ),
         );
-      for (const id of ["ven_last_1", "ven_last_2", "ven_last_3", "ven_last_4"])
-        await addVendor(id);
-      for (const id of ["ven_last_1", "ven_last_2"])
-        expect(Exit.isSuccess(await listVendor(db, id, tags.organiser))).toBe(true);
-      expect(await invitesOf("seed-last")).toEqual([2, 2]);
-      const { raced, reached } = twoAtTheBatch();
 
-      const exits = await Promise.all([
-        listVendor(raced, "ven_last_3", "organiser-seed-third"),
-        listVendor(raced, "ven_last_4", "organiser-seed-fourth"),
-      ]);
-
-      expect(reached()).toBe(2);
-      const won = exits.filter(Exit.isSuccess);
-      const lost = exits
-        .filter(Exit.isFailure)
-        .map((exit) => Option.getOrUndefined(Cause.findErrorOption(exit.cause)));
-      expect(won).toHaveLength(1);
-      expect(lost).toEqual([expect.any(VendorInviteDayLimitReached)]);
-      expect(await invitesOf("seed-last")).toEqual([3, 2]);
-      expect((await held(email)).listings).toHaveLength(3);
-      expect(
-        [await linkOf("ven_last_3"), await linkOf("ven_last_4")].filter((link) => link === null),
-      ).toHaveLength(1);
-      expect([await invitesOf("seed-third"), await invitesOf("seed-fourth")].flat()).toEqual([1]);
+        expect(reached()).toBe(2);
+        expect(exits.filter(Exit.isSuccess)).toHaveLength(1);
+        expect(
+          exits
+            .filter(Exit.isFailure)
+            .map((exit) => Option.getOrUndefined(Cause.findErrorOption(exit.cause))),
+        ).toEqual([expect.any(VendorInviteDayLimitReached)]);
+        const counts = await db.select().from(vendorInviteCounts);
+        expect(counts.find(({ tag }) => tag === full)?.invites).toBe(most);
+        expect(counts).toHaveLength(4);
+        expect((await held(email)).listings).toHaveLength(1);
+        expect((await held(email)).claims).toHaveLength(1);
+      } finally {
+        setSystemTime();
+      }
     });
   });
 
@@ -3314,10 +3329,11 @@ describe("cire/api over real D1 (Miniflare)", () => {
     it("gives two sends to one address at once a working link each", async () => {
       await listed("ven_again_race");
       const { raced, reached } = twoAtTheBatch();
+      const tags = inviteTags("again-race-second");
 
       const sent = await Promise.all([
-        send(raced, "ven_again_race", SECOND),
-        send(raced, "ven_again_race", SECOND),
+        send(raced, "ven_again_race", SECOND, tags),
+        send(raced, "ven_again_race", SECOND, tags),
       ]);
 
       expect(reached()).toBe(2);
@@ -3417,23 +3433,27 @@ describe("cire/api over real D1 (Miniflare)", () => {
     });
 
     it("gives the day's last place to one of two sends at once, and counts it once", async () => {
-      await listed("ven_again_last");
-      await send(db, "ven_again_last", FIRST);
-      expect(await invitesOf("ven_again_last")).toEqual([2, 2]);
-      const { raced, reached } = twoAtTheBatch();
+      setSystemTime(NOON.epochMilliseconds);
+      try {
+        await listed("ven_again_last");
+        expect(await invitesOf("ven_again_last")).toEqual([1, 1, 1, 1]);
+        const { raced, reached } = twoAtTheBatch();
 
-      const exits = await Promise.all([
-        send(raced, "ven_again_last", FIRST),
-        send(raced, "ven_again_last", FIRST),
-      ]);
+        const exits = await Promise.all([
+          send(raced, "ven_again_last", FIRST),
+          send(raced, "ven_again_last", FIRST),
+        ]);
 
-      expect(reached()).toBe(2);
-      expect(exits.filter(Exit.isSuccess)).toHaveLength(1);
-      expect(exits.map(errorOf).filter(Boolean)).toEqual([
-        new VendorInviteDayLimitReached({ addressChanged: false }),
-      ]);
-      expect(await invitesOf("ven_again_last")).toEqual([3, 3]);
-      expect((await stored()).claims).toHaveLength(3);
+        expect(reached()).toBe(2);
+        expect(exits.filter(Exit.isSuccess)).toHaveLength(1);
+        expect(exits.map(errorOf).filter(Boolean)).toEqual([
+          new VendorInviteDayLimitReached({ addressChanged: false }),
+        ]);
+        expect(await invitesOf("ven_again_last")).toEqual([2, 2, 2, 2]);
+        expect((await stored()).claims).toHaveLength(2);
+      } finally {
+        setSystemTime();
+      }
     });
 
     it("reads the address an invite can go to beside the vendor", async () => {

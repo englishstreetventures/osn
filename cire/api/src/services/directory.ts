@@ -73,10 +73,10 @@ export class VendorInviteLimitReached extends Data.TaggedError("VendorInviteLimi
 }> {}
 
 /**
- * The mailbox has had `VENDOR_INVITES_PER_MAILBOX_PER_DAY` invites this UTC
- * day, or the organiser has sent `VENDOR_INVITES_PER_ORGANISER_PER_DAY`. It does
- * not say which: the first would tell the organiser of other people's invites.
- * `addressChanged` as in {@link VendorInviteLimitReached}. 429-class.
+ * This UTC day has no place left for the invite under one of the ceilings of
+ * `VENDOR_INVITES_PER_DAY`. It does not say which, since that could tell the
+ * organiser of other people's invites. `addressChanged` as in
+ * {@link VendorInviteLimitReached}. 429-class.
  */
 export class VendorInviteDayLimitReached extends Data.TaggedError("VendorInviteDayLimitReached")<{
   readonly addressChanged: boolean;
@@ -561,7 +561,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
       email: string,
       tags: VendorInviteTags,
     ): Effect.Effect<
-      { claimUrl: string; vendorName: string },
+      { claimUrl: string },
       | VendorNotInWedding
       | VendorNotListed
       | VendorNotInvitable
@@ -615,7 +615,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
                 updatedAt: now,
               })
               .where(inArray(directoryVendors.id, listingIn(sendable)))
-              .returning({ name: directoryVendors.name }),
+              .returning({ id: directoryVendors.id }),
             db
               .update(directoryVendors)
               .set({ email, updatedAt: now })
@@ -663,7 +663,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
               .where(inWedding),
           ]),
         )) as [
-          { name: string }[],
+          { id: string }[],
           { id: string }[],
           unknown,
           unknown,
@@ -682,7 +682,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
           );
         }
 
-        return { claimUrl: claimUrl(token), vendorName: sent.name };
+        return { claimUrl: claimUrl(token) };
       }).pipe(Effect.withSpan("cire.directory.inviteAgain"));
     },
 

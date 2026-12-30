@@ -876,7 +876,7 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
   });
 });
 
-describe("sweepVendorInviteCounts", () => {
+describe("maintenanceSweeps.sweepVendorInviteCounts", () => {
   const days = (db: TestDb) =>
     db
       .select({ day: vendorInviteCounts.day })

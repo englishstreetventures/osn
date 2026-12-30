@@ -241,8 +241,9 @@ owners, each with an `owner` seat. Two consequences:
     profile), first clearing `submitted_via_link` on the replies their seats
     sent; `registry_stripe_oauth_states`, `realtime_subscribe_budget` and
     the `actor:`, `asks:` and `asks-by:` rows of `owner_notice_budget` (the
-    day's `vendor_invite_counts` rows stay: they hold a keyed tag and no
-    profile id, and the next 04:00 UTC run after their day deletes them); an enquiry the person opened
+    day's `vendor_invite_counts` rows stay, those under a tag of the profile
+    or of its wedding included: the next 04:00 UTC run after their day deletes
+    them, at most 28 hours after that day began); an enquiry the person opened
     that never reached a chat, with the event details sent with it and the
     version of the words they saw as they chose to send events' names (one that
     did reach a chat keeps them with the wedding, as it keeps its messages); and every column that names a profile, cleared
@@ -599,6 +600,17 @@ owners, each with an `owner` seat. Two consequences:
   the address and the rest of its record stay, as evidence an organiser
   attested. A revert never writes the id back: a restored record names its
   attester only while they hold a seat on the wedding.
+- **A vendor whose address an organiser typed (migration
+  `20261230111737_vendor_invite_counts`).** How many claim invites went to the
+  mailbox that day sits in `vendor_invite_counts` under a keyed tag of it, and
+  how many of them one organiser sent under a tag of that organiser's profile
+  id and the mailbox together. The organiser's and the wedding's own counts are
+  under two more tags, which say nothing of the vendor. Only cire-api's
+  `CIRE_OWNER_NOTICE_MARK_SECRET` can work out which tag is whose. An erasure
+  request needs no step for any of these rows: the next 04:00 UTC run after
+  their day deletes them, at most 28 hours after that day began, long before an
+  answer is due. An access answer says the same. See
+  [[cire-vendors#How many invites go in a day]].
 - **Unlock-code redemptions.** `unlock_code_redemptions.redeemed_by_osn_profile_id`
   names the owner who redeemed a code for a wedding. It is the organiser's data
   in an organiser's access request. An erasure request from that organiser nulls

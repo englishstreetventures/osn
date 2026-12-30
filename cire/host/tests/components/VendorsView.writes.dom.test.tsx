@@ -488,7 +488,7 @@ describe("an invite past the daily limit", () => {
     await sendTo("new@bower.test");
     await refuse({ error: "invite_day_limit", addressChanged: true });
     expect(screen.getByRole("alert")).toHaveTextContent(
-      `Cire limits how many invites you can send in a day, and how many one address can get. Try again tomorrow. ${STOPPED}`,
+      `Cire limits how many vendor invites go out in a day, from you, from your wedding and to one address. Try again tomorrow. ${STOPPED}`,
     );
   });
 

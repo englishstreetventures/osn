@@ -1,6 +1,6 @@
 import { VENDOR_AVAILABILITY_STATUSES, VENDOR_STATUSES } from "@cire/db";
 import { parseGuestEmail } from "@cire/guest-email";
-import { Schema, SchemaTransformation } from "effect";
+import { Effect, Schema, SchemaIssue, SchemaTransformation } from "effect";
 
 import { SERVICE_CATEGORIES } from "../lib/service-categories";
 import { CalendarDate } from "./settings";
@@ -12,14 +12,19 @@ const NonEmpty = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2
 const OptText = Schema.optional(
   Schema.Union([Schema.String.check(Schema.isMaxLength(2000)), Schema.Null]),
 );
-const Email = Schema.String.check(
-  Schema.makeFilter((s) => (parseGuestEmail(s) !== null ? undefined : "not an email address")),
-).pipe(
+const Email = Schema.String.pipe(
   Schema.decodeTo(
     Schema.String,
-    SchemaTransformation.transform({
-      decode: (s) => parseGuestEmail(s) ?? s,
-      encode: (s) => s,
+    SchemaTransformation.transformEffect({
+      decode: (s: string, options) => {
+        const address = parseGuestEmail(s);
+        return address === null
+          ? Effect.fail(
+              new SchemaIssue.InvalidValue({ message: "not an email address" }, s, options),
+            )
+          : Effect.succeed(address);
+      },
+      encode: (s: string) => Effect.succeed(s),
     }),
   ),
 );

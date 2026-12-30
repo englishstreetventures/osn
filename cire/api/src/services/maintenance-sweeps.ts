@@ -417,7 +417,7 @@ export const maintenanceSweeps = {
 
   /**
    * Delete the counts of vendor invites of every UTC day before `now`'s, in one
-   * statement: a day leaves at most two rows an invite. Returns rows deleted.
+   * statement: a day leaves at most four rows an invite. Returns rows deleted.
    */
   sweepVendorInviteCounts(
     now: Temporal.Instant = Temporal.Now.instant(),

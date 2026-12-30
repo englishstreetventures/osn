@@ -10,8 +10,6 @@ interface ClaimInviteEmailInput {
   readonly to: string;
   /** The full claim URL the vendor follows to take ownership of their listing. */
   readonly claimUrl: string;
-  /** Vendor's name for the greeting, which shows it only where it is a plain one. */
-  readonly vendorName: string;
 }
 
 /**
@@ -30,7 +28,6 @@ export function sendClaimInviteEmail(
       to: input.to,
       data: {
         claimUrl: input.claimUrl,
-        vendorName: input.vendorName,
         noticeUrl: VENDOR_NOTICE_URL,
         contactEmail: LEGAL_ENTITY.privacyEmail,
       },

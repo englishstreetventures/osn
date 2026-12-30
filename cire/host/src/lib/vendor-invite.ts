@@ -1,3 +1,5 @@
+import { parseGuestEmail } from "@cire/guest-email";
+
 import { editRefusal } from "./row-edits";
 
 /** What a vendor's invite panel sends: a first listing, or the invite alone. */
@@ -33,7 +35,7 @@ const LIMIT_WORDS =
   "This vendor has had five invites in 24 hours, counting any that did not send. Try again later.";
 
 const DAY_LIMIT_WORDS =
-  "Cire limits how many invites you can send in a day, and how many one address can get. Try again tomorrow.";
+  "Cire limits how many vendor invites go out in a day, from you, from your wedding and to one address. Try again tomorrow.";
 
 /** A refusal as cire-api answers it. */
 export interface RefusalAnswer {
@@ -42,9 +44,10 @@ export interface RefusalAnswer {
   readonly addressChanged?: boolean;
 }
 
-/** Why cire-api turned a listing or an invite down, or `status` 0 for no answer at all. */
+/** Why cire-api turned a listing or an invite to `to` down, or `status` 0 for no answer at all. */
 export function inviteRefusal(
   kind: InviteKind,
+  to: string,
   status: number,
   { error, addressChanged }: RefusalAnswer = {},
 ): InviteRefusal {
@@ -55,7 +58,7 @@ export function inviteRefusal(
     );
   }
   if (status === 429) return refused("Too many tries for now. Wait a minute, then try again.");
-  if (status === 400)
+  if (status === 400 && parseGuestEmail(to) === null)
     return refused("That email address doesn't look right. Check it, then try again.");
   if (status === 404) return refused(editRefusal(status, "vendor"));
   if (kind === "list")

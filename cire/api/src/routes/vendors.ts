@@ -186,9 +186,10 @@ export const createVendorReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =
  * sent. An address that is not the listing's still becomes the listing's and
  * stops links sent to any other, and the answer adds `addressChanged: true`.
  *
- * Each invite takes a place from the mailbox's day and the organiser's, counted
- * over every wedding and vendor (`vendor-invite-counts.ts`). With either day
- * full, both routes answer 429 `invite_day_limit`, which does not say which.
+ * Each invite takes a place under four ceilings on a UTC day: to its mailbox,
+ * from its organiser, from that organiser to that mailbox, and for the wedding
+ * (`VENDOR_INVITES_PER_DAY`). With any of them full, both routes answer 429
+ * `invite_day_limit`, which does not say which.
  * list-in-directory then writes nothing; invite makes no link, and treats the
  * address as at `invite_limit`. An invite whose email the transport refuses, or
  * does not send, has taken its places. With no secret to count under, both
@@ -208,10 +209,10 @@ export const createVendorWriteRoutes = (
   deps: VendorWriteDeps,
 ) => {
   const { directoryService, emailLayer, limiter, inviteLimiter, inviteTags, signals } = deps;
-  const tagsFor = (osnProfileId: string, email: string) =>
+  const tagsFor = (invite: Parameters<VendorInviteTagger>[0]) =>
     inviteTags === null
       ? Effect.fail(new InvitesUnavailable())
-      : Effect.promise(() => inviteTags(osnProfileId, email));
+      : Effect.promise(() => inviteTags(invite));
 
   return new Elysia({ prefix: "/api/organiser" })
     .use(osnAuth(osnAuthOptions))
@@ -389,7 +390,7 @@ export const createVendorWriteRoutes = (
             return runCire(
               Effect.gen(function* () {
                 const body = yield* Schema.decodeUnknownEffect(SeedListingBody)(raw);
-                const tags = yield* tagsFor(osnProfileId, body.email);
+                const tags = yield* tagsFor({ osnProfileId, weddingId, email: body.email });
                 const result = yield* directoryService.seedFromCrm(
                   weddingId,
                   params.vendorId,
@@ -411,7 +412,6 @@ export const createVendorWriteRoutes = (
                 const invited = yield* sendClaimInviteEmail({
                   to: body.email,
                   claimUrl: result.claimUrl,
-                  vendorName: body.name,
                 }).pipe(Effect.provide(emailLayer));
                 return { directoryVendorId: result.directoryVendorId, invited };
               }).pipe(
@@ -437,8 +437,8 @@ export const createVendorWriteRoutes = (
             return runCire(
               Effect.gen(function* () {
                 const { email } = yield* Schema.decodeUnknownEffect(InviteAgainBody)(raw);
-                const tags = yield* tagsFor(osnProfileId, email);
-                const { claimUrl, vendorName } = yield* directoryService.inviteAgain(
+                const tags = yield* tagsFor({ osnProfileId, weddingId, email });
+                const { claimUrl } = yield* directoryService.inviteAgain(
                   weddingId,
                   params.vendorId,
                   email,
@@ -447,7 +447,6 @@ export const createVendorWriteRoutes = (
                 const invited = yield* sendClaimInviteEmail({
                   to: email,
                   claimUrl,
-                  vendorName,
                 }).pipe(Effect.provide(emailLayer));
                 return { invited };
               }).pipe(

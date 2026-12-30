@@ -6,8 +6,8 @@ import {
   LOCAL_OWNER_NOTICE_MARK_SECRET,
   type OwnerNoticeMarker,
   ownerNoticeMarkersFor,
-  workerMarkSecret,
   r2OwnerNoticeMarkers,
+  workerMarkSecret,
 } from "../../src/lib/owner-notice-markers";
 
 const KEY = "test-owner-notice-mark-secret-of-32+chars";

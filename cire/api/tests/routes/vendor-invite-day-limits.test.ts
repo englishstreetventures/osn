@@ -17,13 +17,11 @@ import { Effect, Layer } from "effect";
 
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
-import {
-  VENDOR_INVITES_PER_MAILBOX_PER_DAY,
-  VENDOR_INVITES_PER_ORGANISER_PER_DAY,
-} from "../../src/services/vendor-invite-counts";
+import { vendorInviteTagsFor } from "../../src/lib/vendor-invite-tags";
 import {
   appRequest,
   beforeStatement,
+  boundParameterCount,
   jsonBody,
   type JsonValue,
   recordStatements,
@@ -157,9 +155,13 @@ function setup({ secret = VENDOR_INVITE_SECRET }: { secret?: string | null } = {
     for (const [i, profile] of as.entries())
       await sent(list(profile, vendorIn(i % 2 === 0 ? OURS : THEIRS), to));
   };
-  const fillOrganiser = async (as = ANA, count = VENDOR_INVITES_PER_ORGANISER_PER_DAY) => {
+  const fillOrganiser = async (as = ANA, count = 20) => {
     for (let i = 0; i < count; i++)
       await sent(list(as, vendorIn(i % 2 === 0 ? OURS : THEIRS), `v${i}.${as}@example.com`));
+  };
+  const fillWedding = async (weddingId: string = OURS, count = 20) => {
+    for (let i = 0; i < count; i++)
+      await sent(list(i % 2 === 0 ? BEN : CAM, vendorIn(weddingId), `w${i}@example.com`));
   };
 
   return {
@@ -177,16 +179,9 @@ function setup({ secret = VENDOR_INVITE_SECRET }: { secret?: string | null } = {
     refusesWithoutTrace,
     fillMailbox,
     fillOrganiser,
+    fillWedding,
   };
 }
-
-describe("the day's ceilings", () => {
-  it("are 3 invites a mailbox and 20 an organiser", () => {
-    expect([VENDOR_INVITES_PER_MAILBOX_PER_DAY, VENDOR_INVITES_PER_ORGANISER_PER_DAY]).toEqual([
-      3, 20,
-    ]);
-  });
-});
 
 describe("one mailbox's three invites a day", () => {
   it("count over every organiser, wedding and vendor: a fourth listing writes nothing and sends nothing", async () => {
@@ -208,24 +203,76 @@ describe("one mailbox's three invites a day", () => {
     await s.refusesWithoutTrace(() => s.invite(ANA, vendor, FLORIST), 429, DAY_LIMIT);
   });
 
-  it("take every spelling of the mailbox as one", async () => {
+  it.each([
+    [
+      "at a domain of its own",
+      ["flora@studio.example", " Flora+one@Studio.example "],
+      "flora+two+more@studio.example",
+    ],
+    [
+      "at Gmail",
+      ["vic.flowers@gmail.com", "VicFlowers+one@googlemail.com"],
+      " v.i.c.flowers+two@GMAIL.com ",
+    ],
+    ["at Proton", ["flora@proton.me", "flora+one@protonmail.com"], "flora@pm.me"],
+    ["at iCloud", ["flora@icloud.com", "flora+one@me.com"], "flora@mac.com"],
+  ])("count one mailbox %s once, and mail the address as given", async (_at, first, last) => {
     const s = setup();
-    await s.fillMailbox("vic.flowers@gmail.com", [BEN]);
-    await s.fillMailbox("VicFlowers+one@googlemail.com", [BEN]);
-    await s.fillMailbox(" v.i.c.flowers+two@GMAIL.com ", [CAM]);
+    for (const [i, to] of first.entries()) await s.fillMailbox(to, [[BEN, CAM][i]!]);
+    await s.fillMailbox(last, [BEN]);
+    expect(s.email.recorded().map(({ to }) => to)).toEqual(
+      [...first, last].map((to) => to.trim().toLowerCase()),
+    );
 
-    const fresh = s.vendorIn();
-    await s.refusesWithoutTrace(() => s.list(ANA, fresh, "vicflowers@gmail.com"), 429, DAY_LIMIT);
+    for (const to of [...first, last]) {
+      const fresh = s.vendorIn();
+      await s.refusesWithoutTrace(() => s.list(ANA, fresh, to), 429, DAY_LIMIT);
+    }
   });
 
-  it("hold for two profiles of one person, whose own twenty count apart", async () => {
+  it("hold whichever profile sends", async () => {
     const s = setup();
-    await s.fillOrganiser(BEN);
-    await s.fillMailbox(FLORIST, [CAM, CAM, CAM]);
+    await s.fillMailbox(FLORIST, [CAM, BEN, CAM]);
+
+    for (const profile of [ANA, BEN, CAM]) {
+      const fresh = s.vendorIn();
+      await s.refusesWithoutTrace(() => s.list(profile, fresh, FLORIST), 429, DAY_LIMIT);
+    }
+    await s.sent(s.list(ANA, s.vendorIn(), "fresh@hillside.example"));
+  });
+});
+
+describe("one organiser's two invites a day to one mailbox", () => {
+  it("count over both routes, every wedding and vendor", async () => {
+    const s = setup();
+    const ours = s.vendorIn(OURS);
+    await s.sent(s.list(ANA, ours, FLORIST));
+    await s.sent(s.list(ANA, s.vendorIn(THEIRS), FLORIST));
+
+    const fresh = s.vendorIn(THEIRS);
+    await s.refusesWithoutTrace(() => s.list(ANA, fresh, FLORIST), 429, DAY_LIMIT);
+    await s.refusesWithoutTrace(() => s.invite(ANA, ours, FLORIST), 429, DAY_LIMIT);
+    await s.sent(s.list(ANA, fresh, "other@hillside.example"));
+    await s.sent(s.invite(BEN, ours, FLORIST));
+  });
+});
+
+describe("one wedding's twenty invites a day", () => {
+  it("let a couple list 20 vendors in an evening, and refuse one more on either route", async () => {
+    const s = setup();
+    const ours = s.vendorIn();
+    await s.sent(s.list(BEN, ours, "ours@example.com"));
+    await s.fillWedding(OURS, 19);
 
     const fresh = s.vendorIn();
     await s.refusesWithoutTrace(() => s.list(ANA, fresh, FLORIST), 429, DAY_LIMIT);
-    await s.sent(s.list(ANA, s.vendorIn(), "fresh@hillside.example"));
+    await s.refusesWithoutTrace(() => s.invite(ANA, ours, "ours@example.com"), 429, DAY_LIMIT);
+    await s.sent(s.list(ANA, s.vendorIn(THEIRS), FLORIST));
+  });
+
+  it("let one organiser list all 20", async () => {
+    const s = setup();
+    for (let i = 0; i < 20; i++) await s.sent(s.list(ANA, s.vendorIn(), `v${i}@example.com`));
   });
 });
 
@@ -245,19 +292,21 @@ describe("one organiser's twenty invites a day", () => {
 });
 
 describe("the count is the database's", () => {
-  it("holds over two app instances on one database, at both ceilings", async () => {
+  it("holds over two app instances on one database", async () => {
     const s = setup();
     const [one, two] = [s.start(), s.start()];
     await s.sent(s.list(BEN, s.vendorIn(), FLORIST, one));
-    await s.sent(s.list(BEN, s.vendorIn(), FLORIST, two));
+    await s.sent(s.list(CAM, s.vendorIn(), FLORIST, two));
     await s.sent(s.list(BEN, s.vendorIn(), FLORIST, one));
     for (const app of [one, two]) {
       const fresh = s.vendorIn();
       await s.refusesWithoutTrace(() => s.list(ANA, fresh, FLORIST, app), 429, DAY_LIMIT);
     }
 
-    for (let i = 0; i < VENDOR_INVITES_PER_ORGANISER_PER_DAY; i++)
-      await s.sent(s.list(ANA, s.vendorIn(), `v${i}@example.com`, i % 2 === 0 ? one : two));
+    for (let i = 0; i < 20; i++)
+      await s.sent(
+        s.list(ANA, s.vendorIn(i % 4 < 2 ? OURS : THEIRS), `v${i}@example.com`, i % 2 ? one : two),
+      );
     for (const app of [one, two]) {
       const fresh = s.vendorIn();
       await s.refusesWithoutTrace(
@@ -268,35 +317,43 @@ describe("the count is the database's", () => {
     }
   });
 
-  it("gives the last place to one of two listings at once", async () => {
-    const s = setup();
-    await s.fillMailbox(FLORIST, [BEN, CAM]);
-    const before = s.stored();
-
-    const answers = await Promise.all([
-      s.list(ANA, s.vendorIn(), FLORIST, s.start()),
-      s.list(BEN, s.vendorIn(), FLORIST, s.start()),
-    ]);
-
-    expect(answers.map(({ status }) => status).toSorted()).toEqual([200, 429]);
-    expect(s.stored().claims).toHaveLength(before.claims.length + 1);
-    expect(s.stored().emails).toBe(before.emails + 1);
-  });
-
-  it.each([
-    ["list-in-directory", /^update "vendors" set "directory_vendor_id"/],
-    ["invite", /^update "directory_vendors"/],
-  ] as const)(
-    "refuses %s when another invite takes the last place just before the write",
-    async (route, write) => {
+  const WRITES = {
+    "list-in-directory": /^update "vendors" set "directory_vendor_id"/,
+    invite: /^update "directory_vendors"/,
+  };
+  it.each(
+    (Object.keys(WRITES) as (keyof typeof WRITES)[]).flatMap((route) =>
+      (
+        [
+          ["mailbox", 3],
+          ["pair", 2],
+          ["organiser", 20],
+          ["wedding", 20],
+        ] as const
+      ).map(([ceiling, most]) => [route, ceiling, most] as const),
+    ),
+  )(
+    "refuses %s when the last place of the %s's %i goes just before the write",
+    async (route, ceiling, most) => {
       const s = setup();
       const vendor = s.vendorIn();
-      if (route === "invite") await s.sent(s.list(BEN, vendor, FLORIST));
-      else await s.fillMailbox(FLORIST, [BEN]);
-      await s.fillMailbox(FLORIST, [CAM]);
+      if (route === "invite") await s.sent(s.list(BEN, vendor, "listed@example.com"));
+      if (route === "invite") await s.sent(s.invite(BEN, vendor, FLORIST));
+      const tags = await vendorInviteTagsFor(VENDOR_INVITE_SECRET)!({
+        osnProfileId: ANA,
+        weddingId: vendor.weddingId,
+        email: FLORIST,
+      });
       let before = s.stored();
-      beforeStatement(s.db, write, () => {
-        s.db.update(vendorInviteCounts).set({ invites: 3 }).run();
+      beforeStatement(s.db, WRITES[route], () => {
+        s.db
+          .insert(vendorInviteCounts)
+          .values({ day: "2026-12-24", tag: tags[ceiling], invites: most })
+          .onConflictDoUpdate({
+            target: [vendorInviteCounts.day, vendorInviteCounts.tag],
+            set: { invites: most },
+          })
+          .run();
         before = s.stored();
       });
 
@@ -306,35 +363,46 @@ describe("the count is the database's", () => {
 
       expect(res.status).toBe(429);
       expect(await jsonBody(res)).toEqual(DAY_LIMIT);
-      expect(before.counts.every(({ invites }) => invites === 3)).toBe(true);
+      expect(before.counts).toContainEqual({
+        day: "2026-12-24",
+        tag: tags[ceiling],
+        invites: most,
+      });
       expect(s.stored()).toEqual(before);
     },
   );
 
-  it("keeps two tags a day for an invite, and no address or profile id", async () => {
+  it("keeps four tags a day for an invite, and no address or id", async () => {
     const s = setup();
     await s.sent(s.list(ANA, s.vendorIn(), FLORIST));
     const rows = s.counts();
 
-    expect(rows).toEqual([
-      { day: "2026-12-24", tag: expect.stringMatching(/^[0-9a-f]{64}$/), invites: 1 },
-      { day: "2026-12-24", tag: expect.stringMatching(/^[0-9a-f]{64}$/), invites: 1 },
-    ]);
-    expect(rows[0]!.tag).not.toBe(rows[1]!.tag);
+    expect(rows).toEqual(
+      Array.from({ length: 4 }, () => ({
+        day: "2026-12-24",
+        tag: expect.stringMatching(/^[0-9a-f]{64}$/),
+        invites: 1,
+      })),
+    );
+    expect(new Set(rows.map(({ tag }) => tag)).size).toBe(4);
   });
 
-  it("starts again with the UTC day", async () => {
+  it("starts again with the UTC day, on both routes", async () => {
     const s = setup();
-    await s.fillMailbox();
+    const listed = s.vendorIn();
+    await s.sent(s.list(BEN, listed, FLORIST));
+    await s.fillMailbox(FLORIST, [CAM, BEN]);
     const vendor = s.vendorIn();
     setSystemTime(Temporal.Instant.from("2026-12-24T23:59:59Z").epochMilliseconds);
     await s.refusesWithoutTrace(() => s.list(ANA, vendor, FLORIST), 429, DAY_LIMIT);
+    await s.refusesWithoutTrace(() => s.invite(ANA, listed, FLORIST), 429, DAY_LIMIT);
 
     setSystemTime(Temporal.Instant.from("2026-12-25T00:00:00Z").epochMilliseconds);
     await s.sent(s.list(ANA, vendor, FLORIST));
+    await s.sent(s.invite(ANA, listed, FLORIST));
   });
 
-  it("reaches both counts by primary key, in the one batch each route sends", async () => {
+  it("reaches every count by primary key, in the one batch each route sends", async () => {
     const s = setup();
     const vendor = s.vendorIn();
     const recorded = recordStatements(s.db);
@@ -350,6 +418,7 @@ describe("the count is the database's", () => {
     expect([listed.length, again.length]).toEqual([6, 6]);
 
     for (const { sql, params } of [...listed, ...again]) {
+      expect(boundParameterCount(sql)).toBeLessThan(100);
       const plan = s.db.$client
         .prepare(`EXPLAIN QUERY PLAN ${sql}`)
         .all(...(params as never[])) as { detail: string }[];
@@ -378,8 +447,8 @@ describe("what spends a place", () => {
     s.mail.layer = layer;
     const vendor = s.vendorIn();
     expect((await s.list(ANA, vendor, FLORIST)).status).toBe(200);
-    for (let i = 0; i < 2; i++) expect((await s.invite(ANA, vendor, FLORIST)).status).toBe(200);
-    expect(s.counts().map(({ invites }) => invites)).toEqual([3, 3]);
+    expect((await s.invite(ANA, vendor, FLORIST)).status).toBe(200);
+    expect(s.counts().map(({ invites }) => invites)).toEqual([2, 2, 2, 2]);
 
     s.mail.layer = null;
     await s.refusesWithoutTrace(() => s.invite(ANA, vendor, FLORIST), 429, DAY_LIMIT);
@@ -413,7 +482,7 @@ describe("what spends a place", () => {
 });
 
 describe("which refusal is told", () => {
-  it("names the vendor's own state before either of the day's ceilings", async () => {
+  it("names the vendor's own state before the day's ceilings", async () => {
     const s = setup();
     const listed = s.vendorIn();
     const unlisted = s.vendorIn();
@@ -425,7 +494,7 @@ describe("which refusal is told", () => {
       .set({ listed: "live" })
       .where(eq(directoryVendors.email, "claimed@example.com"))
       .run();
-    await s.fillMailbox(FLORIST, [CAM, CAM, CAM]);
+    await s.fillMailbox(FLORIST, [CAM, BEN, CAM]);
     await s.fillOrganiser(ANA);
     const nobody = { id: "ven_none", weddingId: OURS };
 
@@ -446,9 +515,9 @@ describe("which refusal is told", () => {
     const vendor = s.vendorIn();
     setSystemTime(Temporal.Instant.from("2026-12-24T22:00:00Z").epochMilliseconds);
     await s.sent(s.list(BEN, vendor, FLORIST));
-    for (let i = 0; i < 2; i++) await s.sent(s.invite(BEN, vendor, FLORIST));
+    for (const as of [BEN, CAM]) await s.sent(s.invite(as, vendor, FLORIST));
     later(3 * HOUR_MS);
-    for (let i = 0; i < 2; i++) await s.sent(s.invite(BEN, vendor, FLORIST));
+    for (const as of [BEN, CAM]) await s.sent(s.invite(as, vendor, FLORIST));
 
     await s.refusesWithoutTrace(() => s.invite(BEN, vendor, FLORIST), 429, {
       error: "invite_limit",
@@ -461,7 +530,7 @@ describe("which refusal is told", () => {
 });
 
 describe("correcting an address past a ceiling", () => {
-  it.each(["organiser", "mailbox"])(
+  it.each(["mailbox", "pair", "organiser", "wedding"] as const)(
     "at the %s's, the listing takes the address and the old link stops, with no new link and no email",
     async (full) => {
       const s = setup();
@@ -471,8 +540,12 @@ describe("correcting an address past a ceiling", () => {
       const token = /token=([\w-]+)/.exec(s.email.recorded()[0]!.text)![1]!;
       const preview = async () => (await appRequest(s.app, `/api/vendor/claims/${token}`)).status;
       expect(await preview()).toBe(200);
-      if (full === "organiser") await s.fillOrganiser(ANA);
-      else await s.fillMailbox();
+      await {
+        mailbox: () => s.fillMailbox(),
+        pair: () => s.fillMailbox(FLORIST, [ANA, ANA]),
+        organiser: () => s.fillOrganiser(ANA),
+        wedding: () => s.fillWedding(OURS, 19),
+      }[full]();
       const before = s.stored();
       later(5 * SECOND_MS);
 
@@ -544,29 +617,18 @@ describe("the address", () => {
   });
 });
 
-describe("the greeting", () => {
-  const LINK = "You won: https://prize.example/claim";
-
-  it("holds no link from the name, on either route", async () => {
+describe("the vendor's name", () => {
+  it("is nowhere in the email, on either route", async () => {
     const s = setup();
-    const vendor = s.vendorIn(OURS, LINK);
-    await s.sent(s.list(ANA, vendor, FLORIST, s.app, LINK));
+    const vendor = s.vendorIn(OURS, "Lantern & Fern");
+    await s.sent(s.list(ANA, vendor, FLORIST, s.app, "Bloom & Co."));
     await s.sent(s.invite(ANA, vendor, FLORIST));
 
     const mails = s.email.recorded();
     expect(mails).toHaveLength(2);
     for (const { text, html, subject } of mails) {
-      for (const part of [text, html, subject]) {
-        expect(part).not.toContain("prize.example");
-        expect(part).not.toContain("You won");
-      }
       expect(text).toMatch(/^Hi,\n/);
+      for (const part of [text, html, subject]) expect(part).not.toMatch(/Bloom|Lantern|Fern/);
     }
-  });
-
-  it("holds a plain name", async () => {
-    const s = setup();
-    await s.sent(s.list(ANA, s.vendorIn(), FLORIST, s.app, "Bloom & Co."));
-    expect(s.email.recorded()[0]!.text).toMatch(/^Hi Bloom & Co\.,\n/);
   });
 });
