@@ -1,8 +1,9 @@
+import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 
 import type { Locator, Page } from "@playwright/test";
 
-import { CIRE_ORGANISER, DB_FILES, ORIGINS } from "../../src/config";
+import { CIRE_ORGANISER, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import { SEEDED_CHAT } from "../../src/zap";
 import { enquiryDetailsSteps } from "../support/cire-enquiry-details";
 import { giveToANewFund, shoot } from "../support/cire-fund-gift";
@@ -17,6 +18,7 @@ import { budgetFigures, budgetSide, vendorBudgetSteps } from "../support/cire-ve
 import { vendorQuoteSteps } from "../support/cire-vendor-quote";
 import { vendorListingSteps, waitingEnquirySteps } from "../support/cire-vendor-replies";
 import { UNFOLDED } from "../support/cire-window-sizes";
+import { dateButton, pickDay } from "../support/date-picker";
 import {
   expect,
   onSuiteClock,
@@ -25,6 +27,7 @@ import {
   test,
   type Flow,
 } from "../support/fixtures";
+import { pulseSessionEndedSteps, signInToPulseInDb } from "../support/pulse-sessions";
 
 const { weddingId, fundTitle, groupGift, accountId, connector } = CIRE_ORGANISER.money;
 const REGISTRY_URL = `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/registry`;
@@ -198,7 +201,7 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
   flow.check("the new row says what is left to raise", true, added.row.includes("$600.00 to go"));
 
   const edited = await flow.step("edit the new group gift's target", async () => {
-    const editor = page.getByTestId("registry-items");
+    const editor = page.getByRole("form", { name: "Edit Record player" });
     let patches = 0;
     const countPatch = (request: { method(): string; url(): string }) => {
       if (request.method() === "PATCH" && request.url().includes("/registry/items/")) patches += 1;
@@ -769,6 +772,7 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
     },
   );
 
+  await signInToPulseInDb(flow, "sign_out_everywhere", CIRE_ORGANISER.profileId);
   const signedOut = await flow.step("organiser: sign out everywhere else", async () => {
     const url = `${ORIGINS.osnApi}/sessions/revoke-all-other`;
     const response = await request.post(url, {
@@ -793,6 +797,7 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
   );
   flow.check("cire-api session probe after sign out everywhere", false, stillSignedIn);
   flow.check("organiser_sessions rows left for the dev profile", 0, organiserSessions());
+  await pulseSessionEndedSteps(flow, "sign_out_everywhere");
 
   const organiserRead = await flow.step(
     "cire-api: the old cookie opens no organiser route",
@@ -852,6 +857,8 @@ function budgetPayments(wedding: string): string {
   );
   return row?.lines ?? "";
 }
+
+const SECOND_ITEM = "Jetty hire";
 
 const BESIDE = "past the middle, inside the window";
 
@@ -940,7 +947,7 @@ async function budgetSteps(flow: Flow, page: Page): Promise<void> {
   const paid = await flow.step("schedule a deposit and mark it paid", async () => {
     await side.getByLabel("Payment", { exact: true }).fill("Deposit");
     await side.getByLabel("Amount", { exact: true }).fill("500");
-    await side.getByLabel("Due (optional)", { exact: true }).fill("2026-10-15");
+    await pickDay(page, dateButton(side, "Due"), "2026-10-15");
     const created = page.waitForResponse(
       (r) => r.request().method() === "POST" && /\/budget\/items\/[^/]+\/payments$/.test(r.url()),
     );
@@ -1026,6 +1033,63 @@ async function budgetSteps(flow: Flow, page: Page): Promise<void> {
     weddingId,
   );
   flow.check("paid on the suite clock", true, onSuiteClock(paidAt?.at));
+
+  const joined = await flow.step("add a second item and stop as its gap opens", async () => {
+    await page.evaluate(() => {
+      const hold = (event: AnimationEvent) => {
+        if (event.animationName !== "row-open") return;
+        document.removeEventListener("animationstart", hold);
+        for (const opening of (event.target as Element).getAnimations()) {
+          opening.pause();
+          opening.currentTime = Number(opening.effect!.getComputedTiming().duration) * 0.15;
+        }
+        document.body.dataset["e2eHeld"] = "row-open";
+      };
+      document.addEventListener("animationstart", hold);
+    });
+    await page.getByRole("button", { name: "Add item", exact: true }).click();
+    await side.getByLabel("Service", { exact: true }).selectOption({ label: "Other" });
+    await side.getByLabel("Item", { exact: true }).fill(SECOND_ITEM);
+    await side.getByLabel("Estimate (optional)", { exact: true }).fill("400");
+    await side.getByRole("button", { name: "Add to budget" }).click();
+    await expect(page.locator("body")).toHaveAttribute("data-e2e-held", "row-open");
+    const rows = page.getByTestId("budget-other").getByRole("listitem");
+    const heights = () =>
+      rows.evaluateAll((items) => items.map((item) => item.getBoundingClientRect().height));
+    const [whole = 0, opening = 0] = await heights();
+    await page.screenshot({
+      path: resolve(SCREENSHOT_DIR, "cire-registry-money", "host-budget-gap-opening.png"),
+      animations: "allow",
+    });
+    await page.evaluate(() => {
+      for (const held of document.getAnimations()) if (held.playState === "paused") held.finish();
+      delete document.body.dataset["e2eHeld"];
+    });
+    await expect(page.locator(".row-open")).toHaveCount(0);
+    await shoot(page, "cire-registry-money", "host-budget-three-parts.png");
+    return {
+      partWay: opening > 0 && opening < whole,
+      order: (await rows.locator("[data-pick]").allTextContents()).join("|"),
+      figures: await budgetFigures(page),
+    };
+  });
+  flow.check("a new line is uncovered as its gap opens", true, joined.partWay);
+  flow.check("it opens under the line before it", `Boathouse hire|${SECOND_ITEM}`, joined.order);
+  flow.check(
+    "the bar holds all three parts",
+    "paid $500, agreed $850, estimated $400",
+    joined.figures,
+  );
+  await flow.step("delete the second item", async () => {
+    const answered = page.waitForResponse(
+      (r) => r.request().method() === "DELETE" && r.url().startsWith(`${BUDGET_API}/items/`),
+    );
+    await side.getByRole("button", { name: "Delete item" }).click();
+    await page.mouse.move(0, 0);
+    await page.clock.runFor(UNDO_WINDOW_MS + 1_000);
+    expect((await answered).status(), "delete").toBe(200);
+    await row.click();
+  });
 
   const removed = await flow.step("delete the item and let its toast run out", async () => {
     await side.getByRole("button", { name: "Delete item" }).click();

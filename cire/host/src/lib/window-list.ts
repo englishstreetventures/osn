@@ -47,7 +47,9 @@ import { createWindowVirtualizer } from "./window-virtualizer";
  *   the reader is. A row above it that turns out a different size than was
  *   laid out — measured for the first time, or any row while the page
  *   scrolls up, or re-wrapped by a narrower panel — moves the page by the
- *   difference, before the frame is painted, so that row stays put. A change
+ *   difference, before the frame is painted, so that row stays put. While a
+ *   `reveal` lands, only the rows wholly above the line do: one drawn below
+ *   the row it brings would push that row off its place. A change
  *   of layout puts it back as far from the stack's new foot, in the frame the
  *   layout changes, not the one after. The browser's
  *   own scroll anchoring is off for the box: the library corrects the scroll
@@ -89,16 +91,16 @@ export interface WindowListOptions<T> {
   layout: Accessor<string>;
   /** The px size of a row of `parts` parts in `layout`, until rows are measured. */
   guess: (layout: string) => { fixed: number; perPart: number };
-  /**
-   * The px size of an item that is not a row like the others — an editor
-   * opened in the list — until it is measured, or undefined for a row. Such
-   * an item never fits the estimate the rows share.
-   */
-  guessItem?: (item: T, layout: string) => number | undefined;
   /** Keys whose rows stay drawn wherever the page is. */
   pins: Accessor<readonly string[]>;
   /** The stuck stack above the rows, as a CSS length read in the box's scope. */
   stack: string;
+  /**
+   * Where a list takes over from one just taken off the page ({@link
+   * WindowList.where}): the row stands there before the first paint. Read once,
+   * as the list is made.
+   */
+  start?: ListPlace | null;
   /** Rows drawn past each edge of the screen. */
   overscan?: number;
   /**
@@ -122,6 +124,14 @@ export interface WindowListOptions<T> {
    * back here.
    */
   onRowAdded?: (el: HTMLElement) => void;
+}
+
+/** Where a reader is in a list: the row across the foot of the stuck stack, and
+ *  how much of its height is past it, 0 to 1. A share, not px: drawn another
+ *  way, the row has another height. */
+export interface ListPlace {
+  key: string;
+  gone: number;
 }
 
 /**
@@ -165,6 +175,29 @@ export interface WindowList<T> {
    * would correct the page from where it was, and undo the move.
    */
   scrollBy: (delta: number) => void;
+  /**
+   * Take every drawn row at the size it now has, moving the page as any change
+   * of size does. For a caller about to place the page by what is drawn: a row
+   * measured after it would move the page a second time.
+   */
+  remeasure: () => void;
+  /**
+   * The row across the foot of the stuck stack, as the list last laid it out,
+   * or null while the list's top is on screen. Read as a list is about to be
+   * drawn another way, it is the place from before, whatever the page has
+   * already done to the rows or the browser to the scroll. While a place is
+   * still being held ({@link WindowList.stand}, or `start`) it is that place.
+   */
+  where: () => ListPlace | null;
+  /**
+   * Put the page back at a place {@link WindowList.where} gave, once what stands
+   * above the list or the width of its rows has changed. Both are read again
+   * first, and for a few frames after: a bar that wraps says its new height a
+   * frame late, and a row can be measured before it has its new width. A
+   * {@link WindowList.reveal} or {@link WindowList.scrollBy} in those frames
+   * wins. For a list that stays on the page; one drawn afresh takes `start`.
+   */
+  stand: (place: ListPlace) => void;
   /** The run of rows drawn around the screen, 0-based, and how many there are. */
   range: Accessor<{ first: number; last: number; count: number } | null>;
   /**
@@ -176,6 +209,7 @@ export interface WindowList<T> {
 }
 
 const AT_FOOT_PX = 2;
+const LANDING_FRAMES = 3;
 
 /** A px length from CSS, measured with a probe in `scope`. */
 export function cssPx(value: string, scope: Element): number {
@@ -221,9 +255,11 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   let boxEl: HTMLElement | undefined;
   const [boxSeen, setBoxSeen] = createSignal(false);
   const [active, setActive] = createSignal<string | null>(null, { ownedWrite: true });
-  const [printing, setPrinting] = createSignal(false);
+  const [printing, setPrinting] = createSignal(window.matchMedia("print").matches);
   const [fitted, setFitted] = createSignal(0);
   let fitCount = 0;
+  let landing = 0;
+  let held: ListPlace | null = null;
 
   let marginPx = 0;
   const [marginMoved, setMarginMoved] = createSignal(0);
@@ -314,9 +350,6 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   let reportOffset: ((offset: number, isScrolling: boolean) => void) | undefined;
 
   const estimate = (index: number) => {
-    const item = listNow[index];
-    const own = item === undefined ? undefined : o.guessItem?.(item, layoutNow);
-    if (own !== undefined) return own;
     const { fixed, perPart } = fits.get(layoutNow) ?? o.guess(layoutNow);
     return fixed + perPart * (partsByIndex[index] ?? 1);
   };
@@ -357,6 +390,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
 
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
     const line = (instance.scrollOffset ?? 0) + footPx;
+    if (landing > 0) return item.end <= line + AT_FOOT_PX;
     if (!instance.itemSizeCache.has(item.key) && !regrown.has(String(item.key))) {
       if (item.start >= line && pinnedNow.has(String(item.key))) return false;
       return item.start < line || instance.scrollDirection === "backward";
@@ -375,6 +409,10 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
 
   const stackFoot = () => (boxEl?.parentElement ? cssPx(o.stack, boxEl.parentElement) : 0);
   let footPx = 0;
+  function reread() {
+    readMargin();
+    footPx = stackFoot();
+  }
 
   const elements = new Map<string, HTMLElement>();
   const rowKeys = new WeakMap<Element, string>();
@@ -420,7 +458,6 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
       if (!Number.isInteger(index) || index < 0) continue;
       const item = listNow[index];
       if (item === undefined || pinned.has(o.key(item))) continue;
-      if (o.guessItem?.(item, layoutNow) !== undefined) continue;
       const size = virtualizer.itemSizeCache.get(keyOf(index));
       if (size !== undefined) seen.push([partsByIndex[index] ?? 1, size]);
     }
@@ -504,6 +541,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   });
 
   function scrollBy(delta: number) {
+    held = null;
     if (!boxSeen()) {
       window.scrollBy({ top: delta, behavior: "instant" });
       return;
@@ -518,6 +556,17 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     gone = true;
   });
 
+  function land() {
+    const waiting = landing > 0;
+    landing = LANDING_FRAMES;
+    if (waiting) return;
+    const step = () => {
+      landing -= 1;
+      if (landing > 0 && !gone) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
   function reveal(index: number, offset?: number): void;
   function reveal(
     index: number,
@@ -529,6 +578,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     offset = 0,
     wait?: RevealWait,
   ): Promise<HTMLElement | undefined> | undefined {
+    held = null;
     measurePending();
     readMargin();
     pad = footPx + offset;
@@ -538,6 +588,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
       getItemKey: itemKeyNow(),
       scrollPaddingStart: pad,
     });
+    land();
     virtualizer.scrollToIndex(index, { align: "start" });
     const target = virtualizer.getOffsetForIndex(index, "start")?.[0];
     if (target !== undefined && Math.abs(window.scrollY - target) < 1) {
@@ -638,6 +689,60 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     );
   }
 
+  function stand(place: ListPlace) {
+    let laid = "";
+    const step = (left: number) => {
+      if (gone) return;
+      reread();
+      remeasure();
+      virtualizer.getTotalSize();
+      const index = indexed().byKey.get(place.key);
+      const at = index === undefined ? undefined : virtualizer.measurementsCache[index];
+      if (index === undefined || at === undefined) {
+        held = null;
+        return;
+      }
+      const now = `${footPx}|${at.start}|${at.size}`;
+      if (now !== laid) {
+        laid = now;
+        reveal(index, -place.gone * at.size);
+        held = place;
+      }
+      if (left === 0) held = null;
+      else requestAnimationFrame(() => held === place && step(left - 1));
+    };
+    untrack(() => step(LANDING_FRAMES));
+  }
+
+  const start = untrack(() => o.start);
+  if (start) {
+    let taken = false;
+    createEffect(
+      () => boxSeen() && virtualizer.getTotalSize() > 0,
+      (laid) => {
+        if (!laid || taken) return;
+        taken = true;
+        stand(start);
+      },
+    );
+  }
+
+  function where(): ListPlace | null {
+    if (held) return held;
+    const line = (virtualizer.scrollOffset ?? window.scrollY) + footPx;
+    if (!boxEl || marginPx >= line) return null;
+    const { keys } = untrack(indexed);
+    const at = virtualizer.measurementsCache.findLast((item) => item.start <= line + AT_FOOT_PX);
+    const key = at && keys[at.index];
+    if (at === undefined || key === undefined) return null;
+    return { key, gone: Math.min(1, Math.max(0, (line - at.start) / at.size)) };
+  }
+
+  function remeasure() {
+    for (const el of elements.values()) pending.add(el);
+    measurePending();
+  }
+
   let moved: MutationObserver | undefined;
   onCleanup(() => moved?.disconnect());
   function box(el: HTMLElement) {
@@ -686,10 +791,6 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   onSettled(() => {
     const el = boxEl;
     if (!el) return;
-    const reread = () => {
-      footPx = stackFoot();
-      readMargin();
-    };
     reread();
     setBoxSeen(true);
     const root = document.documentElement;
@@ -731,6 +832,9 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     row,
     reveal,
     scrollBy,
+    remeasure,
+    where,
+    stand,
     range,
     foot: () => footPx,
   };

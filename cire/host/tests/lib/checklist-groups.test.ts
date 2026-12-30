@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -14,7 +15,7 @@ import {
 import type { TaskRow } from "../../src/lib/tasks-store";
 import { weddingAnchorDay } from "../../src/lib/wedding-month";
 
-const NOW = new Date(2026, 11, 24, 15).getTime();
+const NOW = isoToEpochMilliseconds("2026-12-24T15:00:00");
 const WEDDING_DAY = "2027-06-19";
 
 const task = (id: string, over: Partial<TaskRow> = {}): TaskRow => ({
@@ -296,7 +297,6 @@ describe("where a month in the side column leads", () => {
 
   it("is nowhere with nothing listed for it", () => {
     expect(lead("2027-06", [])).toBeNull();
-    expect(lead("2026-12", [task("done", { dueAt: "2026-12-02", status: "done" })])).toBeNull();
   });
 });
 

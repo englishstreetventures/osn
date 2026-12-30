@@ -1,4 +1,5 @@
 import { isSafeCssColor } from "@cire/theme";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 
 /** Mirror of `MAX_CELL_LENGTH` in cire/api/src/schemas/import.ts — the server
  *  rejects any single field longer than this. The one hard length bound guests
@@ -28,7 +29,7 @@ const WALL_TIME_RE =
 export function isIsoTimestamp(value: string): boolean {
   const m = WALL_TIME_RE.exec(value.trim());
   if (!m) return false;
-  return !Number.isNaN(Date.parse(`${m[1]}T${m[2]}:${m[3] ?? "00"}Z`));
+  return !Number.isNaN(isoToEpochMilliseconds(`${m[1]}T${m[2]}:${m[3] ?? "00"}Z`));
 }
 
 const INSTANT_OFFSET_RE = /(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$/;

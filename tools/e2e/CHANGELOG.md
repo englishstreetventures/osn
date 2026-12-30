@@ -1,5 +1,59 @@
 # @tools/e2e
 
+## 0.3.80
+
+### Patch Changes
+
+- 278f799: The host portal reads time through `@shared/temporal/now` and `@shared/temporal/iso` instead of `Date`, counts calendar days in one place (`src/lib/days.ts`), and ships no Temporal polyfill. An enquiry whose last message has no time and a past change with no upload time show no date, and an invite whose opened time is missing is not called opened. `@shared/temporal/iso` gains `epochMillisecondsToLocalIso`, the reader's own clock as ISO text with no offset. In the date picker, the days of the months beside the one shown and the prompt of an empty field are drawn in the full muted ink, which reads at 4.5:1 or more.
+- @osn/db@0.37.2
+  - @pulse/db@0.20.47
+
+## 0.3.79
+
+### Patch Changes
+
+- b6a81a3: The Checklist and the Budget are easier to read and to work in. The months beside the list are headed "Tasks by month": a press opens a month, a second closes it, and a finished month opens its done tasks. One people picker filters the list and says who has a task, with a search field from eight people up. Every date in the Checklist, the Budget and the registry is chosen in the portal's own calendar. "Start from a list" is in the Add task form, and its dialog keeps one size. Later takes the full width while nothing is due sooner. The Budget's bar is three solid parts with no notes under its amounts, and a line just added opens a gap in its list and is uncovered there.
+
+## 0.3.78
+
+### Patch Changes
+
+- 3be4a10: The window-sizes flow checks the pages that are forms: what an unfolded phone's fold crosses, what is half typed across a fold, and where each column stands.
+
+## 0.3.77
+
+### Patch Changes
+
+- 5d77b91: The window-size flow folds and unfolds a phone half way through a reply, saves a reply beside the guests, and reads Households two across.
+
+## 0.3.76
+
+### Patch Changes
+
+- c209887: A window resized as a view switches no longer leaves the page still for four seconds. Chromium can stop a view transition before its first frame when the window's size changes beside it. The seating views, the portals' theme fade and the invite builder's wave now skip a transition that shows no frame half a second after its change. Back, Forward and a changed address now move between Seating's List and Floor with the same motion as a press on the tab.
+
+## 0.3.75
+
+### Patch Changes
+
+- 0742c8e: The guest site, the vendor portal and `@cire/ui` read time through `@shared/temporal/now` and `@shared/temporal/iso` instead of `Date`, and neither site ships the Temporal polyfill. An event whose end time cannot be read keeps its "Add to calendar" menu, with the end on the start, and a vendor's billing screen leaves out a date it cannot read. With no end date to show, a trial or a cancelled subscription words its next step without one.
+
+## 0.3.74
+
+### Patch Changes
+
+- 1146287: Signing out everywhere else, changing the account's email and disowning a recovery end the account's sessions in each app that keeps its own, through one helper. Pulse's leave sweeps delete expired web sessions.
+- 2af141c: The Musubi flows read an element's size, weight and colours again when the page replaced that element during the read, so a search result redrawn by a newer answer no longer fails the check of its size and weight.
+- Updated dependencies [1146287]
+  - @pulse/db@0.20.46
+
+## 0.3.73
+
+### Patch Changes
+
+- @osn/db@0.37.1
+  - @pulse/db@0.20.45
+
 ## 0.3.72
 
 ### Patch Changes

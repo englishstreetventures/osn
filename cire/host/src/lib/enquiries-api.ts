@@ -1,4 +1,6 @@
 import { EVENT_NAMES_CONSENT } from "@cire/dietary/enquiry-details";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 
 import { apiUrl, weddingPath } from "./api";
 import type {
@@ -317,11 +319,11 @@ export const enquiryIsGone = (err: unknown): boolean =>
 
 /** Whether a wait the API told of still holds: its time has not passed on the reader's clock. */
 export const stillWaits = (wait: SendWait): boolean =>
-  !(Date.parse(wait.nextAt ?? "") < Date.now());
+  !(isoToEpochMilliseconds(wait.nextAt ?? "") < epochMilliseconds());
 
 /** {@link SendWait} in words, the time in the reader's own zone. `null` for a refusal that is no wait. */
 export function waitWords({ code, nextAt, limit, scope }: SendWait): string | null {
-  const when = nextAt === null ? null : nextSendWords(nextAt, Date.now());
+  const when = nextAt === null ? null : nextSendWords(nextAt, epochMilliseconds());
   if (code === "enquiry_limit") {
     const why =
       scope === "sender"

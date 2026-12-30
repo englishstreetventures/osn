@@ -245,7 +245,7 @@ Migration 0066 only adds. Dropping the columns means rebuilding `guests`, and un
 
 | Concern | File |
 |---|---|
-| Columns | `cire/db/src/schema.ts` (`guests`, `rsvps.consent_source`), `cire/db/migrations/0066_plus_ones.sql`, `cire/api/src/db/setup.ts` |
+| Columns | `cire/db/src/schema.ts` (`guests`, `rsvps.consent_source`), `cire/db/migrations-archive/0066_plus_ones.sql`, `cire/api/src/db/setup.ts` |
 | Service | `cire/api/src/services/plus-one.ts` |
 | Routes | `cire/api/src/routes/plus-one.ts`, `cire/api/src/routes/organiser-plus-one.ts` |
 | Bodies | `cire/api/src/schemas/plus-one.ts` |

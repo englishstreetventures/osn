@@ -13,7 +13,8 @@ import {
   untrack,
 } from "solid-js";
 
-import { isReturning, returned } from "../lib/undo-delete";
+import { CLEAR_OF_SAVE_BAR, CLEAR_OF_STUCK_STACK } from "../lib/save-bar";
+import RowEnter from "./RowEnter";
 import { createPane } from "./ViewBar";
 
 const createHolder = (): HTMLElement => document.createElement("div");
@@ -40,8 +41,24 @@ function commitOnLeaving(field: HTMLElement) {
   );
 }
 
-function lift(holder: HTMLElement, field: HTMLElement): () => void {
+/**
+ * What puts focus and the cursor back in the field now in hand in `holder`, for
+ * a caller about to take the holder off the page. Null while focus is elsewhere.
+ */
+export function fieldInHand(holder: HTMLElement): (() => void) | null {
+  const field = document.activeElement;
+  if (!(field instanceof HTMLElement) || !holder.contains(field)) return null;
   const range = typedRange(field);
+  return () => {
+    field.focus({ preventScroll: true });
+    if (range) (field as HTMLInputElement).setSelectionRange(...range);
+  };
+}
+
+function lift(holder: HTMLElement): (() => void) | null {
+  const field = document.activeElement;
+  const restore = fieldInHand(holder);
+  if (!restore || !(field instanceof HTMLElement)) return null;
   let unsaved = false;
   const keepBack = (event: Event) => {
     unsaved = true;
@@ -51,29 +68,83 @@ function lift(holder: HTMLElement, field: HTMLElement): () => void {
   field.blur();
   holder.removeEventListener("change", keepBack, { capture: true });
   return () => {
-    field.focus({ preventScroll: true });
-    if (range) (field as HTMLInputElement).setSelectionRange(...range);
+    restore();
     if (unsaved) commitOnLeaving(field);
   };
 }
 
+/** Panel a side column takes from its list at the least, its gap included, in
+ *  rem. True from 56rem of panel until the column grows past its narrowest. */
+export const BENCH_SIDE_REM = 22.5;
+
+/** What a page may do once what is open has crossed between its two places. */
+export interface Crossing {
+  /** Puts focus and the cursor back in what crossed; null where they were not in it. */
+  restore: (() => void) | null;
+  /** The one of the two elements focus was in, if it was in either. */
+  held: HTMLElement | null;
+  /** Focus was in the side column, but on neither thing that crossed. */
+  beside: boolean;
+}
+
 /**
- * What is open in a planning page's list, and where it is shown: in a side
- * column with room beside the list, under its row with none. A phone unfolded
- * or a tablet turned over crosses from one to the other with a form half
- * filled, so what is open is drawn once, through a `Portal` into an element of
- * its own, and that element moves. Nothing typed, ticked or chosen is copied,
- * and so none of it can be lost.
+ * What stands beside a list with room for it, and in the list with none. A
+ * phone unfolded or a tablet turned over crosses from one to the other with a
+ * form half filled, so what is open is drawn once, through a `Portal` into an
+ * element of its own, and that element moves. Nothing typed, ticked or chosen
+ * is copied, and so none of it can be lost.
  */
-export interface PickState {
-  /** The open row's id. */
-  id: Accessor<string | null>;
+export interface SplitState {
   /** What is open stands beside the list. */
   pane: Accessor<boolean>;
   /** Draw what is open into this. */
   details: HTMLElement;
   /** Draw what the side column holds while nothing is open into this. */
   resting: HTMLElement;
+}
+
+/**
+ * The two places behind a {@link Bench}, without its open row, for a page that
+ * keeps that itself. Call it as the page is set up. `roomy` says whether there
+ * is room for the side column.
+ *
+ * Crossing from one layout to the other blurs the field in hand first, with its
+ * `change` held back, so half an amount is never sent. `landed` is called once
+ * both elements stand in their new places, and says when focus goes back.
+ */
+export function createSplit(options: {
+  roomy: Accessor<boolean>;
+  landed: (crossing: Crossing) => void;
+}): SplitState {
+  const details = createHolder();
+  const resting = createHolder();
+  const [pane, setPane] = createSignal(untrack(options.roomy));
+
+  const turn = (next: boolean) => {
+    if (next === untrack(pane)) return;
+    const at = document.activeElement;
+    const held = [details, resting].find((holder) => holder.contains(at)) ?? null;
+    const beside = !held && at?.closest("[data-bench-side]") != null;
+    const restore = held ? lift(held) : null;
+    setPane(next);
+    flush();
+    options.landed({ restore, held, beside });
+  };
+  createEffect(options.roomy, (next) => queueMicrotask(() => turn(next)));
+
+  return { pane, details, resting };
+}
+
+/** What a {@link Bench} draws from: where things stand, and what is open. */
+export interface BenchState extends SplitState {
+  /** The open row's id. */
+  id: Accessor<string | null>;
+  /** Close what is open, and hand focus to its row. */
+  close: () => void;
+}
+
+/** What is open in a planning page's list, and where it is shown. */
+export interface PickState extends BenchState {
   /** Open a row, or close it if it is the open one. */
   toggle: (id: string, click: MouseEvent) => void;
   /**
@@ -83,8 +154,6 @@ export interface PickState {
    * what was open has been stored, so `mayLeave` is not asked.
    */
   show: (id: string, target?: string, options?: { saved?: boolean }) => void;
-  /** Close what is open, and hand focus to its row. */
-  close: () => void;
   /** Close what is open because its row has gone. Answers whether focus was in it. */
   drop: () => boolean;
 }
@@ -92,7 +161,8 @@ export interface PickState {
 const rowButton = (id: string) =>
   document.querySelector<HTMLElement>(`[data-pick="${CSS.escape(id)}"]`);
 
-const pickHeading = () => document.querySelector<HTMLElement>("[data-pick-heading]");
+const pickHeading = () =>
+  document.querySelector<HTMLElement>("[data-bench-side] [data-pick-heading]");
 
 const CONTROL = "button, input, select, textarea, a[href]";
 
@@ -101,9 +171,12 @@ function namedField(form: HTMLElement, target: string): HTMLElement | null {
   return marked?.matches(CONTROL) ? marked : (marked?.querySelector<HTMLElement>(CONTROL) ?? null);
 }
 
+/** Takes focus to the heading over what is open in the side column, if there is one. */
+export const focusPickHeading = () => pickHeading()?.focus();
+
 /**
  * The state behind a {@link Bench}: one open row, and the two elements that move
- * between its places. Call it as the page is set up.
+ * between its places ({@link createSplit}). Call it as the page is set up.
  *
  * `leaving` is told which row is about to close, before it does, where the row
  * has to be in the list afterwards: focus goes back to it, or its details stood
@@ -113,31 +186,28 @@ function namedField(form: HTMLElement, target: string): HTMLElement | null {
  * another row, and by a `show` of another row. An answer of false changes
  * nothing, and moves no focus. `drop` never asks, since its row has gone.
  *
- * Crossing from one layout to the other blurs the field in hand first, with its
- * `change` held back, so half an amount is never sent. Focus and the cursor are
- * put back after, and the `change` is sent when the field is really left.
+ * `roomy` is {@link createPane} unless the page says otherwise. `landing` is
+ * told that the two elements have changed places, and which one focus was in,
+ * before focus goes back: a page that can put away what rests decides here
+ * whether it stands.
  */
 export function createPick(
-  options: { leaving?: (id: string) => void; mayLeave?: (from: string) => boolean } = {},
+  options: {
+    roomy?: Accessor<boolean>;
+    landing?: (held: HTMLElement | null) => void;
+    leaving?: (id: string) => void;
+    mayLeave?: (from: string) => boolean;
+  } = {},
 ): PickState {
-  const roomy = createPane();
-  const details = createHolder();
-  const resting = createHolder();
   const [id, setId] = createSignal<string | null>(null);
-  const [pane, setPane] = createSignal(untrack(roomy));
-
-  const turn = (next: boolean) => {
-    if (next === untrack(pane)) return;
-    const at = document.activeElement;
-    const holder = [details, resting].find((held) => held.contains(at));
-    const beside = at?.closest("[data-bench-side]") != null;
-    const settle = holder && at instanceof HTMLElement ? lift(holder, at) : null;
-    setPane(next);
-    flush();
-    if (settle) settle();
-    else if (beside) rowButton(untrack(id) ?? "")?.focus({ preventScroll: true });
-  };
-  createEffect(roomy, (next) => queueMicrotask(() => turn(next)));
+  const { pane, details, resting } = createSplit({
+    roomy: options.roomy ?? createPane(),
+    landed: ({ restore, held, beside }) => {
+      options.landing?.(held);
+      if (restore) restore();
+      else if (beside) rowButton(untrack(id) ?? "")?.focus({ preventScroll: true });
+    },
+  });
 
   const open = (next: string | null) => {
     setId(next);
@@ -165,7 +235,7 @@ export function createPick(
       if (refused(from)) return;
       if (from !== null && !untrack(pane)) options.leaving?.(from);
       open(next);
-      if (click.detail === 0) pickHeading()?.focus();
+      if (click.detail === 0) focusPickHeading();
     },
     show: (next, target, how) => {
       const from = untrack(id);
@@ -185,7 +255,7 @@ export function createPick(
 }
 
 /** What is open, drawn here: for a form with no row of its own to open under. */
-export function PickedHere(props: { pick: PickState }) {
+export function PickedHere(props: { pick: Pick<SplitState, "details"> }) {
   return <Held holder={props.pick.details} />;
 }
 
@@ -215,7 +285,12 @@ export function SidePanel(props: {
             {props.title}
           </h3>
           <Show when={props.sub}>
-            <p class="text-text-muted text-ui-sm leading-ui-snug">{props.sub}</p>
+            <p
+              dir="auto"
+              class="text-text-muted text-ui-sm leading-ui-snug text-left wrap-anywhere"
+            >
+              {props.sub}
+            </p>
           </Show>
         </div>
         <Show when={props.onClose}>
@@ -229,7 +304,7 @@ export function SidePanel(props: {
   );
 }
 
-function SideColumn(props: { label: string; children: JSX.Element }) {
+function SideColumn(props: { label: string; stuck: boolean; children: JSX.Element }) {
   let side!: HTMLElement;
   let inner!: HTMLDivElement;
   const [tabStop, setTabStop] = createSignal(false);
@@ -249,7 +324,7 @@ function SideColumn(props: { label: string; children: JSX.Element }) {
       aria-label={props.label}
       // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a box that scrolls and holds no control has no keyboard unless it takes focus (WCAG 2.1.1).
       tabindex={tabStop() ? "0" : undefined}
-      class="bench-pane rounded-ui-lg min-w-0"
+      class={["rounded-ui-lg min-w-0", { "bench-pane": props.stuck }]}
     >
       <div ref={(el) => (inner = el)}>{props.children}</div>
     </aside>
@@ -259,26 +334,29 @@ function SideColumn(props: { label: string; children: JSX.Element }) {
 /**
  * A page's list, with a side column where there is room for one. What rests in
  * the column while nothing is open stands above the list where there is none.
+ * A page whose resting part can be put away says so with `rests`.
  */
 export function Bench(props: {
-  pick: PickState;
+  pick: BenchState;
   /** The side column's name for a screen reader. */
   label: string;
   /** The open row's name, as the side column's heading. */
   title: JSX.Element;
   sub?: string;
+  /** What rests is drawn above the list where there is no column. True left out. */
+  rests?: boolean;
   children: JSX.Element;
 }) {
   return (
     <div class="bench" data-pane={props.pick.pane() ? "" : undefined}>
-      <Show when={!props.pick.pane()}>
+      <Show when={!props.pick.pane() && (props.rests ?? true)}>
         <div data-bench-above>
           <Held holder={props.pick.resting} />
         </div>
       </Show>
       <div class="min-w-0">{props.children}</div>
       <Show when={props.pick.pane()}>
-        <SideColumn label={props.label}>
+        <SideColumn label={props.label} stuck>
           <Show when={props.pick.id() !== null} fallback={<Held holder={props.pick.resting} />}>
             <SidePanel title={props.title} sub={props.sub} onClose={() => props.pick.close()}>
               <Held holder={props.pick.details} />
@@ -289,6 +367,35 @@ export function Bench(props: {
     </div>
   );
 }
+
+/**
+ * A page that is read or filled in, with a side column that never holds
+ * anything opened from it: beside the page where there is room, and after it
+ * where there is none. Both stand in one grid and neither is moved, so a phone
+ * folded or unfolded over a half-filled form cannot lose a word of it.
+ */
+export function BenchPage(props: {
+  /** The side column's name for a screen reader. */
+  label: string;
+  side: JSX.Element;
+  children: JSX.Element;
+}) {
+  const pane = createPane();
+  return (
+    <div
+      class="bench print:[&>[data-bench-side]_section]:break-inside-avoid"
+      data-pane={pane() ? "even" : undefined}
+    >
+      <div class={`min-w-0 ${CLEAR_OF_STUCK_STACK} ${CLEAR_OF_SAVE_BAR}`}>{props.children}</div>
+      <SideColumn label={props.label} stuck={pane()}>
+        {props.side}
+      </SideColumn>
+    </div>
+  );
+}
+
+/** The heading of a card in the column beside a page. */
+export const sideHeadingClass = "font-display text-text text-ui-md leading-ui-tight font-light";
 
 /** The heading over a card of rows, with a quiet word or a count at its end. */
 export function ListHead(props: { late?: boolean; end?: JSX.Element; children: JSX.Element }) {
@@ -312,10 +419,16 @@ export function ListHead(props: { late?: boolean; end?: JSX.Element; children: J
  * A service in a card of them: its name, with a quiet line under it, above its
  * rows on a narrow list and beside them on a wide one.
  */
-export function ServiceGroup(props: { name: string; note?: JSX.Element; children: JSX.Element }) {
+export function ServiceGroup(props: {
+  name: string;
+  /** The service's name in `undo-delete`, where one new to the list opens whole. */
+  rowKey?: string;
+  note?: JSX.Element;
+  children: JSX.Element;
+}) {
   const note = children(() => props.note);
   return (
-    <section class="bench-group border-border/60 border-t first:border-t-0">
+    <RowEnter as="section" rowKey={props.rowKey} class="bench-group">
       <div class="px-4 pt-3 pb-1 @lg/list:py-3">
         <h4 class="text-text text-ui-sm leading-ui-snug font-medium">{props.name}</h4>
         <Show when={note()}>
@@ -323,7 +436,7 @@ export function ServiceGroup(props: { name: string; note?: JSX.Element; children
         </Show>
       </div>
       <div class="min-w-0">{props.children}</div>
-    </section>
+    </RowEnter>
   );
 }
 
@@ -346,16 +459,10 @@ export function PickRow(props: {
   end?: JSX.Element;
 }) {
   const open = () => props.pick.id() === props.id;
-  const returning = () => props.undoKey !== undefined && isReturning(props.undoKey);
   const lead = children(() => props.lead);
   const meta = children(() => props.meta);
   return (
-    <li
-      class={["border-border/60 border-t first:border-t-0", { "row-return": returning() }]}
-      onAnimationEnd={(e) => {
-        if (e.target === e.currentTarget && props.undoKey !== undefined) returned(props.undoKey);
-      }}
-    >
+    <RowEnter as="li" rowKey={props.undoKey}>
       <div
         class={[
           "transition-ui-colors relative flex min-h-13 items-center gap-3 px-4 py-2.5 duration-(--dur-fast) max-[20rem]:flex-wrap max-[20rem]:[&>:last-child]:ml-auto",
@@ -395,6 +502,6 @@ export function PickRow(props: {
           </div>
         </Reveal>
       </div>
-    </li>
+    </RowEnter>
   );
 }

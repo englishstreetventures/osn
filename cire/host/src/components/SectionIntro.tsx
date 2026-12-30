@@ -21,6 +21,11 @@ export default function SectionIntro(props: {
   /** Right-aligned controls (a button, a count) that belong with this header. */
   actions?: JSX.Element;
   /**
+   * The words wrap to keep the actions beside them, down to 8rem of words;
+   * with less room the actions drop to a row of their own.
+   */
+  actionsBeside?: boolean;
+  /**
    * While the view's first read is out: the actions keep their room but are
    * not drawn, and no pointer, key or screen reader reaches them
    * (`visibility: hidden`). A phone wraps them onto a row of their own, so
@@ -30,7 +35,7 @@ export default function SectionIntro(props: {
 }) {
   return (
     <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-      <div class="flex min-w-0 flex-col gap-1">
+      <div class={["flex min-w-0 flex-col gap-1", { "flex-1 basis-32": props.actionsBeside }]}>
         <h2
           class={["font-display text-text text-ui-lg font-light", { "sr-only": props.hideTitle }]}
         >

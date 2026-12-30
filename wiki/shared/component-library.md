@@ -192,6 +192,7 @@ cire/ui/src/
 ├── lib/auto-size.ts        ← createAutoSize: a box animated between two content heights
 ├── lib/theme.ts            ← createPreferences: a portal's theme and haptics switch, under its own keys
 ├── lib/theme-boot.ts       ← themeBootScript: the inline script that sets the theme before first paint
+├── lib/view-transition.ts  ← endIfStalled: skips a view transition the browser has stopped before its first frame
 ├── lib/haptics.ts          ← createHaptics: touch feedback by event name, limited to a portal's names
 ├── brand/                  ← the brand's two SVG drawings, and how to replace them (README.md)
 └── wordmark.tsx            ← Wordmark: the portals' way home, the brand's marks; WordmarkPlaceholder, its still copy
@@ -2710,6 +2711,9 @@ Bars, blocks and glyphs are the ink at 10% and pulse on `PULSE`'s timing (2s ×
 do not pulse. The outline is `aria-hidden` and `inert`; the region that holds
 it and what replaces it carries `aria-busy`, and an outline lent to a bar
 outside that region (the households' count line in the view bar) needs none.
+A text query still finds the sample's words in it, since `getByText` and
+`findByText` read hidden text: a test that waits for such words goes on before
+the page has loaded, so it waits for `[data-skeleton-outline]` to go as well.
 It builds its runs with `document` as it renders, so it renders in the browser
 only: in a `client:only` island, never in a server render.
 

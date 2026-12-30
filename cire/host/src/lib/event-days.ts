@@ -1,10 +1,12 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+
 import { splitIso } from "./event-datetime";
 import { dayOn, endDay } from "./event-times";
 import type { EventRow } from "./events-store";
 
 const format = (options: Intl.DateTimeFormatOptions) => {
   const formatter = new Intl.DateTimeFormat("en-AU", { ...options, timeZone: "UTC" });
-  return (day: string): string => formatter.format(new Date(`${day}T00:00:00Z`));
+  return (day: string): string => formatter.format(isoToEpochMilliseconds(`${day}T00:00:00Z`));
 };
 
 /** "14 November", for a `YYYY-MM-DD` day. */

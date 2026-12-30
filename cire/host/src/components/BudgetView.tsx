@@ -2,6 +2,7 @@ import Button from "@cire/ui/button";
 import { cardBoxClass, cardClass } from "@cire/ui/card";
 import Reveal from "@cire/ui/reveal";
 import { useAuth } from "@shared/rp-auth/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice } from "@shared/ui/ui/notice";
@@ -50,8 +51,9 @@ import { dueWords } from "../lib/due-dates";
 import { formatMinor } from "../lib/money";
 import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
 import { patchBudgetTotal } from "../lib/settings-store";
+import { showNewRow } from "../lib/show-new-row";
 import { haptic } from "../lib/touch-feedback";
-import { deleteWithUndo } from "../lib/undo-delete";
+import { arrive, deleteWithUndo } from "../lib/undo-delete";
 import { linesByVendor, quotesApart } from "../lib/vendor-budget";
 import {
   ensureVendors,
@@ -87,6 +89,8 @@ interface Service {
   label: string;
   items: BudgetItemRow[];
 }
+
+const serviceKey = (category: string) => `service:${category}`;
 
 function inHalves(services: Service[]): Service[][] {
   const rows = services.reduce((sum, service) => sum + service.items.length, 0);
@@ -267,6 +271,14 @@ export default function BudgetView(props: BudgetViewProps) {
       body: JSON.stringify(body),
     });
 
+  const openAGap = (added: BudgetItemRow) => {
+    const listed = peekCachedBudget(props.weddingId)?.items ?? [];
+    if (listed.length === 0 || !listHeading?.isConnected) return;
+    if (listed.some((it) => it.id === added.id)) return;
+    const joins = listed.some((it) => it.category === added.category);
+    arrive(joins ? budgetKey(added.id) : serviceKey(added.category), "open");
+  };
+
   const addItem = async (line: NewLine): Promise<string | null> => {
     try {
       const res = await post("/budget/items", line);
@@ -276,9 +288,12 @@ export default function BudgetView(props: BudgetViewProps) {
       }
       if (!res.ok) throw new Error(`create ${res.status}`);
       const { item } = (await res.json()) as { item: BudgetItemRow };
+      openAGap(item);
       land((s) => ({ ...s, items: [...s.items.filter((it) => it.id !== item.id), item] }));
       haptic("commit");
       if (untrack(pick.id) === NEW_LINE) pick.show(item.id);
+      flush();
+      showNewRow(item.id);
       return null;
     } catch {
       void reload();
@@ -305,7 +320,7 @@ export default function BudgetView(props: BudgetViewProps) {
   };
 
   const setPaid = async (payment: PaymentRow, paid: boolean) => {
-    const paidAt = paid ? Date.now() : null;
+    const paidAt = paid ? epochMilliseconds() : null;
     patchSnap((s) => ({
       ...s,
       payments: s.payments.map((p) => (p.id === payment.id ? { ...p, paidAt } : p)),
@@ -646,6 +661,7 @@ export default function BudgetView(props: BudgetViewProps) {
                       {(service) => (
                         <ServiceGroup
                           name={service().label}
+                          rowKey={serviceKey(service().key)}
                           note={
                             <Show when={service().items.length > 1}>
                               <span data-testid={`budget-sum-${service().key}`}>

@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 
+import { epochMilliseconds } from "@shared/temporal/now";
 import type { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
@@ -155,7 +156,7 @@ async function cookieWrites(mf: Miniflare, stage: Stage): Promise<Record<string,
 
 async function organiserSession(mf: Miniflare, osnProfileId: string): Promise<string> {
   const token = randomBytes(32).toString("hex");
-  const now = Math.floor(Date.now() / 1000);
+  const now = Math.floor(epochMilliseconds() / 1000);
   const db = await mf.getD1Database("DB");
   await db
     .prepare(
@@ -175,7 +176,7 @@ async function organiserSession(mf: Miniflare, osnProfileId: string): Promise<st
 }
 
 async function seatGate(mf: Miniflare, stage: Stage): Promise<Record<string, Sent>> {
-  const now = Math.floor(Date.now() / 1000);
+  const now = Math.floor(epochMilliseconds() / 1000);
   const db = await mf.getD1Database("DB");
   await db
     .prepare(
@@ -393,7 +394,7 @@ describe("cire-api's production bundle during a deletion replay's run", () => {
       ...secretNamesOf("production"),
       "CIRE_DELETION_REPLAY_SECRET",
     ]);
-    const now = Date.now();
+    const now = epochMilliseconds();
     const call = async (bearer: string | undefined) => {
       const response = await booted.mf.dispatchFetch(`${HOST}/internal/deletion-records/replay`, {
         method: "POST",

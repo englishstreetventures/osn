@@ -72,7 +72,7 @@ describe("ListingEditor", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Could not load your listing. Please refresh.");
-    expect(screen.queryByLabelText(/^name/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: /^name/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /save listing/i })).not.toBeInTheDocument();
     expect(screen.queryByText("Loading listing…")).not.toBeInTheDocument();
   });
@@ -85,11 +85,13 @@ describe("ListingEditor", () => {
     renderEditor();
 
     expect(await screen.findByText("Loading listing…")).toBeInTheDocument();
-    expect(screen.queryByLabelText(/^name/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: /^name/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /save listing/i })).not.toBeInTheDocument();
 
     answer(editable());
-    await waitFor(() => expect(screen.getByLabelText(/^name/i)).toHaveValue("Acme Venues"));
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: /^name/i })).toHaveValue("Acme Venues"),
+    );
     expect(screen.queryByText("Loading listing…")).not.toBeInTheDocument();
   });
 
@@ -105,7 +107,9 @@ describe("ListingEditor", () => {
     const put = vi.spyOn(store, "putListing").mockResolvedValue(listing({ name: "Acme Weddings" }));
     renderEditor();
     await waitFor(() => expect(screen.getByDisplayValue("Acme Venues")).toBeInTheDocument());
-    fireEvent.input(screen.getByLabelText(/^name/i), { target: { value: "Acme Weddings" } });
+    fireEvent.input(screen.getByRole("textbox", { name: /^name/i }), {
+      target: { value: "Acme Weddings" },
+    });
     fireEvent.click(screen.getByRole("button", { name: /save/i }));
     await waitFor(() =>
       expect(put).toHaveBeenCalledWith(
@@ -119,7 +123,7 @@ describe("ListingEditor", () => {
   it("renders an empty form when the org has no listing yet", async () => {
     vi.spyOn(store, "fetchListing").mockResolvedValue({ listing: null, canEdit: true });
     renderEditor();
-    await waitFor(() => expect(screen.getByLabelText(/^name/i)).toHaveValue(""));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: /^name/i })).toHaveValue(""));
   });
 
   it("money round-trip: loads major units from minor, saves back to minor, blank → null", async () => {
@@ -131,7 +135,9 @@ describe("ListingEditor", () => {
       .mockResolvedValue(listing({ priceMinMinor: 150000, priceMaxMinor: 500000 }));
     renderEditor();
 
-    const minInput = await waitFor(() => screen.getByLabelText(/price min/i) as HTMLInputElement);
+    const minInput = await waitFor(
+      () => screen.getByRole("spinbutton", { name: /price min/i }) as HTMLInputElement,
+    );
     expect(minInput.value).toBe("1250");
     expect((screen.getByLabelText(/price max/i) as HTMLInputElement).value).toBe("5000");
 
@@ -164,7 +170,9 @@ describe("ListingEditor", () => {
     vi.spyOn(store, "putListing").mockRejectedValue(new Error("not_org_member"));
     renderEditor();
 
-    await waitFor(() => expect(screen.getByLabelText(/^name/i)).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: /^name/i })).toBeInTheDocument(),
+    );
     fireEvent.click(screen.getByRole("button", { name: /save listing/i }));
 
     const alert = await screen.findByRole("alert");
@@ -177,7 +185,9 @@ describe("ListingEditor", () => {
     const put = vi.spyOn(store, "putListing").mockRejectedValue(new Error("not_org_member"));
     renderEditor();
 
-    await waitFor(() => expect(screen.getByLabelText(/^name/i)).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: /^name/i })).toBeInTheDocument(),
+    );
     fireEvent.click(screen.getByRole("button", { name: /save listing/i }));
     await screen.findByRole("alert");
 
@@ -185,6 +195,106 @@ describe("ListingEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: /save listing/i }));
 
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
+  describe("what a save sends", () => {
+    const FULL = {
+      name: "Acme Venues",
+      categories: ["venue", "catering"],
+      description: "Nice",
+      email: "hello@acme.test",
+      phone: "0400 000 000",
+      website: "https://acme.test",
+      instagram: "@acme",
+      locationText: "Sydney",
+      priceBand: "$$",
+      priceMinMinor: 125_050,
+      priceMaxMinor: 500_000,
+    };
+    const BLANK = {
+      description: null,
+      email: null,
+      phone: null,
+      website: null,
+      instagram: null,
+      locationText: null,
+      priceBand: null,
+      priceMinMinor: null,
+      priceMaxMinor: null,
+    };
+
+    async function openForm(read: { listing: ReturnType<typeof listing> | null }) {
+      vi.spyOn(store, "fetchListing").mockResolvedValue({ ...read, canEdit: true });
+      const put = vi.spyOn(store, "putListing").mockResolvedValue(listing());
+      renderEditor();
+      const name = await waitFor(() => screen.getByRole("textbox", { name: /^name/i }));
+      return { put, name };
+    }
+    const save = () => fireEvent.click(screen.getByRole("button", { name: /save listing/i }));
+    const sent = async (put: { mock: { calls: unknown[][] } }) => {
+      await waitFor(() => expect(put.mock.calls).toHaveLength(1));
+      return put.mock.calls[0]![2];
+    };
+
+    it("sends every field back as it was read when nothing was changed", async () => {
+      const { put } = await openForm({ listing: listing(FULL) });
+      save();
+      expect(await sent(put)).toEqual(FULL);
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Listing saved"));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("sends nothing for the fields a listing has empty", async () => {
+      const { put } = await openForm({ listing: listing(BLANK) });
+      save();
+      expect(await sent(put)).toEqual({ ...BLANK, name: "Acme Venues", categories: ["venue"] });
+    });
+
+    it("sends only what a first listing was given, with the spaces round it gone", async () => {
+      const { put, name } = await openForm({ listing: null });
+      fireEvent.input(name, { target: { value: "  Acme  " } });
+      for (const label of ["Description", "Email", "Phone", "Website", "Instagram", "Location"]) {
+        fireEvent.input(screen.getByRole("textbox", { name: new RegExp(`^${label}`) }), {
+          target: { value: "   " },
+        });
+      }
+      fireEvent.click(screen.getByLabelText("Catering"));
+      save();
+      expect(await sent(put)).toEqual({ ...BLANK, name: "Acme", categories: ["catering"] });
+    });
+
+    it("keeps the other categories when one is ticked or unticked", async () => {
+      const { put } = await openForm({ listing: listing({ categories: ["venue", "catering"] }) });
+      fireEvent.click(screen.getByLabelText("Venue"));
+      save();
+      expect(await sent(put)).toMatchObject({ categories: ["catering"] });
+    });
+
+    it("cannot be saved with a blank name or no category, by the button or by Enter", async () => {
+      const { put, name } = await openForm({ listing: null });
+      const button = screen.getByRole("button", { name: /save listing/i });
+      const pressEnter = () => fireEvent.submit(name.closest("form")!);
+      fireEvent.click(screen.getByLabelText("Venue"));
+      await waitFor(() => expect(button).toBeDisabled());
+      pressEnter();
+      fireEvent.input(name, { target: { value: "Acme" } });
+      await waitFor(() => expect(button).toBeEnabled());
+      fireEvent.click(screen.getByLabelText("Venue"));
+      await waitFor(() => expect(button).toBeDisabled());
+      expect(pressEnter()).toBe(false);
+      expect(put).not.toHaveBeenCalled();
+    });
+
+    it("sends one save however often it is pressed while that one is on its way", async () => {
+      const { put, name } = await openForm({ listing: listing() });
+      put.mockReturnValue(new Promise(() => {}));
+      save();
+      await waitFor(() =>
+        expect(name.closest("form")!.querySelector("[type=submit]")).toBeDisabled(),
+      );
+      fireEvent.submit(name.closest("form")!);
+      expect(put).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe("for a member who is not an admin", () => {
@@ -249,7 +359,7 @@ describe("ListingEditor", () => {
       vi.spyOn(store, "fetchListing").mockResolvedValue(editable());
       vi.spyOn(store, "putListing").mockRejectedValue(new Error("forbidden"));
       renderEditor();
-      const name = await screen.findByLabelText(/^name/i);
+      const name = await screen.findByRole("textbox", { name: /^name/i });
       fireEvent.input(name, { target: { value: "Acme Weddings" } });
       fireEvent.click(screen.getByRole("button", { name: /save listing/i }));
       expect(await screen.findByRole("alert")).toHaveTextContent(

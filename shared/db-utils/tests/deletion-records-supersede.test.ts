@@ -5,6 +5,8 @@ import {
   type DeletionRecord,
   type R2BucketLike,
   r2DeletionRecordStore,
+  recordKey,
+  recordSubjectTag,
   withDeletionRecord,
 } from "../src/deletion-records";
 import { type DeletionRecordBucket, memoryDeletionRecordBucket } from "../src/deletion-replay";
@@ -225,31 +227,45 @@ describe("a repeat of one person's request", () => {
     ]);
   });
 
+  it("P6: is told from every other person's by 24 hex digits of the hash of whole ids", async () => {
+    const store = r2DeletionRecordStore(memoryDeletionRecordBucket());
+    const written = await run(
+      store.write({
+        ...removed(AT, `${"g".repeat(63)}a`),
+        weddingId: `${"w".repeat(63)}a`,
+      } as DeletionRecord),
+    );
+    expect(recordSubjectTag(written.key)).toBe("guest_email_removed-10e11b6b8fa9b99f24600483");
+  });
+
   it("P6: is remembered for the 10,000 people the instance last wrote for, and no more", async () => {
     const bucket = memoryDeletionRecordBucket();
     const store = r2DeletionRecordStore(bucket);
-    for (let i = 0; i < 10_000; i += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- the order is what is tested
-      await run(request(store, removed(AT, `gst_${i}`)));
+    await run(request(store, removed(AT, "gst_0")));
+    await run(request(store, removed(AT, "gst_1")));
+    await run(request(store, removed(AT, "gst_2")));
+    for (let i = 3; i < 10_000; i += 1) {
+      const tag = i.toString(16).padStart(8, "0").padEnd(32, "0");
+      const key = recordKey(removed(AT, `gst_${i}`), tag);
+      Effect.runSync(store.accepted!({ key, kind: "guest_email_removed" }));
     }
     for (const [ms, guest] of [
       [1, "gst_0"],
       [2, "gst_10000"],
       [3, "gst_0"],
-      [4, "gst_1"],
+      [4, "gst_2"],
+      [5, "gst_1"],
     ] as const) {
       // oxlint-disable-next-line no-await-in-loop -- the order is what is tested
       await run(request(store, removed(AT + ms, guest)));
     }
-    const objects: Array<{ readonly key: string }> = [];
-    let cursor: string | undefined;
-    do {
-      // oxlint-disable-next-line no-await-in-loop -- one page after another
-      const page = await bucket.list({ prefix: "records/", ...(cursor ? { cursor } : {}) });
-      objects.push(...page.objects);
-      cursor = page.truncated ? page.cursor : undefined;
-    } while (cursor !== undefined);
-    expect(objects).toHaveLength(10_002);
+    const left = await Promise.all(
+      (await bucket.list({ prefix: "records/" })).objects.map(async ({ key }) => {
+        const { at, guestId } = JSON.parse(await (await bucket.get(key))!.text());
+        return `${guestId}@${at - AT}`;
+      }),
+    );
+    expect(left).toEqual(["gst_1@0", "gst_10000@2", "gst_0@3", "gst_2@4", "gst_1@5"]);
   });
 
   it("P6: that keeps failing leaves at most fifty deletes to the one accepted", async () => {

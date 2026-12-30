@@ -57,6 +57,17 @@ function holdHalfway() {
   return running;
 }
 
+function holdFirstFade() {
+  const begin = document.startViewTransition.bind(document);
+  let held: Promise<Animation[]> | undefined;
+  const start = vi.spyOn(document, "startViewTransition").mockImplementationOnce((update) => {
+    const transition = begin(update);
+    held = transition.ready.then(holdHalfway);
+    return transition;
+  });
+  return { start, held: () => held! };
+}
+
 async function unhandledRejections(body: () => Promise<void>): Promise<unknown[]> {
   const caught: unknown[] = [];
   const onRejection = (event: PromiseRejectionEvent) => {
@@ -85,18 +96,17 @@ afterEach(async () => {
 describe("a theme change cross-fades the page", () => {
   it("runs the root snapshots on --dur-base and --ease-in-out, and ends with them", async () => {
     await openMenu();
-    const start = vi.spyOn(document, "startViewTransition");
+    const { start, held } = holdFirstFade();
 
     await userEvent.click(option("Light"));
 
     expect(start).toHaveBeenCalledOnce();
     const transition = start.mock.results[0]!.value as ViewTransition;
-    await transition.ready;
+    const running = await held();
     expect(document.documentElement.dataset.theme).toBe("light");
 
     const baseMs = parseFloat(resolved("animationDuration", "--dur-base")) * 1000;
     const inOut = resolved("animationTimingFunction", "--ease-in-out");
-    const running = transitionAnimations();
     const byPseudo = new Map(running.map((a) => [(a.effect as KeyframeEffect).pseudoElement, a]));
     for (const pseudo of ["::view-transition-old(root)", "::view-transition-new(root)"]) {
       const snapshot = byPseudo.get(pseudo);
@@ -109,17 +119,17 @@ describe("a theme change cross-fades the page", () => {
     const ends = running.map((a) => Number(a.effect!.getComputedTiming().endTime));
     expect(Math.max(...ends)).toBe(baseMs);
 
+    for (const a of running) a.play();
     await transition.finished;
   });
 
   it("holds a press made during the fade, keeps the menu open, and frees the pointer with the fade", async () => {
     const menu = await openMenu();
-    const start = vi.spyOn(document, "startViewTransition");
+    const { start, held } = holdFirstFade();
 
     await userEvent.click(option("Light"));
     const first = start.mock.results[0]!.value as ViewTransition;
-    await first.ready;
-    const running = holdHalfway();
+    const running = await held();
 
     const dark = option("Dark");
     const box = dark.getBoundingClientRect();
@@ -165,11 +175,10 @@ describe("a theme change cross-fades the page", () => {
     document.head.append(rule);
     try {
       await openMenu();
-      const start = vi.spyOn(document, "startViewTransition");
+      const { start, held } = holdFirstFade();
       await userEvent.click(option("Light"));
       const transition = start.mock.results[0]!.value as ViewTransition;
-      await transition.ready;
-      const running = holdHalfway();
+      const running = await held();
 
       const box = option("Dark").getBoundingClientRect();
       expect(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)).toBe(

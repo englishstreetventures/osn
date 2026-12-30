@@ -113,7 +113,7 @@ for (const theme of THEMES) {
           const panel = container.firstElementChild!.firstElementChild as HTMLElement;
           const notices = c.canManage
             ? [...panel.querySelectorAll("[role='alert'], [role='status'] > div")]
-            : [panel.children[1]!];
+            : [screen.getByText(/^Only an owner can download/).closest(".max-w-prose")!];
           expect(notices.length, `${c.name} notices`).toBe(c.name === "preparing" ? 0 : 1);
           for (const notice of notices) {
             const cap = [notice, notice.parentElement!].find(

@@ -1,3 +1,5 @@
+import { epochMilliseconds } from "@shared/temporal/now";
+
 import type { RestoreSpec, SeatingTableKind } from "./seating-api";
 import { type FeatureKind, type LayoutChange, mergeChanges } from "./seating-arrange";
 import type { GuestChair, SeatMove } from "./seating-seats";
@@ -136,7 +138,7 @@ export function createHistory(
 ) {
   const max = options.max ?? MAX_HISTORY;
   const coalesceMs = options.coalesceMs ?? COALESCE_MS;
-  const now = options.now ?? (() => Date.now());
+  const now = options.now ?? epochMilliseconds;
   let past: Array<HistoryEntry & { at: number }> = [];
   let future: HistoryEntry[] = [];
 

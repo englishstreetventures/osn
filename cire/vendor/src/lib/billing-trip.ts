@@ -1,10 +1,12 @@
+import { epochMilliseconds } from "@shared/temporal/now";
+
 const BILLING_TRIP_KEY = "cire.vendor.billing-trip";
 
 /** How long a trip to Stripe is honoured: a day, as long as a Checkout session lives. */
 export const BILLING_TRIP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /** Note that this tab is leaving for Stripe on `orgId`'s behalf, at `now`. */
-export function rememberBillingTrip(orgId: string, now: number = Date.now()): void {
+export function rememberBillingTrip(orgId: string, now: number = epochMilliseconds()): void {
   try {
     sessionStorage.setItem(BILLING_TRIP_KEY, JSON.stringify({ orgId, startedAt: now }));
   } catch {}
@@ -24,7 +26,7 @@ function isTripCandidate(value: unknown): value is TripCandidate {
  * its organisation when the record is whole and no more than a day old at
  * `now`. The record is deleted whether or not it is usable.
  */
-export function takeBillingTrip(now: number = Date.now()): { orgId: string } | null {
+export function takeBillingTrip(now: number = epochMilliseconds()): { orgId: string } | null {
   let raw: string | null;
   try {
     raw = sessionStorage.getItem(BILLING_TRIP_KEY);

@@ -3,6 +3,11 @@ import { cardBoxClass } from "@cire/ui/card";
 import Disclosure from "@cire/ui/disclosure";
 import { eyebrowClass } from "@cire/ui/eyebrow";
 import { useAuth } from "@shared/rp-auth/solid";
+import {
+  epochMillisecondsToIso,
+  epochMillisecondsToLocalIso,
+  isoToEpochMilliseconds,
+} from "@shared/temporal/iso";
 import { Chip } from "@shared/ui/ui/chip";
 import { Notice } from "@shared/ui/ui/notice";
 import { createMemo, createSignal, For, Show } from "solid-js";
@@ -84,7 +89,7 @@ const EVENT_CHANGE = {
 
 const sampleEntry = (id: string, summary: ChangeSummaryCounts): ChangeEntry => ({
   id,
-  uploadedAt: Date.UTC(2027, 0, 8, 9, 30),
+  uploadedAt: isoToEpochMilliseconds("2027-01-08T09:30:00Z"),
   format: "csv",
   status: "applied",
   kind: "import",
@@ -166,14 +171,19 @@ function linkedTasksRevertNote(summary: ChangeSummaryCounts): string {
   return parts.length > 0 ? ` ${parts.join(", and ")}.` : "";
 }
 
+let dateAndTime: Intl.DateTimeFormat | undefined;
+
 function formatDate(ms: number): string {
+  if (!Number.isFinite(ms)) return "";
   try {
-    return new Intl.DateTimeFormat(undefined, {
+    dateAndTime ??= new Intl.DateTimeFormat(undefined, {
       dateStyle: "medium",
       timeStyle: "short",
-    }).format(new Date(ms));
+      timeZone: "UTC",
+    });
+    return dateAndTime.format(isoToEpochMilliseconds(`${epochMillisecondsToLocalIso(ms)}Z`));
   } catch {
-    return new Date(ms).toISOString();
+    return epochMillisecondsToIso(ms);
   }
 }
 
@@ -343,7 +353,9 @@ export default function ChangeHistory(props: { weddingId: string }) {
       >
         <div class="flex min-w-0 flex-col gap-1">
           <span class={ROW_LABEL_CLASS}>{KIND_LABEL[entry.kind] ?? "Change"}</span>
-          <span class="font-body text-text text-ui-base">{formatDate(entry.uploadedAt)}</span>
+          <Show when={formatDate(entry.uploadedAt)}>
+            {(date) => <span class="font-body text-text text-ui-base">{date()}</span>}
+          </Show>
           <ChangeWords summary={entry.summary} />
           <Chip variant="outline" tone={stands() ? "accent" : "neutral"} class="mt-1 self-start">
             {gone() ? UNDONE_LABEL[gone()!] : STATUS_LABEL[entry.status]}

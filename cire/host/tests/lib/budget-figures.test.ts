@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { describe, expect, it } from "vitest";
 
 import { budgetFigures, dueGroups } from "../../src/lib/budget-figures";
@@ -19,7 +20,7 @@ const figures = (
 
 const split = (of: ReturnType<typeof figures>) => [of.paid, of.agreed, of.estimated];
 
-const NOON = new Date(2026, 11, 24, 12).getTime();
+const NOON = isoToEpochMilliseconds("2026-12-24T12:00:00");
 const due = (id: string, dueAt: string | null) => paymentRow({ id, dueAt, amountMinor: 1_000 });
 const grouped = (payments: PaymentRow[]) =>
   dueGroups(payments, NOON).map((g) => [g.key, g.payments.map((p) => p.id).join(" "), g.sum]);

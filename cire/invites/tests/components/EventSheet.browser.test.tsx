@@ -1,4 +1,5 @@
 import { contrastRatio, PALETTE_PRESET_KEYS, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, render, within } from "@tools/solid-testing";
 import { createSignal, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -1156,7 +1157,7 @@ async function mouseClick(p: Point) {
 let lastTouchStamp = 0;
 
 function touchClock(): number {
-  return Math.max(Date.now() / 1000, lastTouchStamp + 0.02);
+  return Math.max(epochMilliseconds() / 1000, lastTouchStamp + 0.02);
 }
 
 async function touchDrag(

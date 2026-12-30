@@ -1,7 +1,10 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
 import { flush } from "solid-js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
+
+import { localDay } from "../../../src/lib/days";
 
 import "../../../src/styles/global.css";
 
@@ -31,7 +34,7 @@ import {
 } from "../../test-support/setup-portal";
 import { visibleWaitingWords } from "../../test-support/waiting-words";
 
-const YEAR = new Date().getFullYear() + 1;
+const YEAR = Number(localDay(epochMilliseconds()).slice(0, 4)) + 1;
 const WEDDING = { weddings: [inSetup("plan")], upgrades: BOTH_PLANS };
 const wed = (name: string) => `/#/w/wed_a/setup/${name}`;
 const press = async (name: string | RegExp) =>

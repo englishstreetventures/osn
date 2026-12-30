@@ -1,4 +1,6 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
+import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -43,6 +45,7 @@ import FramePicker from "../../src/components/invite/FramePicker";
 import ModuleSidebar from "../../src/components/ModuleSidebar";
 import Overview from "../../src/components/Overview";
 import { __resetBudgetCache } from "../../src/lib/budget-store";
+import { localDay } from "../../src/lib/days";
 import { __resetEventsCache, setCachedEvents } from "../../src/lib/events-store";
 import { __resetGuestsCache, setCachedGuests } from "../../src/lib/guests-store";
 import { __resetHouseholdsCache } from "../../src/lib/households-store";
@@ -107,10 +110,8 @@ function unreadable(words: Record<string, Element>): (readonly [string, number])
     .filter(([, r]) => r < WCAG_TEXT_MIN);
 }
 
-function todayAtNoon(): string {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12).toISOString();
-}
+const todayAtNoon = (): string =>
+  epochMillisecondsToIso(isoToEpochMilliseconds(`${localDay(epochMilliseconds())}T12:00:00`));
 
 const TASK = {
   id: "t1",
@@ -137,9 +138,12 @@ const RUTH: WeddingSummary = {
 
 for (const theme of THEMES) {
   describe(`gold and faint words, ${theme}`, () => {
-    it("reads the RSVP tally's Attending", async () => {
+    it.each([
+      ["over the guests, in gold", 700],
+      ["in the column", 1280],
+    ])("reads the RSVP tally's Attending %s", async (_where, width) => {
       document.documentElement.dataset.theme = theme;
-      await page.viewport(1280, 800);
+      await page.viewport(width, 800);
       routeFetch(authFetch, {
         rsvps: RSVPS_300,
         guests: GUESTS_300,

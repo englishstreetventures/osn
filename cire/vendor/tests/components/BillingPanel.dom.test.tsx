@@ -1,3 +1,4 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { createSignal, flush } from "solid-js";
@@ -560,7 +561,7 @@ describe("BillingPanel: the free state's words", () => {
 describe("BillingPanel: what each state says", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-    vi.setSystemTime(new Date("2026-12-08T12:00:00Z"));
+    vi.setSystemTime(isoToEpochMilliseconds("2026-12-08T12:00:00Z"));
   });
   afterEach(() => vi.useRealTimers());
 
@@ -615,6 +616,24 @@ describe("BillingPanel: what each state says", () => {
       ["Your Vendor Pro trial is running.", "Cancel any time in Manage billing."],
     ],
     [
+      "a monthly trial with no end known",
+      holds(trialing({ trialEnd: null, currentPeriodEnd: null }), TRIAL),
+      "trial",
+      [
+        "Your Vendor Pro trial is running.",
+        "After the trial it renews monthly. Cancel any time in Manage billing.",
+      ],
+    ],
+    [
+      "a yearly trial with no end known",
+      holds(trialing({ interval: "year", trialEnd: null, currentPeriodEnd: null }), TRIAL),
+      "trial",
+      [
+        "Your Vendor Pro trial is running.",
+        "After the trial it renews yearly. Cancel any time in Manage billing.",
+      ],
+    ],
+    [
       "active, monthly",
       holds(sub(), ACCESS),
       "vendor pro",
@@ -648,7 +667,7 @@ describe("BillingPanel: what each state says", () => {
       "cancelling with no end known",
       holds(sub({ cancelAtPeriodEnd: true, currentPeriodEnd: null }), ACCESS),
       "ending",
-      ["Vendor Pro won't renew."],
+      ["Vendor Pro won't renew.", "To keep it, renew it in Manage billing."],
     ],
     [
       "past due, inside its grace",
@@ -726,6 +745,11 @@ describe("BillingPanel: what each state says", () => {
     show(billing(value));
     expect(screen.getByText(chip)).toBeInTheDocument();
     for (const line of lines) expect(exactly(line)).toBeInTheDocument();
+  });
+
+  it("gives the renewal day to a machine as well as a reader", () => {
+    show(billing(holds(sub(), ACCESS)));
+    expect(screen.getByText("1 Jan 2027")).toHaveAttribute("datetime", "2027-01-01T12:00:00.000Z");
   });
 
   it("offers the plans on a grant, and asks to subscribe only when the grant ends", () => {

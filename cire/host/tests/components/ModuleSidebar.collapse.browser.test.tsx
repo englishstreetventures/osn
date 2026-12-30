@@ -90,11 +90,12 @@ function renderPage(guests = 12, tier: Tier = "gold") {
   return rows;
 }
 
+const drawn = () =>
+  document.querySelectorAll(
+    'tbody > tr[data-row-key], ul[aria-label^="Replies"] > li[data-row-key]',
+  );
+
 async function ready(rows: number) {
-  const drawn = () =>
-    document.querySelectorAll(
-      'tbody > tr[data-row-key]:not([data-row-key$="/editor"]), ul[aria-label^="Replies"] > li[data-row-key]',
-    );
   await vi.waitFor(
     () => {
       expect(rangeTotal()).toBe(rows);
@@ -817,7 +818,9 @@ describe("the collapsed rail at desktop width", () => {
 });
 
 describe.runIf(import.meta.env.VITE_RAIL_SLIDE_BENCH === "1")("rail slide cost", () => {
-  it("slides, frame by frame, over a 300-guest table", async ({ annotate }) => {
+  it("slides, frame by frame, over 300 guests, from stacked rows to a table and back", async ({
+    annotate,
+  }) => {
     await page.viewport(1280, 800);
     await ready(renderPage(300));
 
@@ -840,12 +843,15 @@ describe.runIf(import.meta.env.VITE_RAIL_SLIDE_BENCH === "1")("rail slide cost",
       return `${label}: ${deltas.length} frames, longest ${sorted.at(-1)!.toFixed(1)}ms, median ${sorted[Math.floor(sorted.length / 2)]!.toFixed(1)}ms`;
     };
 
+    const rows = () =>
+      `${drawn().length} ${document.querySelector("tbody > tr[data-row-key]") ? "in the table" : "stacked"}`;
+    const open = rows();
     const collapse = await record(COLLAPSED);
     await restPointer();
+    const closed = rows();
     const expand = await record(EXPANDED);
-    const drawnRows = document.querySelectorAll("tbody > tr[data-row-key]").length;
     await annotate(
-      `${rangeTotal()} guests, ${drawnRows} rows drawn. ${summary("collapse", collapse)}; ${summary("expand", expand)}`,
+      `${rangeTotal()} guests, drawn ${open}, then ${closed}, then ${rows()}. ${summary("collapse", collapse)}; ${summary("expand", expand)}`,
     );
 
     for (const run of [collapse, expand]) {

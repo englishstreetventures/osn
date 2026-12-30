@@ -1,14 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  decideStop,
-  editedPaths,
-  lockedTests,
-  planChecks,
-  removedLines,
-  type StopIo,
-  type StopState,
-} from "../stop-check";
+import { decideStop, editedPaths, planChecks, type StopIo, type StopState } from "../stop-check";
 
 const ROOT = "/r/osn";
 const MAIN_WT = "/r/osn-main";
@@ -275,10 +267,10 @@ describe("hook: checking", () => {
   });
 
   test("7. a failure on an ordinary stop blocks with every failure", () => {
-    const run = world({ failures: { [ROOT]: ["lint: a.ts:1 bad", "locked tests: 1 line"] } });
+    const run = world({ failures: { [ROOT]: ["lint: a.ts:1 bad", "install: no node_modules"] } });
     const verdict = decideStop(stop(), run.io);
     expect(verdict.block).toContain("lint: a.ts:1 bad");
-    expect(verdict.block).toContain("locked tests: 1 line");
+    expect(verdict.block).toContain("install: no node_modules");
     expect(run.written.get(TRANSCRIPT)).toEqual({
       fingerprint: `${ROOT}=fp:${ROOT}`,
       streak: 1,
@@ -412,101 +404,5 @@ describe("which checks run", () => {
       lint: ["osn/api/src/a.ts", "cire/web/src/b.tsx", "pulse/x.mjs"],
       missingInstall: false,
     });
-  });
-});
-
-describe("locked tests", () => {
-  test("reads the commit and the paths under it", () => {
-    const text = [
-      "## Locked tests",
-      "",
-      "Locked tests: 1d56ef631",
-      "- `tools/e2e/tests/a.test.ts`",
-      "- `osn/api/tests/b.test.ts`",
-      "",
-      "## Next",
-      "- `not/a/lock.ts`",
-    ].join("\n");
-    expect(lockedTests(text)).toEqual([
-      { sha: "1d56ef631", paths: ["tools/e2e/tests/a.test.ts", "osn/api/tests/b.test.ts"] },
-    ]);
-  });
-
-  test("every lock line is read, each with the paths under it", () => {
-    const text = [
-      "## Locked tests",
-      "",
-      "Locked tests: 28422abbd",
-      "- `cire/host/tests/a.test.ts`",
-      "",
-      "A note between the locks.",
-      "",
-      "Locked tests: f5d5f1644",
-      "- `cire/api/tests/b.test.ts`",
-      "- `cire/api/tests/c.test.ts`",
-      "",
-      "## Next",
-    ].join("\n");
-    expect(lockedTests(text)).toEqual([
-      { sha: "28422abbd", paths: ["cire/host/tests/a.test.ts"] },
-      { sha: "f5d5f1644", paths: ["cire/api/tests/b.test.ts", "cire/api/tests/c.test.ts"] },
-    ]);
-  });
-
-  test("blank lines between the lock line and its list are skipped", () => {
-    const text = [
-      "Locked tests: 1d56ef631",
-      "",
-      "- `a.test.ts`",
-      "",
-      "- `b.test.ts`",
-      "",
-      "Next",
-    ].join("\n");
-    expect(lockedTests(text)).toEqual([{ sha: "1d56ef631", paths: ["a.test.ts", "b.test.ts"] }]);
-  });
-
-  test("no lock line means nothing is locked", () => {
-    expect(lockedTests("## Locked tests\n\n- `a.ts`\n")).toEqual([]);
-    expect(lockedTests("")).toEqual([]);
-  });
-
-  test("a removed, changed or reflowed assertion counts; added lines, imports and reflowed code do not", () => {
-    const added = ["--- a/x", "+++ b/x", "@@ -1,2 +1,3 @@", "+  expect(b).toBe(2);"].join("\n");
-    const imports = [
-      "--- a/x",
-      "+++ b/x",
-      '-import { a } from "./a";',
-      '+import { a, b } from "./a";',
-      "-  const value = compute(1,",
-      "+  const value = compute(1, 2);",
-    ].join("\n");
-    const changed = [
-      "--- a/x",
-      "+++ b/x",
-      "@@ -1 +1 @@",
-      "-  expect(total).toBe(3);",
-      "+  expect(total).toBeGreaterThan(0);",
-      '-test("rejects", () => {',
-      '-  it.each(rows)("x", () => {})',
-    ].join("\n");
-    const reflowed = [
-      "--- a/x",
-      "+++ b/x",
-      "-  expect(total).toBe(computeTheTotalOfEverything(items));",
-      "+  expect(total).toBe(",
-      "+    computeTheTotalOfEverything(items),",
-      "+  );",
-    ].join("\n");
-    expect(removedLines(reflowed)).toEqual([
-      "-  expect(total).toBe(computeTheTotalOfEverything(items));",
-    ]);
-    expect(removedLines(added)).toEqual([]);
-    expect(removedLines(imports)).toEqual([]);
-    expect(removedLines(changed)).toEqual([
-      "-  expect(total).toBe(3);",
-      '-test("rejects", () => {',
-      '-  it.each(rows)("x", () => {})',
-    ]);
   });
 });

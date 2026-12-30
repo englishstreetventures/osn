@@ -1,5 +1,5 @@
+import Card from "@cire/ui/card";
 import { createAutoSize } from "@cire/ui/lib/auto-size";
-import Loading from "@cire/ui/loading";
 import RequireAuth from "@cire/ui/require-auth";
 import { AuthProvider, useAuth } from "@shared/rp-auth/solid";
 import { Toaster } from "@shared/toast";
@@ -25,18 +25,21 @@ import { createOrgBilling, isReturning, type Returning } from "../lib/org-billin
 import { CIRE_API_URL } from "../lib/osn";
 import { initTheme } from "../lib/preferences";
 import { drainClaimedListing, listMyOrgs, type OrgSummary } from "../lib/vendor-store";
-import OrgPicker from "./OrgPicker";
-import OrgView, { loadAvailabilityPanel, loadBillingPanel, type OrgPane } from "./OrgView";
+import HollowWait from "./HollowWait";
+import OrgPicker, { OrgListOutline } from "./OrgPicker";
+import OrgView, {
+  loadAvailabilityPanel,
+  loadBillingPanel,
+  OrgOutline,
+  type OrgPane,
+} from "./OrgView";
+import { PaneBody } from "./PaneParts";
 import TopBar from "./TopBar";
-import VendorEnquiryInbox from "./VendorEnquiryInbox";
+import VendorEnquiryInbox, { InboxHeading, InboxOutline } from "./VendorEnquiryInbox";
 import type { VendorView } from "./ViewTabs";
 
 const loadThread = () => import("./VendorEnquiryThread");
 const VendorEnquiryThread = lazy(loadThread);
-
-function GateFrame(props: ParentProps) {
-  return <main class="page-frame py-16">{props.children}</main>;
-}
 
 interface OrgRoute {
   orgId: string;
@@ -92,6 +95,37 @@ function clearOrgHash() {
 function initialView(): VendorView {
   if (typeof window === "undefined") return "listings";
   return window.location.hash === "#/enquiries" ? "enquiries" : "listings";
+}
+
+const DASHBOARD_MAIN = "page-frame py-8 @2xl/frame:py-10";
+
+function GateFrame(props: ParentProps) {
+  const auth = useAuth();
+  return (
+    <Show
+      when={auth.sessionError() === null}
+      fallback={<main class="page-frame py-16">{props.children}</main>}
+    >
+      <main class={DASHBOARD_MAIN}>
+        <HollowWait says="Opening your portal">
+          <PageOutline />
+        </HollowWait>
+      </main>
+    </Show>
+  );
+}
+
+function PageOutline() {
+  if (initialView() === "enquiries") {
+    return (
+      <div class="flex flex-col gap-4">
+        <InboxHeading />
+        <InboxOutline />
+      </div>
+    );
+  }
+  const route = hashOrgRoute();
+  return route ? <OrgOutline pane={route.pane} /> : <OrgListOutline />;
 }
 
 function Dashboard() {
@@ -258,6 +292,13 @@ function Dashboard() {
       ? `enquiries:${selectedEnquiry()?.id ?? "inbox"}`
       : `listings:${selectedOrg()?.id ?? (restoring() === null ? "picker" : "restoring")}`;
 
+  let shown: string | undefined;
+  const arrivalOf = (key: string) => {
+    const standsAlready = shown === undefined || shown === "listings:restoring";
+    shown = key;
+    return standsAlready ? "" : "panel-in";
+  };
+
   return (
     <>
       <TopBar
@@ -268,19 +309,23 @@ function Dashboard() {
         onSignOut={() => void signOut()}
       />
 
-      <main class="page-frame py-8 @2xl/frame:py-10">
+      <main class={DASHBOARD_MAIN}>
         <div ref={panel.frame}>
           <div ref={panel.content} class="flow-root">
             <Show when={panelKey()} keyed>
               {(key: string) => (
-                <div class="panel-in" data-panel={key}>
+                <div class={arrivalOf(key)} data-panel={key}>
                   <Show when={view() === "listings"}>
                     <Show
                       when={selectedOrg()}
                       fallback={
                         <Show
                           when={restoring() === null}
-                          fallback={<Loading label="Loading your organisations…" />}
+                          fallback={
+                            <HollowWait says="Loading your organisations…">
+                              <OrgOutline pane={pane()} />
+                            </HollowWait>
+                          }
                         >
                           <OrgPicker orgs={takeUnmatchedList()} onPick={(o) => selectAndHash(o)} />
                         </Show>
@@ -305,7 +350,15 @@ function Dashboard() {
                       fallback={<VendorEnquiryInbox inbox={inbox} onOpen={setSelectedEnquiry} />}
                     >
                       {(enquiry) => (
-                        <LoadingBoundary>
+                        <LoadingBoundary
+                          fallback={
+                            <Card>
+                              <HollowWait says="Loading enquiry…">
+                                <PaneBody view="enquiry" />
+                              </HollowWait>
+                            </Card>
+                          }
+                        >
                           <VendorEnquiryThread
                             enquiryId={enquiry().id}
                             routing={enquiry().routing}

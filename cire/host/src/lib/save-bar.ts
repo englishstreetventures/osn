@@ -14,6 +14,11 @@ import { sticks } from "./scroll-to-results";
 export const CLEAR_OF_SAVE_BAR =
   "[&_:is(button,input,select,textarea,a,[tabindex])]:scroll-mb-[calc(var(--foot-h,0px)+var(--save-bar-h,0px)+0.5rem)]";
 
+/** The same for the bars stuck to the top of the window: the top bar and the
+ *  view's own (`--chrome-h`, `--bar-h`). */
+export const CLEAR_OF_STUCK_STACK =
+  "[&_:is(button,input,select,textarea,a,[tabindex])]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)]";
+
 /** {@link CLEAR_OF_SAVE_BAR} for one element that is scrolled to and takes no focus. */
 export const STOPS_CLEAR_OF_SAVE_BAR =
   "scroll-mb-[calc(var(--foot-h,0px)+var(--save-bar-h,0px)+0.5rem)]";

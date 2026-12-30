@@ -1,5 +1,6 @@
 import { contrastRatio, WCAG_UI_MIN } from "@cire/theme";
 import { cardClass } from "@cire/ui/card";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, screen } from "@tools/solid-testing";
 import { flush } from "solid-js";
 import { afterEach, beforeAll, beforeEach, expect, it, onTestFinished, vi } from "vitest";
@@ -19,13 +20,14 @@ vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
 
 import { rowsOfYears, yearOf } from "../../../src/components/setup/scene/calendar";
 import { lightsOf, lightVars } from "../../../src/components/setup/scene/seasons";
+import { localDay } from "../../../src/lib/days";
 import { setThemePreference } from "../../../src/lib/preferences";
 import { readCloth, type SceneWatch, watchScene } from "../../test-support/scene-rest";
 import { BOTH_PLANS, inSetup, profile } from "../../test-support/setup-api";
 import { openPortal, question, resetPortal } from "../../test-support/setup-portal";
 import { wordsOverPictures } from "../../test-support/words-over-pictures";
 
-const YEAR = new Date().getFullYear() + 1;
+const YEAR = Number(localDay(epochMilliseconds()).slice(0, 4)) + 1;
 const PLACES = ["GB", "AU", "IN", "ID", "AE", "MX", null];
 const WINDOWS = [
   [390, 844],

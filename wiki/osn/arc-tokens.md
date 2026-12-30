@@ -20,7 +20,7 @@ packages:
   - "@shared/crypto"
   - "@osn/api"
   - "@pulse/api"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-29
 ---
 # ARC Tokens (S2S Auth)
 
@@ -235,9 +235,11 @@ Worker secrets, `CIRE_API_ARC_PRIVATE_KEY` (a raw JWK string) and
 ### osn-api as issuer — published outbound keys
 
 osn-api calls apps as an ARC **issuer**: the account deletion's preview
-(`account:deletion-preview`), erasure (`account:erase`) and session end
-(`account:sessions-revoke`, Pulse only), and the account export
-(`account:export`) ([[account-deletion#The app contract]]).
+(`account:deletion-preview`), erasure (`account:erase`), the account export
+(`account:export`) ([[account-deletion#The app contract]]), and the end of an
+account's sessions in an app (`account:sessions-revoke`, Pulse only), which a
+deletion shares with signing out everywhere else, an email change and a
+disowned recovery ([[sessions#Which requests end an app's sessions over ARC]]).
 Apps do not take a registration from osn-api. osn-api **publishes** its keys
 and each app fetches the one a token names:
 

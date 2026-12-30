@@ -102,7 +102,7 @@ const row = (name: string) => screen.getByRole("button", { name });
 const line = (name: string) => row(name).closest("li")!;
 
 function reveals(li: HTMLElement): HTMLElement[] {
-  return [...li.querySelectorAll<HTMLElement>(":scope > div > div")].filter(
+  return [...li.querySelectorAll<HTMLElement>(":scope > div > div > div > div")].filter(
     (el) => getComputedStyle(el).display === "grid",
   );
 }

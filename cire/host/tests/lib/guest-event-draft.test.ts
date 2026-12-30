@@ -764,6 +764,8 @@ describe("validateDraft — event field rules (E6)", () => {
     });
     expect(validateDraft(store.draft).some((e) => e.message.includes("ends before"))).toBe(false);
     expect(draftWarnings(store.draft).some((w) => w.includes("ends before it starts"))).toBe(true);
+    store.updateEvent(key, { endAt: "2026-11-14T18:00:00+11:00" });
+    expect(draftWarnings(store.draft)).toEqual([]);
   });
 
   it("flags a zone the API cannot resolve, after the required-zone check", () => {

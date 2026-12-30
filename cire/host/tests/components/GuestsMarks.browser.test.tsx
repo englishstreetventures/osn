@@ -39,7 +39,6 @@ vi.mock("../../src/lib/osn", () => ({
 
 import GuestTable from "../../src/components/GuestTable";
 import { OpenedGlyph, SentGlyph } from "../../src/components/InviteGlyphs";
-import RsvpView from "../../src/components/RsvpView";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
 import { __resetHouseholdsCache } from "../../src/lib/households-store";
@@ -55,8 +54,7 @@ const ROUTES = {
   events: EVENTS_300,
   households: HOUSEHOLDS_300,
 };
-const ROWS =
-  'tbody > tr[data-row-key]:not([data-row-key$="/editor"]), ul[aria-label^="Replies"] > li[data-row-key]';
+const ROWS = 'tbody > tr[data-row-key], ul[aria-label^="Replies"] > li[data-row-key]';
 const FIRST_EVENT = RSVPS_300.events[0]!.guests.length + RSVPS_300.events[0]!.unresponded.length;
 const THEMES = ["light", "dark"] as const;
 
@@ -90,10 +88,14 @@ async function repliesIn() {
   await document.fonts.ready;
 }
 
+const TABLE_WIDTH = 1440;
+
 async function rsvps(compact: boolean) {
+  await page.viewport(compact ? 390 : TABLE_WIDTH, 844);
   routeFetch(authFetch, ROUTES);
-  render(() => <RsvpView weddingId="wed_1" canEdit compact={compact} />);
+  renderOrganiserPage({ module: "guests", sub: "rsvps" });
   await repliesIn();
+  expect(document.querySelector("tbody > tr[data-row-key]") === null).toBe(compact);
 }
 
 async function households(compact: boolean) {
@@ -150,7 +152,6 @@ describe("a reply's status", () => {
     for (const compact of [false, true]) {
       it(`is a filled mark and a word, readable, in the ${theme} theme${compact ? " on a phone" : ""}`, async () => {
         document.documentElement.dataset.theme = theme;
-        await page.viewport(compact ? 390 : 1280, 844);
         await rsvps(compact);
         for (const status of ["attending", "declined", "maybe", "none"]) {
           const selector = `[data-status="${status}"]`;
@@ -224,11 +225,10 @@ describe("a household's invite", () => {
 
 describe("a guest's name", () => {
   for (const [width, compact] of [
-    [1280, false],
+    [TABLE_WIDTH, false],
     [390, true],
   ] as const) {
     it(`holds one line and ends in an ellipsis at ${width}`, async () => {
-      await page.viewport(width, 844);
       await rsvps(compact);
       const long = await revealWhere(
         (row) =>
@@ -275,35 +275,34 @@ describe("a guest's name", () => {
 });
 
 describe("a plus-one", () => {
-  it("reads +1 and whose, never Plus-one, on both lists and both layouts", async () => {
-    for (const compact of [false, true]) {
-      await page.viewport(compact ? 390 : 1280, 844);
-      await rsvps(compact);
-      const texts: string[] = [];
-      await everyDrawn((row) => texts.push(visibleText(row)), ROWS);
-      expect([compact, texts.length]).toEqual([compact, FIRST_EVENT]);
-      const rsvpText = texts.join(" ");
-      expect([compact, /plus-one/i.test(rsvpText)]).toEqual([compact, false]);
-      expect([compact, /\+1 · \S+/.test(rsvpText)]).toEqual([compact, true]);
-      cleanup();
-      __resetGuestsCache();
-      __resetEventsCache();
-      await households(compact);
-      await revealWhere(
-        (g) => g.textContent?.includes("Plus-one of") === true,
-        "[role=group][aria-labelledby]",
-      );
-      const listText = visibleText(document.body);
-      expect([compact, /plus-one/i.test(listText)]).toEqual([compact, false]);
-      expect([compact, /\+1 · \S+/.test(listText)]).toEqual([compact, true]);
-      cleanup();
-      __resetGuestsCache();
-      __resetEventsCache();
-    }
+  it.each([
+    ["a desktop", false],
+    ["a phone", true],
+  ] as const)("reads +1 and whose, never Plus-one, on both lists on %s", async (_, compact) => {
+    await rsvps(compact);
+    const texts: string[] = [];
+    await everyDrawn((row) => texts.push(visibleText(row)), ROWS);
+    expect([compact, texts.length]).toEqual([compact, FIRST_EVENT]);
+    const rsvpText = texts.join(" ");
+    expect([compact, /plus-one/i.test(rsvpText)]).toEqual([compact, false]);
+    expect([compact, /\+1 · \S+/.test(rsvpText)]).toEqual([compact, true]);
+    cleanup();
+    __resetGuestsCache();
+    __resetEventsCache();
+    await households(compact);
+    await revealWhere(
+      (g) => g.textContent?.includes("Plus-one of") === true,
+      "[role=group][aria-labelledby]",
+    );
+    const listText = visibleText(document.body);
+    expect([compact, /plus-one/i.test(listText)]).toEqual([compact, false]);
+    expect([compact, /\+1 · \S+/.test(listText)]).toEqual([compact, true]);
+    cleanup();
+    __resetGuestsCache();
+    __resetEventsCache();
   });
 
   it("is still named in full for a screen reader", async () => {
-    await page.viewport(1280, 844);
     await rsvps(false);
     let named = 0;
     await everyDrawn((row) => {
@@ -315,7 +314,6 @@ describe("a plus-one", () => {
 
 describe("a provenance badge", () => {
   it("is an icon with a name and a tooltip, and no word beside it", async () => {
-    await page.viewport(1280, 844);
     await rsvps(false);
     for (const name of ["Host-entered", "Household-entered"]) {
       const row = await revealWhere((r) => within(r).queryAllByText(name).length > 0, ROWS);
@@ -439,8 +437,8 @@ describe("the RSVP page's bar", () => {
     });
   }
 
-  it("shows every reply's word beside its mark at 1280", async () => {
-    await page.viewport(1280, 800);
+  it.each([1280, 1400])("shows every reply's word beside its mark at %i", async (width) => {
+    await page.viewport(width, 800);
     routeFetch(authFetch, ROUTES);
     renderOrganiserPage({ module: "guests", sub: "rsvps" });
     await repliesIn();

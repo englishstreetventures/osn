@@ -586,8 +586,8 @@ seed:generate` writes that file from `cire/db/seed/data`, and
 `cire/db/tests/seed/seed-applies.test.ts` applies it to the migrated chain, so
 a seed column list the schema no longer matches fails there.
 
-**The dev seed lands on a database that already holds rows.** Nothing resets a
-dev database: a deploy applies new migrations, then imports the seed again
+**The dev seed lands on a database that already holds rows.** Nothing resets
+`cire-db-dev`: a deploy applies new migrations, then imports the seed again
 whenever the file changes. `INSERT OR IGNORE` skips a row whose primary key or
 unique index is taken, and nothing else — a foreign-key failure or a trigger's
 `RAISE(ABORT)` still fails the import and the deploy with it. So a seed row that

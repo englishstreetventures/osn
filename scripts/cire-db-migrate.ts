@@ -34,6 +34,7 @@ export const CHAIN_STARTS: readonly string[] = [
   "0058_gift_summary_and_stripe_state.sql",
   "0082_unlock_codes.sql",
   "20261119132712_registry_retired_accounts.sql",
+  "20261218011039_seating_floor.sql",
 ];
 
 const QUERY_TIMEOUT_MS = 120_000;

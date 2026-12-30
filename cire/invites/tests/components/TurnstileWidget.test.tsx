@@ -59,6 +59,29 @@ describe("TurnstileWidget render", () => {
   });
 });
 
+describe("TurnstileWidget script that never starts", () => {
+  it("shows the hint and gives no token once ten seconds have passed", async () => {
+    vi.stubEnv("PUBLIC_TURNSTILE_SITEKEY", "0x4AAAtest");
+    vi.useFakeTimers();
+    vi.resetModules();
+    try {
+      const fresh = await import("../../src/components/TurnstileWidget");
+      const onToken = vi.fn();
+      const { queryByRole } = render(() => <fresh.TurnstileWidget onToken={onToken} />);
+      document.getElementById("cf-turnstile-script")!.dispatchEvent(new Event("load"));
+      await vi.advanceTimersByTimeAsync(9_900);
+      expect(queryByRole("alert")).toBeNull();
+      expect(onToken).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(300);
+      flush();
+      expect(queryByRole("alert")?.textContent).toContain("verification challenge");
+      expect(onToken).toHaveBeenCalledWith(null);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("TurnstileWidget theme", () => {
   type Opts = {
     theme?: string;

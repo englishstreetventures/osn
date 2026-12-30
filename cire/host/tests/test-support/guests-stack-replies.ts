@@ -24,13 +24,12 @@ export const OTHER = RSVPS_300.events[1]!;
 export const ORDER = mergeRows(EVENT);
 export const keyOf = (i: number, event = EVENT, order = ORDER) =>
   `${event.id}/${order[i]?.guestId ?? "none"}`;
-export const ROW = "[data-row-key]:not([data-row-key$='/editor'])";
+export const ROW = "[data-row-key]";
 export const replies = () => [...document.querySelectorAll<HTMLElement>(ROW)];
 export const reply = (i: number) =>
   document.querySelector<HTMLElement>(`[data-row-key="${keyOf(i)}"]`);
 export const indexOf = (row: Element) =>
   ORDER.findIndex((r) => `${EVENT.id}/${r.guestId}` === row.getAttribute("data-row-key"));
-export const editorRow = () => document.querySelector<HTMLElement>("[data-row-key$='/editor']");
 export const box = () =>
   document.querySelector<HTMLElement>("tbody") ??
   document.querySelector<HTMLElement>("ul[aria-label^='Replies']")!;
@@ -38,6 +37,11 @@ export const spacers = () => [...box().querySelectorAll<HTMLElement>(":scope > [
 export const replyButton = (row: Element) =>
   row.querySelector<HTMLElement>("[aria-label*=' reply for ']")!;
 export const compactNow = () => document.querySelector("tbody") === null;
+/** A guest's place in the whole list, from 0, as a screen reader is told it. */
+export const placeIn = (row: Element) =>
+  compactNow()
+    ? Number(row.getAttribute("aria-posinset")) - 1
+    : Number(row.getAttribute("aria-rowindex")) - 2;
 export const replyLine = () =>
   cssPx(
     compactNow()

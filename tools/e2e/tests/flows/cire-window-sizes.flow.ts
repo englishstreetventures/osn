@@ -54,32 +54,57 @@ function writeWedding() {
       order,
     );
   }
-  write(
-    "INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES ('fam_e2e_sizes', ?, 'TESTSIZ-ELM-HH88', 'Windowpane', ?, ?)",
-    W.weddingId,
-    now,
-    now,
-  );
-  for (const [order, [id, first]] of (
-    [
-      ["gst_e2e_sizes_ada", "Ada"],
-      ["gst_e2e_sizes_bo", "Bo"],
-    ] as const
-  ).entries()) {
+  for (const [family, code, guests] of [
+    ["Casement", "TESTSIZ-OAK-HH86", ["Cy", "Dot", "Eve"]],
+    ["Dormer", "TESTSIZ-ASH-HH87", ["Flo"]],
+    ["Windowpane", "TESTSIZ-ELM-HH88", ["Ada", "Bo"]],
+  ] as const) {
+    const familyId = `fam_e2e_sizes_${family.toLowerCase()}`;
     write(
-      "INSERT INTO guests (id, family_id, first_name, last_name, sort_order, created_at, updated_at) VALUES (?, 'fam_e2e_sizes', ?, 'Windowpane', ?, ?, ?)",
-      id,
-      first,
-      order,
+      "INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+      familyId,
+      W.weddingId,
+      code,
+      family,
       now,
       now,
     );
-    write("INSERT INTO guest_events (guest_id, event_id) VALUES (?, 'evt_e2e_sizes_ceremony')", id);
+    for (const [order, first] of guests.entries()) {
+      const id = `gst_e2e_sizes_${first.toLowerCase()}`;
+      write(
+        "INSERT INTO guests (id, family_id, first_name, last_name, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        id,
+        familyId,
+        first,
+        family,
+        order,
+        now,
+        now,
+      );
+      write(
+        "INSERT INTO guest_events (guest_id, event_id) VALUES (?, 'evt_e2e_sizes_ceremony')",
+        id,
+      );
+    }
   }
-  write(
-    "INSERT INTO rsvps (id, guest_id, event_id, status, dietary, created_at) VALUES ('rsvp_e2e_sizes', 'gst_e2e_sizes_ada', 'evt_e2e_sizes_ceremony', 'attending', 'Vegetarian', ?)",
-    now,
-  );
+  for (const [first, status, presets, dietary, consent] of [
+    ["ada", "attending", "vegetarian", "", ""],
+    ["cy", "attending", "vegetarian,no_alcohol", "", W.consent],
+    ["dot", "attending", "nuts", W.note, W.consent],
+    ["flo", "declined", "", "", ""],
+  ] as const) {
+    write(
+      "INSERT INTO rsvps (id, guest_id, event_id, status, dietary, dietary_presets, dietary_consent_at, dietary_consent_version, created_at) VALUES (?, ?, 'evt_e2e_sizes_ceremony', ?, ?, ?, nullif(?, 0), nullif(?, ''), ?)",
+      `rsvp_e2e_sizes_${first}`,
+      `gst_e2e_sizes_${first}`,
+      status,
+      dietary,
+      presets,
+      consent === "" ? 0 : now,
+      consent,
+      now,
+    );
+  }
   for (const [order, title] of W.lateTasks.entries()) {
     write(
       "INSERT INTO tasks (id, wedding_id, title, timeframe_bucket, due_at, sort_order, created_at) VALUES (?, ?, ?, '1m', ?, ?, ?)",
@@ -108,6 +133,17 @@ function writeWedding() {
     dayFromStart(-1),
     now,
   );
+  for (const [order, title] of W.gifts.entries()) {
+    write(
+      "INSERT INTO registry_items (id, wedding_id, title, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+      `reg_e2e_sizes_${order}`,
+      W.weddingId,
+      title,
+      order,
+      now,
+      now,
+    );
+  }
 }
 
 test("cire-window-sizes", async ({ page, context, flow }) => {

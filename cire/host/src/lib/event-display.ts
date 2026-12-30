@@ -1,3 +1,5 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+
 const dayFormat = new Intl.DateTimeFormat("en-AU", {
   weekday: "short",
   day: "numeric",
@@ -10,7 +12,7 @@ const dayFormat = new Intl.DateTimeFormat("en-AU", {
 export function formatDay(day: string): string {
   const parts = new Map(
     dayFormat
-      .formatToParts(new Date(`${day}T00:00:00Z`))
+      .formatToParts(isoToEpochMilliseconds(`${day}T00:00:00Z`))
       .map(({ type, value }) => [type, value] as const),
   );
   return `${parts.get("weekday")}, ${parts.get("day")} ${parts.get("month")} ${parts.get("year")}`;

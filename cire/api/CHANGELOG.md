@@ -1,5 +1,50 @@
 # @cire/api
 
+## 0.102.1
+
+### Patch Changes
+
+- Updated dependencies [278f799]
+  - @shared/temporal@0.4.0
+  - @cire/db@0.62.2
+  - @shared/crypto@0.20.10
+  - @shared/db-utils@0.16.5
+  - @shared/email@0.28.5
+  - @shared/feature-flags@0.3.24
+  - @shared/observability@0.30.9
+  - @shared/osn-auth-client@0.10.11
+  - @shared/rate-limit@0.4.8
+  - @shared/realtime@0.3.15
+
+## 0.102.0
+
+### Minor Changes
+
+- 5d77b91: The RSVPs read and a host's save say, for each reply, whether its dietary needs may be passed to the caterer (`toldToCaterer`): the guest is attending and still on the event, a consent record is on file, and the household's invitation stands. It is the rule `catering.csv` already follows.
+
+## 0.101.4
+
+### Patch Changes
+
+- f827515: Squash the cire D1 chain into a fresh baseline. The 18 migrations after the baseline of 2026-12-18 move to `migrations-archive/long-lived/` under the same names and bytes, so dev and production take no extra write. `migrations/0001_initial.sql` now builds the whole schema in 210 schema writes, one per table, index and trigger, against 245 before; the cost line stays at 250. A local database built from the old chain still migrates once it holds every moved file (`CHAIN_STARTS` gains `20261218011039_seating_floor.sql`). The tests that replay a moved migration now read the long-lived chain.
+- Updated dependencies [f827515]
+  - @cire/db@0.62.1
+
+## 0.101.3
+
+### Patch Changes
+
+- Updated dependencies [7ea04fa]
+  - @shared/db-utils@0.16.4
+  - @shared/crypto@0.20.9
+  - @shared/osn-auth-client@0.10.10
+
+## 0.101.2
+
+### Patch Changes
+
+- 93e8191: The local dev server adds two weddings, one per code style, with claim codes from the real generator when `CIRE_LOCAL_MINTED_CODES=1`, and logs each household's code and guest page as it starts. It also starts again on a `CIRE_LOCAL_DB_PATH` file it has already seeded.
+
 ## 0.101.1
 
 ### Patch Changes
