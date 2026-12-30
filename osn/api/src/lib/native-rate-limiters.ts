@@ -183,9 +183,9 @@ type OsnMinuteBudget =
 
 /**
  * Which tier each one-minute non-auth limiter runs on. Per-user keys (graph,
- * organisation, recommendations) and the per-account organisation invite
- * budget take an `RL_USER_*` tier; profile create, delete and display-name
- * change, `GET /health/coordination` and `GET /health/ai` (one
+ * organisation, recommendations) and the per-account organisation invite budget
+ * take an `RL_USER_*` tier; profile create, delete and display-name change,
+ * `GET /health/coordination`, `GET /health/ai` and `GET /health/support` (one
  * budget, counted apart), the account export's IP guard,
  * `GET /account/deletion-status` and the minute budget of
  * `GET /.well-known/arc-jwks.json` are keyed per IP, so they share the

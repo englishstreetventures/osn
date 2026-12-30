@@ -7,6 +7,7 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/osn/api/src/**",
         "$TURBO_ROOT$/musubi/ai/src/**",
+        "$TURBO_ROOT$/musubi/support/src/**",
         "$TURBO_ROOT$/shared/infra/tests/support/**"
       ]
     },
@@ -15,6 +16,7 @@
         "$TURBO_DEFAULT$",
         "!**/*.md",
         "$TURBO_ROOT$/shared/*/src/**",
+        "$TURBO_ROOT$/shared/email/package.json",
         "!$TURBO_ROOT$/shared/billing-worker/**",
         "$TURBO_ROOT$/shared/infra/tests/support/**",
         "$TURBO_ROOT$/scripts/smoke-check.ts",
@@ -26,6 +28,9 @@
         "$TURBO_ROOT$/musubi/ai/src/**",
         "$TURBO_ROOT$/musubi/ai/migrations/**",
         "$TURBO_ROOT$/musubi/ai/package.json",
+        "$TURBO_ROOT$/musubi/support/src/**",
+        "$TURBO_ROOT$/musubi/support/migrations/**",
+        "$TURBO_ROOT$/musubi/support/package.json",
         "$TURBO_ROOT$/bun.lock",
         "$TURBO_ROOT$/cire/api/src/index.ts",
         "$TURBO_ROOT$/cire/api/src/worker-app.ts",
@@ -49,10 +54,17 @@
         "$TURBO_ROOT$/musubi/ai/src/**",
         "$TURBO_ROOT$/musubi/ai/migrations/**",
         "$TURBO_ROOT$/musubi/ai/package.json",
+        "$TURBO_ROOT$/musubi/support/src/**",
+        "$TURBO_ROOT$/musubi/support/migrations/**",
+        "$TURBO_ROOT$/musubi/support/package.json",
         "$TURBO_ROOT$/patches/**",
         "$TURBO_ROOT$/bun.lock"
       ],
-      "outputs": ["e2e-artifacts/k11.json", "$TURBO_ROOT$/e2e-artifacts/musubi-ai-connect/osn.json"]
+      "outputs": [
+        "e2e-artifacts/k11.json",
+        "$TURBO_ROOT$/e2e-artifacts/musubi-ai-connect/osn.json",
+        "$TURBO_ROOT$/e2e-artifacts/support-connect/osn.json"
+      ]
     }
   }
 }

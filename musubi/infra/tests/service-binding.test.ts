@@ -109,13 +109,18 @@ describe("a binding to CIRE_BILLING_ERASURE from another stack", () => {
   });
 });
 
+const OFF_PRODUCTION = [
+  { type: "service", name: "AI", entrypoint: "AiAccount" },
+  { type: "service", name: "SUPPORT", entrypoint: "MusubiSupport" },
+] as const;
+
 describe("osn-api in the musubi stack", () => {
   test.each([
-    ["dev", [{ type: "service", name: "AI", entrypoint: "AiAccount" }]],
-    ["probe", [{ type: "service", name: "AI", entrypoint: "AiAccount" }]],
+    ["dev", OFF_PRODUCTION],
+    ["probe", OFF_PRODUCTION],
     ["production", []],
   ] as const)(
-    "SB4: on %s, binds no billing Worker, and Musubi AI's AiAccount off production alone",
+    "SB4: on %s, binds no billing Worker, and Musubi AI's AiAccount and Musubi support's MusubiSupport off production alone",
     async (stage, services) => {
       const evaluation = await evaluateMusubi({
         stage,

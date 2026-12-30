@@ -51,6 +51,7 @@ const packageDir = fileURLToPath(new URL("../", import.meta.url));
 const SURFACE_WORKERS = [
   ["osn_api", "OsnApi"],
   ["musubi_ai", "MusubiAi"],
+  ["musubi_support", "MusubiSupport"],
   ["osn_social", "MusubiSocial"],
   ["musubi_landing", "MusubiLanding"],
 ] as const satisfies readonly (readonly [SurfaceKey, string])[];
@@ -92,6 +93,8 @@ describe("the musubi stack, evaluated offline", () => {
         "MusubiAiDb",
         "MusubiLanding",
         "MusubiSocial",
+        "MusubiSupport",
+        "MusubiSupportDb",
         "OsnApi",
         "OsnDb",
         "OsnDeletionRecords",
@@ -101,6 +104,8 @@ describe("the musubi stack, evaluated offline", () => {
     expect(resources.OsnDb?.Props.name).toBe("osn-db-dev");
     expect(resources.MusubiAi?.Props.name).toBe("musubi-ai-dev");
     expect(resources.MusubiAiDb?.Props.name).toBe("musubi-ai-db-dev");
+    expect(resources.MusubiSupport?.Props.name).toBe("musubi-support-dev");
+    expect(resources.MusubiSupportDb?.Props.name).toBe("musubi-support-db-dev");
     expect(resources.OsnDeletionRecords?.Props.name).toBe("osn-deletion-records-dev");
     expect(resources.MusubiSocial?.Props.name).toBe("osn-social-dev");
     expect(resources.MusubiLanding?.Props.name).toBe("musubi-landing-dev");
@@ -108,6 +113,7 @@ describe("the musubi stack, evaluated offline", () => {
     expect(resources.OsnApi?.Props.domain).toBe(`id.musubi.${DEV_DOMAIN}`);
     expect(resources.MusubiSocial?.Props.domain).toBe(`musubi.${DEV_DOMAIN}`);
     expect(resources.MusubiLanding?.Props.domain).toBe(`www.musubi.${DEV_DOMAIN}`);
+    expect(resources.MusubiSupport?.Props.domain).toBe(`support.musubi.${DEV_DOMAIN}`);
 
     const env = resources.OsnApi?.Props.env ?? {};
     expect({
@@ -168,6 +174,7 @@ describe("the musubi stack, evaluated offline", () => {
         "MusubiAi",
         "MusubiLanding",
         "MusubiSocial",
+        "MusubiSupport",
         "OsnApi",
       ]);
       for (const worker of workers) {

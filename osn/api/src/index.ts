@@ -34,6 +34,7 @@ import {
   runOrganisationInviteSweep,
   runSecurityEventSweep,
 } from "./services/retention";
+import { tidySupport } from "./services/support-tidy";
 import { buildAll, isNonLocal, type BuiltWorker, type Env } from "./worker-app";
 
 export { buildAll, type BuiltWorker, type Env } from "./worker-app";
@@ -195,8 +196,9 @@ export const handler: OsnWorkerHandler = {
   async scheduled(_event, env, ctx) {
     installWorkersTracing(ctx.tracing);
     setRuntimeTier(env.OSN_ENV);
-    // WARNING: keep this out of `started`; the last sweep waits for everything there, so an unanswered call would hold it back.
+    // WARNING: keep both out of `started`; the last sweep waits for everything there, so an unanswered call would hold it back.
     if (env.AI) ctx.waitUntil(runOsn(tidyAi(env.AI)));
+    if (env.SUPPORT) ctx.waitUntil(runOsn(tidySupport(env.SUPPORT)));
     if (!env.DB) return;
     const dbLayer = makeDbD1Live(env.DB);
     const running: Promise<unknown>[] = [];

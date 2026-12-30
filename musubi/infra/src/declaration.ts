@@ -7,6 +7,7 @@ import {
   notAHost,
   deletionRecordsBucket,
   MUSUBI_AI_ACCOUNT,
+  MUSUBI_SUPPORT,
   origin,
   physicalName,
   PRODUCTION_HOST_HOLDS,
@@ -33,6 +34,7 @@ import {
 } from "@shared/infra/no-alchemy";
 
 import { AI_WORKER_COMPATIBILITY } from "./ai-worker";
+import { SUPPORT_WORKER_COMPATIBILITY } from "./support-worker";
 
 /** A Worker binding described as data; the stack turns each into an Alchemy value. */
 export type BindingDescription =
@@ -40,6 +42,7 @@ export type BindingDescription =
   | { readonly kind: "r2" }
   | { readonly kind: "service"; readonly target: ServiceTarget }
   | { readonly kind: "durable-object"; readonly className: string }
+  | { readonly kind: "send-email"; readonly senders: readonly string[] }
   | {
       readonly kind: "ratelimit";
       readonly namespaceId: number;
@@ -64,6 +67,9 @@ export const OSN_DB_PRODUCTION_MIGRATIONS: MigrationSources = {
 /** The Musubi AI Worker's migrations, on every stage that declares it: the chain alone. */
 export const MUSUBI_AI_DB_MIGRATIONS: MigrationSources = { source: "../ai/migrations" };
 
+/** The Musubi support Worker's migrations, on every stage that declares it: the chain alone. */
+export const MUSUBI_SUPPORT_DB_MIGRATIONS: MigrationSources = { source: "../support/migrations" };
+
 interface MusubiDeclaration {
   readonly osnApi: ApiDeclaration;
   readonly osnDb: RetainedD1Input;
@@ -71,6 +77,8 @@ interface MusubiDeclaration {
   readonly osnDeletionRecords: RetainedBucketInput;
   readonly musubiAi: ApiDeclaration;
   readonly musubiAiDb: RetainedD1Input;
+  readonly musubiSupport: ApiDeclaration;
+  readonly musubiSupportDb: RetainedD1Input;
   readonly musubiSocial: SiteWorkerInput;
   readonly musubiLanding: SiteWorkerInput;
   /** Where the stack writes each generated seed file. */
@@ -405,9 +413,10 @@ interface EmailVerificationTrialVars {
 /**
  * Every name, var, binding, domain and setting the musubi stack declares at
  * `stage`: osn-api and its database, the Musubi AI Worker and its database,
- * musubi social and musubi landing. Pure; every host comes from `hosts`. The
- * production tier is refused: `musubiProductionSites` and
- * `musubiProductionApis` declare it, and neither names the AI Worker.
+ * the Musubi support Worker and its database, musubi social and musubi
+ * landing. Pure; every host comes from `hosts`. The production tier is
+ * refused: `musubiProductionSites` and `musubiProductionApis` declare it, and
+ * neither names the AI Worker or the support Worker.
  */
 export function musubiDeclaration(input: {
   readonly stage: string;
@@ -418,6 +427,8 @@ export function musubiDeclaration(input: {
   refuseProductionTier(stage);
   const app = origin(hosts.musubiSocial);
   const osnSeed = join(generatedDir, "seeds", "osn-seed.sql");
+  const supportFromCire = `support@${hosts.cireLanding}`;
+  const supportFromMusubi = `support@${hosts.musubiSocial}`;
   return {
     osnApi: {
       worker: "osn-api",
@@ -479,6 +490,7 @@ export function musubiDeclaration(input: {
           ]),
         ),
         AI: { kind: "service", target: MUSUBI_AI_ACCOUNT },
+        SUPPORT: { kind: "service", target: MUSUBI_SUPPORT },
       },
       observability: {
         logs: true,
@@ -545,6 +557,65 @@ export function musubiDeclaration(input: {
       jurisdiction: "default",
       locationHint: "oc",
       migrations: join(generatedDir, "migrations", "musubi-ai-db"),
+      importFiles: [],
+    },
+    musubiSupport: {
+      worker: "musubi-support",
+      name: physicalName(
+        {
+          base: "musubi-support",
+          dev: "musubi-support-dev",
+          production: "musubi-support-production",
+        },
+        stage,
+      ),
+      stage,
+      main: "../support/src/entry.ts",
+      bundle: true,
+      assets: null,
+      aot: null,
+      compatibility: SUPPORT_WORKER_COMPATIBILITY,
+      domain: hosts.musubiSupport,
+      crons: [],
+      workersDev: false,
+      previewUrls: false,
+      vars: {
+        OSN_ENV: "dev",
+        SUPPORT_ENABLED: stage === "dev" ? "true" : "false",
+        SUPPORT_INBOX_ORIGIN: origin(hosts.musubiSupport),
+        SUPPORT_FROM_CIRE: supportFromCire,
+        SUPPORT_FROM_MUSUBI: supportFromMusubi,
+        SUPPORT_HOST_ORIGIN: origin(hosts.cireHost),
+        SUPPORT_VENDOR_ORIGIN: origin(hosts.cireVendor),
+        SUPPORT_ACCOUNT_ORIGIN: app,
+      },
+      bindings: {
+        DB: { kind: "d1" },
+        EMAIL: { kind: "send-email", senders: [supportFromCire, supportFromMusubi] },
+      },
+      observability: {
+        logs: true,
+        headSamplingRate: 1,
+        redactQueryString: true,
+        traces: { enabled: true, headSamplingRate: 1 },
+        invocationLogs: false,
+        issues: true,
+      },
+    },
+    musubiSupportDb: {
+      name: physicalName(
+        {
+          base: "musubi-support-db",
+          dev: "musubi-support-db-dev",
+          production: "musubi-support-db-prod",
+        },
+        stage,
+      ),
+      stage,
+      readReplication: "disabled",
+      jurisdiction: "default",
+      locationHint: "oc",
+      migrations: join(generatedDir, "migrations", "musubi-support-db"),
       importFiles: [],
     },
     musubiSocial: socialSite(stage, hosts.musubiSocial),
