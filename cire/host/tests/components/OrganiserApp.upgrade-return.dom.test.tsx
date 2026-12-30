@@ -36,6 +36,7 @@ vi.mock("@shared/toast", () => {
 });
 
 vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
+vi.mock("../../src/components/CommandPalette", () => ({ default: () => null }));
 vi.mock("../../src/components/WeddingList", () => ({
   default: () => <div data-testid="wedding-list" />,
 }));
