@@ -1,0 +1,49 @@
+name: Cancel destroyed merge-group runs
+
+# GitHub does not cancel in-flight workflow runs when a merge group is
+# destroyed (for example, when an entry ahead in the queue fails or a new
+# commit lands on main). Without this workflow, superseded merge-queue CI runs
+# keep holding runners until they finish, starving the replacement group behind
+# them.
+on:
+  merge_group:
+    types: [destroyed]
+
+permissions:
+  actions: write
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  cancel:
+    name: Cancel stale merge-group runs
+    # A group destroyed because it merged has already finished its checks.
+    if: github.event.reason != 'merged'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Cancel in-flight runs for the destroyed head commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.event.merge_group.head_sha || github.sha }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+        run: |
+          if [ -z "$TARGET_SHA" ]; then
+            echo "No head_sha on destroyed merge_group event; nothing to cancel."
+            exit 0
+          fi
+          run_ids=$(gh api "repos/$REPO/actions/runs?head_sha=$TARGET_SHA&per_page=100" \
+            --jq ".workflow_runs[] | select(.status != \"completed\" and (.id | tostring) != \"$CURRENT_RUN_ID\") | .id")
+          if [ -z "$run_ids" ]; then
+            echo "No in-flight runs found for $TARGET_SHA."
+            exit 0
+          fi
+          for run_id in $run_ids; do
+            echo "Cancelling stale merge-group run $run_id ($TARGET_SHA)"
+            # A run that finished between list and cancel answers 409; keep
+            # cancelling the rest rather than failing the cleanup job.
+            gh api --method POST "repos/$REPO/actions/runs/$run_id/cancel" || true
+          done

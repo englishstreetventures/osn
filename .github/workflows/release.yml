@@ -1,8 +1,14 @@
 name: Release
 
 on:
-  push:
-    branches: [main]
+  # 19:17 UTC — one hour before production-release.yml (20:17 UTC), off the
+  # hour so GitHub delays it less. Batches every unreleased changeset (and any
+  # lint-warning ceiling drop) into one pull request that lands through the
+  # merge queue instead of pushing directly to main after every merge and
+  # invalidating queued pull requests.
+  schedule:
+    - cron: "17 19 * * *"
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -14,26 +20,21 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
-  # Counts the lint warnings on the commit this run was triggered by, so the
-  # release job can lower scripts/lint-warning-ceiling.txt to it in the same
-  # commit as the version bumps. A job of its own so that oxlint and its
-  # jsPlugins (the vendored anti-slop tree, tools/oxlint/house and the npm
-  # packages @shadcn/lint and @interfere/landmines) never run inside the
-  # release job, which holds RELEASE_TOKEN and can push to main. This job has
-  # a read-only token, keeps no credentials in its checkout and runs no install
-  # scripts.
+  # Counts the lint warnings on main, so the release job can lower
+  # scripts/lint-warning-ceiling.txt to it in the same release pull request as
+  # the version bumps. A job of its own so that oxlint and its jsPlugins (the
+  # vendored anti-slop tree, tools/oxlint/house and the npm packages
+  # @shadcn/lint and @interfere/landmines) never run inside the release job,
+  # which holds RELEASE_TOKEN. This job has a read-only token, keeps no
+  # credentials in its checkout and runs no install scripts.
   #
   # That is all the split gives. On a hosted runner any step can reach the
   # runner's own token and write main's dependency cache, whatever the job's
   # permissions say, which is why the release job restores no cache. The count
   # it hands over is checked before use (the lower step and the guard's
   # --lower-to).
-  #
-  # Skipped for the bot's own commits (the version bumps and the lockfile
-  # refresh that follows them), which never change the count.
   lint-count:
     name: Count lint warnings
-    if: github.event.head_commit.author.email != 'github-actions[bot]@users.noreply.github.com'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -88,7 +89,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -149,14 +150,16 @@ jobs:
             exit 1
           fi
 
-      # Stages only the version bumps and the ceiling, picks the message, and
-      # pushes with --no-verify; scripts/release-commit.sh says why, and
-      # scripts/tests/release-commit.test.sh covers each case. RELEASE_TOKEN
-      # reaches this step alone, after install and changeset version have ended.
-      - name: Commit and push if changed
+      # Stages only the version bumps and the ceiling, picks the message,
+      # force-pushes the release branch and opens or updates its pull request
+      # with auto-merge so it lands through the merge queue.
+      # scripts/release-commit.sh says why, and scripts/tests/release-commit.test.sh
+      # covers each case. RELEASE_TOKEN reaches this step alone, after install
+      # and changeset version have ended.
+      - name: Commit and open release PR if changed
         env:
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          bash scripts/release-commit.sh
+          bash scripts/release-commit.sh --pr-branch chore/version-packages

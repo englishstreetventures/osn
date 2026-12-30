@@ -7,7 +7,7 @@ related:
   - "[[review-findings]]"
   - "[[stacked-prs]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-30
 ---
 
 # Contributing
@@ -109,8 +109,8 @@ A bare run at a terminal refuses, but a bare run from a non-interactive shell (a
 
 ### Versioning
 
-Versioning is **automatic**:
-- Changesets are consumed and committed by CI on merge to main
+Versioning is **automatic and batched**:
+- `.github/workflows/release.yml` runs daily at 19:17 UTC (one hour before `production-release.yml`) and on manual dispatch, consuming every unreleased changeset and lowering `scripts/lint-warning-ceiling.txt` in one `chore/version-packages` pull request that auto-merges through the merge queue
 - Do **not** run `bun run version` manually
 
 ## PR Checklist

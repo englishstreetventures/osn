@@ -147,6 +147,81 @@ else
 fi
 check "a failed push leaves the remote as the other merge left it" "$(remote_subject)" "another merge"
 
+# PR-branch mode: pushes to a dedicated release branch, opens a PR, and enables
+# auto-merge without touching main.
+make_gh_stub() {
+  stub_dir="$tmp/bin-$1"
+  stub_log="$tmp/gh-$1.log"
+  mkdir -p "$stub_dir"
+  : >"$stub_log"
+  cat >"$stub_dir/gh" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"$stub_log"
+if [ "\$1" = "pr" ] && [ "\$2" = "list" ]; then
+  if [ -f "$tmp/gh-$1.open" ]; then
+    cat "$tmp/gh-$1.open"
+  fi
+  exit 0
+fi
+if [ "\$1" = "pr" ] && [ "\$2" = "create" ]; then
+  echo "42" >"$tmp/gh-$1.open"
+  echo "https://github.com/example/repo/pull/42"
+  exit 0
+fi
+if [ "\$1" = "pr" ] && [ "\$2" = "view" ]; then
+  if [ -f "$tmp/gh-$1.auto" ]; then
+    echo "true"
+  else
+    echo "false"
+  fi
+  exit 0
+fi
+if [ "\$1" = "pr" ] && [ "\$2" = "merge" ]; then
+  touch "$tmp/gh-$1.auto"
+  exit 0
+fi
+exit 0
+STUB
+  chmod +x "$stub_dir/gh"
+}
+
+make_repo pr-new
+make_gh_stub pr-new
+echo '{ "name": "@fixture/a", "version": "1.0.1" }' >"$work/pkg/a/package.json"
+printf '# @fixture/a\n\n## 1.0.1\n' >"$work/pkg/a/CHANGELOG.md"
+rm "$work/.changeset/one.md"
+out="$(cd "$work" && PATH="$stub_dir:$PATH" bash "$script" --pr-branch chore/version-packages 2>&1)"
+check "PR mode exits 0 when creating a release PR" "$?" "0"
+check "PR mode leaves remote main untouched" "$(remote_subject)" "start"
+check "PR mode pushes the commit to the release branch" "$(git -C "$remote" log -1 --format=%s chore/version-packages)" "chore: version packages"
+check_contains "PR mode creates the PR" "$(cat "$stub_log")" "pr create --base main --head chore/version-packages --title Release: version packages"
+check_contains "PR mode enables squash auto-merge" "$(cat "$stub_log")" "pr merge 42 --squash --auto"
+
+# Running again with an open PR whose auto-merge is already enabled edits the
+# PR and does not re-enable auto-merge.
+git -C "$work" checkout -q main
+echo '{ "name": "@fixture/a", "version": "1.0.2" }' >"$work/pkg/a/package.json"
+printf '# ceiling\n6   # lowered\n' >"$work/scripts/lint-warning-ceiling.txt"
+: >"$stub_log"
+out="$(cd "$work" && PATH="$stub_dir:$PATH" bash "$script" --pr-branch chore/version-packages 2>&1)"
+check "PR mode exits 0 when updating an open release PR" "$?" "0"
+check "PR mode force-updates the release branch" "$(git -C "$remote" log -1 --format=%s chore/version-packages)" "chore: version packages, lower the lint-warning ceiling"
+check_contains "PR mode edits the existing PR" "$(cat "$stub_log")" "pr edit 42 --title Release: version packages and lower the lint-warning ceiling"
+if grep -qF "pr merge 42" "$stub_log"; then
+  echo "FAIL - PR mode should not re-enable auto-merge when already enabled"
+  fail=$((fail + 1))
+else
+  echo "ok   - PR mode skips pr merge when auto-merge is already enabled"
+  pass=$((pass + 1))
+fi
+
+# Nothing changed in PR mode: does not push or call gh.
+make_repo pr-nothing
+make_gh_stub pr-nothing
+out="$(cd "$work" && PATH="$stub_dir:$PATH" bash "$script" --pr-branch chore/version-packages 2>&1)"
+check "PR mode exits 0 when nothing changed" "$?" "0"
+check "PR mode calls gh zero times when nothing changed" "$(wc -l <"$stub_log" | tr -d ' ')" "0"
+
 echo
 echo "passed: $pass, failed: $fail"
 [ "$fail" -eq 0 ]

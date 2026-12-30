@@ -2127,21 +2127,20 @@ warm local bun cache: 879 against 879 in 15.6 s, where the plain
 
 ### How the ceiling moves
 
-- **Down, on `main` only.** On each merge, `release.yml`'s `lint-count` job
+- **Down, on `main` only.** Daily at 19:17 UTC (and on manual dispatch), `release.yml`'s `lint-count` job
   counts the warnings (`--count`) with a read-only token, no stored
   credentials and no install scripts, so oxlint and its plugins never run
   inside the `release` job, which holds `RELEASE_TOKEN`. That job checks the
   count is a plain number of at most nine digits, runs `--lower-to <count>`,
-  and `scripts/release-commit.sh` commits the new value line in the same
-  commit as the version bumps — `chore: version packages, lower the
-  lint-warning ceiling`, or `chore: lower the lint-warning ceiling` when the
-  merge carried no changeset. `--lower-to` never raises the number and leaves
-  the file untouched when it already matches, so a re-run makes no empty
-  commit. `lint-count` skips the bot's own commits, which never change the
-  count. The split does not stop code in `lint-count` reaching `main`'s
-  dependency cache — on a hosted runner any step can reach the runner's own
-  token — so the `release` job restores no cache and installs from the
-  registry against `bun.lock`.
+  and `scripts/release-commit.sh --pr-branch chore/version-packages` opens or
+  updates a release pull request targeting `main` with auto-merge enabled —
+  `chore: version packages, lower the lint-warning ceiling`, or `chore: lower
+  the lint-warning ceiling` when no changeset is pending. `--lower-to` never
+  raises the number and leaves the file untouched when it already matches, so
+  a re-run opens no empty pull request. The split does not stop code in
+  `lint-count` reaching `main`'s dependency cache — on a hosted runner any
+  step can reach the runner's own token — so the `release` job restores no
+  cache and installs from the registry against `bun.lock`.
 - **Up, in a pull request, on purpose.** When a branch adds warnings it means
   to keep, the failing guard names one number: set the value line to it and
   put the branch and date in the line's trailing comment. Two raises open at
