@@ -546,7 +546,7 @@ describe("money gifts need both Stripe values on the Worker", () => {
 describe("the operator's erasure on the Worker", () => {
   const SECRET = "operator-erasure-".repeat(3);
 
-  async function callThroughWorker(extra: Record<string, unknown>): Promise<number> {
+  async function callThroughWorker(path: string, extra: Record<string, unknown>): Promise<number> {
     const freshBinding = {
       prepare: (query: string) => DB.prepare(query),
       batch: (statements: D1PreparedStatement[]) => DB.batch(statements),
@@ -555,7 +555,7 @@ describe("the operator's erasure on the Worker", () => {
     const env = { ...BASE_ENV, ...extra, DB: freshBinding } as unknown as Parameters<
       NonNullable<typeof handler.fetch>
     >[1];
-    const request = new Request("https://api.example.com/internal/erase-cire-data", {
+    const request = new Request(`https://api.example.com${path}`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -567,10 +567,13 @@ describe("the operator's erasure on the Worker", () => {
     return (await handler.fetch!(request, env, ctx)).status;
   }
 
-  it("answers 503 until a run puts its secret, then checks the bearer", async () => {
-    expect(await callThroughWorker({})).toBe(503);
-    expect(await callThroughWorker({ CIRE_OPERATOR_ERASURE_SECRET: SECRET })).toBe(401);
-  });
+  it.each(["/internal/erase-cire-data", "/internal/delete-vendor-listing"])(
+    "%s answers 503 until a run puts its secret, then checks the bearer",
+    async (path) => {
+      expect(await callThroughWorker(path, {})).toBe(503);
+      expect(await callThroughWorker(path, { CIRE_OPERATOR_ERASURE_SECRET: SECRET })).toBe(401);
+    },
+  );
 });
 
 describe("connecting an existing Stripe account needs the client id on the Worker", () => {
@@ -3613,12 +3616,22 @@ describe("one app per isolate, however requests arrive", () => {
     const SECOND = "second-run-bearer-".repeat(3);
     const now = Temporal.Now.instant().epochMilliseconds;
     const routes = {
-      CIRE_DELETION_REPLAY_SECRET: {
+      replay: {
+        secret: "CIRE_DELETION_REPLAY_SECRET",
         path: "/internal/deletion-records/replay",
         body: { since: now - 7_200_000, restoredAt: now - 60_000, run: now, dryRun: true },
       },
-      CIRE_OPERATOR_ERASURE_SECRET: { path: "/internal/erase-cire-data", body: {} },
-      CIRE_AI_PROBE_SECRET: { path: "/internal/ai/probe", body: {} },
+      erasure: {
+        secret: "CIRE_OPERATOR_ERASURE_SECRET",
+        path: "/internal/erase-cire-data",
+        body: {},
+      },
+      listing: {
+        secret: "CIRE_OPERATOR_ERASURE_SECRET",
+        path: "/internal/delete-vendor-listing",
+        body: {},
+      },
+      probe: { secret: "CIRE_AI_PROBE_SECRET", path: "/internal/ai/probe", body: {} },
     };
     let calls = 0;
     const call = async (
@@ -3627,7 +3640,7 @@ describe("one app per isolate, however requests arrive", () => {
       presented: string,
     ): Promise<string> => {
       calls += 1;
-      const { path, body } = routes[name];
+      const { secret, path, body } = routes[name];
       const sent = new Request(`https://api.example.com${path}`, {
         method: "POST",
         headers: {
@@ -3637,7 +3650,7 @@ describe("one app per isolate, however requests arrive", () => {
         },
         body: JSON.stringify(body),
       }) as unknown as Parameters<NonNullable<typeof handler.fetch>>[0];
-      const response = await fresh.fetch!(sent, envOn(bindingOn(), { [name]: held }), ctx);
+      const response = await fresh.fetch!(sent, envOn(bindingOn(), { [secret]: held }), ctx);
       return `${response.status} ${((await response.json()) as { error: string }).error}`;
     };
     const run = async (name: keyof typeof routes) => [
@@ -3651,10 +3664,18 @@ describe("one app per isolate, however requests arrive", () => {
     const logs = await captureLogs(async () => {
       await fresh.fetch!(request(), envOn(bindingOn()), ctx);
       hasProgram.mockImplementation((id) => id instanceof Elysia);
-      answers.replay = await run("CIRE_DELETION_REPLAY_SECRET");
-      answers.erasure = await run("CIRE_OPERATOR_ERASURE_SECRET");
-      answers.probe = await run("CIRE_AI_PROBE_SECRET");
+      answers.replay = await run("replay");
+      answers.erasure = await run("erasure");
+      answers.listing = await run("listing");
+      answers.probe = await run("probe");
     }).finally(() => hasProgram.mockRestore());
+    const operator = [
+      "503 unavailable",
+      "400 invalid_request",
+      "401 unauthorised",
+      "400 invalid_request",
+      "503 unavailable",
+    ];
     expect(answers).toEqual({
       replay: [
         "501 The deletion replay is off on this instance",
@@ -3663,13 +3684,8 @@ describe("one app per isolate, however requests arrive", () => {
         "501 no_bucket",
         "501 The deletion replay is off on this instance",
       ],
-      erasure: [
-        "503 unavailable",
-        "400 invalid_request",
-        "401 unauthorised",
-        "400 invalid_request",
-        "503 unavailable",
-      ],
+      erasure: operator,
+      listing: operator,
       probe: Array.from({ length: 5 }, () => "404 not_found"),
     });
     expect(logs.split(UNNAMED_TIER).length - 1).toBe(1);
