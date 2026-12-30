@@ -275,6 +275,6 @@ describe("events.ts applyTransitions", () => {
     expect(transitioned.every((e) => e.status === "ongoing")).toBe(true);
 
     const stmt = findStatement(captured, 'update "events"', "json_each");
-    expect(stmt.params).toHaveLength(3);
+    expect(stmt.params).toHaveLength(6);
   });
 });

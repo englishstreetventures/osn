@@ -846,7 +846,7 @@ it.effect(
         const returned = yield* applyTransition(stale);
         expect(spy).not.toHaveBeenCalled();
         spy.mockRestore();
-        expect(returned.status).toBe(stale.status);
+        expect(returned.status).toBe("cancelled");
         expect((yield* readRow(seeded.id)).status).toBe("cancelled");
       }),
     ),
@@ -873,7 +873,7 @@ it.effect(
         expect(batchSpy).toHaveBeenCalledTimes(1);
         expect(batchSpy).toHaveBeenCalledWith("upcoming", "ongoing", 1);
         batchSpy.mockRestore();
-        expect(returned.map((e) => e.status)).toEqual(["upcoming", "ongoing", "ongoing"]);
+        expect(returned.map((e) => e.status)).toEqual(["cancelled", "ongoing", "cancelled"]);
         expect((yield* readRow(raced.id)).status).toBe("cancelled");
         expect((yield* readRow(kept.id)).status).toBe("ongoing");
         expect((yield* readRow(ended.id)).status).toBe("cancelled");
@@ -893,11 +893,81 @@ it.effect(
         const returned = yield* applyTransition(stale);
         expect(spy).not.toHaveBeenCalled();
         spy.mockRestore();
-        expect(returned.status).toBe(stale.status);
+        expect(returned.status).toBe("finished");
         expect((yield* readRow(seeded.id)).status).toBe("finished");
       }),
     ),
 );
+
+it.effect("applyTransition from the same copy twice counts one move and writes once", () =>
+  provide(
+    Effect.gen(function* () {
+      const seeded = yield* seedEvent({ title: "Twice", startTime: STARTED });
+      const stale = yield* readRow(seeded.id);
+      const one = vi.spyOn(metrics, "metricEventStatusTransition");
+      const many = vi.spyOn(metrics, "metricEventStatusTransitionBatch");
+      yield* applyTransition(stale);
+      const early = moment("2020-01-01T00:00:00.000Z");
+      yield* setRow(seeded.id, { updatedAt: early });
+
+      expect((yield* applyTransition(stale)).status).toBe("ongoing");
+      expect((yield* applyTransitions([stale]))[0]!.status).toBe("ongoing");
+      expect(one).toHaveBeenCalledTimes(1);
+      expect(many).not.toHaveBeenCalled();
+      one.mockRestore();
+      many.mockRestore();
+      expect(iso((yield* readRow(seeded.id)).updatedAt)).toBe(iso(early));
+    }),
+  ),
+);
+
+const hour = 3_600_000;
+const movedOnBeforeWrite = (set: string) => {
+  let landed = false;
+  return createCapturingTestLayer((statement, sqlite) => {
+    if (landed || !statement.startsWith('update "events"')) return;
+    landed = true;
+    sqlite.run(`UPDATE events SET ${set}`);
+  });
+};
+const inSeconds = (ms: number) => Math.floor((nowMs() + ms) / 1_000);
+
+it.effect.each([
+  ["an end moved on", "ongoing", `end_time = ${inSeconds(2 * hour)}`, "ongoing"],
+  [
+    "a start moved on",
+    "upcoming",
+    `start_time = ${inSeconds(2 * hour)}, end_time = ${inSeconds(4 * hour)}`,
+    "upcoming",
+  ],
+] as const)("a read answers and leaves %s just before its write", ([, status, set, expected]) => {
+  const read = (via: "getEvent" | "listEvents") => {
+    const { layer } = movedOnBeforeWrite(set);
+    return Effect.gen(function* () {
+      const seeded = yield* seedEvent({
+        title: "Moved",
+        startTime: iso(nowMs() - hour),
+        endTime: ENDED,
+        status,
+      });
+      const spy = vi.spyOn(metrics, "metricEventStatusTransition");
+      const batch = vi.spyOn(metrics, "metricEventStatusTransitionBatch");
+      const answered =
+        via === "getEvent"
+          ? yield* getEvent(seeded.id)
+          : (yield* listEvents({ viewerId: "usr_alice" }))[0]!;
+      expect(spy).not.toHaveBeenCalled();
+      expect(batch).not.toHaveBeenCalled();
+      spy.mockRestore();
+      batch.mockRestore();
+      const stored = yield* readRow(seeded.id);
+      expect(stored.status).toBe(expected);
+      expect(answered.status).toBe(expected);
+      expect(iso(answered.endTime!)).toBe(iso(stored.endTime!));
+    }).pipe(Effect.provide(layer));
+  };
+  return Effect.andThen(read("getEvent"), read("listEvents"));
+});
 
 it.effect("updateEvent to cancelled stamps cancelledAt and the organiser reason", () =>
   provide(

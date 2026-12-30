@@ -4,7 +4,7 @@ import { Db } from "@pulse/db/service";
 import { jsonEachIn } from "@shared/db-utils";
 import { toEpochSeconds } from "@shared/db-utils/instant";
 import type { Temporal } from "@shared/temporal";
-import { and, asc, eq, gte, inArray, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { Data, Effect, Schema } from "effect";
 
@@ -198,14 +198,59 @@ const deriveStatus = (event: Event, now: Temporal.Instant): Event["status"] => {
   return "ongoing";
 };
 
-const notTerminal = sql`${events.status} NOT IN ('cancelled', 'finished')`;
+type WrittenStatus = "upcoming" | "ongoing" | "finished";
 
+const statusHolds = (to: WrittenStatus, now: Temporal.Instant): SQL | undefined => {
+  if (to === "upcoming") return gt(events.startTime, now);
+  const started = lte(events.startTime, now);
+  if (to === "ongoing") return and(started, or(isNull(events.endTime), gt(events.endTime, now)));
+  return and(
+    started,
+    or(
+      lte(events.endTime, now),
+      and(isNull(events.endTime), lte(events.startTime, after(now, -AUTO_CLOSE_NO_END_TIME_MS))),
+    ),
+  );
+};
+
+const storedEvents = (
+  ids: readonly string[],
+  now: Temporal.Instant,
+): Effect.Effect<Map<string, Event>, DatabaseError, Db> =>
+  Effect.gen(function* () {
+    if (ids.length === 0) return new Map();
+    const { db } = yield* Db;
+    const rows = yield* Effect.tryPromise({
+      try: (): Promise<Event[]> =>
+        db
+          .select()
+          .from(events)
+          .where(inArray(events.id, jsonEachIn(ids))) as Promise<Event[]>,
+      catch: (cause) => new DatabaseError({ cause }),
+    });
+    return new Map(
+      rows.map((row) => [
+        row.id,
+        deriveStatus(row, now) === "maybe_finished"
+          ? { ...row, status: "maybe_finished" as const }
+          : row,
+      ]),
+    );
+  });
+
+/**
+ * Derives the event's status from its times and stores it when it moved.
+ *
+ * The write matches only a row that still has the status the copy was read with
+ * and times that still put it in the new one. When it matches nothing, another
+ * request changed the event since the read: the answer is the row as stored.
+ */
 export const applyTransition = (event: Event): Effect.Effect<Event, DatabaseError, Db> => {
   const now = currentTime();
   const derived = deriveStatus(event, now);
   if (derived === event.status) return Effect.succeed(event);
 
-  if (derived === "maybe_finished") {
+  if (derived === "maybe_finished" || derived === "cancelled") {
     return Effect.succeed({ ...event, status: derived });
   }
 
@@ -217,11 +262,13 @@ export const applyTransition = (event: Event): Effect.Effect<Event, DatabaseErro
         db
           .update(events)
           .set({ status: derived, updatedAt: now })
-          .where(and(eq(events.id, event.id), notTerminal))
+          .where(
+            and(eq(events.id, event.id), eq(events.status, previous), statusHolds(derived, now)),
+          )
           .returning({ id: events.id }),
       catch: (cause) => new DatabaseError({ cause }),
     });
-    if (written.length === 0) return event;
+    if (written.length === 0) return (yield* storedEvents([event.id], now)).get(event.id) ?? event;
     metricEventStatusTransition(previous, derived);
     return { ...event, status: derived, updatedAt: now };
   }).pipe(
@@ -237,8 +284,10 @@ export const applyTransition = (event: Event): Effect.Effect<Event, DatabaseErro
  * transitioning event, so a page of N stale rows costs N writes.
  * This helper derives every row's status with a single `now`, groups
  * the rows that need persisting by their (fromStatus → toStatus) pair,
- * and issues ONE `UPDATE events SET status = ? WHERE id IN (…) AND status NOT IN ('cancelled', 'finished')` per
- * group — at most a handful of writes per page regardless of N.
+ * and issues ONE `UPDATE events SET status = ? WHERE id IN (…)` per group,
+ * under the same conditions on the stored status and times — at most a
+ * handful of writes per page regardless of N, and one read for every row that
+ * no write matched.
  *
  * Semantics are identical to mapping `applyTransition` over the rows:
  *   - terminal / unchanged rows are returned as-is,
@@ -256,25 +305,27 @@ export const applyTransitions = (
   const now = currentTime();
   const derivedRows = rows.map((event) => ({ event, derived: deriveStatus(event, now) }));
 
-  const groups = new Map<string, { from: Event["status"]; to: Event["status"]; ids: string[] }>();
+  const groups = new Map<string, { from: Event["status"]; to: WrittenStatus; ids: string[] }>();
   for (const { event, derived } of derivedRows) {
-    if (derived === event.status || derived === "maybe_finished") continue;
+    if (derived === event.status || derived === "maybe_finished" || derived === "cancelled") {
+      continue;
+    }
     const key = `${event.status}→${derived}`;
     const group = groups.get(key) ?? { from: event.status, to: derived, ids: [] };
     group.ids.push(event.id);
     groups.set(key, group);
   }
 
-  const project = (written: ReadonlySet<string>): Event[] =>
+  const project = (written: ReadonlySet<string>, stored: ReadonlyMap<string, Event>): Event[] =>
     // oxlint-disable-next-line no-map-spread
     derivedRows.map(({ event, derived }) => {
       if (derived === event.status) return event;
       if (derived === "maybe_finished") return { ...event, status: derived };
-      if (!written.has(event.id)) return event;
+      if (!written.has(event.id)) return stored.get(event.id) ?? event;
       return { ...event, status: derived, updatedAt: now };
     });
 
-  if (groups.size === 0) return Effect.sync(() => project(new Set()));
+  if (groups.size === 0) return Effect.sync(() => project(new Set(), new Map()));
 
   return Effect.gen(function* () {
     const { db } = yield* Db;
@@ -287,7 +338,13 @@ export const applyTransitions = (
             db
               .update(events)
               .set({ status: to, updatedAt: now })
-              .where(and(inArray(events.id, jsonEachIn(ids)), notTerminal))
+              .where(
+                and(
+                  inArray(events.id, jsonEachIn(ids)),
+                  eq(events.status, from),
+                  statusHolds(to, now),
+                ),
+              )
               .returning({ id: events.id }),
           catch: (cause) => new DatabaseError({ cause }),
         }).pipe(
@@ -303,7 +360,8 @@ export const applyTransitions = (
         ),
       { concurrency: "unbounded" },
     );
-    return project(written);
+    const missed = [...groups.values()].flatMap((g) => g.ids).filter((id) => !written.has(id));
+    return project(written, yield* storedEvents(missed, now));
   });
 };
 
