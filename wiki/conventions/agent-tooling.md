@@ -233,7 +233,7 @@ An idle background session can open a question dialog on the strength of a messa
 
 | Command | Does |
 |---|---|
-| `bun tools/merge-desk/index.ts status` | Prints the last good pass, the installed version and `main`'s when that is newer, what needs the owner, which worktrees wait on a session, the line, and the test queue ([[#The heavy test queue]]) |
+| `bun tools/merge-desk/index.ts status` | Prints the last good pass, the installed version and `main`'s when that is newer, what needs the owner, which worktrees something still uses, the line, and the test queue ([[#The heavy test queue]]) |
 | `bun tools/merge-desk/index.ts join`, `wait`, `hold`, `bump`, `leave`, `list` | The line of pull requests and its restack turns ([[#The line]]) |
 | `bun tools/merge-desk/index.ts tick --dry-run` | Prints what a pass would do, and changes nothing |
 | `bun tools/merge-desk/index.ts version` | Prints the version of the copy it runs from |
@@ -245,29 +245,35 @@ When a pull request from this repository lands on `main`, by itself or through t
 - **`Closes` lines.** Five minutes after the merge it closes each issue they name, in either repository, that is still open and that nobody has closed or reopened since the merge.
 - **The session.** It wakes the session that opened the pull request, unless that session was active after the merge. How it wakes one is in [[#Telling a session]].
 
+When a worktree goes, and what else the desk deletes, is in [[#The clean-up]].
+
+What it cannot settle goes on one list, which `status` prints, and a new entry raises one Mac notification. The session and job files it reads are Claude Code's own and undocumented: when one lacks a field the desk needs, or an account folder has gone, it removes and wakes nothing and says so on the list. The log holds the sha of every branch it deleted.
+
+The list also names the `HANDOFF-*.md` and `ORCHESTRATE*.md` files in `main/` that are finished with: each names at least one issue or pull request of the two repositories, all of those are closed, the file is a week old, and no session's tool call named it in that week. The desk looks once a day, and never moves, changes or deletes one.
+
+### The clean-up
+
+The last part of each pass, after the line and red CI, removes worktrees that are finished with. Once a day it also deletes old run output.
+
 A worktree stays for 12 hours after its last use: a tool call, by a session or a subagent, that ran in it or named its folder, or the desk's own wake of a session about it. However old the last use, it also stays while:
 
 - a running session's folder, or that of a session waiting for the owner's answer, is in it;
 - a question waiting for the owner names it or a screenshot folder at its root;
 - a process has its folder in it.
 
-When the desk cannot tell (a transcript or a session file it cannot read, `lsof` that fails or leaves out a running session), nothing goes. It keeps what it has read of the transcripts in `uses.json`. After an install it first reads two weeks of them, 20 seconds a pass, and removes nothing until that is done.
+A commit or a checkout in it counts as a use too. When the desk cannot tell (a transcript or a session file it cannot read, `lsof` that fails or leaves out a running session), everything stays but its own old archives. It keeps what it has read of the transcripts in `uses.json`. After an install it first reads two weeks of them, 20 seconds a pass, and removes nothing until that is done.
 
-**A subagent's worktree** (`.claude/worktrees/agent-*`) has no pull request of its own. It goes by the same rules when `git status` in it is clean, no open pull request has its branch or its commit, and GitHub holds its commits: on `main`, on a branch, or in a merged pull request. Claude Code's own lock on one counts only while the process it names runs. One with a commit found nowhere else stays, and the list names it.
+**A subagent's worktree** (`.claude/worktrees/agent-a<16 hex digits>`, the name Claude Code gives it) has no pull request of its own. It goes by the same rules when `git status` in it is clean, no open pull request has its branch or its commit, and GitHub holds its commits: on `main`, on a branch, or in a merged pull request. Claude Code's own lock on one counts only while the process it names runs. One with a commit found nowhere else stays, and the list names it.
 
 **Run output** goes once a day, when nothing in it has changed for a while:
 
 | What | Goes after | Stays while |
 |---|---|---|
 | A `.*-shots` folder in `main/` | 14 days | a tool call named it in that time, a waiting question names it, a process is in it, or git tracks it |
-| An entry of the shared temporary folder, `/private/tmp/claude-<uid>` | 7 days | a process has its folder or an open file in it, a waiting question names it, or it is a running session's scratch folder |
+| An entry of the shared temporary folder, `/private/tmp/claude-<uid>` | 7 days | a process has its folder or an open file in it, a waiting question names it, it holds the scratch folder of a session that runs or waits for the owner, or it is a git worktree or a clone from GitHub, which the list then names |
 | `worktree-archive-<date>/` in the desk's folder | 30 days | |
 
-Sandboxed sessions can write to the first two places, so the desk moves an entry into `swept/` in its own folder, checks there that it is the one it looked at, and only then deletes it. A link is deleted as a link. `tick --dry-run` says for each worktree whether it would go, and why not. The limits are constants at the top of the script.
-
-What it cannot settle goes on one list, which `status` prints, and a new entry raises one Mac notification. The session and job files it reads are Claude Code's own and undocumented: when one lacks a field the desk needs, or an account folder has gone, it removes and wakes nothing and says so on the list. The log holds the sha of every branch it deleted.
-
-The list also names the `HANDOFF-*.md` and `ORCHESTRATE*.md` files in `main/` that are finished with: each names at least one issue or pull request of the two repositories, all of those are closed, the file is a week old, and no session's tool call named it in that week. The desk looks once a day, and never moves, changes or deletes one.
+Sandboxed sessions can write to the first two places, so the desk moves an entry into `swept/` in its own folder, checks there that it is the one it looked at, and only then deletes it. A link is deleted as a link. Sockets and pipes, names outside plain ASCII, and Claude Code's own `plugin-tool-staging` and `bash-edit-diff` are never touched. A repository with no remote on GitHub goes like any other entry. `tick --dry-run` says for each worktree whether it would go, and why not. The limits are constants at the top of the script.
 
 ### Its version
 

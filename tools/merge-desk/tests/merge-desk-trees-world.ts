@@ -92,7 +92,10 @@ const PS = '#!/bin/sh\n[ -e "$STUBS/ps.txt" ] && cat "$STUBS/ps.txt" && exit 0\n
 const roots: string[] = [];
 
 export function removeDesks(): void {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  for (const root of roots.splice(0)) {
+    Bun.spawnSync(["chmod", "-R", "u+rwx", root], { stderr: "ignore" });
+    rmSync(root, { recursive: true, force: true });
+  }
 }
 
 const GIT_ENV: Record<string, string> = {
@@ -103,10 +106,23 @@ const GIT_ENV: Record<string, string> = {
   GIT_AUTHOR_EMAIL: "t@example.com",
   GIT_COMMITTER_NAME: "t",
   GIT_COMMITTER_EMAIL: "t@example.com",
+  GIT_AUTHOR_DATE: "2026-12-10T12:00:00Z",
+  GIT_COMMITTER_DATE: "2026-12-10T12:00:00Z",
 };
 
-export function git(cwd: string, ...args: readonly string[]): string {
-  const r = Bun.spawnSync(["git", ...args], { cwd, env: GIT_ENV, stdout: "pipe", stderr: "pipe" });
+export const git = (cwd: string, ...args: readonly string[]) => gitAt({}, cwd, ...args);
+
+export function gitAt(
+  env: Readonly<Record<string, string>>,
+  cwd: string,
+  ...args: readonly string[]
+): string {
+  const r = Bun.spawnSync(["git", ...args], {
+    cwd,
+    env: { ...GIT_ENV, ...env },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
   return r.stdout.toString().trim();
 }
@@ -357,6 +373,7 @@ export function desk() {
       writeGh();
       return self.run(["tick", ...flags], later);
     },
+    sweep: () => JSON.parse(readFileSync(join(app, "state.json"), "utf8")).sweep,
     sessionFile: (id: string) => join(home, ".claude/sessions", `${id}.json`),
     jobFile: (id: string) => join(home, ".claude/jobs", id, "state.json"),
     edit(path: string, change: Edit) {

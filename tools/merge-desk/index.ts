@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   appendFileSync,
+  chmodSync,
   constants,
   closeSync,
   copyFileSync,
@@ -111,7 +112,7 @@ interface Held {
 }
 
 interface Sweep {
-  readonly at: number;
+  readonly next: number;
   readonly cursor: string | null;
 }
 
@@ -494,7 +495,7 @@ const EMPTY: State = {
   held: {},
   retry: {},
   woken: {},
-  sweep: { at: 0, cursor: null },
+  sweep: { next: 0, cursor: null },
   leftovers: {},
   items: {},
   notes: {},
@@ -1040,12 +1041,14 @@ function listTranscripts(): Transcript[] {
   return found;
 }
 
+const NO_NAME = "/";
 const wholeWords = (names: readonly string[]) =>
   new RegExp(
-    `(?<![\\w.-])(?:${names.map((name) => RegExp.escape(name)).join("|")})(?![\\w-]|\\.\\w)`,
+    `(?<![\\w.-])(?:${[...names, NO_NAME].map((name) => RegExp.escape(name)).join("|")})(?![\\w-]|\\.\\w)`,
     "g",
   );
 const SHOTS = /(?<![\w-])\.[\w.-]*-shots(?![\w-])/g;
+const SHOTS_NAME = new RegExp(`^${SHOTS.source}$`);
 const isWithin = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
 
 function recordOf(line: string): Json | null {
@@ -1131,7 +1134,7 @@ function readUses(pass: Pass, uses: Uses): string | null {
   let why: string | null = null;
   const transcripts = listTranscripts();
   const trees = allWorktrees().filter((tree) => tree.path !== join(bare, "main"));
-  const names = wholeWords(trees.map((tree) => basename(tree.path)).concat("/"));
+  const names = wholeWords(trees.map((tree) => basename(tree.path)));
   const files: Uses["files"] = {};
   for (const [n, file] of transcripts.entries()) {
     const known = uses.files[file.path];
@@ -1165,7 +1168,7 @@ interface Place {
   readonly path: string;
 }
 
-const isAnothers = (pid: number) => {
+const isGoneOrAnothers = (pid: number) => {
   try {
     process.kill(pid, 0);
     return false;
@@ -1183,7 +1186,9 @@ function readPlaces(sessions: readonly Session[], what: readonly string[]) {
     if (line.startsWith("p")) pids.add((pid = Number(line.slice(1))));
     else if (line.startsWith("n/"))
       places.push({ pid, path: line.slice(1).replace(/^\/tmp\//, "/private/tmp/") });
-  const unseen = sessions.find((s) => s.live && s.pid && !pids.has(s.pid) && !isAnothers(s.pid));
+  const unseen = sessions.find(
+    (s) => s.live && s.pid && !pids.has(s.pid) && !isGoneOrAnothers(s.pid),
+  );
   const blind = !listed.ok
     ? `the desk cannot see which folder each process is in: lsof failed ${listed.err.slice(0, 100)}`
     : unseen
@@ -1213,7 +1218,7 @@ interface Evidence {
   readonly blind: string | null;
 }
 
-function gather(uses: Uses, what: readonly string[] = ["-a", "-d", "cwd"]): Evidence {
+function gatherEvidence(uses: Uses, what: readonly string[] = ["-a", "-d", "cwd"]): Evidence {
   const sessions = readSessions([]);
   const questions = sessions.map((s) =>
     s.live && s.status === "waiting"
@@ -1229,13 +1234,20 @@ const holdsFolder = (session: Session, tree: AnyWorktree) =>
   (session.live || session.outcome === "blocked") &&
   [session.folder, ...session.folders].some((dir) => isWithin(dir, tree.path));
 
+function lastMove(tree: AnyWorktree): number {
+  const path = join(adminOf(tree), "logs/HEAD");
+  const last = existsSync(path) ? readFileSync(path, "utf8").trimEnd().split("\n").at(-1) : "";
+  const at = /> (\d{1,12}) [+-]\d{4}\t/.exec(last ?? "")?.[1];
+  return Math.min(now, Number(at ?? 0) * 1000);
+}
+
 function holdOf(pass: Pass, tree: AnyWorktree, seen: Evidence): Held | null {
   const { sessions, uses, questions, places, blind } = seen;
   const soon = now + 10 * MINUTE;
   const name = (s: Session) => `session ${s.job ?? s.id}`;
   const inside = sessions.find((s) => holdsFolder(s, tree));
   if (inside) return { until: soon, by: name(inside) };
-  const shots = readdirSync(tree.path).filter((one) => new RegExp(`^${SHOTS.source}$`).test(one));
+  const shots = readdirSync(tree.path).filter((one) => SHOTS_NAME.test(one));
   if (wholeWords([basename(tree.path), ...shots]).test(questions))
     return { until: soon, by: "a question that waits for the owner" };
   const lost = sessions.find(
@@ -1247,10 +1259,13 @@ function holdOf(pass: Pass, tree: AnyWorktree, seen: Evidence): Held | null {
   if (lost) return { until: soon, by: `${name(lost)}, whose transcript is missing` };
   const place = places.find(({ path }) => isWithin(path, tree.path));
   if (place) return { until: soon, by: `process ${place.pid}` };
-  if (blind && !pass.dry) return { until: soon, by: `any process: ${blind}` };
-  const woken = pass.state.woken[tree.path] ?? 0;
-  const last = uses.trees[tree.path];
-  const use = last && last.at > woken ? last : { at: woken, by: "a session the desk told of it" };
+  if (blind && !pass.dry) return { until: now, by: `any process: ${blind}` };
+  const known: readonly Use[] = [
+    { at: pass.state.woken[tree.path] ?? 0, by: "a session the desk told of it" },
+    { at: lastMove(tree), by: "whoever last committed or checked out in it" },
+    uses.trees[tree.path] ?? { at: 0, by: "" },
+  ];
+  const use = known.reduce((one, other) => (other.at > one.at ? other : one));
   return use.at + UNUSED > now ? { until: use.at + UNUSED, by: use.by } : null;
 }
 
@@ -1287,7 +1302,7 @@ interface Changes {
   readonly isChanged: boolean;
 }
 
-function untracked(tree: AnyWorktree): Changes {
+function changesIn(tree: AnyWorktree): Changes {
   const out = gitIn(
     tree,
     "status",
@@ -1308,7 +1323,7 @@ function uncommitted(tree: AnyWorktree, isAllowed: (name: string) => boolean): s
     return "has another repository committed inside it";
   const doing = IN_PROGRESS.find((name) => existsSync(join(adminOf(tree), name)));
   if (doing) return `is in the middle of a git operation (${doing})`;
-  const { names, isChanged } = untracked(tree);
+  const { names, isChanged } = changesIn(tree);
   return isChanged || !names.every(isAllowed) ? "has uncommitted work" : null;
 }
 
@@ -1327,7 +1342,7 @@ interface Archive {
 
 function archiveNotes(tree: AnyWorktree, reviewNames: readonly string[]): Archive {
   const reviews = new Map(reviewNames.map((name) => [name, stampOf(tree, name)]));
-  const ignored = gitIn(
+  const listed = gitIn(
     tree,
     "ls-files",
     "-z",
@@ -1337,9 +1352,10 @@ function archiveNotes(tree: AnyWorktree, reviewNames: readonly string[]): Archiv
     "--",
     ".",
     ...GENERATED.map((name) => `:(exclude,glob)**/${name}/**`),
-  )
-    .split("\0")
-    .filter((name) => name !== "" && lstatSync(join(tree.path, name)).isFile());
+  ).split("\0");
+  if (listed.some((name) => name.endsWith("/")))
+    throw new Error("it has another repository inside it");
+  const ignored = listed.filter((name) => name !== "" && lstatSync(join(tree.path, name)).isFile());
   const names = [...ignored, ...reviewNames];
   if (names.length === 0) return { folder: null, reviews };
   const size = names.reduce((sum, name) => sum + statSync(join(tree.path, name)).size, 0);
@@ -1375,7 +1391,7 @@ function unlock(tree: AnyWorktree): void {
 }
 
 function removeWorktree(pass: Pass, tree: AnyWorktree, mayHaveReviews: boolean): string {
-  const reviewNames = mayHaveReviews ? untracked(tree).names.filter(isReview(tree)) : [];
+  const reviewNames = mayHaveReviews ? changesIn(tree).names.filter(isReview(tree)) : [];
   const { folder, reviews } = archiveNotes(tree, reviewNames);
   try {
     const found = uncommitted(
@@ -1903,14 +1919,14 @@ function agentRefusal(pass: Pass, tree: AnyWorktree): string | null {
   return lost ? `has a commit GitHub does not hold, ${lost.slice(0, 10)}` : null;
 }
 
-const isAgents = (tree: AnyWorktree) =>
+const isSubagentTree = (tree: AnyWorktree) =>
   dirname(tree.path) === join(bare, ".claude/worktrees") &&
-  /^agent-[\w-]+$/.test(basename(tree.path));
+  /^agent-a[0-9a-f]{16}$/.test(basename(tree.path));
 
 function outOfBounds(tree: AnyWorktree, pull: Pull | undefined): string | null {
   if (tree.path === join(bare, "main") || tree.branch === "main") return "it is main";
-  if (tree.lock !== null && !(isAgents(tree) && lockIsOver(tree.lock))) return "it is locked";
-  if (isAgents(tree) || pull) return null;
+  if (tree.lock !== null && !(isSubagentTree(tree) && lockIsOver(tree.lock))) return "it is locked";
+  if (isSubagentTree(tree) || pull) return null;
   return tree.branch === null ? "it is detached" : "it has no merged pull request";
 }
 
@@ -1934,14 +1950,22 @@ function clearWorktree(c: Cleaning, tree: AnyWorktree, pull: Pull | undefined): 
   };
   const retry = state.retry[tree.path];
   if (retry && retry.at > now) {
+    delete state.held[tree.path];
     keep(retry.text);
     items[worktreeKey(tree)] = retry.text;
     return;
   }
-  if (pull && tree.head !== pull.head)
-    return list("has a different commit from the one that merged");
-  if (tree.nested) return list("has another worktree inside it");
-  const holds = (seen: () => Evidence) => {
+  const cannot =
+    pull && tree.head !== pull.head
+      ? "has a different commit from the one that merged"
+      : tree.nested
+        ? "has another worktree inside it"
+        : null;
+  if (cannot) {
+    delete state.held[tree.path];
+    return list(cannot);
+  }
+  const noteHold = (seen: () => Evidence) => {
     const cached = state.held[tree.path];
     const isKnown = !dry && cached && cached.until > now;
     const held = isKnown ? cached : holdOf(pass, tree, seen());
@@ -1956,7 +1980,7 @@ function clearWorktree(c: Cleaning, tree: AnyWorktree, pull: Pull | undefined): 
     return true;
   };
   try {
-    if (holds(() => (c.seen ??= gather(c.uses)))) return;
+    if (noteHold(() => (c.seen ??= gatherEvidence(c.uses)))) return;
     const found =
       uncommitted(tree, pull ? isReview(tree) : () => false) ??
       (pull ? null : agentRefusal(pass, tree));
@@ -1967,11 +1991,12 @@ function clearWorktree(c: Cleaning, tree: AnyWorktree, pull: Pull | undefined): 
     }
     const unread = readUses(pass, c.uses);
     if (unread) return log(`${folder} waits: ${unread}`);
-    if (holds(() => (c.seen = gather(c.uses)))) return;
+    if (noteHold(() => (c.seen = gatherEvidence(c.uses)))) return;
     log(`${about}: ${removeWorktree(pass, tree, pull !== undefined)}`);
     delete state.retry[tree.path];
   } catch (error) {
     if (error instanceof LockLost) throw error;
+    if (error instanceof Unreadable) return log(`${folder} waits: ${error.message}`);
     list(`could not be removed: ${String(error).slice(0, 200)}`, SIX_HOURS);
     log(items[worktreeKey(tree)] ?? "");
   }
@@ -2054,18 +2079,35 @@ function takeAway(pass: Pass, name: string, kept: number): boolean {
     rmdirSync(box);
     throw error;
   }
-  const after = lookInside(pass, moved, Number.POSITIVE_INFINITY);
-  const isUntouched =
-    topOf(moved) === top && after?.newest === before.newest && after.count === before.count;
-  if (!isUntouched) {
-    if (lstatSync(name, { throwIfNoEntry: false })) return false;
-    renameSync(moved, name);
-    rmdirSync(box);
-    return false;
+  let isUntouched = false;
+  try {
+    const after = lookInside(pass, moved, Number.POSITIVE_INFINITY);
+    isUntouched =
+      topOf(moved) === top && after?.newest === before.newest && after.count === before.count;
+  } finally {
+    if (!isUntouched && !lstatSync(name, { throwIfNoEntry: false })) {
+      renameSync(moved, name);
+      rmdirSync(box);
+    }
   }
+  if (!isUntouched) return false;
   renameSync(box, `${box}.checked`);
-  rmSync(`${box}.checked`, { recursive: true, force: true });
+  deleteBox(pass, `${box}.checked`);
   return true;
+}
+
+function deleteBox(pass: Pass, box: string): void {
+  try {
+    const folders = [box];
+    for (let folder = folders.pop(); folder !== undefined; folder = folders.pop()) {
+      chmodSync(folder, 0o700);
+      for (const entry of readdirSync(folder, { withFileTypes: true }))
+        if (entry.isDirectory()) folders.push(join(folder, entry.name));
+    }
+    rmSync(box, { recursive: true, force: true });
+  } catch (error) {
+    pass.log(`deleting ${box}: ${String(error).slice(0, 200)}`);
+  }
 }
 
 const sharedFolder = () =>
@@ -2090,16 +2132,15 @@ function sweepEntry(pass: Pass, name: string, kept: number): boolean {
 
 function listSwept(pass: Pass): void {
   for (const name of existsSync(sweptPath) ? readdirSync(sweptPath) : [])
-    if (!name.endsWith(".checked"))
-      pass.items[`swept:${name}`] =
-        `The desk stopped halfway through moving ${join(sweptPath, name)}. Look at it, then delete it`;
+    pass.items[`swept:${name}`] = name.endsWith(".checked")
+      ? `The desk could not delete ${join(sweptPath, name)}, which nothing uses. Delete it`
+      : `The desk stopped halfway through moving ${join(sweptPath, name)}. Look at it, then delete it`;
 }
 
 function sweepOwn(pass: Pass): void {
   const { dry, log } = pass;
   for (const name of existsSync(sweptPath) ? readdirSync(sweptPath) : [])
-    if (name.endsWith(".checked") && !dry)
-      rmSync(join(sweptPath, name), { recursive: true, force: true });
+    if (name.endsWith(".checked") && !dry) deleteBox(pass, join(sweptPath, name));
   for (const name of existsSync(desk) ? readdirSync(desk) : []) {
     const day = /^worktree-archive-(\d{4}-\d{2}-\d{2})$/.exec(name)?.[1];
     if (!day || !(now - Date.parse(day) > ARCHIVE_KEPT)) continue;
@@ -2115,7 +2156,7 @@ function sweepShots(pass: Pass, seen: Evidence): void {
   const root = join(bare, "main");
   inFolder(root, () => {
     for (const name of readdirSync(".")) {
-      if (!new RegExp(`^${SHOTS.source}$`).test(name) || !lstatSync(name).isDirectory()) continue;
+      if (!SHOTS_NAME.test(name) || !lstatSync(name).isDirectory()) continue;
       const isUsed =
         now - (seen.uses.shots[name] ?? 0) < SHOTS_KEPT ||
         wholeWords([name]).test(seen.questions) ||
@@ -2127,17 +2168,42 @@ function sweepShots(pass: Pass, seen: Evidence): void {
   });
 }
 
-function sweepShared(pass: Pass, seen: Evidence, folder: string, started: number): string | null {
+function hasSession(name: string, ids: ReadonlySet<string>): boolean {
+  if (!name.startsWith("-") || !lstatSync(name).isDirectory()) return false;
+  return readdirSync(name).some((id) => ids.has(id));
+}
+
+function holdsWork(name: string, inside: ReadonlySet<string>): boolean {
+  if (inside.has(name)) return true;
+  if (!lstatSync(name).isDirectory()) return false;
+  if (lstatSync(join(name, ".git"), { throwIfNoEntry: false })?.isFile()) return true;
+  return [".git/config", "config"].some((config) =>
+    readPlain(join(name, config), LOG_CAP)?.includes("github.com"),
+  );
+}
+
+function sweepShared(pass: Pass, seen: Evidence, folder: string): string | null {
   const { cursor } = pass.state.sweep;
-  const live = seen.sessions.filter((s) => s.live);
+  const started = performance.now();
+  const live = seen.sessions.filter((s) => s.live || s.outcome === "blocked");
+  const ids = new Set(live.map((s) => s.id));
   const scratch = new Set(
     live.flatMap((s) => s.folders).map((dir) => dir.replaceAll(/[^A-Za-z0-9]/g, "-")),
   );
-  const inUse = new Set(
-    seen.places.flatMap(({ path }) =>
-      path.startsWith(`${folder}/`) ? [path.slice(folder.length + 1).split("/")[0] ?? ""] : [],
-    ),
+  const entriesOf = (paths: readonly string[]) =>
+    new Set(
+      paths
+        .filter((path) => path.startsWith(`${folder}/`))
+        .map((path) => path.slice(folder.length + 1).split("/")[0] ?? ""),
+    );
+  const inUse = entriesOf(seen.places.map(({ path }) => path));
+  const registered = entriesOf(
+    git("worktree", "list", "--porcelain")
+      .split("\n")
+      .filter((line) => line.startsWith("worktree "))
+      .map((line) => line.slice("worktree ".length)),
   );
+  const trees: string[] = [];
   let gone = 0;
   let next: string | null = null;
   inFolder(folder, () => {
@@ -2150,13 +2216,23 @@ function sweepShared(pass: Pass, seen: Evidence, folder: string, started: number
         scratch.has(name) ||
         inUse.has(name) ||
         wholeWords([name]).test(seen.questions) ||
-        !isPlainKind(name);
+        !isPlainKind(name) ||
+        hasSession(name, ids);
+      if (!isKept && holdsWork(name, registered)) {
+        trees.push(name);
+        continue;
+      }
       if (!isKept && sweepEntry(pass, name, SCRATCH_KEPT)) gone += 1;
       if (pass.dry || name === names.at(-1) || performance.now() - started <= SLICE) continue;
       next = name;
       return;
     }
   });
+  if (trees.length > 0)
+    pass.state.notes["swept:trees"] = {
+      at: now,
+      text: `These entries of ${folder} are git worktrees or clones from GitHub, which the desk does not delete: ${trees.join(", ").slice(0, 500)}`,
+    };
   if (gone > 0)
     pass.log(`${pass.dry ? "would delete" : "deleted"} ${gone} old entries of ${folder}`);
   return next;
@@ -2164,19 +2240,23 @@ function sweepShared(pass: Pass, seen: Evidence, folder: string, started: number
 
 function sweep(pass: Pass, uses: Uses): void {
   const { state, dry } = pass;
-  const { at, cursor } = state.sweep;
-  if (!dry && cursor === null && now - at < DAY) return;
-  const started = performance.now();
+  const { next, cursor } = state.sweep;
+  if (!dry && now < next) return;
   if (cursor === null) sweepOwn(pass);
-  const seen = gather(uses, []);
-  if (seen.blind && !dry) {
-    state.sweep = { at: now - DAY + HOUR, cursor: null };
-    return pass.log(`no sweep for an hour: ${seen.blind}`);
+  const seen = gatherEvidence(uses, []);
+  if (seen.blind) {
+    pass.log(
+      `${dry ? "a process may still hold what follows" : "no sweep for an hour"}: ${seen.blind}`,
+    );
+    if (!dry) {
+      state.sweep = { next: now + HOUR, cursor };
+      return;
+    }
   }
   if (cursor === null) sweepShots(pass, seen);
   const folder = sharedFolder();
-  const next = folder ? sweepShared(pass, seen, folder, started) : null;
-  state.sweep = { at: now, cursor: next };
+  const stoppedAt = folder ? sweepShared(pass, seen, folder) : null;
+  state.sweep = { next: stoppedAt === null ? now + DAY : now, cursor: stoppedAt };
 }
 
 function cleanUp(pass: Pass, isReadable: boolean): void {
@@ -5986,6 +6066,14 @@ function stopTooOld(state: State, own: string, dry: boolean): void {
   writeBoard({ state: { ...state, shown, items: { stopped: text, ...state.items } }, mail: [] });
 }
 
+function saveSoFar(pass: Pass): void {
+  const { state, items } = pass;
+  keepLock();
+  state.items = { ...state.items, ...items };
+  saveState(state);
+  writeBoard(pass);
+}
+
 function work(pass: Pass): void {
   const { state, items } = pass;
   const trees = listWorktrees();
@@ -6025,6 +6113,7 @@ function work(pass: Pass): void {
   turnsPass(p);
   show(p);
   listFinished(pass);
+  if (!pass.dry) saveSoFar(pass);
   cleanUp(pass, sessions !== null);
 }
 

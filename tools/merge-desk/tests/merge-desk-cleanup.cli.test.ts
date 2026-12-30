@@ -19,6 +19,7 @@ import {
   type Desk,
   desk,
   git,
+  gitAt,
   HOUR,
   MINUTE,
   NOW,
@@ -78,7 +79,7 @@ describe.concurrent("what holds a merged worktree", () => {
     });
 
   test("H2 a subagent's use holds it, and so does one from another project's folder", async () => {
-    for (const folder of ["p/job1-sid/subagents/agent-a1.jsonl", "elsewhere/x.jsonl"]) {
+    for (const folder of ["p/job1-sid/subagents/agent-x.jsonl", "elsewhere/x.jsonl"]) {
       const d = one();
       d.session(busy);
       write(join(d.home, ".claude/projects", folder), toolUse("ls", NOW - HOUR, d.dir("one")));
@@ -252,6 +253,70 @@ describe.concurrent("what holds a merged worktree", () => {
     expect(d.list()).toContain("in the middle of");
   });
 
+  for (const name of [
+    "rebase-apply",
+    "MERGE_HEAD",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "BISECT_LOG",
+  ])
+    test(`H13 so does ${name}`, async () => {
+      const d = one();
+      write(join(d.bare, "worktrees/one", name));
+      await d.pass();
+      expect(stands(d)).toBe(true);
+    });
+
+  test("H15 a blind lsof is raised once, however many passes it lasts", async () => {
+    const d = one();
+    d.session({ idleFor: 90 * HOUR });
+    stub(d, "lsof-blind");
+    for (let n = 0; n < 7; n += 1) await d.pass(n * 4 * MINUTE);
+    expect(d.log("osascript").trim().split("\n")).toHaveLength(1);
+  });
+
+  test("H16 a session file torn during the clean-up delays the removal by one pass", async () => {
+    const d = one();
+    const file = d.sessionFile(d.session({ idleFor: 90 * HOUR }));
+    const whole = readFileSync(file, "utf8");
+    stub(d, "on-lsof", `printf '{' > "${file}"`);
+    await d.pass();
+    expect(stands(d)).toBe(true);
+    expect(d.list()).not.toContain("could not be removed");
+    rmSync(join(d.stubs, "on-lsof"));
+    writeFileSync(file, whole);
+    await d.pass(2 * MINUTE);
+    expect(stands(d)).toBe(false);
+  });
+
+  test("H17 an ignored repository inside it keeps it", async () => {
+    const d = one();
+    git(d.root, "clone", "-q", join(d.root, "origin.git"), join(d.dir("one"), "scratch/clone"));
+    await d.pass();
+    expect(existsSync(join(d.dir("one"), "scratch/clone/.git"))).toBe(true);
+    expect(d.list()).toContain("another repository inside it");
+  });
+
+  test("H18 a pass that runs out of time goes on with the next worktree", async () => {
+    const d = desk();
+    for (const [n, name] of ["one", "two", "three"].entries())
+      d.pull(n + 1, name, d.worktree(name));
+    const standing = () => ["one", "two", "three"].filter((name) => stands(d, name)).length;
+    for (const left of [2, 1, 0]) {
+      await d.pass((3 - left) * 2 * MINUTE, { MERGE_DESK_SLICE: "0.000001" });
+      expect(standing()).toBe(left);
+    }
+  });
+
+  test("H19 what the pass found is saved before the clean-up starts", async () => {
+    const d = one({ body: "Closes #7" });
+    d.issue(REPO, 7, {});
+    const state = join(d.app, "state.json");
+    stub(d, "on-lsof", `[ -e "$STUBS/saved" ] || cp "${state}" "$STUBS/saved"`);
+    await d.pass();
+    expect(JSON.parse(readFileSync(join(d.stubs, "saved"), "utf8")).seen).toHaveProperty("1");
+  });
+
   test("H14 a first read cut short removes nothing, and the next pass goes on with it", async () => {
     const d = one();
     d.session({ idleFor: 90 * HOUR });
@@ -274,7 +339,10 @@ describe.concurrent("what holds a merged worktree", () => {
   });
 });
 
-function agent(name = "agent-a1", detached = false): Desk & { tree: string; sha: string } {
+function agent(
+  name = "agent-a0123456789abcdef",
+  detached = false,
+): Desk & { tree: string; sha: string } {
   const d = desk();
   const tree = join(d.bare, ".claude/worktrees", name);
   const sha = d.worktree(name, tree, name);
@@ -290,12 +358,14 @@ describe.concurrent("a subagent's worktree", () => {
     const d = agent();
     await d.pass();
     expect(existsSync(d.tree)).toBe(false);
-    expect(d.branch("agent-a1")).toBe(false);
-    expect(readFileSync(join(archive(d, "agent-a1"), "NEW-FEAT.md"), "utf8")).toContain("notes");
+    expect(d.branch("agent-a0123456789abcdef")).toBe(false);
+    expect(
+      readFileSync(join(archive(d, "agent-a0123456789abcdef"), "NEW-FEAT.md"), "utf8"),
+    ).toContain("notes");
   });
 
   test("A1 goes when detached", async () => {
-    const d = agent("agent-a1", true);
+    const d = agent("agent-a0123456789abcdef", true);
     await d.pass();
     expect(existsSync(d.tree)).toBe(false);
   });
@@ -323,7 +393,7 @@ describe.concurrent("a subagent's worktree", () => {
     git(d.bare, "update-ref", "refs/remotes/origin/feat/other", d.sha);
     for (const later of [0, 2 * MINUTE, 70 * MINUTE]) await d.pass(later);
     expect(existsSync(d.tree)).toBe(true);
-    expect(d.list()).toContain("agent-a1");
+    expect(d.list()).toContain("agent-a0123456789abcdef");
     expect(d.log("osascript").trim().split("\n")).toHaveLength(1);
   });
 
@@ -336,7 +406,7 @@ describe.concurrent("a subagent's worktree", () => {
   });
 
   for (const [name, file] of [
-    ["a change", "agent-a1.txt"],
+    ["a change", "agent-a0123456789abcdef.txt"],
     ["a new file", "new.txt"],
     ["a review file", "DELTA-REVIEW.md"],
   ] as const)
@@ -351,7 +421,11 @@ describe.concurrent("a subagent's worktree", () => {
 
   test("A5 stays when used 11 hours ago", async () => {
     const d = agent();
-    d.session({ idleFor: 11 * HOUR, toolCall: "cat .claude/worktrees/agent-a1/x", live: false });
+    d.session({
+      idleFor: 11 * HOUR,
+      toolCall: "cat .claude/worktrees/agent-a0123456789abcdef/x",
+      live: false,
+    });
     await d.pass();
     expect(existsSync(d.tree)).toBe(true);
   });
@@ -359,17 +433,27 @@ describe.concurrent("a subagent's worktree", () => {
   const START = "Wed Dec 23 02:36:28 2026";
   const locks: readonly [string, string, string | null, boolean][] = [
     ["by hand", "keep this", null, true],
-    ["by a subagent that runs", `claude agent agent-a1 (pid 77 start ${START})`, START, true],
-    ["by one that has gone", `claude agent agent-a1 (pid 77 start ${START})`, null, false],
+    [
+      "by a subagent that runs",
+      `claude agent agent-a0123456789abcdef (pid 77 start ${START})`,
+      START,
+      true,
+    ],
+    [
+      "by one that has gone",
+      `claude agent agent-a0123456789abcdef (pid 77 start ${START})`,
+      null,
+      false,
+    ],
     [
       "by one whose pid another process has now",
-      `claude agent agent-a1 (pid 77 start ${START})`,
+      `claude agent agent-a0123456789abcdef (pid 77 start ${START})`,
       "Wed Dec 23 09:00:00 2026",
       false,
     ],
     [
       "when ps says something else",
-      `claude agent agent-a1 (pid 77 start ${START})`,
+      `claude agent agent-a0123456789abcdef (pid 77 start ${START})`,
       "no idea",
       true,
     ],
@@ -385,8 +469,8 @@ describe.concurrent("a subagent's worktree", () => {
 
   test("A7 stays while an open pull request has its branch, or its commit", async () => {
     const byBranch = agent();
-    byBranch.pull(5, "agent-a1", byBranch.sha, { mergedAgo: null });
-    const byCommit = agent("agent-a1", true);
+    byBranch.pull(5, "agent-a0123456789abcdef", byBranch.sha, { mergedAgo: null });
+    const byCommit = agent("agent-a0123456789abcdef", true);
     byCommit.holding[byCommit.sha] = [{ number: 5, state: "open", merged_at: null }];
     for (const d of [byBranch, byCommit]) {
       await d.pass();
@@ -408,13 +492,37 @@ describe.concurrent("a subagent's worktree", () => {
     expect(existsSync(d.tree)).toBe(true);
   });
 
+  test("A9 one a person named agent-something stays", async () => {
+    const d = agent("agent-hooks-fix");
+    await d.pass();
+    expect(existsSync(d.tree)).toBe(true);
+  });
+
+  test("A11 a new one stays for 12 hours, with no use on record", async () => {
+    const d = agent();
+    const at = { GIT_COMMITTER_DATE: new Date(NOW - HOUR).toISOString() };
+    gitAt(at, d.tree, "checkout", "-q", "--detach");
+    await d.pass();
+    expect(existsSync(d.tree)).toBe(true);
+    await d.pass(12 * HOUR);
+    expect(existsSync(d.tree)).toBe(false);
+  });
+
+  test("A8 stays when GitHub's branches cannot be fetched", async () => {
+    const d = agent();
+    offMain(d);
+    git(d.tree, "push", "-q", join(d.root, "origin.git"), "HEAD:refs/heads/feat/other");
+    await d.pass(0, { MERGE_DESK_MIRROR: join(d.root, "nowhere") });
+    expect(existsSync(d.tree)).toBe(true);
+  });
+
   test("A10 stays when a reset left a commit that nothing else has", async () => {
     const d = agent();
     git(d.tree, "reset", "-q", "--hard", "HEAD~1");
     d.unknown.push(d.sha);
     await d.pass();
     expect(existsSync(d.tree)).toBe(true);
-    expect(d.list()).toContain("agent-a1");
+    expect(d.list()).toContain("agent-a0123456789abcdef");
   });
 });
 
@@ -475,6 +583,23 @@ function unignore(tree: string): string {
   git(tree, "add", ".gitignore", "docs", "KEPT-REVIEW.md");
   git(tree, "commit", "-q", "--amend", "--no-edit");
   return git(tree, "rev-parse", "HEAD");
+}
+
+function onRename(d: Desk, before: string, after = ""): string {
+  write(
+    join(d.root, "meddle.ts"),
+    `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const real = fs.renameSync;
+fs.renameSync = (from, to) => {
+  ${before}
+  real(from, to);
+  ${after}
+};
+syncBuiltinESMExports();
+`,
+  );
+  return `--preload ${join(d.root, "meddle.ts")}`;
 }
 
 const later = (days: number) => Date.now() + days * DAY - NOW;
@@ -614,22 +739,94 @@ describe.concurrent("run output", () => {
   test("O6 an entry that changes as it is moved goes back where it was", async () => {
     const d = sweeping();
     write(join(d.shared, "old/file"), "before");
+    const BUN_OPTIONS = onRename(d, 'if (from === "old") fs.writeFileSync("old/file", "meddled");');
+    await d.pass(later(8), { MERGE_DESK_TMP: d.shared, BUN_OPTIONS });
+    expect(readFileSync(join(d.shared, "old/file"), "utf8")).toBe("meddled");
+    expect(readdirSync(join(d.app, "swept"))).toEqual([]);
+  });
+
+  test("O6 one that cannot be looked at after the move goes back too", async () => {
+    const d = sweeping();
+    write(join(d.shared, "old/deep/file"));
+    const close = 'if (from === "old") fs.chmodSync(to + "/deep", 0);';
+    await d.pass(later(8), { MERGE_DESK_TMP: d.shared, BUN_OPTIONS: onRename(d, "", close) });
+    if (process.getuid?.() === 0) return;
+    expect(readdirSync(join(d.app, "swept"))).toEqual([]);
+    chmodSync(join(d.shared, "old/deep"), 0o755);
+    expect(existsSync(join(d.shared, "old/deep/file"))).toBe(true);
+  });
+
+  test("O12 an entry with a read-only folder in it goes", async () => {
+    const d = sweeping();
+    write(join(d.shared, "old/deep/file"));
+    chmodSync(join(d.shared, "old/deep"), 0o555);
+    await d.tick8();
+    expect(readdirSync(d.shared)).toEqual([]);
+    expect(readdirSync(join(d.app, "swept"))).toEqual([]);
+  });
+
+  test("O12 one that cannot be deleted is listed, and does not stop the next sweep", async () => {
+    const d = sweeping();
+    write(join(d.app, "swept/a.checked/old/file"));
+    write(join(d.shared, "old"));
     write(
-      join(d.root, "meddle.ts"),
+      join(d.root, "stuck.ts"),
       `import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-const real = fs.renameSync;
-fs.renameSync = (from, to) => {
-  if (from === "old") fs.writeFileSync("old/file", "meddled");
-  real(from, to);
+const real = fs.rmSync;
+fs.rmSync = (path, options) => {
+  if (String(path).includes("a.checked")) throw new Error("stuck");
+  real(path, options);
 };
 syncBuiltinESMExports();
 `,
     );
-    const BUN_OPTIONS = `--preload ${join(d.root, "meddle.ts")}`;
+    const BUN_OPTIONS = `--preload ${join(d.root, "stuck.ts")}`;
     await d.pass(later(8), { MERGE_DESK_TMP: d.shared, BUN_OPTIONS });
-    expect(readFileSync(join(d.shared, "old/file"), "utf8")).toBe("meddled");
-    expect(readdirSync(join(d.app, "swept"))).toEqual([]);
+    expect(readdirSync(d.shared)).toEqual([]);
+    expect(d.list()).toContain("a.checked");
+  });
+
+  test("O13 a git worktree or a clone from GitHub in the shared folder stays, and is listed", async () => {
+    const d = sweeping();
+    git(d.bare, "worktree", "add", "-q", "--detach", join(d.shared, "tree"), "main");
+    git(d.bare, "worktree", "add", "-q", "--detach", join(d.shared, "folder/tree"), "main");
+    write(join(d.shared, "others/.git"), "gitdir: /elsewhere\n");
+    for (const [name, url] of [
+      ["clone", `https://github.com/${REPO}`],
+      ["fixture", join(d.root, "origin.git")],
+    ] as const) {
+      git(d.root, "clone", "-q", join(d.root, "origin.git"), join(d.shared, name));
+      git(join(d.shared, name), "remote", "set-url", "origin", url);
+    }
+    await d.tick8();
+    expect(readdirSync(d.shared).toSorted()).toEqual(["clone", "folder", "others", "tree"]);
+    expect(d.list()).toContain("clone, folder, others, tree");
+  });
+
+  test("O14 the scratch folder a session started in stays while it runs or waits", async () => {
+    const d = sweeping();
+    d.session({ idleFor: 0 });
+    d.session({ idleFor: 0, live: false, outcome: "blocked", needs: "Blue?" });
+    d.session({ idleFor: 0, live: false });
+    for (const n of [1, 2, 3]) write(join(d.shared, `-start-${n}/job${n}-sid/scratchpad/file`));
+    await d.tick8();
+    expect(readdirSync(d.shared).toSorted()).toEqual(["-start-1", "-start-2"]);
+  });
+
+  test("O15 a blind pass in the middle of a sweep does not lose its place", async () => {
+    const d = sweeping();
+    d.session({ idleFor: 0 });
+    for (const name of ["a", "b", "c"]) write(join(d.shared, name));
+    const env = { MERGE_DESK_TMP: d.shared, MERGE_DESK_SLICE: "0.000001" };
+    await d.pass(later(8), env);
+    const { cursor } = d.sweep();
+    stub(d, "lsof-blind");
+    await d.pass(later(8) + 2 * MINUTE, env);
+    expect(d.sweep().cursor).toBe(cursor);
+    rmSync(join(d.stubs, "lsof-blind"));
+    await d.pass(later(8) + 2 * HOUR, env);
+    expect(readdirSync(d.shared)).toEqual(["c"]);
   });
 
   test("O7 an archive goes at 31 days, and nothing else of the desk's does", async () => {
@@ -710,7 +907,7 @@ describe.concurrent("the dry run", () => {
     const line = (name: string) =>
       out.split("\n").find((text) => text.startsWith("would") && text.includes(`/${name}`)) ?? "";
     expect(line("one")).toStartWith("would remove");
-    expect(line("agent-a1")).toStartWith("would remove");
+    expect(line("agent-a0123456789abcdef")).toStartWith("would remove");
     for (const [name, why] of [
       ["used", "session job1"],
       ["dirty", "uncommitted"],
