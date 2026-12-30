@@ -564,7 +564,7 @@ describe.each(Object.entries(LOST))("%s whose answer is lost", (_, lost) => {
     ["something before the API answered", (asked) => asked.answer(502, "Bad gateway")],
   ])(
     "says that it can't tell when %s and the photos do not show it, and blames nobody after",
-    async (_, end) => {
+    async (_ending, end) => {
       const { store, next } = setup();
       const done = lost.start(store);
       await end(await next(lost.route));
