@@ -48,3 +48,6 @@ export const LEAST_CHARGE: Readonly<Record<string, number>> = {
 
 /** The digits an amount sent for a card payment may have, from the same page. */
 export const MOST_DIGITS = 12;
+
+/** The Iranian rial, which the page's currency data names nowhere. */
+export const NOT_CHARGED = ["IRR"];

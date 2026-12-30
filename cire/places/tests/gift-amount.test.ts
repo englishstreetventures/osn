@@ -3,7 +3,13 @@ import { describe, expect, it } from "bun:test";
 import { decimalsOf } from "../src/amount";
 import { fromStripeAmount, giftAmounts, readGift, toStripeAmount } from "../src/gift-amount";
 import { CURRENCY_CODES } from "../src/index";
-import { LEAST_CHARGE, MOST_DIGITS, SENT_WITH_TWO, ZERO_DECIMAL } from "./stripe-currencies";
+import {
+  LEAST_CHARGE,
+  MOST_DIGITS,
+  NOT_CHARGED,
+  SENT_WITH_TWO,
+  ZERO_DECIMAL,
+} from "./stripe-currencies";
 
 const whole = (minor: number, currency: string) => minor / 10 ** decimalsOf(currency);
 
@@ -47,6 +53,7 @@ describe("the amounts a gift can be", () => {
     );
     const long = CURRENCY_CODES.filter(
       (currency) =>
+        !NOT_CHARGED.includes(currency) &&
         String(toStripeAmount(giftAmounts(currency).most, currency)).length > MOST_DIGITS,
     );
     expect(low).toEqual([]);
