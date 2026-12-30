@@ -643,15 +643,7 @@ owners, each with an `owner` seat. Two consequences:
   through the foreign key (ON DELETE CASCADE) and keeps the tasks, which are the
   wedding's planning record, with their other holders, so no separate step is
   needed. An OSN account deletion removes the seat, so its assignments go
-  with it. Until the first
-  cire-api release after the one shipping 0091 reaches production drops it
-  (englishstreetventures/osn#1636), `tasks.assigned_host_id` (migration 0087)
-  also holds, per task, the seat that held it when 0091 copied it onto
-  `task_assignees`, read and written only by the Worker before 0091 if it
-  serves again; an access request reads it too,
-  `SELECT t.wedding_id, t.title FROM tasks t JOIN wedding_hosts h ON h.id = t.assigned_host_id WHERE h.osn_profile_id = ?`,
-  and removing the seat clears it (ON DELETE SET NULL). See
-  [[cire-checklist-tasks#Assignees]].
+  with it. See [[cire-checklist-tasks#Assignees]].
 - **Mentions in task notes.** A task's notes may mention an organiser by their
   seat id, `@[whost_…]` inside `tasks.notes`. An access request finds them
   through the requester's seats:

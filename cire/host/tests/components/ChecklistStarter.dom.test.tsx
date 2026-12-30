@@ -551,32 +551,6 @@ describe("the starter with a day to count from", () => {
     expect(hasCachedTasks("wed_1")).toBe(true);
   });
 
-  it("shows the applied tasks from an API that names no holders on them", async () => {
-    setCachedTasks("wed_1", []);
-    authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));
-    authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));
-    const applied: Partial<TaskRow> & { assignedHostId: null } = {
-      ...task({
-        id: "tsk_inv",
-        title: "Send your invitations",
-        timeframeBucket: "3m",
-        dueAt: "2027-03-07",
-      }),
-      assignedHostId: null,
-    };
-    delete applied.assigneeHostIds;
-    authFetchMock.mockResolvedValueOnce(json({ added: 1, tasks: [applied] }));
-    renderChecklist();
-    const dialog = await openPreview();
-    fireEvent.click(await dialog.findByRole("button", { name: "Add 2 tasks" }));
-
-    fireEvent.click(await screen.findByRole("button", { name: /^March/, hidden: true }));
-    const march = screen.getByTestId("tasks-2027-03");
-    expect(within(march).getByText("Send your invitations")).toBeInTheDocument();
-    expect(march.querySelectorAll("[data-face]")).toHaveLength(0);
-    await waitFor(() => expect(dialogNamed()).toBeNull());
-  });
-
   it("draws nothing from before while the list is read again, so an old pick cannot be sent", async () => {
     setCachedTasks("wed_1", []);
     authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));

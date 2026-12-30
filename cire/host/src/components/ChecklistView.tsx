@@ -65,11 +65,9 @@ import {
   fetchTasks,
   invalidateTasks,
   peekCachedTasks,
-  readTaskRow,
   rereadTasks,
   setCachedTasks,
   type TaskRow,
-  type TaskWire,
   tasksAccessor,
   viewerHostIdOf,
 } from "../lib/tasks-store";
@@ -518,7 +516,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
         return null;
       }
       if (!res.ok) throw new Error(`create ${res.status}`);
-      const added = readTaskRow(((await res.json()) as { task: TaskWire }).task);
+      const added = ((await res.json()) as { task: TaskRow }).task;
       if (opensAGap(added, untrack(pick.id) === NEW_TASK)) arrive(taskKey(added.id), "open");
       patchTasks((rows) => [...rows.filter((t) => t.id !== added.id), added]);
       if (holder !== null) holderWrites.toggle(added.id, holder);

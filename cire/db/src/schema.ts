@@ -473,7 +473,6 @@ export const tasks = sqliteTable(
     eventId: text("event_id").references(() => events.id, { onDelete: "set null" }),
     runOffsetMinutes: integer("run_offset_minutes"),
     eventRemovedAt: instant("event_removed_at"),
-    // DEFER: assigned_host_id stays in the database, undeclared here, until englishstreetventures/osn#1636 lands.
   },
   (t) => [
     index("tasks_wedding_bucket_sort_idx").on(t.weddingId, t.timeframeBucket, t.sortOrder),

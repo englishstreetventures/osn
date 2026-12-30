@@ -1,13 +1,6 @@
 import { apiUrl, isAuthExpired, weddingPath } from "./api";
 import { inTaskTurn } from "./task-patch";
-import {
-  beginTaskWrite,
-  peekCachedTasks,
-  readTaskRow,
-  setCachedTasks,
-  type TaskRow,
-  type TaskWire,
-} from "./tasks-store";
+import { beginTaskWrite, peekCachedTasks, setCachedTasks, type TaskRow } from "./tasks-store";
 
 /**
  * A task's whole run time, as `PATCH …/tasks/:taskId` takes it in `runTime`
@@ -93,9 +86,8 @@ export async function saveTaskRunTime(
       const refused = (await res.json().catch(() => ({}))) as { error?: unknown };
       return { ok: false, reason: refusalOf(refused.error) };
     }
-    const { task } = (await res.json()) as { task: TaskWire };
-    if (!("anchored" in task)) return { ok: false, reason: "not_saved" };
-    const saved = readTaskRow(task);
+    const { task: saved } = (await res.json()) as { task: TaskRow };
+    if (!("anchored" in saved)) return { ok: false, reason: "not_saved" };
     const rows = peekCachedTasks(weddingId);
     if (rows)
       setCachedTasks(

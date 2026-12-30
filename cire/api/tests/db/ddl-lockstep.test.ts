@@ -389,7 +389,6 @@ describe("lockstep: setup.ts test DDL ↔ migrated D1 shape", () => {
 
 const UNDECLARED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   guests: ["email_confirm_after"],
-  tasks: ["assigned_host_id"],
 };
 
 const UNDECLARED_TABLES: readonly string[] = ["email_confirmations"];

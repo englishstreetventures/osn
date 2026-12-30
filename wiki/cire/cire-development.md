@@ -24,7 +24,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # Cire development guide
@@ -616,7 +616,7 @@ means taking it out of `cire/db/src/schema.ts`, not only out of the reads:
 Drizzle names every declared column in each insert, select and `returning`, so
 a declared column is still in the Worker's statements. In that first release,
 `db:generate` writes a drop or a `__new_<table>` rebuild for the column. Delete
-it from the migration by hand, and leave the snapshot as drizzle-kit wrote it.
+that from the migration by hand, and the file with it if no statement is left.
 Keep the column in `setup.ts`, and list it in `UNDECLARED_COLUMNS` in
 `ddl-lockstep.test.ts`, which excuses it from the Drizzle comparison only while
 the chain still has it. This works only for a nullable column or one with a
@@ -625,9 +625,9 @@ it with NULL or the default. A `NOT NULL` column with no default cannot be
 retired this way, since each insert would fail, and needs its own plan; the same
 test fails on one. A whole table goes the same way, listed in `UNDECLARED_TABLES`
 there; no insert names it, so its columns need no default. The drop comes once the first release is in production:
-`db:generate --custom`, then `DROP INDEX` and `DROP COLUMN` as above.
-`tasks.assigned_host_id` is the example: `0091_task_assignees.sql` keeps it, and
-englishstreetventures/osn#1636 drops it.
+`db:generate --custom`, then `DROP INDEX` and `DROP COLUMN` as above, with its
+entry taken off the list. `migration-drop-task-assigned-host.test.ts` is the
+shape of the drop's test.
 
 **A column the serving Worker does not name is filled by a trigger.** A release
 that adds a column every new row needs, where the Worker before it inserts rows
@@ -674,8 +674,8 @@ The same cire stack job uploads the portal and cire-api in no set order
 so the portal can serve against the API before the one it ships with. A portal
 that reads only the new shape throws, or shows nothing, for that window. Read the
 old shape as well, at the one place every answer passes through, until the old
-API is gone: `readTaskRow` (`cire/host/src/lib/tasks-store.ts`) takes a task's
-`assigneeHostIds`, or the single `assignedHostId` the API before holders sends.
+API is gone: `readTaskList` (`cire/host/src/lib/tasks-store.ts`) takes a task
+list with no `viewerHostId` as naming no seat for the reader.
 
 ### Deploying
 
