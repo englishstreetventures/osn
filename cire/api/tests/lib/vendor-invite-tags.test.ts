@@ -10,19 +10,34 @@ const documented = (info: string, value: string) =>
     .update(value)
     .digest("hex");
 
-const INVITE = { osnProfileId: "usr_a", weddingId: "wed_a", email: "vic@example.com" };
+const INVITE = { osnProfileId: "usr_a", weddingId: "wed_a", email: "vic-flowers@example.com" };
 
 describe("vendorInviteTagsFor", () => {
   it("tags each count by its documented key, the same on every call", async () => {
     const tagsOf = vendorInviteTagsFor(SECRET)!;
     const expected = {
-      mailbox: documented("cire-vendor-invite-mailbox-v1", "vic@example.com"),
-      pair: documented("cire-vendor-invite-pair-v1", '["usr_a","vic@example.com"]'),
+      mailbox: documented("cire-vendor-invite-mailbox-v1", "vic-flowers@example.com"),
+      pair: documented("cire-vendor-invite-pair-v1", '["usr_a","vic-flowers@example.com"]'),
       organiser: documented("cire-vendor-invite-organiser-v1", "usr_a"),
       wedding: documented("cire-vendor-invite-wedding-v1", "wed_a"),
     };
     expect(await tagsOf(INVITE)).toEqual(expected);
-    expect(await tagsOf({ ...INVITE, email: "vic+flowers@example.com" })).toEqual(expected);
+    expect(await tagsOf({ ...INVITE, email: "vic-flowers+one@example.com" })).toEqual(expected);
+  });
+
+  it.each([
+    ["vic.flowers@proton.me", "vicflowers@proton.me"],
+    ["vic-flowers@protonmail.com", "vicflowers@proton.me"],
+    ["vic_flowers@pm.me", "vicflowers@proton.me"],
+    ["v.i-c_flowers+one@pm.me", "vicflowers@proton.me"],
+    ["-_-@proton.me", "-_-@proton.me"],
+    ["-_-+one@pm.me", "-_-@proton.me"],
+  ])("counts %s under the mailbox %s", async (email, mailbox) => {
+    const tags = await vendorInviteTagsFor(SECRET)!({ ...INVITE, email });
+    expect(tags.mailbox).toBe(documented("cire-vendor-invite-mailbox-v1", mailbox));
+    expect(tags.pair).toBe(
+      documented("cire-vendor-invite-pair-v1", JSON.stringify(["usr_a", mailbox])),
+    );
   });
 
   it("gives no tag twice over other people, weddings, secrets and guests", async () => {

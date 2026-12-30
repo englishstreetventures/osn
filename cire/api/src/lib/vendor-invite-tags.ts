@@ -42,7 +42,10 @@ export type VendorInviteTagger = (invite: {
 
 function countedMailbox(email: string): string {
   const [local = "", domain = ""] = guestMailbox(email).split("@");
-  return `${local.replace(/\+.*$/, "") || local}@${ONE_SERVICE.get(domain) ?? domain}`;
+  const service = ONE_SERVICE.get(domain) ?? domain;
+  const untagged = local.replace(/\+.*$/, "") || local;
+  const box = service === "proton.me" ? untagged.replaceAll(/[.\-_]/g, "") || untagged : untagged;
+  return `${box}@${service}`;
 }
 
 const hmacKey = (secret: string, info: string): Promise<CryptoKey> =>
