@@ -148,8 +148,8 @@ const UNKNOWN_REACH: EnquiryReach = { repliesByEmail: false, canReceive: true };
  * Whether a listing's vendor replies by email, and whether it can take an
  * enquiry, as cire-api would route one now. Never rejects: a listing that is
  * not there reads as `gone`, and any other failure, an aborted read included,
- * as {@link UNKNOWN_REACH}, so a failed read never blocks a send. A thread asks `forThread`: it wants to know only whether
- * its enquiry can move.
+ * as {@link UNKNOWN_REACH}, so a failed read never blocks a send. A thread asks
+ * `forThread`: it wants to know only whether its enquiry can move.
  */
 export async function fetchEnquiryReach(
   authFetch: AuthFetch,
