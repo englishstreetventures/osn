@@ -70,17 +70,23 @@ describe("CreatePaymentBody", () => {
 
 describe("SetBudgetTotalBody", () => {
   it("accepts a number or null", () => {
-    expect(decode(SetBudgetTotalBody, { budgetTotalMinor: 4_500_000 })._tag).toBe("Success");
-    expect(decode(SetBudgetTotalBody, { budgetTotalMinor: null })._tag).toBe("Success");
+    expect(decode(SetBudgetTotalBody, { budgetTotalMinor: 4_500_000, currency: "AUD" })._tag).toBe(
+      "Success",
+    );
+    expect(decode(SetBudgetTotalBody, { budgetTotalMinor: null, currency: "AUD" })._tag).toBe(
+      "Success",
+    );
   });
 
   it("rejects a negative total", () => {
-    expect(decode(SetBudgetTotalBody, { budgetTotalMinor: -1 })._tag).toBe("Failure");
+    expect(decode(SetBudgetTotalBody, { budgetTotalMinor: -1, currency: "AUD" })._tag).toBe(
+      "Failure",
+    );
   });
 
   it("takes a total as large as a line's, on the budget page and in the settings", () => {
     const tags = (budgetTotalMinor: number) => [
-      decode(SetBudgetTotalBody, { budgetTotalMinor })._tag,
+      decode(SetBudgetTotalBody, { budgetTotalMinor, currency: "AUD" })._tag,
       decode(UpdateSettingsBody, { budgetTotalMinor })._tag,
     ];
     expect(tags(9_000_000_000_000)).toEqual(["Success", "Success"]);

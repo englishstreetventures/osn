@@ -8,13 +8,14 @@ import {
   guests,
   rsvps,
   weddingHosts,
+  weddings,
 } from "@cire/db";
 import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
-import { appRequest, jsonBody, setTier } from "../test-helpers";
+import { appRequest, beforeStatement, jsonBody, setTier } from "../test-helpers";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -216,14 +217,78 @@ describe("budget routes", () => {
 
   it("owner may set the cap; editor may not (403)", async () => {
     const app = buildApp();
-    const editorTry = await req(app, "PUT", `${base}/total`, EDITOR, { budgetTotalMinor: 4500000 });
+    const editorTry = await req(app, "PUT", `${base}/total`, EDITOR, {
+      budgetTotalMinor: 4500000,
+      currency: "AUD",
+    });
     expect(editorTry.status).toBe(403);
 
-    const ownerSet = await req(app, "PUT", `${base}/total`, OWNER, { budgetTotalMinor: 4500000 });
+    const ownerSet = await req(app, "PUT", `${base}/total`, OWNER, {
+      budgetTotalMinor: 4500000,
+      currency: "AUD",
+    });
     expect(ownerSet.status).toBe(200);
 
     const snap = await req(app, "GET", base, OWNER);
     expect(((await snap.json()) as { budgetTotalMinor: number }).budgetTotalMinor).toBe(4500000);
+  });
+});
+
+describe("the currency a budget total was typed in", () => {
+  type Held = { currency: string; budgetTotalMinor: number | null };
+  const TYPED = { budgetTotalMinor: 4_000_000, currency: "AUD" };
+  const REFUSED = { error: "budget_currency_changed", currency: "JPY", budgetTotalMinor: 900 };
+
+  function holding(held: Held) {
+    const { db, app } = buildAppWithDb();
+    const ours = eq(weddings.id, BOOTSTRAP_WEDDING_ID);
+    const store = (now: Held) => db.update(weddings).set(now).where(ours).run();
+    store(held);
+    return {
+      db,
+      store,
+      save: (body: unknown) => req(app, "PUT", `${base}/total`, OWNER, body),
+      held: () =>
+        db
+          .select({ currency: weddings.currency, budgetTotalMinor: weddings.budgetTotalMinor })
+          .from(weddings)
+          .where(ours)
+          .get(),
+    };
+  }
+
+  it.each([
+    ["a total", TYPED],
+    ["a cleared total", { ...TYPED, budgetTotalMinor: null }],
+  ])("refuses %s when the wedding is in another, and says what it holds", async (_what, body) => {
+    const { save, held } = holding({ currency: "JPY", budgetTotalMinor: 900 });
+    const res = await save(body);
+    expect([res.status, await jsonBody(res)]).toEqual([409, REFUSED]);
+    expect(held()).toEqual({ currency: "JPY", budgetTotalMinor: 900 });
+  });
+
+  it("refuses it when a co-owner changes the currency between the read and the write", async () => {
+    const { db, store, save, held } = holding({ currency: "AUD", budgetTotalMinor: 100 });
+    beforeStatement(db, /^update "weddings"/, () =>
+      store({ currency: "JPY", budgetTotalMinor: 900 }),
+    );
+    const res = await save(TYPED);
+    expect([res.status, await jsonBody(res)]).toEqual([409, REFUSED]);
+    expect(held()).toEqual({ currency: "JPY", budgetTotalMinor: 900 });
+  });
+
+  it.each([
+    ["no currency", { budgetTotalMinor: 4_000_000 }],
+    ["a cleared total and no currency", { budgetTotalMinor: null }],
+    ["a currency that is not a code", { ...TYPED, currency: "aud" }],
+  ])("answers 400 to a body with %s", async (_what, body) => {
+    const { save, held } = holding({ currency: "AUD", budgetTotalMinor: 100 });
+    const res = await save(body);
+    expect([res.status, await jsonBody(res)]).toEqual([
+      400,
+      { error: "Missing or invalid fields" },
+    ]);
+    expect(held()).toEqual({ currency: "AUD", budgetTotalMinor: 100 });
   });
 });
 
@@ -246,7 +311,7 @@ describe("budget is a Gold module", () => {
       ["POST", `${base}/items/bud_x/payments`, EDITOR, { label: "x", amountMinor: 1 }],
       ["PATCH", `${base}/items/bud_x/payments/pay_x`, EDITOR, { paid: true }],
       ["DELETE", `${base}/items/bud_x/payments/pay_x`, EDITOR],
-      ["PUT", `${base}/total`, OWNER, { budgetTotalMinor: 100 }],
+      ["PUT", `${base}/total`, OWNER, { budgetTotalMinor: 100, currency: "AUD" }],
     ];
     for (const [method, path, caller, body] of calls) {
       const res = await req(app, method, path, caller, body);
