@@ -2027,6 +2027,23 @@ describe("pulse account-erasure: the host's series", () => {
     }).pipe(frozen, Effect.provide(createTestLayer())),
   );
 
+  it.effect(
+    "a restore keeps closed a series the host cancelled and then left within one second",
+    () =>
+      Effect.gen(function* () {
+        const { series } = yield* make("Run club");
+        yield* startFirst(series.id);
+        expect(yield* cancelSeries(series.id, PROFILE_ID)).toEqual({ cancelled: 1 });
+        yield* leave;
+        yield* accountErasure.cancelErasure(PROFILE_ID);
+        expect(yield* statusOf(series.id)).toBe("cancelled");
+        expect((yield* eventsOf(series.id)).map((e) => e.status)).toEqual([
+          "upcoming",
+          "cancelled",
+        ]);
+      }).pipe(frozen, Effect.provide(createTestLayer())),
+  );
+
   const crossing = async (landed: "a leave" | "a restore") => {
     const { db } = createTestLayerWithDb();
     const h = holdQueries(db);
