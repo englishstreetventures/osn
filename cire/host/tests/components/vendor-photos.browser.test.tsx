@@ -1,5 +1,6 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { buttonClass } from "@cire/ui/button";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { resetToasts } from "@shared/toast";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -83,7 +84,7 @@ beforeEach(() => {
     if (path.endsWith("/availability")) return json({ availability: calendar() });
     if (path === "/enquiries") return json({ enquiries: inbox, nextCursor: null });
     if (path.endsWith("/messages")) {
-      const sentAt = Date.now() - 3 * 86_400_000;
+      const sentAt = epochMilliseconds() - 3 * 86_400_000;
       const said = [
         { side: "couple", mine: true, senderName: null, body: "Is the barn free on 14 February?" },
         { side: "vendor", mine: false, senderName: "Priya Raman", body: "It is. Come and see it?" },
@@ -534,7 +535,7 @@ const closedRow = (closedAfter: ClosedAfter, vendorName = "Rosewood Barn") =>
     vendorName,
     category: "venue",
     quotedMinor: null,
-    lastMessageAt: Date.now() - 3 * 86_400_000,
+    lastMessageAt: epochMilliseconds() - 3 * 86_400_000,
     ...CLOSED[closedAfter],
     status: "closed",
     closedAfter,
