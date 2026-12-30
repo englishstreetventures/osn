@@ -419,7 +419,11 @@ cire/invites   worker  240870 15900   # measured shared 241270, atelier 14423, g
 # cire/host is then raised by 1933 B for the designer's final monogram and lettering
 # (englishstreetventures/osn#3277, 2026-12-30): finer outlines than the traced ones, in the same two SVGs. No
 # dependency added. The threshold is the measured total.
-cire/host      static  850122   # measured 850122
+# cire/host is then raised by 508 B for the bar of a WithJoy file's preview, which rises from the window's foot and moves
+# nothing on the page, and for both fixed bars starting at the sidebar's edge (englishstreetventures/osn#3227,
+# 2026-12-30). It adds no dependency. The increase is against the threshold above; main was not built again, so any
+# change main made since that was measured is in it. The threshold is the measured total.
+cire/host      static  850630   # measured 850630
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
