@@ -67,14 +67,22 @@ export function jsonEachIn(values: readonly (string | number)[]): SQL {
  * caller is the one these guards are for.
  *
  * The result is a plain `SQL` statement, run with `db.run(...)` rather than
- * chained off `db.insert(...)` — so `.returning()` and
- * `.onConflictDoNothing()` aren't available. None of today's call sites
- * need either; a future one that does should chunk under the cap with
- * `.values()` instead of reaching for this.
+ * chained off `db.insert(...)` — so `.returning()` isn't available. How many
+ * rows it wrote is on the run result: read it with `rowsChanged`. Two options
+ * stand in for the rest of the builder:
+ *
+ *  - **`where`** is one condition for the whole insert, checked as the
+ *    statement runs: every row is written when it holds and none when it does
+ *    not. It names other tables through a subquery (`exists(...)`), since the
+ *    statement's own source is the JSON payload.
+ *  - **`onConflictDoNothing`** names the columns of one unique index. A row
+ *    whose values another row already holds there is skipped, and any other
+ *    constraint still fails the statement.
  */
 export function insertManyViaJsonEach<TTable extends Table>(
   table: TTable,
   rows: readonly InferInsertModel<TTable>[],
+  options: { where?: SQL; onConflictDoNothing?: readonly Column[] } = {},
 ): SQL {
   if (rows.length === 0) {
     throw new Error("insertManyViaJsonEach: rows must be non-empty — guard at the call site");
@@ -128,5 +136,10 @@ export function insertManyViaJsonEach<TTable extends Table>(
     columns.map((c, i) => `json_extract(value, '$[${i}]') AS "${c.name}"`).join(", "),
   );
 
-  return sql`INSERT INTO ${table} (${columnList}) SELECT ${selectList} FROM json_each(${JSON.stringify(driverRows)})`;
+  const insert = sql`INSERT INTO ${table} (${columnList}) SELECT ${selectList} FROM json_each(${JSON.stringify(driverRows)})`;
+  const { where, onConflictDoNothing } = options;
+  if (!onConflictDoNothing) return where ? sql`${insert} WHERE ${where}` : insert;
+  const target = sql.raw(onConflictDoNothing.map((c) => `"${c.name}"`).join(", "));
+  // WARNING: SQLite reads ON CONFLICT after a bare SELECT as a join's ON, so a WHERE always comes first.
+  return sql`${insert} WHERE ${where ?? sql.raw("true")} ON CONFLICT (${target}) DO NOTHING`;
 }

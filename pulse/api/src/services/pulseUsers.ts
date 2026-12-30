@@ -1,6 +1,7 @@
 import { pulseUsers, type PulseProfile } from "@pulse/db/schema";
-import { Db } from "@pulse/db/service";
+import { Db, type DbService } from "@pulse/db/service";
 import { jsonEachIn } from "@shared/db-utils";
+import type { Temporal } from "@shared/temporal";
 import { eq, inArray } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 
@@ -108,22 +109,11 @@ export const getAttendanceVisibilityBatch = (
   });
 
 /**
- * Ensures a pulse_users row exists for this profileId. Idempotent — uses
- * INSERT ... ON CONFLICT DO NOTHING. Safe to call on every write.
+ * The statement that makes the profile's pulse_users row, and changes nothing
+ * where one exists. For the batch of the write that first needs the row.
  */
-export const ensurePulseProfile = (profileId: string): Effect.Effect<void, DatabaseError, Db> =>
-  Effect.gen(function* () {
-    const { db } = yield* Db;
-    const now = currentTime();
-    yield* Effect.tryPromise({
-      try: () =>
-        db
-          .insert(pulseUsers)
-          .values({ profileId, createdAt: now, updatedAt: now })
-          .onConflictDoNothing(),
-      catch: (cause) => new DatabaseError({ cause }),
-    });
-  });
+export const insertPulseProfile = (db: DbService["db"], profileId: string, now: Temporal.Instant) =>
+  db.insert(pulseUsers).values({ profileId, createdAt: now, updatedAt: now }).onConflictDoNothing();
 
 /**
  * Updates the caller's Pulse-side settings. Creates the row if missing.
@@ -137,24 +127,18 @@ export const updateSettings = (
       Effect.mapError((cause) => new ValidationError({ cause })),
     );
 
-    yield* ensurePulseProfile(profileId);
-
     const { db } = yield* Db;
     const now = currentTime();
-    yield* Effect.tryPromise({
-      try: () =>
-        db
-          .update(pulseUsers)
-          .set({ ...validated, updatedAt: now })
-          .where(eq(pulseUsers.profileId, profileId)),
-      catch: (cause) => new DatabaseError({ cause }),
-    });
-
     const rows = yield* Effect.tryPromise({
       try: (): Promise<PulseProfile[]> =>
-        db.select().from(pulseUsers).where(eq(pulseUsers.profileId, profileId)).limit(1) as Promise<
-          PulseProfile[]
-        >,
+        db
+          .insert(pulseUsers)
+          .values({ ...validated, profileId, createdAt: now, updatedAt: now })
+          .onConflictDoUpdate({
+            target: pulseUsers.profileId,
+            set: { ...validated, updatedAt: now },
+          })
+          .returning() as Promise<PulseProfile[]>,
       catch: (cause) => new DatabaseError({ cause }),
     });
     return rows[0]!;

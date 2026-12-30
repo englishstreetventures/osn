@@ -199,7 +199,7 @@ describe("pulseUsers.ts getAttendanceVisibilityBatch", () => {
 });
 
 describe("rsvps.ts inviteGuests", () => {
-  it("invites 150 guests (a per-column insert passes the cap at ~17 rows) with 1 bound param each on the SELECT and the INSERT", async () => {
+  it("invites 150 guests (a per-column insert passes the cap at ~17 rows) with 1 bound param for all of them", async () => {
     const { layer, captured } = createCapturingTestLayer();
     const event = await Effect.runPromise(
       seedEvent({
@@ -216,11 +216,8 @@ describe("rsvps.ts inviteGuests", () => {
     );
     expect(result.invited).toBe(150);
 
-    const selectStmt = findStatement(captured, 'from "event_rsvps"', "json_each", "select");
-    expect(selectStmt.params).toHaveLength(2);
-
     const insertStmt = findStatement(captured, 'insert into "event_rsvps"', "json_each");
-    expect(insertStmt.params).toHaveLength(1);
+    expect(insertStmt.params).toHaveLength(3);
   });
 });
 
