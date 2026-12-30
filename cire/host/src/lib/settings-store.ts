@@ -1,6 +1,7 @@
 import type { AuthFetch } from "./api";
 import { CACHE_MAX_AGE_MS, createWeddingCache } from "./wedding-cache";
 import { readWeddingJson } from "./wedding-read";
+import type { CodeStyle } from "./wedding-summary";
 
 export interface WeddingSettings {
   id: string;
@@ -21,6 +22,8 @@ export interface WeddingSettings {
   rsvpDeadline: string | null;
   /** IANA zone the deadline day is measured in; null ⇒ UTC. */
   rsvpDeadlineTimezone: string | null;
+  /** The style the household codes are made in. An older API sends none. */
+  codeStyle?: CodeStyle;
 }
 
 const cache = createWeddingCache<WeddingSettings>({ maxAgeMs: CACHE_MAX_AGE_MS });

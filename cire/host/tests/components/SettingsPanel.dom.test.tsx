@@ -3,7 +3,7 @@ import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { createSignal } from "solid-js";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { rpAuthSolidMock } = await import("../test-support/mocks");
@@ -470,6 +470,10 @@ describe("SettingsPanel", () => {
   });
 
   describe("where they are based, and their currency", () => {
+    beforeAll(async () => {
+      await import("../../src/components/PlaceFields");
+    });
+
     const country = () =>
       screen.findByRole<HTMLInputElement>("combobox", { name: "Where you are based" });
     const currency = () => screen.findByRole<HTMLSelectElement>("combobox", { name: "Currency" });
@@ -849,7 +853,7 @@ describe("SettingsPanel", () => {
       expect(screen.queryByRole("button", { name: "Have a code?" })).toBeNull();
     });
 
-    it("is not offered to a co-host", async () => {
+    it("shows a co-host the plan and no code", async () => {
       authFetchMock.mockResolvedValueOnce(json({ wedding: PROFILE }));
       render(() => (
         <SettingsPanel
@@ -861,7 +865,7 @@ describe("SettingsPanel", () => {
         />
       ));
       await screen.findByDisplayValue("Aisha & Ben");
-      expect(screen.queryByText(/this wedding is on/i)).toBeNull();
+      expect(screen.getByText(/this wedding is on Ivory/i)).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Have a code?" })).toBeNull();
     });
 

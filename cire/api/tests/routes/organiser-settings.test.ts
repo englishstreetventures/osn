@@ -147,6 +147,7 @@ describe("GET /api/organiser/weddings/:weddingId/settings", () => {
       budgetTotalMinor: null,
       rsvpDeadline: null,
       rsvpDeadlineTimezone: null,
+      codeStyle: "secure",
     });
   });
 

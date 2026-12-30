@@ -16,6 +16,7 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 }));
 
 import { __resetHostsCache } from "../../src/lib/hosts-store";
+import type { Tier } from "../../src/lib/tiers";
 import { frames, rect, viewBar } from "../test-support/guests-stack";
 import { renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
 import { usePhoneScrollbar } from "../test-support/phone-scrollbar";
@@ -48,11 +49,11 @@ afterEach(() => {
   window.scrollTo(0, 0);
 });
 
-async function open(sub = "wedding") {
+async function open(sub = "wedding", tier: Tier = "crimson") {
   await page.viewport(...FOLDED);
   usePhoneScrollbar();
-  routeFetch(authFetch, { settings: { wedding: PROFILE } });
-  renderOrganiserPage({ module: "settings", sub });
+  routeFetch(authFetch, { settings: { wedding: { ...PROFILE, codeStyle: "secure" } } });
+  renderOrganiserPage({ module: "settings", sub, tier });
   if (sub === "wedding") await screen.findByRole("textbox", { name: "Wedding name" });
   await frames(3);
 }
@@ -157,8 +158,13 @@ describe("a field being typed in, as a phone is unfolded and folded", () => {
 });
 
 describe("walking a page with Tab on a folded phone", () => {
-  it.each(["wedding", "hosts", "export"])("stops only where it can be seen, on %s", async (sub) => {
-    await open(sub);
+  it.each([
+    ["wedding", "crimson"],
+    ["wedding", "ivory"],
+    ["hosts", "crimson"],
+    ["export", "crimson"],
+  ] as const)("stops only where it can be seen, on %s with the %s plan", async (sub, tier) => {
+    await open(sub, tier);
     const bench = document.querySelector<HTMLElement>(".bench")!;
     const stops = [...bench.querySelectorAll<HTMLElement>("a[href], button, input, select")].filter(
       (el) => el.checkVisibility({ visibilityProperty: true }) && !el.matches(":disabled"),

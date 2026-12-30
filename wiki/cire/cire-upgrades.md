@@ -574,6 +574,8 @@ people limit names and returning the owner to Settings
 ([[cire-entitlements#People limit]]). So does Guests → Questions below Gold,
 returning the owner to Guests ([[cire-rsvp-questions#The page that writes them]]),
 and Vendors › My vendors below Crimson, returning the owner to Vendors
+([[cire-entitlements#The portal]]). Settings › Profile keeps one mounted for all
+its offers, any plan above the wedding's, and returns the owner to Settings
 ([[cire-entitlements#The portal]]):
 
 - It is a `Modal`, the platform `<dialog>` ([[native-dialog-over-kobalte]]):
@@ -590,9 +592,12 @@ and Vendors › My vendors below Crimson, returning the owner to Vendors
   `already_held`) closes it before it raises its toast.
 - It prices from the cached catalogue (`lib/upgrade-store.ts`), fetched the
   first time a dialog opens.
-  A failed fetch does not loop: the dialog keeps an "already tried" flag
-  apart from its loading and failed state, which a failure resets, so only
-  reopening the dialog tries again.
+  A failed fetch does not loop: the dialog reads when it opens with no price
+  held, or when the price it held is dropped while it is open, and a failure is
+  neither. It is announced as an alert, with "Try again" in the line, which reads
+  once more in place and hands the focus to Cancel; reopening the dialog reads
+  again too. Reopened, it shows no failure from the last time, of the price or
+  of the checkout.
 - The eyebrow reads **Upgrade from Gold** when the entry's `fromTier` is Gold,
   so the smaller figure is not read as Crimson's full price.
 - With a price to show, it says "One payment for this wedding. No
