@@ -291,6 +291,34 @@ describe("remintCodesService.remint, beside another change of the same codes", (
     expect(style).toBe("simple");
   });
 
+  it("stores its own style with its last write, when a replay moved it meanwhile", async () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    beforeStatement(db, /^update "families"/i, () => {
+      db.update(weddings).set({ codeStyle: "secure" }).run();
+    });
+    await run(db, remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "simple"));
+    expect(styleOf(db)).toBe("simple");
+  });
+
+  it("writes nothing when another change has the wedding before its first write", async () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    const before = { style: styleOf(db), households: guestFamilies(db, BOOTSTRAP_WEDDING_ID) };
+    beforeStatement(db, /^update "weddings" set "code_style"/i, () => {
+      db.update(weddings).set({ changeClaim: "another" }).run();
+    });
+    const refused = await run(
+      db,
+      Effect.flip(remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "simple")),
+    );
+    expect(refused).toMatchObject({ _tag: "ChangeConflict", reason: "in_progress" });
+    expect({ style: styleOf(db), households: guestFamilies(db, BOOTSTRAP_WEDDING_ID) }).toEqual(
+      before,
+    );
+    expect(claimOf(db)?.claim).toBe("another");
+  });
+
   it("says to try again when the revision moves before each of its two tries", async () => {
     const db = createDb(":memory:");
     seedDb(db);
@@ -363,7 +391,7 @@ describe("remintCodesService.remint — chunking contract (>24 families)", () =>
     const result = await run(db, remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "secure"));
     expect(result.reminted).toBe(30);
 
-    expect(batchSizes).toEqual([49, 13]);
+    expect(batchSizes).toEqual([49, 14]);
 
     const after = guestFamilies(db, BOOTSTRAP_WEDDING_ID);
     expect(after.every((f) => !f.publicId.startsWith("CHUNK-OLD-"))).toBe(true);

@@ -307,6 +307,50 @@ describe("the record a household's new code leaves outside the database", () => 
     expect(left[0]! > first!).toBe(true);
   });
 
+  it.each(["the host's preview household", "no household"])(
+    "L3: a new code asked for %s answers 404 and leaves none, though no write would land",
+    async (which) => {
+      const records = memoryDeletionRecordStore();
+      const { db, app } = build(records);
+      const now = Temporal.Now.instant();
+      db.insert(families)
+        .values({
+          id: "fam_preview",
+          weddingId: W,
+          publicId: "HOST-PREVIEWCODE0000",
+          familyName: "Host Preview",
+          kind: "host",
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      const id = which === "no household" ? "fam_nobody" : "fam_preview";
+      failStatements(db, (sql) => /^(update|delete from) "removed_households"/i.test(sql));
+      const res = await regenerate(app, id);
+      expect({ status: res.status, body: await jsonBody(res) }).toEqual({
+        status: 404,
+        body: { error: "family_not_found" },
+      });
+      expect(records.records()).toEqual([]);
+    },
+  );
+
+  it("L3: a re-mint that could not move the style is logged, and leaves none", async () => {
+    const records = memoryDeletionRecordStore();
+    const { db, app } = build(records);
+    const before = households(db);
+    failStatements(db, (sql) => /^update "weddings" set "code_style"/i.test(sql));
+    let answer: unknown;
+    const logs = await captureLogs(async () => {
+      const res = await remint(app, "simple");
+      answer = { status: res.status, body: await jsonBody(res) };
+    });
+    expect(answer).toEqual({ status: 500, body: { error: "Could not re-mint codes" } });
+    expect(logs).toContain("wedding-code remint failed");
+    expect(households(db)).toEqual(before);
+    expect(records.records()).toEqual([]);
+  });
+
   it("L3: a re-mint that failed part-way leaves one that names no style", async () => {
     const records = memoryDeletionRecordStore();
     const { db, app } = build(records);

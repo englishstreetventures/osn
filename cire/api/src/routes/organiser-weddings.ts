@@ -251,7 +251,8 @@ export const createOrganiserWeddingsRoutes = (db: Db, osnAuthOptions: OsnAuthOpt
  * on the caller's profile, between sign-in and the owner gate: each new code
  * writes one record outside the database, in `deletionRecords`, so that a
  * restore of the database does not bring the old code back. The record is
- * written once the code is, and also when that write failed, since it may have
+ * written once the code is, or once the code kept for a household a change has
+ * deleted is ended, and also when either write failed, since it may have
  * landed; the answer stands whether or not the record can be written.
  */
 export const createOrganiserRegenerateCodeRoute = (
@@ -774,7 +775,7 @@ export const createOrganiserRemintRoutes = (
               Effect.provideService(DbService, db),
               Effect.tap((r) => recordChange(r.changedAt, r.codeStyle)),
               Effect.tapError((error) =>
-                error._tag === "RemintWriteError"
+                error._tag === "RemintWriteError" && error.changedAt !== undefined
                   ? recordChange(error.changedAt, null)
                   : Effect.void,
               ),

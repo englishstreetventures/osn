@@ -527,7 +527,7 @@ export function claimChanges(
 
 /**
  * Take the wedding for a write prepared against no head, as a re-mint is, at
- * whatever head it has now. A head that moves between the two reads, or a dead
+ * whatever head it has now. A head that moves before the claim, or a dead
  * holder expired by the first try, is tried once more; every refusal then is
  * `in_progress`, since trying again is all the caller can do. `head` is the
  * head the caller has just read.

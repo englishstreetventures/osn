@@ -1,4 +1,4 @@
-import { families, sessions, weddings as weddingsTable } from "@cire/db";
+import { families, removedHouseholds, sessions, weddings as weddingsTable } from "@cire/db";
 import { Temporal } from "@shared/temporal";
 import { and, eq, exists, inArray } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -92,7 +92,23 @@ export const regenerateCodeService = {
         );
       };
       if (!row) {
-        const results = yield* commit(endDeleted, codeChangeTime([]).epochMilliseconds);
+        const kept = yield* dbQuery(() =>
+          db
+            .select({
+              codeChangedAt: removedHouseholds.codeChangedAt,
+              createdAt: removedHouseholds.createdAt,
+            })
+            .from(removedHouseholds)
+            .where(
+              and(
+                eq(removedHouseholds.weddingId, weddingId),
+                eq(removedHouseholds.householdId, familyId),
+              ),
+            )
+            .all(),
+        );
+        if (kept.length === 0) return yield* Effect.fail(new FamilyNotInWedding({}));
+        const results = yield* commit(endDeleted, codeChangeTime(kept).epochMilliseconds);
         return yield* Effect.fail(notThere(results));
       }
       const newCode = generateFamilyCode(row.familyName, row.codeStyle);

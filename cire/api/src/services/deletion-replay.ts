@@ -224,8 +224,8 @@ export const CIRE_REPLAY_BUDGET_FLOOR = Math.max(
  * - `raced`: the wedding's row changed between the replay's read and write, or
  *   its deletion time is no moment.
  * - `household_missing`: a household whose code was replaced that its wedding
- *   does not have on the restored rows, which may hold the same people, and
- *   the old code, under another id.
+ *   does not have on the restored rows, nor a code kept for it. They may hold
+ *   the same people, and the old code, under another id.
  * - `unreadable`: a record no one can read.
  */
 export const CIRE_REPLAY_REASONS = [
@@ -1252,23 +1252,36 @@ const moveStyleStatement = (db: Db, weddingId: string, { style, atS, households 
       ),
     );
 
+const keptOlder = (atS: SQL | number, ownStampS: SQL | number | null) => {
+  const { codeChangedAt, createdAt } = removedHouseholds;
+  return sql`case when ${codeChangedAt} is null then ${createdAt} <= ${atS} else ${codeChangedAt} < ${atS} and ${codeChangedAt} is not ${ownStampS} end`;
+};
+
+const keptByOwnRecord = (ended: ReadonlyArray<EndedCodes>) => {
+  const { householdId } = removedHouseholds;
+  const own = ended.filter((e) => e.householdId !== null);
+  const rules = JSON.stringify(own.map((e) => [e.householdId, e.atS]));
+  return {
+    named: inArray(householdId, jsonEachIn(own.map((e) => e.householdId!))),
+    over: sql`exists (select 1 from json_each(${rules}) as ended where json_extract(ended.value, '$[0]') = ${householdId} and ${keptOlder(sql`json_extract(ended.value, '$[1]')`, null)})`,
+  };
+};
+
+const keptField = (weddingId: string, ended: ReadonlyArray<EndedCodes>) => {
+  const { named, over } = keptByOwnRecord(ended);
+  return sql<string>`(select json_group_array(json_array(${removedHouseholds.householdId}, ${over})) from ${removedHouseholds} where ${and(eq(removedHouseholds.weddingId, weddingId), named)})`;
+};
+
 const forgetEndedStatement = (
   db: Db,
   weddingId: string,
   ended: ReadonlyArray<EndedCodes>,
 ): BatchItem<"sqlite"> => {
-  const { householdId, codeChangedAt, createdAt } = removedHouseholds;
-  const older = (atS: SQL | number, ownStampS: SQL | number | null) =>
-    sql`case when ${codeChangedAt} is null then ${createdAt} <= ${atS} else ${codeChangedAt} < ${atS} and ${codeChangedAt} is not ${ownStampS} end`;
-  const own = ended.filter((e) => e.householdId !== null);
-  const rules = JSON.stringify(own.map((e) => [e.householdId, e.atS]));
-  const ofOne = and(
-    inArray(householdId, jsonEachIn(own.map((e) => e.householdId!))),
-    sql`exists (select 1 from json_each(${rules}) as ended where json_extract(ended.value, '$[0]') = ${householdId} and ${older(sql`json_extract(ended.value, '$[1]')`, null)})`,
-  );
+  const { named, over } = keptByOwnRecord(ended);
+  const ofOne = and(named, over);
   const ofAll = ended
     .filter((e) => e.householdId === null)
-    .map(({ atS, ownStampS }) => older(atS, ownStampS));
+    .map(({ atS, ownStampS }) => keptOlder(atS, ownStampS));
   return db
     .delete(removedHouseholds)
     .where(and(eq(removedHouseholds.weddingId, weddingId), or(ofOne, ...ofAll)));
@@ -1284,6 +1297,7 @@ const applyCodes = (subject: ReplaySubject<CodeRecord>, step: SubjectStep) =>
       db
         .select({
           codeStyle: weddings.codeStyle,
+          kept: keptField(weddingId, planCodes(subject.records, []).ended),
           household: {
             id: families.id,
             familyName: families.familyName,
@@ -1316,6 +1330,10 @@ const applyCodes = (subject: ReplaySubject<CodeRecord>, step: SubjectStep) =>
     );
     const plan = planCodes(subject.records, [...households.values()]);
     const style = rows[0]?.codeStyle;
+    const keptCodes = new Map<string, boolean>();
+    for (const [id, over] of JSON.parse(rows[0]?.kept ?? "[]") as Array<[string, number]>) {
+      keptCodes.set(id, over === 1 || keptCodes.get(id) === true);
+    }
     let given: ReadonlySet<string> = new Set(plan.newCodes.map(({ household }) => household.id));
     const forget = forgetEndedStatement(db, weddingId, plan.ended);
     if (!step.dryRun && style !== undefined && given.size === 0) {
@@ -1343,6 +1361,8 @@ const applyCodes = (subject: ReplaySubject<CodeRecord>, step: SubjectStep) =>
           ({ household }) => given.has(household.id) && replacedBy(decides, household),
         );
         step.record(applied(key, record.kind, changed));
+      } else if (!households.has(record.familyId) && keptCodes.has(record.familyId)) {
+        step.record(applied(key, record.kind, keptCodes.get(record.familyId)!));
       } else if (style !== undefined && !households.has(record.familyId)) {
         step.record(operatorCase(key, record.kind, "needs_operator", "household_missing"));
       } else {

@@ -6,8 +6,8 @@ import { Data, Effect } from "effect";
 
 import { commitGroupedBatchResults, DbService, dbQuery } from "../db";
 import { metricWeddingReminted } from "../metrics";
-import { claimAtHead, commitClaimStatement, underClaim } from "./changes";
-import type { ChangeClaim, ChangeConflict } from "./changes";
+import { ChangeConflict, claimAtHead, commitClaimStatement, underClaim } from "./changes";
+import type { ChangeClaim } from "./changes";
 import { codeChangeTime, generateFamilyCode } from "./family-code";
 import type { CodeStyle } from "./family-code";
 import { forgetRemovedStatement } from "./removed-households";
@@ -16,8 +16,11 @@ class WeddingNotFound extends Data.TaggedError("WeddingNotFound") {}
 
 class RemintWriteError extends Data.TaggedError("RemintWriteError")<{
   reason: string;
-  changedAt: number;
+  changedAt?: number;
 }> {}
+
+const logFailure = <A, R>(write: Effect.Effect<A, RemintWriteError, R>) =>
+  Effect.tapError(write, ({ reason }) => Effect.logError("wedding-code remint failed", { reason }));
 
 interface RemintResult {
   /** The style every guest family now sits on. */
@@ -30,18 +33,23 @@ interface RemintResult {
 const rotate = (
   claim: ChangeClaim,
   codeStyle: CodeStyle,
-): Effect.Effect<RemintResult, RemintWriteError, DbService> =>
+): Effect.Effect<RemintResult, ChangeConflict | RemintWriteError, DbService> =>
   Effect.gen(function* () {
     const { weddingId } = claim;
     const db = yield* DbService;
 
-    yield* dbQuery(() =>
+    const moveStyle = () =>
       db
         .update(weddingsTable)
         .set({ codeStyle, updatedAt: Temporal.Now.instant() })
-        .where(eq(weddingsTable.id, weddingId))
-        .run(),
-    );
+        .where(and(eq(weddingsTable.id, weddingId), eq(weddingsTable.changeClaim, claim.token)));
+    const moved = yield* Effect.tryPromise({
+      try: () => Promise.resolve(moveStyle().returning({ id: weddingsTable.id }).all()),
+      catch: (cause) => new RemintWriteError({ reason: String(cause) }),
+    }).pipe(logFailure);
+    if (moved.length === 0) {
+      return yield* Effect.fail(new ChangeConflict({ reason: "in_progress" }));
+    }
     const households = yield* dbQuery(() =>
       db
         .select({
@@ -99,20 +107,16 @@ const rotate = (
     const forget = forgetRemovedStatement(db, weddingId);
     const commit = commitClaimStatement(db, claim, null);
     const last = groups.at(-1);
-    if (last === undefined) groups.push([forget, commit]);
+    if (last === undefined) groups.push([forget, moveStyle(), commit]);
     else {
       groups[0]!.push(forget);
-      last.push(commit);
+      last.push(moveStyle(), commit);
     }
 
     const results = yield* Effect.tryPromise({
       try: () => commitGroupedBatchResults(db, groups),
       catch: (cause) => new RemintWriteError({ reason: String(cause), changedAt }),
-    }).pipe(
-      Effect.tapError((err) =>
-        Effect.logError("wedding-code remint failed", { reason: err.reason }),
-      ),
-    );
+    }).pipe(logFailure);
 
     const reminted = results.filter(Array.isArray).flat().length;
     yield* Effect.logInfo("wedding-code remint complete", { weddingId, codeStyle, reminted });
@@ -124,7 +128,7 @@ export const remintCodesService = {
   /**
    * Move `weddingId` to `codeStyle`, then give every guest family a code in it,
    * clearing each family's marks of a sent and an opened code and revoking its
-   * sessions. Each family's writes are atomic; a wedding of more than 24 takes
+   * sessions. Each family's writes are atomic; a wedding of more than 23 takes
    * several batches, so one that fails may have rotated some. Every code kept
    * for a deleted household goes with the first. Fails `WeddingNotFound` when
    * the wedding doesn't exist, and `ChangeConflict`, having written nothing,
@@ -136,8 +140,9 @@ export const remintCodesService = {
    * after the style moved is in the new style, so a family is rotated only
    * while its stamp is no later than this run's ({@link codeChangeTime}), and
    * keeps a code it was given since. `changedAt` is this run's stamp, in unix
-   * milliseconds; a failed write carries it too, since some rows may have
-   * landed.
+   * milliseconds; a failed write of the codes carries it too, since some rows
+   * may have landed. The style is written again with the last codes, since the
+   * replay after a restore moves it without the claim.
    */
   remint(
     weddingId: string,

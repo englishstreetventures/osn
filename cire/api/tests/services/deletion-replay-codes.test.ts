@@ -659,6 +659,23 @@ describe("the code of a household deleted from the restored rows", () => {
     expect(off.map((r) => r.householdId)).toEqual(["gone_named"]);
   });
 
+  it("R13: is settled by its own record, not the operator, and counts the same on a dry run", async () => {
+    const db = restored();
+    wedding(db, "w_else");
+    gone(db, "gone_old", { changedAtMs: at(10) });
+    gone(db, "gone_since", { changedAtMs: at(40) });
+    gone(db, "gone_else", { weddingId: "w_else", changedAtMs: at(10) });
+    const bucket = await bucketWith([
+      replaced("gone_old", at(30)),
+      replaced("gone_since", at(30)),
+      replaced("gone_else", at(30)),
+    ]);
+    const counts = { [ONE]: { applied: 1, unchanged: 1, needs_operator: 1 } };
+    expect(await dryThenLive(db, bucket)).toEqual({ dry: counts, live: counts, dryWrote: false });
+    expect(await operatorEntries(bucket)).toEqual([{ reason: "household_missing", subject: W }]);
+    expect(left(db)).toEqual(["gone_else", "gone_since"]);
+  });
+
   it("R13: stays when it changed in the record's second, and goes when it was made in it", async () => {
     const db = restored();
     gone(db, "gone_by_record", { changedAtMs: at(30) });
