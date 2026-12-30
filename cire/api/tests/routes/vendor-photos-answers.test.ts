@@ -16,7 +16,7 @@ import type {
   ImageTransformHandle,
 } from "../../src/services/invite-image-transform";
 import { appRequest } from "../test-helpers";
-import { captureLogs } from "../test-helpers/capture-logs";
+import { captureLogs, captureScrubbed } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -345,6 +345,26 @@ describe("what a write to a listing's photos answers and counts", () => {
     answerR2();
     await Promise.all(handedOver);
     expect(built.assets._store.size).toBe(0);
+  });
+
+  it("logs an object that will not go through the redacting logger, on a Worker", async () => {
+    const built = setup();
+    addListing(built.db, LISTING);
+    const photo = addPhoto(built);
+    Object.assign(built.assets, { delete: () => Promise.reject(new Error("R2 is away")) });
+    const request = new Request(`http://localhost${PHOTOS}/${photo}`, {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${await auth.sign(ADMIN)}`, origin: ORIGIN },
+    });
+    const handedOver: Promise<unknown>[] = [];
+    setExecutionCtx(request, { waitUntil: (work) => void handedOver.push(work) });
+    const { logs, scrubbed } = await captureScrubbed("reason", async () => {
+      expect((await built.app.handle(request)).status).toBe(200);
+      await Promise.all(handedOver);
+    });
+    expect(logs).toContain("r2 cleanup chunk failed");
+    expect(logs).not.toContain("R2 is away");
+    expect(scrubbed).toBe(1);
   });
 
   it("lets one person make 30 writes a minute where no limiter is given", async () => {

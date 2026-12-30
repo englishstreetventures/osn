@@ -1,3 +1,5 @@
+import { REDACT_KEYS, REDACTION_PLACEHOLDER } from "@shared/observability/logger";
+
 /**
  * Capture everything Effect's logger writes for one run. The cire redacting
  * logger emits through `globalThis.console`, so the console methods are swapped
@@ -19,4 +21,24 @@ export async function captureLogs(run: () => unknown | Promise<unknown>): Promis
     Object.assign(c, original);
   }
   return lines.join("\n");
+}
+
+/**
+ * What `run` logs while the redaction list also names `field`, with each value
+ * of that field that was scrubbed counted. A line written past the redacting
+ * logger keeps its value and is not counted.
+ */
+export async function captureScrubbed(
+  field: string,
+  run: () => unknown | Promise<unknown>,
+): Promise<{ logs: string; scrubbed: number }> {
+  const denied = REDACT_KEYS as Set<string>;
+  if (denied.has(field)) throw new Error(`${field} is on the redaction list already`);
+  denied.add(field);
+  try {
+    const logs = await captureLogs(run);
+    return { logs, scrubbed: logs.split(REDACTION_PLACEHOLDER).length - 1 };
+  } finally {
+    denied.delete(field);
+  }
 }
