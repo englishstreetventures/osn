@@ -703,7 +703,11 @@ describe.concurrent("run output", () => {
     const names = ["changed", "open", "inside", scratch, "plugin-tool-staging", "bash-edit-diff"];
     for (const name of [...names, "old"]) write(join(d.shared, name, "deep/file"));
     age(join(d.shared, "changed/deep/file"), 5);
-    stub(d, "lsof.txt", `p7\nfcwd\nn${d.shared}/inside/deep\nf3\nn${d.shared}/open/deep/file\n`);
+    stub(
+      d,
+      "lsof.txt",
+      `p7\nfcwd\nn${d.shared.replace(/^\/private\/tmp\//, "/tmp/")}/inside/deep\nf3\nn${d.shared}/open/deep/file\n`,
+    );
     Bun.spawnSync(["mkfifo", join(d.shared, "pipe")]);
     await d.tick8();
     expect(readdirSync(d.shared).toSorted()).toEqual([...names, "pipe"].toSorted());

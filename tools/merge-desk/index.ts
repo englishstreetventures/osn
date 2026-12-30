@@ -1179,13 +1179,14 @@ const isGoneOrAnothers = (pid: number) => {
 
 function readPlaces(sessions: readonly Session[], what: readonly string[]) {
   const listed = run(["lsof", "-nP", "-w", "-u", String(process.getuid?.()), ...what, "-Fpn"]);
+  const temporary = realpathSync("/tmp");
   const places: Place[] = [];
   const pids = new Set<number>();
   let pid = 0;
   for (const line of listed.out.split("\n"))
     if (line.startsWith("p")) pids.add((pid = Number(line.slice(1))));
     else if (line.startsWith("n/"))
-      places.push({ pid, path: line.slice(1).replace(/^\/tmp\//, "/private/tmp/") });
+      places.push({ pid, path: line.slice(1).replace(/^\/tmp\//, `${temporary}/`) });
   const unseen = sessions.find(
     (s) => s.live && s.pid && !pids.has(s.pid) && !isGoneOrAnothers(s.pid),
   );
