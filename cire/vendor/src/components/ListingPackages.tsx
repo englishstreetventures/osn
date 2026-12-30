@@ -20,6 +20,7 @@ import { type Accessor, createSignal, flush, For, Show, untrack } from "solid-js
 
 import { amountText, exampleAmount, readAmount } from "../lib/package-amount";
 import { samePackages } from "../lib/same-packages";
+import { shortName } from "../lib/short-name";
 import { haptic } from "../lib/touch-feedback";
 import type { ListingPackage } from "../lib/vendor-store";
 import Required from "./Required";
@@ -243,18 +244,21 @@ export default function ListingPackages(props: { drafts: PackageDrafts }) {
   const count = () => drafts.rows().length;
   const ids = () => drafts.rows().map(({ id }) => id);
   const placeOf = (id: string | number) => ids().indexOf(String(id));
-  const nameOf = (id: string | number) => {
-    const typed = drafts.rows()[placeOf(id)]?.name().trim() ?? "";
-    if (typed === "") return `package ${placeOf(id) + 1}`;
-    return typed.length > 40 ? `${typed.slice(0, 39).trimEnd()}…` : typed;
-  };
+  const nameOr = (id: string | number, without: string) =>
+    shortName(drafts.rows()[placeOf(id)]?.name() ?? "", without);
+  const nameOf = (id: string | number) => nameOr(id, `package ${placeOf(id) + 1}`);
+  const [removed, setRemoved] = createSignal("");
 
   let section: HTMLDivElement | undefined;
   const reorder = createSortableList({
     ids,
     labelFor: nameOf,
+    movedName: (id, from) => nameOr(id, `Package ${from + 1}`),
     noun: "package",
-    onMove: drafts.move,
+    onMove: (from, to) => {
+      setRemoved("");
+      drafts.move(from, to);
+    },
     onPhase: (phase) => haptic(phase),
   });
 
@@ -264,14 +268,18 @@ export default function ListingPackages(props: { drafts: PackageDrafts }) {
   };
 
   const add = () => {
+    setRemoved("");
     const { id } = drafts.add();
     focusOn(`[data-package="${id}"] input`);
   };
 
   const remove = (id: string) => {
     const at = placeOf(id);
+    const name = nameOr(id, `Package ${at + 1}`);
+    reorder.clearAnnouncement();
     drafts.remove(id);
     flush();
+    setRemoved(`${name} removed. ${count() === 0 ? "None" : count()} left.`);
     const next = ids()[Math.min(at, count() - 1)];
     focusOn(next === undefined ? "[data-add]" : `[data-package="${next}"] button`);
   };
@@ -411,9 +419,9 @@ export default function ListingPackages(props: { drafts: PackageDrafts }) {
               </SortableProvider>
             </ol>
             <p {...reorder.hintProps()}>{reorder.hintText}</p>
-            <p {...reorder.liveRegionProps()}>{reorder.announcement()}</p>
           </DragDropProvider>
         </Show>
+        <p {...reorder.liveRegionProps()}>{removed() || reorder.announcement()}</p>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Button
             type="button"
