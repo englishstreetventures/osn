@@ -2243,7 +2243,7 @@ describe("D1 session routing at the entry points", () => {
             CIRE_OPS_EMAIL: "ops@example.test",
             CIRE_R2_RECONCILE_DISABLED: "true",
           });
-          expect(pending).toHaveLength(12);
+          expect(pending).toHaveLength(14);
         });
         expect(await cronNotifier(env)).toBeUndefined();
         expect(resend.sent).toEqual([]);
