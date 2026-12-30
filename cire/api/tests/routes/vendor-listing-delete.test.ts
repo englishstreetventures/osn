@@ -615,6 +615,53 @@ describe("an enquiry whose listing is deleted while its first send fails", () =>
   });
 });
 
+describe("an enquiry sent to a listing nobody owned, once its new owner deletes it", () => {
+  const closedAfter = async (built: Built) => {
+    expect((await built.write()).status).toBe(201);
+    expect(built.emails).toHaveLength(1);
+    built.db
+      .update(directoryVendors)
+      .set({ ownerOrgId: ORG })
+      .where(eq(directoryVendors.id, LISTING))
+      .run();
+    expect((await built.remove()).status).toBe(200);
+    const [enquiry] = await built.inbox();
+    expect(enquiry).toMatchObject({ status: "closed" });
+    return enquiry!.closedAfter;
+  };
+
+  it.each<[string, Seams, string]>([
+    ["the mail service took its email", {}, "email"],
+    ["nobody could answer for its email", { emailFails: "api_unreachable" }, "email_unsure"],
+    ["the mail service refused its email", { emailFails: "rate_limited" }, "nothing"],
+  ])("reads as it stood when %s", async (_, seams, reads) => {
+    const built = setup({}, { ownerOrgId: null });
+    Object.assign(built.seams, seams);
+    expect(await closedAfter(built)).toBe(reads);
+  });
+
+  it("reads as unsure when the Worker stops before the mail service answers", async () => {
+    const built = setup({}, { ownerOrgId: null });
+    const isOut = Promise.withResolvers<void>();
+    built.seams.onEmail = () => {
+      isOut.resolve();
+      return new Promise(() => {});
+    };
+    void built.write();
+    await isOut.promise;
+    built.db
+      .update(directoryVendors)
+      .set({ ownerOrgId: ORG })
+      .where(eq(directoryVendors.id, LISTING))
+      .run();
+    expect((await built.remove()).status).toBe(200);
+    expect((await built.inbox())[0]).toMatchObject({
+      status: "closed",
+      closedAfter: "email_unsure",
+    });
+  });
+});
+
 const OPENS_A_CHAT: [string, (built: Built) => Promise<Record<string, unknown> | null>][] = [
   [
     "the couple's send",
