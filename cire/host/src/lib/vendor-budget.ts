@@ -30,7 +30,8 @@ export function linesByVendor(
 export const OLDER_LINE_WORDS =
   "Your budget has a line this could be. Choose it, or add a new one.";
 
-/** The lines a vendor could be linked to: those with no vendor, or one being deleted. */
+/** The lines a vendor could be linked to: those with no vendor, or one being
+ *  deleted. A cost couples often miss is never one: it is on top of a vendor's price. */
 export interface LinkableLines {
   /** In the vendor's own category, so perhaps the line this vendor is. */
   alike: BudgetItemRow[];
@@ -39,7 +40,7 @@ export interface LinkableLines {
 
 export function linkableLines(snapshot: BudgetSnapshot | null, category: string): LinkableLines {
   const free = (snapshot?.items ?? []).filter(
-    (it) => it.vendorId == null || isVendorDeleted(it.vendorId),
+    (it) => it.extraKey == null && (it.vendorId == null || isVendorDeleted(it.vendorId)),
   );
   return {
     alike: free.filter((it) => it.category === category),
