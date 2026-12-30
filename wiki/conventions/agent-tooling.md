@@ -8,7 +8,7 @@ related:
   - "[[contributing]]"
   - "[[wiki-search]]"
   - "[[review-findings]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # Agent tooling
@@ -376,6 +376,8 @@ Test runs from different worktrees share one Mac. [`scripts/heavy.sh`](../../scr
 | `bash scripts/heavy.sh <command>` | Runs any other heavy command in its turn: a loop of test runs, or `repeat-changed-tests.ts` |
 
 These wait by themselves: the root `test`, `test:d1`, `test:browser` and `test:scripts` (not the `test:scripts:*` ones, a file each); every end-to-end script, a single flow (`bun run --cwd tools/e2e e2e <flow>`) included; and `test:mutation`. One package's `test`, `test:run` or `test:browser`, one test file, builds, lint and type checks do not wait. A worktree joins the queue once its branch holds these scripts.
+
+Run `test:scripts` outside the Bash sandbox. Inside it git cannot read the commit signing key and `mktemp` is refused, so tests fail that have nothing wrong.
 
 Several browser test files in one command are a heavy run all the same: give them to `bash scripts/heavy.sh`, two files at a time. Their cases have time limits, and a loaded Mac breaks those with nothing wrong in the code.
 
