@@ -137,9 +137,15 @@ describe("a form opened on saved packages and left untouched", () => {
       api.listing = stored({ packages: packages(prices).map((one) => aPackage(one)) });
       render(() => <ListingEditor orgId="o1" orgName="Rosewood" orgHandle="rosewood" />);
       await screen.findAllByRole("textbox", { name: "Amount" });
+      fireEvent.input(screen.getAllByRole("textbox", { name: "What's included" })[0]!, {
+        target: { value: "Chairs" },
+      });
       fireEvent.click(screen.getByRole("button", { name: "Save listing" }));
       await waitFor(() => expect(sentTo("PUT /listing")).toHaveLength(1));
-      expect(sentTo("PUT /listing")[0]).toMatchObject({ packages: packages(prices) });
+      const [first, ...others] = packages(prices);
+      expect(sentTo("PUT /listing")[0]).toMatchObject({
+        packages: [{ ...first, description: "Chairs" }, ...others],
+      });
     },
   );
 });

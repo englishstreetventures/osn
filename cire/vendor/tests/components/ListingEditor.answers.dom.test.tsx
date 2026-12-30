@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ListingEditor from "../../src/components/ListingEditor";
 import { haptic } from "../../src/lib/touch-feedback";
 import { holdNext, refuseNext, resetHeld } from "../test-support/held-listing-api";
-import { api, photo, resetApi, sentTo, stored } from "../test-support/listing-api";
+import { aPackage, api, photo, resetApi, sentTo, stored } from "../test-support/listing-api";
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { heldListingFetch: authFetch } = await import("../test-support/held-listing-api");
@@ -130,15 +130,59 @@ describe("deleting the listing", () => {
 });
 
 describe("a save of the listing", () => {
-  it("sends the packages the last one answered with, none of them included", async () => {
+  const packageName = () => screen.findByRole("textbox", { name: /^Package name/ });
+  const saved = (count: number) =>
+    waitFor(() => expect(toast.success).toHaveBeenCalledTimes(count));
+
+  it("carries the packages only when the form changed them", async () => {
+    api.listing = stored({ packages: [aPackage()] });
+    open();
+    fireEvent.input(await nameField(), { target: { value: "Rosewood Barn" } });
+    await save(1);
+    expect(lastSaved()).toMatchObject({ name: "Rosewood Barn" });
+    expect(lastSaved()).not.toHaveProperty("packages");
+    await saved(1);
+
+    fireEvent.input(await packageName(), { target: { value: "Garden ceremony" } });
+    await save(2);
+    expect(lastSaved()).toMatchObject({ packages: [{ name: "Garden ceremony" }] });
+    await saved(2);
+
+    await save(3);
+    expect(lastSaved()).not.toHaveProperty("packages");
+    await saved(3);
+
+    fireEvent.click(await button("Remove Garden ceremony"));
+    await save(4);
+    expect(lastSaved()).toMatchObject({ packages: [] });
+  });
+
+  it("carries none for a new listing with none", async () => {
     open();
     fireEvent.input(await nameField(), { target: { value: "Rosewood Barn" } });
     fireEvent.click(screen.getByLabelText("Venue"));
     await save(1);
     expect(lastSaved()).not.toHaveProperty("packages");
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Listing saved"));
+    await saved(1);
     await save(2);
-    expect(lastSaved()).toMatchObject({ packages: [] });
+    expect(lastSaved()).not.toHaveProperty("packages");
+  });
+
+  it("keeps the packages a colleague changed since, and shows them", async () => {
+    api.listing = stored({ packages: [aPackage()] });
+    open();
+    expect(await packageName()).toHaveValue("Barn day hire");
+    const theirs = [
+      aPackage({ name: "Dinner", price: { amountMinor: 9000, currency: "NZD", kind: "fixed" } }),
+    ];
+    api.listing.packages = theirs;
+    await save(1);
+    await saved(1);
+    expect(api.listing).toMatchObject({ packages: [{ name: "Dinner" }] });
+    await waitFor(async () => expect(await packageName()).toHaveValue("Dinner"));
+    expect(screen.getByRole("combobox", { name: "Prices in" })).toHaveValue("NZD");
+    await save(2);
+    expect(lastSaved()).not.toHaveProperty("packages");
   });
 
   it("takes down what a photo had found, that the listing was gone", async () => {
