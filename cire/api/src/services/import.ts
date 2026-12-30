@@ -94,6 +94,7 @@ import {
 } from "./guest-event-validation";
 import type { RefusedEventField } from "./guest-event-validation";
 import { moveGuestsGroup } from "./guest-move";
+import { clearViaLinkSentBy } from "./linked-account-email";
 import { isPinItLink, resolvePinUrl } from "./pinterest-resolve";
 import { recordRemovedStatement } from "./removed-households";
 import { answersLoss, answersLossWarning, settleUninvited } from "./rsvp-answers";
@@ -1918,6 +1919,10 @@ export function applyImport(
           .from(guests)
           .where(and(inArray(guests.id, jsonEachIn(removedGuests)), guestsHousehold));
       removals.push(
+        clearViaLinkSentBy(
+          db,
+          sql`${and(inArray(guests.id, jsonEachIn(removedGuests)), guestsHousehold)}`,
+        ),
         db
           .delete(sessions)
           .where(

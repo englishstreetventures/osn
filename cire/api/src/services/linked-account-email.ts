@@ -1,4 +1,4 @@
-import { guestAccountLinks, organiserSessions, rsvps } from "@cire/db";
+import { guestAccountLinks, guests, organiserSessions, rsvps } from "@cire/db";
 import { parseGuestEmail } from "@cire/guest-email";
 import {
   and,
@@ -91,6 +91,26 @@ export const viaLinkRepliesWhere = (db: Db, linkWhere: SQL): SQL =>
  */
 export const clearViaLinkFor = (db: Db, linkWhere: SQL) =>
   db.update(rsvps).set({ submittedViaLink: false }).where(viaLinkRepliesWhere(db, linkWhere));
+
+/**
+ * Clears the "signed in" mark on every reply sent by a guest matching
+ * `guestWhere`, for a change that removes those guests: the delete takes their
+ * link and sets `submitted_by_guest_id` null, so this goes in the same batch,
+ * ahead of it.
+ */
+export const clearViaLinkSentBy = (db: Db, guestWhere: SQL) =>
+  db
+    .update(rsvps)
+    .set({ submittedViaLink: false })
+    .where(
+      and(
+        eq(rsvps.submittedViaLink, true),
+        inArray(
+          rsvps.submittedByGuestId,
+          db.select({ id: guests.id }).from(guests).where(guestWhere),
+        ),
+      ),
+    );
 
 /**
  * Keep a sign-in's address, in stored form, on every link made with the
