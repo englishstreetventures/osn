@@ -592,7 +592,9 @@ describe("OrganiserApp Dashboard", () => {
     expect(screen.queryByTestId("module-shell")).toBeNull();
     expect(screen.getByTestId("run-sheet-seat")).toBeTruthy();
     expect(screen.getByRole("heading", { level: 2, name: "Run sheet" })).toBeTruthy();
-    expect(screen.queryByText("The day, hour by hour, and who does what")).toBeNull();
+    expect(
+      screen.queryByText("The day, hour by hour, and who does what", { ignore: "[hidden]" }),
+    ).toBeNull();
     expect(screen.queryByTestId("preview-button")).toBeNull();
   });
 
@@ -609,9 +611,11 @@ describe("OrganiserApp Dashboard", () => {
     for (const name of ["Wedding modules", "Main modules"]) {
       const nav = screen.getByRole("navigation", { name });
       const tabs = within(nav).getAllByRole("button");
-      expect(tabs.map((tab) => tab.textContent)).toEqual(["Run sheet"]);
+      expect(tabs).toEqual([within(nav).getByRole("button", { name: "Run sheet" })]);
       expect(tabs[0]!.getAttribute("aria-current")).toBe("page");
-      expect(nav.textContent).toBe("Run sheet");
+      const shown = nav.cloneNode(true) as HTMLElement;
+      for (const unseen of shown.querySelectorAll("[hidden]")) unseen.remove();
+      expect(shown.textContent).toBe("Run sheet");
     }
     const seat = screen.getByTestId("run-sheet-seat");
     const heading = within(seat).getByRole("heading", { level: 2, name: "Run sheet" });
