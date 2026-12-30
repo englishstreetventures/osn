@@ -19,7 +19,7 @@ import {
 } from "../../src/services/onboarding";
 import { createCapturingTestLayer, createTestLayer, createTestLayerWithDb } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
-import { moment, nowMs } from "../helpers/time";
+import { nowMs } from "../helpers/time";
 
 vi.mock("../../src/services/graphBridge", () => ({
   GraphBridgeError: class GraphBridgeError {

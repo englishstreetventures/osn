@@ -12,7 +12,7 @@ import { getAttendanceVisibilityBatch } from "../../src/services/pulseUsers";
 import { inviteGuests } from "../../src/services/rsvps";
 import { createSeries } from "../../src/services/series";
 import { type Captured, createCapturingTestLayer, seedEvent } from "../helpers/db";
-import { iso, moment, nowMs } from "../helpers/time";
+import { iso, nowMs } from "../helpers/time";
 
 function findStatement(captured: Captured[], ...needles: string[]): Captured {
   const matches = captured.filter((c) =>
