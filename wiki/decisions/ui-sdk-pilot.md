@@ -109,12 +109,16 @@ pilot's new E2E section found it.
   stays mounted past the next frame (`ColorPicker.browser.test.tsx` and
   `CommandPalette.browser.test.tsx`, "leaves in one frame with a transition
   running inside it").
-- **UI SDK decides which animations a closing popup waits for by their start
-  time.** It keeps one whose `startTime` is no more than 2 ms behind the page's
-  clock. Chromium can report the start of an animation that has only now begun
-  a rounding error behind that clock, so a release that compares the two
-  exactly now and then removes a popup with no exit.
-  `shared/ui/tests/overlay-motion.browser.test.tsx` fails on such a release.
+- **A closing popup's exit can go unseen.** UI SDK waits for an animation that is
+  pending, or whose start time is at most 2 ms behind the page's clock; the
+  2 ms covers Chromium, which can report a new animation's start a rounding
+  error late, and a release that compares exactly removes the popup with no
+  exit now and then (`shared/ui/tests/overlay-motion.browser.test.tsx` fails on
+  one). It also removes the popup on a timer, 50 ms after the exit should have
+  ended. An exit lasts 80 ms, so a page busy for longer than both drops it
+  before `animationstart`. A test that listens for an exit sets `--ui-dur-exit`
+  long and finishes the animation itself, as `cire/host`'s
+  `overlay-curves.browser.test.tsx` does.
 - **The hue track is the house's.** UI SDK's own slider background paints each
   hue at the chosen saturation and brightness, so for a grey swatch it is one
   flat band. The `hue-track` utility paints every hue at full saturation, as

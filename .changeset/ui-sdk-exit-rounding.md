@@ -3,4 +3,4 @@
 "@cire/host": patch
 ---
 
-Tests hold that a closing dialog, popover or menu always plays its exit, and the checklist's time popover test no longer closes the panel twice.
+Tests: the popover curve test no longer fails on a slow frame, new cases hold that an overlay plays its exit when its start time reads slightly late, and the checklist popover test no longer retries its close.

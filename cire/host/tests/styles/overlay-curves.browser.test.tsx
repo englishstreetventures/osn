@@ -29,6 +29,9 @@ function curves() {
 describe("a popover", () => {
   it("arrives on --ease-out and leaves on --ui-ease-exit", async () => {
     const { arriving, exit } = curves();
+    const root = document.documentElement.style;
+    // WARNING: UI SDK drops the panel on a timer 50ms after its exit should end, so at 80ms one slow frame loses the event.
+    root.setProperty("--ui-dur-exit", "5s");
     const started: { name: string; easing: string }[] = [];
     const listen = (event: AnimationEvent) => {
       const target = event.target as HTMLElement;
@@ -37,6 +40,9 @@ describe("a popover", () => {
         name: event.animationName,
         easing: getComputedStyle(target).animationTimingFunction,
       });
+      if (event.animationName === "ui-exit") {
+        for (const animation of target.getAnimations()) animation.finish();
+      }
     };
     document.addEventListener("animationstart", listen, true);
     try {
@@ -53,6 +59,7 @@ describe("a popover", () => {
       await vi.waitFor(() => expect(panel.isConnected).toBe(false));
     } finally {
       document.removeEventListener("animationstart", listen, true);
+      root.removeProperty("--ui-dur-exit");
     }
     expect(started).toEqual([
       { name: "ui-enter", easing: arriving },

@@ -229,16 +229,13 @@ describe("an overlay's exit", () => {
 });
 
 describe("an exit whose start time reads a rounding error behind the clock", () => {
-  const running = Element.prototype.getAnimations;
-
-  afterEach(() => {
-    Element.prototype.getAnimations = running;
-  });
-
   function misreadStarts() {
-    let misread = 0;
-    Element.prototype.getAnimations = function (options) {
-      const animations = running.call(this, options);
+    const getAnimations = Element.prototype.getAnimations;
+    return vi.spyOn(Element.prototype, "getAnimations").mockImplementation(function (
+      this: Element,
+      options,
+    ) {
+      const animations = getAnimations.call(this, options);
       for (const animation of animations) {
         Object.defineProperties(animation, {
           pending: { configurable: true, value: false },
@@ -247,26 +244,33 @@ describe("an exit whose start time reads a rounding error behind the clock", () 
             get: () => Number(animation.timeline!.currentTime) - 1e-6,
           },
         });
-        misread++;
       }
       return animations;
-    };
-    return () => misread;
+    });
   }
 
   for (const overlay of EXITING) {
-    it(`${overlay.name}: still plays before the panel goes`, async () => {
+    it(`${overlay.name}: plays, and the panel stays until it ends`, async () => {
+      document.documentElement.style.setProperty("--ui-dur-exit", "5s");
       render(overlay.view);
       const watch = watchAnimations();
       const panel = await openPanel(overlay);
       const misread = misreadStarts();
-      await overlay.close();
-      watch.stop();
-      expect(misread(), "UI SDK read no animation as the panel closed").toBeGreaterThan(0);
+      try {
+        await userEvent.keyboard("{Escape}");
+        await frames(3);
+        expect(misread).toHaveBeenCalled();
+        expect(panel.isConnected, "the panel went before its exit ended").toBe(true);
+      } finally {
+        misread.mockRestore();
+        watch.stop();
+      }
       expect(watch.started.filter((s) => s.target === panel).map((s) => s.name)).toEqual([
         "ui-enter",
         "ui-exit",
       ]);
+      for (const animation of document.getAnimations()) animation.finish();
+      await vi.waitFor(() => expect(overlay.panel()).toBeNull());
     });
   }
 });
