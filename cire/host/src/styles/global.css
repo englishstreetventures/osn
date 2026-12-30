@@ -642,6 +642,42 @@
   animation: row-return var(--dur-slow) var(--ease-out);
 }
 
+/* A row or a group just added to a list, while it opens a gap there and is
+ * uncovered in it (`RowEnter`). It grows from no height to its own, and clips
+ * what it holds, so the line above stays and the one below moves down off it.
+ * The line below belongs to whatever comes next. With nothing next it is drawn
+ * here, under the row, and goes as the row comes to rest. */
+@keyframes row-open {
+  from {
+    grid-template-rows: 0fr;
+  }
+}
+
+@keyframes row-open-line {
+  0%,
+  60% {
+    box-shadow: 0 1px color-mix(in oklab, var(--border) 60%, transparent);
+  }
+}
+
+@utility row-open {
+  @media (prefers-reduced-motion: no-preference) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 1fr;
+    overflow: clip;
+    animation: row-open var(--dur-slow) var(--ease-out);
+    > * {
+      min-height: 0;
+    }
+    &:last-child {
+      animation:
+        row-open var(--dur-slow) var(--ease-out),
+        row-open-line var(--dur-slow) var(--ease-out);
+    }
+  }
+}
+
 /* Every design token is an *alias* onto the ramp above, never a literal value.
  * That is what makes `data-theme` work with no rebuild and no JavaScript beyond
  * setting one attribute: `.bg-surface` compiles to
@@ -1287,6 +1323,66 @@
   }
 }
 
+/* The checklist's two columns: what is due soonest, and Later. With nothing in
+ * the first, `data-open` is off, Later has the whole width, and the first is an
+ * empty track. `data-moving` is on while a task added, moved or deleted opens
+ * or shuts it, and off for every other change. In two columns the track slides
+ * open over content already laid out at its final width, so no line rewraps; in
+ * one it opens downwards, as `Reveal` does. */
+@utility later-columns {
+  --columns-gap: 1.5rem;
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  @container panel (min-width: 48rem) {
+    --columns-gap: 2rem;
+  }
+  > :first-child {
+    display: grid;
+    min-width: 0;
+    grid-template-rows: 0fr;
+  }
+  &[data-open] {
+    row-gap: var(--columns-gap);
+    > :first-child {
+      grid-template-rows: 1fr;
+    }
+  }
+  &[data-moving] > :first-child {
+    overflow: clip;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    &[data-moving] {
+      transition: row-gap var(--dur-base) var(--ease-out);
+      > :first-child {
+        transition: grid-template-rows var(--dur-base) var(--ease-out);
+      }
+    }
+  }
+  @container panel (min-width: 80rem) {
+    column-gap: 0;
+    grid-template-columns: 0fr 1fr;
+    > :first-child {
+      grid-template-rows: 1fr;
+      > * {
+        width: calc(50cqi - var(--columns-gap) / 2);
+      }
+    }
+    &[data-open] {
+      column-gap: var(--columns-gap);
+      row-gap: 0;
+      grid-template-columns: 1fr 1fr;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      &[data-moving] {
+        transition:
+          grid-template-columns var(--dur-slow) var(--ease-in-out),
+          column-gap var(--dur-slow) var(--ease-in-out);
+      }
+    }
+  }
+}
+
 /* One group of a list: its name beside its rows, or above them. */
 @utility bench-group {
   display: grid;
@@ -1310,42 +1406,44 @@
 }
 
 /* ── What a budget is made of ───────────────────────────────────────────────
- * Paid is solid, agreed is hatched and estimated is dotted, so the three are
- * told apart by pattern and never by colour alone. Each has an opaque ground:
- * in the bar the parts lie over one another and slide to their share, so a
- * part that showed through would read as two. Forced colours would paint all
- * three in the canvas colour; there each keeps its pattern in system colours.
+ * Paid is the gold that marks a state, and agreed and estimated are the same
+ * gold let down towards the bar's own track, so the three read as one amount
+ * getting less certain. The words and figures under the bar name them; the
+ * shades alone tell nobody anything. Each part is opaque: they lie over one
+ * another in the bar and slide to their share. A part ends in a gap of the
+ * track's colour. Forced colours would paint all three in the canvas colour,
+ * so there each has a pattern of its own in system colours.
  */
-@utility split-paid {
-  --split-ink: var(--gold-mark);
-  background-color: var(--split-ink);
+@utility split-gap {
+  border-right: 2px solid var(--surface-sunk);
   @media (forced-colors: active) {
-    --split-ink: CanvasText;
+    border-color: Canvas;
+  }
+}
+
+@utility split-paid {
+  background-color: var(--gold-mark);
+  @media (forced-colors: active) {
+    background-color: CanvasText;
     forced-color-adjust: none;
   }
 }
 
 @utility split-agreed {
-  --split-ink: var(--gold-mark);
-  --split-ground: var(--surface-sunk);
-  background-color: var(--split-ground);
-  background-image: repeating-linear-gradient(135deg, var(--split-ink) 0 2px, transparent 2px 6px);
+  background-color: color-mix(in oklab, var(--gold-mark) 60%, var(--surface-sunk));
   @media (forced-colors: active) {
-    --split-ink: CanvasText;
-    --split-ground: Canvas;
+    background-color: Canvas;
+    background-image: repeating-linear-gradient(135deg, CanvasText 0 2px, transparent 2px 6px);
     forced-color-adjust: none;
   }
 }
 
 @utility split-estimated {
-  --split-ink: var(--gold-mark);
-  --split-ground: var(--surface-sunk);
-  background-color: var(--split-ground);
-  background-image: radial-gradient(var(--split-ink) 1px, transparent 1.2px);
-  background-size: 5px 5px;
+  background-color: color-mix(in oklab, var(--gold-mark) 30%, var(--surface-sunk));
   @media (forced-colors: active) {
-    --split-ink: CanvasText;
-    --split-ground: Canvas;
+    background-color: Canvas;
+    background-image: radial-gradient(CanvasText 1px, transparent 1.2px);
+    background-size: 5px 5px;
     forced-color-adjust: none;
   }
 }

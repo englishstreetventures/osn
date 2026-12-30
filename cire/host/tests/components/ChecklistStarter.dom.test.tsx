@@ -41,6 +41,7 @@ import {
   toastError,
   toastSuccess,
 } from "../test-support/mocks";
+import { pressStarter, STARTER } from "../test-support/starter-list";
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -111,11 +112,11 @@ function renderChecklist(opts: { canEdit?: boolean; canManage?: boolean } = {}) 
   ));
 }
 
-const dialogNamed = () => screen.queryByRole("dialog", { name: "Starter checklist" });
+const dialogNamed = () => screen.queryByRole("dialog", { name: STARTER });
 
-async function openPreview(name: string = "Preview the starter checklist") {
-  fireEvent.click(await screen.findByRole("button", { name }));
-  return within(await screen.findByRole("dialog", { name: "Starter checklist" }));
+async function openPreview() {
+  await pressStarter();
+  return within(await screen.findByRole("dialog", { name: STARTER }));
 }
 
 const postCall = () => authFetchMock.mock.calls.find(([, init]) => init?.method === "POST");
@@ -139,34 +140,14 @@ describe("where the starter checklist is offered", () => {
     setCachedTasks("wed_1", []);
     renderChecklist({ canEdit: false, canManage: false });
     await screen.findByText("No tasks yet");
-    expect(screen.queryByRole("button", { name: /starter checklist/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /add task|start from/i })).not.toBeInTheDocument();
   });
 
   it("is not offered before the checklist has loaded", async () => {
     authFetchMock.mockReturnValueOnce(new Promise(() => {}));
     renderChecklist();
     await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(1));
-    expect(screen.queryByRole("button", { name: /starter checklist/i })).not.toBeInTheDocument();
-  });
-
-  it("gets a card of its own on an empty checklist, and no dialog until asked", async () => {
-    setCachedTasks("wed_1", []);
-    renderChecklist();
-    expect(
-      await screen.findByRole("heading", { name: "Start from a suggested checklist" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Preview the starter checklist" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Starter checklist" })).not.toBeInTheDocument();
-    expect(dialogNamed()).toBeNull();
-  });
-
-  it("is a quiet button once the checklist has tasks", async () => {
-    setCachedTasks("wed_1", [task({})]);
-    renderChecklist();
-    expect(await screen.findByRole("button", { name: "Starter checklist" })).toBeInTheDocument();
-    expect(
-      screen.queryByRole("heading", { name: "Start from a suggested checklist" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /add task|start from/i })).not.toBeInTheDocument();
   });
 });
 
@@ -296,25 +277,6 @@ describe("the starter's preview", () => {
     expect(dialog.queryByText("due 2099-06-01")).not.toBeInTheDocument();
   });
 
-  it("says it is loading until the preview arrives", async () => {
-    settingsHeld("2099-06");
-    setCachedTasks("wed_1", []);
-    let answer!: (res: Response) => void;
-    authFetchMock.mockReturnValueOnce(new Promise<Response>((r) => (answer = r)));
-    renderChecklist();
-    const dialog = await openPreview();
-    const status = dialog.getByRole("status");
-    expect(status).toHaveTextContent("Loading…");
-    expect(dialog.getByText(/Until you add one, they count from the 1st\./)).toBeInTheDocument();
-    const list = status.closest("[aria-busy]")!;
-    expect(list).toHaveAttribute("aria-busy", "true");
-    expect(dialog.getByRole("button", { name: "Add 0 tasks" })).toBeDisabled();
-    answer(preview(null, [BUDGET]));
-    await dialog.findByRole("checkbox", { name: /agree on an overall budget/i });
-    expect(dialog.queryByText("Loading…")).not.toBeInTheDocument();
-    expect(list).toHaveAttribute("aria-busy", "false");
-  });
-
   it("reads the preview again when the tasks change while it loads", async () => {
     setCachedTasks("wed_1", []);
     let answerFirst!: (res: Response) => void;
@@ -326,17 +288,49 @@ describe("the starter's preview", () => {
       return Promise.resolve(preview(null, [BUDGET]));
     });
     renderChecklist();
-    const dialog = await openPreview();
-    await waitFor(() => expect(previewReads).toBe(1));
+    await pressStarter();
+    expect(previewReads).toBe(1);
 
     markTasksStale("wed_1");
     answerFirst(preview(null, [{ ...BUDGET, key: "stale", title: "From before the change" }]));
 
+    const dialog = within(await screen.findByRole("dialog", { name: STARTER }));
     expect(
       await dialog.findByRole("checkbox", { name: /agree on an overall budget/i }),
     ).toBeInTheDocument();
     expect(dialog.queryByText("From before the change")).not.toBeInTheDocument();
     expect(previewReads).toBe(2);
+  });
+
+  it("says it could not load, and opens on nothing old, when the tasks change during both reads", async () => {
+    setCachedTasks("wed_1", []);
+    const answers: ((res: Response) => void)[] = [];
+    let isHeld = false;
+    authFetchMock.mockImplementation((url: string) => {
+      if (url !== PREVIEW_URL) return Promise.resolve(json({ tasks: [] }));
+      if (isHeld) return new Promise<Response>((r) => answers.push(r));
+      return Promise.resolve(preview(null, [BUDGET]));
+    });
+    renderChecklist();
+    const dialog = await openPreview();
+    await dialog.findByRole("checkbox", { name: /agree on an overall budget/i });
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(dialogNamed()).toBeNull());
+
+    isHeld = true;
+    markTasksStale("wed_1");
+    await pressStarter();
+    for (const read of [0, 1]) {
+      await waitFor(() => expect(answers).toHaveLength(read + 1));
+      markTasksStale("wed_1");
+      answers[read]!(preview(null, [BUDGET]));
+    }
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't load the list. Try again in a moment.",
+    );
+    expect(dialogNamed()).toBeNull();
+    expect(answers).toHaveLength(2);
   });
 
   it("keeps a tick from a later opening when an earlier opening's dropped read settles", async () => {
@@ -350,12 +344,11 @@ describe("the starter's preview", () => {
       return Promise.resolve(preview(null, [BUDGET]));
     });
     renderChecklist();
-    let dialog = await openPreview();
-    await waitFor(() => expect(previewReads).toBe(1));
+    await pressStarter();
+    expect(previewReads).toBe(1);
     markTasksStale("wed_1");
-    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(dialogNamed()).toBeNull());
-    dialog = await openPreview();
+    fireEvent.click(screen.getByRole("button", { name: "Add task", expanded: true }));
+    const dialog = await openPreview();
     const box = await dialog.findByRole("checkbox", { name: /agree on an overall budget/i });
     expect(box).toBeChecked();
     fireEvent.click(box);
@@ -371,9 +364,9 @@ describe("the starter's preview", () => {
     setCachedTasks("wed_1", [task({ title: "Agree on an overall budget" })]);
     authFetchMock.mockResolvedValueOnce(preview(null, [{ ...BUDGET, state: "added" }]));
     renderChecklist();
-    const dialog = await openPreview("Starter checklist");
+    const dialog = await openPreview();
     expect(
-      await dialog.findByText("Everything in the starter checklist is already on yours."),
+      await dialog.findByText("Everything in the list is already on your checklist."),
     ).toBeInTheDocument();
     expect(dialog.getByRole("button", { name: "Add 0 tasks" })).toBeDisabled();
   });
@@ -382,15 +375,16 @@ describe("the starter's preview", () => {
     setCachedTasks("wed_1", []);
     authFetchMock.mockResolvedValueOnce(json({ error: "Internal error" }, 500));
     renderChecklist();
-    let dialog = await openPreview();
-    expect(await dialog.findByText(/couldn't load the starter checklist/i)).toBeInTheDocument();
+    await pressStarter();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't load the list. Try again in a moment.",
+    );
+    expect(dialogNamed()).toBeNull();
 
-    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(dialogNamed()).toBeNull());
     authFetchMock.mockResolvedValueOnce(preview(null, [BUDGET]));
-    dialog = await openPreview();
+    const dialog = await openPreview();
     await dialog.findByRole("checkbox", { name: /agree on an overall budget/i });
-    expect(dialog.queryByText(/couldn't load the starter checklist/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it.each([
@@ -403,7 +397,7 @@ describe("the starter's preview", () => {
     setCachedTasks("wed_1", []);
     arrange();
     renderChecklist();
-    await openPreview();
+    await pressStarter();
     await waitFor(() => expect(redirectSpy).toHaveBeenCalled());
   });
 });
@@ -458,7 +452,7 @@ describe("the starter with a day to count from", () => {
     authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));
     authFetchMock.mockResolvedValueOnce(json({ added: 2, tasks: [] }));
     renderChecklist();
-    const dialog = await openPreview("Starter checklist");
+    const dialog = await openPreview();
 
     expect(
       await dialog.findByRole("checkbox", { name: /visit and book your venues/i }),
@@ -472,7 +466,7 @@ describe("the starter with a day to count from", () => {
     expect(dialog.getByText("You removed these earlier")).toBeInTheDocument();
     expect(dialog.queryByRole("checkbox", { name: /agree on an overall budget/i })).toBeNull();
     expect(dialog.getByText("1 already on your checklist.")).toBeInTheDocument();
-    expect(dialog.queryByText(/already on yours/)).not.toBeInTheDocument();
+    expect(dialog.queryByText(/everything in the list/i)).not.toBeInTheDocument();
     expect(dialog.queryByText(/wedding month in settings/i)).not.toBeInTheDocument();
     expect(dialog.getByRole("heading", { name: "3 months out" })).toBeInTheDocument();
     expect(dialog.queryByRole("heading", { name: "9 months out" })).not.toBeInTheDocument();
@@ -578,23 +572,24 @@ describe("the starter with a day to count from", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^March/, hidden: true }));
     const march = screen.getByTestId("tasks-2027-03");
     expect(within(march).getByText("Send your invitations")).toBeInTheDocument();
-    expect(march.querySelectorAll("[data-holder]")).toHaveLength(0);
+    expect(march.querySelectorAll("[data-face]")).toHaveLength(0);
     await waitFor(() => expect(dialogNamed()).toBeNull());
   });
 
-  it("starts a reopened preview from nothing ticked, so a pick from before cannot be sent", async () => {
+  it("draws nothing from before while the list is read again, so an old pick cannot be sent", async () => {
     setCachedTasks("wed_1", []);
     authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));
     renderChecklist();
-    let dialog = await openPreview();
+    const dialog = await openPreview();
     fireEvent.click(await dialog.findByRole("checkbox", { name: /plan what you will wear/i }));
     fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(dialogNamed()).toBeNull());
 
     setCachedTasks("wed_1", []);
     authFetchMock.mockReturnValueOnce(new Promise(() => {}));
-    dialog = await openPreview();
-    expect(dialog.getByRole("button", { name: "Add 0 tasks" })).toBeDisabled();
+    await pressStarter();
+    expect(await screen.findByRole("button", { name: "Opening…" })).toBeInTheDocument();
+    expect(dialogNamed()).toBeNull();
   });
 
   it("reopens a cached preview at once, without the pick from before", async () => {
@@ -625,7 +620,7 @@ describe("the starter with a day to count from", () => {
     fireEvent.click(await dialog.findByRole("button", { name: "Add 2 tasks" }));
     await dialog.findByRole("button", { name: "Adding…" });
 
-    const element = screen.getByRole("dialog", { name: "Starter checklist" });
+    const element = screen.getByRole("dialog", { name: STARTER });
     fireEvent.keyDown(element, { key: "Escape" });
     await waitFor(() => expect((element as HTMLDialogElement).open).toBe(false));
     answer(json({ error: "Internal error" }, 500));

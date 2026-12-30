@@ -1,5 +1,25 @@
 # @cire/host
 
+## 0.104.0
+
+### Minor Changes
+
+- b6a81a3: The Checklist and the Budget are easier to read and to work in. The months beside the list are headed "Tasks by month": a press opens a month, a second closes it, and a finished month opens its done tasks. One people picker filters the list and says who has a task, with a search field from eight people up. Every date in the Checklist, the Budget and the registry is chosen in the portal's own calendar. "Start from a list" is in the Add task form, and its dialog keeps one size. Later takes the full width while nothing is due sooner. The Budget's bar is three solid parts with no notes under its amounts, and a line just added opens a gap in its list and is uncovered there.
+
+## 0.103.0
+
+### Minor Changes
+
+- 3be4a10: Settings, Co-hosts, Export and the gift list use the width of the window. Settings shows what guests see, the wedding's people and the plan beside the form; Co-hosts shows what each role can do; Export shows what is in the download. The gift list runs two across on a wide window, and a gift is added and edited in a column beside it. The invite's preview shows the desktop and the phone side by side where there is room. On a phone, "Add a gift" opens the form, and folding or unfolding keeps what is half typed, on screen. When someone else removes a gift you are editing, a message says your changes to it were not saved.
+
+  A shared card takes a `snug` step, which closes up in a small panel. A sortable list can stand more than one across: `closestSlot` finds the place, and `across` adds the Left and Right keys.
+
+### Patch Changes
+
+- Updated dependencies [3be4a10]
+  - @cire/ui@0.19.0
+  - @shared/sortable@0.5.0
+
 ## 0.102.0
 
 ### Minor Changes

@@ -211,28 +211,26 @@ describe("the holders on each row, painted", () => {
           for (const li of rows) {
             const box = li.getBoundingClientRect();
             for (const part of li.querySelectorAll(
-              "button, input, [data-holder], [data-more], [role=img]",
+              "button, input, [data-face], [data-more], [role=img]",
             )) {
               expect(
                 contains(box, part.getBoundingClientRect()),
-                `${part.getAttribute("aria-label") ?? part.getAttribute("data-holder") ?? part.textContent} inside its row`,
+                `${part.getAttribute("aria-label") ?? part.getAttribute("data-face") ?? part.textContent} inside its row`,
               ).toBe(true);
             }
           }
           const welcome = rowOf("Set up the welcome table");
           expect(
-            [...welcome.querySelectorAll("[data-holder]")].map((f) =>
-              f.getAttribute("data-holder"),
-            ),
+            [...welcome.querySelectorAll("[data-face]")].map((f) => f.getAttribute("data-face")),
           ).toEqual([id("ana"), id("priya"), id("maximiliana")]);
           expect(welcome.querySelector("[data-more]")?.textContent).toBe("+2");
-          const faces = [...welcome.querySelectorAll("[data-holder]")].map((f) =>
+          const faces = [...welcome.querySelectorAll("[data-face]")].map((f) =>
             f.getBoundingClientRect(),
           );
           expect(faces[1]!.left).toBeLessThan(faces[0]!.right);
           const middle = (box: DOMRect) => box.top + box.height / 2;
-          expect(topAt(faces[1]!.left + 2, middle(faces[1]!))?.closest("[data-holder]")).toBe(
-            welcome.querySelector(`[data-holder="${id("priya")}"]`),
+          expect(topAt(faces[1]!.left + 2, middle(faces[1]!))?.closest("[data-face]")).toBe(
+            welcome.querySelector(`[data-face="${id("priya")}"]`),
           );
           const more = welcome.querySelector("[data-more]")!.getBoundingClientRect();
           expect(more.left).toBeLessThan(faces[2]!.right);
@@ -253,14 +251,14 @@ describe("the holders on each row, painted", () => {
           ).toHaveLength(1);
           expect(within(rowOf("Pack the emergency kit")).queryAllByRole("img")).toHaveLength(0);
           const blank = welcome.querySelector<SVGElement>(
-            `[data-holder="${id("maximiliana")}"] [data-blank-avatar]`,
+            `[data-face="${id("maximiliana")}"] [data-blank-avatar]`,
           );
           expect(blank).not.toBeNull();
           const blankStyle = getComputedStyle(blank!);
           expect(alphaOf(blankStyle.backgroundColor)).toBe(1);
           expect(blankStyle.backgroundImage.startsWith("linear-gradient(")).toBe(true);
           const photoFace = welcome.querySelector<HTMLImageElement>(
-            `[data-holder="${id("ana")}"] img`,
+            `[data-face="${id("ana")}"] img`,
           )!;
           expect(photoFace.naturalWidth).toBeGreaterThan(0);
 

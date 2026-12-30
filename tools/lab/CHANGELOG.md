@@ -1,5 +1,13 @@
 # @tools/lab
 
+## 0.4.65
+
+### Patch Changes
+
+- 3be4a10: The card's story shows its `snug` step.
+- Updated dependencies [3be4a10]
+  - @cire/ui@0.19.0
+
 ## 0.4.64
 
 ### Patch Changes
