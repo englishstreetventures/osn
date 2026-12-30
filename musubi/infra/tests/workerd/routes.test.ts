@@ -189,6 +189,7 @@ describe.each(["dev", "production"] as const)(
     test("K11: every captured route answers without a server error, and nothing reached the runtime compiler", () => {
       expect(outcomes.filter((outcome) => outcome.status >= 500)).toEqual([]);
       expect(booted.logs.join("")).not.toContain(RUNTIME_COMPILER);
+      expect(booted.logs.join("")).not.toContain("[elysia-aot]");
     });
 
     test("K11: the routes that answer a caller with no credential are exactly the public ones", () => {

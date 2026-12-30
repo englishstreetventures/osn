@@ -23,22 +23,22 @@
     "script": "dev:app"
   },
   "dependencies": {
-    "@astrojs/solid-js": "8.0.0",
+    "@astrojs/solid-js": "8.0.1",
     "@shared/legal": "workspace:*",
-    "@solidjs/web": "^2.0.5",
+    "@solidjs/web": "^2.0.6",
     "@tailwindcss/vite": "^4.3.5",
-    "astro": "7.4.14",
-    "solid-js": "^2.0.5",
+    "astro": "7.5.3",
+    "solid-js": "^2.0.6",
     "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
-    "@astrojs/ts-content-mapper": "0.2.0",
+    "@astrojs/ts-content-mapper": "0.2.1",
     "@shared/dev-urls": "workspace:*",
     "@shared/typescript-config": "workspace:*",
     "@solidjs/vite-plugin": "^3.0.1",
     "@tools/solid-testing": "workspace:*",
-    "jsdom": "^31.0.1",
-    "typescript": "7.1.0-beta",
+    "jsdom": "^31.3.0",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   }
 }

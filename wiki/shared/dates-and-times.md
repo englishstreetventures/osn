@@ -265,7 +265,7 @@ workerd turns `Temporal` on by default only from compatibility date 2026-12-01. 
 
 Workers that serve assets alone run no code and carry no flag. The D1 tiers that boot Workers in Miniflare (`osn/api`, `shared/coordination`, `shared/realtime`) pass the flag too.
 
-**Drop the flag from a Worker when its compatibility date reaches 2026-12-01.** The locked workerd, 1.20261117.1, supports dates up to 2026-11-17, so moving a date past that needs a workerd upgrade first.
+**Drop the flag from a Worker when its compatibility date reaches 2026-12-01.** The locked workerd, 1.20261201.1, supports dates up to 2026-12-01.
 
 What holds it, in each infra package's `bun run test:d1` (`pulse/infra` included):
 
@@ -283,7 +283,7 @@ _Measured 2026-12-18 — a Worker in Miniflare 4.20260730.0 on workerd 1.2026111
 
 ### The workerd override
 
-The root `package.json` `overrides` pins `workerd` to 1.20261117.1, which knows the `temporal` flag, so Miniflare 4 (which asks for 1.20260730.1) and `@alchemy.run/cloudflare-runtime` (1.20261026.1) boot the same binary. Remove the override once both ask for 1.20261117.1 or later themselves, then check that `bun.lock` names one `workerd`.
+The root `package.json` `overrides` pins `workerd` to 1.20261201.1, the one `wrangler` 4.171.0 asks for, which knows the `temporal` flag, so Miniflare 4 (which asks for 1.20260730.1) and `@alchemy.run/cloudflare-runtime` (1.20261026.1) boot the same binary. Remove the override once both ask for 1.20261201.1 or later themselves, then check that `bun.lock` names one `workerd`.
 
 ## Fake timers
 

@@ -33,6 +33,6 @@
     "@zap/api": "workspace:*",
     "@zap/db": "workspace:*",
     "fflate": "0.8.4",
-    "typescript": "7.1.0-beta"
+    "typescript": "7.1.2"
   }
 }

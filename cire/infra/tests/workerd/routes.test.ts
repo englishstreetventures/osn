@@ -13,7 +13,12 @@ import { buildCireApi, type BuiltWorker } from "./build";
 const INFRA = resolve(import.meta.dirname, "../..");
 const ARTIFACTS = join(INFRA, "e2e-artifacts");
 const HOST = "https://api.example.test";
-const RUNTIME_COMPILER = ["Code generation from strings disallowed", "EvalError", "exactMirror"];
+const RUNTIME_COMPILER = [
+  "Code generation from strings disallowed",
+  "EvalError",
+  "exactMirror",
+  "[elysia-aot]",
+];
 const FOREIGN_ORIGIN = "https://k11-foreign.example";
 
 const PUBLIC: Readonly<Record<string, readonly string[]>> = {

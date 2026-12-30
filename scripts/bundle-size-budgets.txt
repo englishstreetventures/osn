@@ -412,7 +412,7 @@ cire/invites   worker  239150 15900   # measured shared 239550, atelier 14412, g
 # cire/host is then lowered by 127 B (englishstreetventures/osn#2893, 2026-12-30): its calendar days are counted in one
 # place, src/lib/days.ts, and time is read through @shared/temporal/now and /iso. No Temporal polyfill ships, which
 # scripts/guard-no-temporal-polyfill.sh now checks at the end of its build. The threshold is the measured total.
-cire/host      static  848189   # measured 848189
+cire/host      static  844989   # measured 844989
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -490,7 +490,7 @@ cire/host      static  848189   # measured 848189
 # cire/vendor is then raised by 97 B for the snug step of @cire/ui's Card (englishstreetventures/osn#3125, 2026-12-29),
 # which its stylesheet scans and no page of its draws. The threshold is the measured total with main at 5d77b915c merged
 # in.
-cire/vendor    static  224095   # measured 224095
+cire/vendor    static  222965   # measured 222965
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
@@ -532,11 +532,11 @@ cire/vendor    static  224095   # measured 224095
 # cire/landing is then set to its measured total, 1 B up (2026-12-30).
 # cire/landing is then raised by 98 B for the same snug step (englishstreetventures/osn#3125, 2026-12-29), which its
 # stylesheet scans and no page of its draws. The threshold is the measured total with main at 5d77b915c merged in.
-cire/landing   static  75635    # measured 75635
+cire/landing   static  75408    # measured 75408
 # musubi/landing and pulse/landing are raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-10): Solid 2's
 # client runtime (@solidjs/signals, @solidjs/web, solid-js) and the Astro Solid renderer's island props store,
 # +19938 B and +21391 B on the Task 1 tree's 15387 and 17057. No headroom: the threshold is the measured total.
 # Both are then set to their measured totals on main at 8c158cfbc (englishstreetventures/osn#2786, 2026-12-22):
 # Tailwind 4.3.3 to 4.3.5 (#2899) adds 3 B and 4 B to their one stylesheet, and no script changed.
-musubi/landing static  35328    # measured 35328
-pulse/landing  static  38452    # measured 38452
+musubi/landing static  34846    # measured 34846
+pulse/landing  static  38277    # measured 38277

@@ -114,6 +114,11 @@ export default defineConfig({
         test: {
           name: "unit-dom",
           environment: "happy-dom",
+          // WARNING: setup waits for the stylesheets it links. Without both settings Vitest blanks their URLs and happy-dom never says they loaded.
+          css: { include: [/\/components\/setup\/.+\.css/] },
+          environmentOptions: {
+            happyDOM: { settings: { handleDisabledFileLoadingAsSuccess: true } },
+          },
           include: ["tests/**/*.dom.test.{ts,tsx}"],
           // WARNING: left to Node, UI SDK's plain modules load a second Solid, and a part cannot find its root's context.
           server: { deps: { inline: [/@ui-sdk/] } },

@@ -177,8 +177,9 @@ The `reset` an `<Errored>` fallback receives reruns the computation that threw, 
   **Its default options break an Astro page that hydrates.** It inlines a component by how many modules use it, counted from each build's entries. Astro's server build starts from the pages and its client build from the islands, so the counts differ, the two builds inline different components, and the island does not match its markup. `alwaysInline: true` skips the count.
 - **Production Solid prints nothing when an island fails to hydrate.** The page looks right, the console is empty and the buttons do nothing. To see Solid's warnings, build with `bunx --bun astro build --devOutput`, which ships its development runtime, and open the page.
 - **Its dev server render keeps workspace TypeScript out of Vite.** It treats a workspace package that peers on `solid-js` (`@cire/ui`) as a Solid package and puts that package's own dependencies on Vite's server-render external list. Node then imports one of them, `@cire/dietary`, from its TypeScript source, fails on an extensionless import, and `astro dev` answers 500. `cire/landing`'s `astro.config.mjs` keeps every `@cire/*` and `@shared/*` package in Vite's pipeline with `vite: { ssr: { noExternal: [/^@(?:cire|shared)\//] } }`. The build never externalised them, and the other Astro apps have not failed this way; the same line fixes one that does.
-- **Astro's Solid renderer carries an upstream fix as a patch.** withastro/astro#18923, which makes islands hydrate one at a time so typing into an island that hydrates after another keeps its text and focus, is merged upstream but in no release of `@astrojs/solid-js-renderer` 0.2.0 or `@astrojs/runtime` 0.1.3, so both carry it as `patchedDependencies` (`patches/`). Its queue hands each island to the next on a `setTimeout`, which an end-to-end flow on a paused clock has to step ([[testing-patterns#The end-to-end suite]]).
-- **`seroval` is held by a root `overrides` entry.** `solid-js` and `@solidjs/web` serialise server data for hydration with it. The entry (`~1.8.6`, the version `solid-js` 2.0.5 resolves) keeps the advisory patch englishstreetventures/osn#1416 brought in, and keeps one resolved version: `bun pm ls seroval` lists one.
+- **Astro hydrates islands one at a time.** Typing into an island that hydrates after another keeps its text and focus. The queue hands each island to the next on a `setTimeout`, which an end-to-end flow on a paused clock has to step ([[testing-patterns#The end-to-end suite]]).
+- **Astro links a lazy chunk's stylesheet in the page.** Every stylesheet an island can reach, lazy imports included, goes in the `<head>` and holds up the first paint, and no script fetches it. A lazy view with a large sheet of its own imports it with `?url` and links it before it renders, as `cire/host/src/components/setup/load-setup.ts` does.
+- **`seroval` is held by a root `overrides` entry.** `solid-js` and `@solidjs/web` serialise server data for hydration with it. The entry (`~1.8.6`, the version `solid-js` 2.0.6 resolves) keeps the advisory patch englishstreetventures/osn#1416 brought in, and keeps one resolved version: `bun pm ls seroval` lists one.
 
 ## Supported browsers
 
@@ -654,7 +655,7 @@ so only the browser tier sees the ring
 
 ### UI SDK's focus hand-back on close, and the tooltip it does not open
 
-Four things in `@ui-sdk/core` beta.25 that `cire/host`'s `ModuleSidebar` works
+Four things in `@ui-sdk/core` beta.26 that `cire/host`'s `ModuleSidebar` works
 around:
 
 - **A close gives the focus back from `<body>` too.** A popover counts focus

@@ -1,0 +1,51 @@
+---
+"@cire/api": patch
+"@cire/billing": patch
+"@cire/build-tools": patch
+"@cire/host": patch
+"@cire/infra": patch
+"@cire/invites": patch
+"@cire/landing": patch
+"@cire/ui": patch
+"@cire/vendor": patch
+"@cire/waves": patch
+"@musubi/ai": patch
+"@musubi/infra": patch
+"@musubi/landing": patch
+"@musubi/social": patch
+"@osn/api": patch
+"@osn/auth-ui": patch
+"@osn/client": patch
+"@osn/db": patch
+"@pulse/api": patch
+"@pulse/db": patch
+"@pulse/landing": patch
+"@pulse/web": patch
+"@shared/billing-worker": patch
+"@shared/billing": patch
+"@shared/coordination": patch
+"@shared/crypto": patch
+"@shared/db-utils": patch
+"@shared/infra": patch
+"@shared/observability": patch
+"@shared/osn-auth-client": patch
+"@shared/realtime": patch
+"@shared/rp-auth": patch
+"@shared/sortable": patch
+"@shared/toast": patch
+"@shared/ui": patch
+"@tools/e2e": patch
+"@tools/lab": patch
+"@tools/local-ai": patch
+"@tools/local-billing": patch
+"@tools/local-stripe": patch
+"@tools/metrics": patch
+"@tools/oxlint-house": patch
+"@tools/pr-metrics": patch
+"@tools/solid-testing": patch
+"@tools/stryker": patch
+"@zap/api": patch
+"@zap/db": patch
+---
+
+Move the dependencies to releases past their wait: Elysia 2.0.0-rc.13, UI SDK 0.1.0-beta.26, TypeScript 7.1.2, Astro 7.5.3, Vite 8.4.6, Wrangler 4.171.0 and the rest. The two Astro patches go, since their fix is released. Cire host setup links its own stylesheets before it opens.

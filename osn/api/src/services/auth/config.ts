@@ -316,7 +316,7 @@ export interface AuthConfig {
   /**
    * Allowed WebAuthn COSE algorithm identifiers passed to passkey registration
    * (`generateRegistrationOptions` and `verifyRegistrationResponse`). When
-   * omitted, `@simplewebauthn/server` uses its default set (`[-8, -7, -257]`).
+   * omitted, `@simplewebauthn/server` uses its default set (ES384, EdDSA, ES256 and RS256, after ML-DSA-44 where the runtime has it).
    */
   supportedAlgorithmIDs?: readonly COSEAlgorithmIdentifier[];
 }
