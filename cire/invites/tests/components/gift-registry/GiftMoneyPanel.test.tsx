@@ -1,3 +1,4 @@
+import { GIFT_TEXT_LENGTH } from "@cire/places/gift-amount";
 import { resetToasts, Toaster } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
@@ -94,7 +95,7 @@ describe("the hand-off", () => {
     fireEvent.submit(container.querySelector("form") as HTMLFormElement);
 
     await waitFor(() => expect(calls).toHaveLength(1));
-    expect((calls[0]?.body as { amountMinor: number } | undefined)?.amountMinor).toBe(5000);
+    expect(calls[0]?.body).toMatchObject({ amount: "50", currency: "AUD" });
   });
 
   it("sends the note and name as null when the guest wrote none", async () => {
@@ -134,41 +135,112 @@ describe("the hand-off", () => {
   });
 });
 
-describe("the amount a guest types", () => {
-  it("is converted with the currency's own exponent", async () => {
-    const { calls } = stubFetch(json({ url: "https://checkout.stripe.com/c/pay/cs_1" }));
-    const { container } = renderPanel({ currency: "JPY", navigate: captureNavigation() });
+function another(container: HTMLElement) {
+  fireEvent.click(screen.getByText("Another amount"));
+  const field = container.querySelector("[data-gift-money-amount]") as HTMLInputElement;
+  const said = () =>
+    document.getElementById(field.getAttribute("aria-describedby") ?? "")?.textContent;
+  const type = (value: string) => {
+    fireEvent.input(field, { target: { value } });
+    return said()?.replaceAll("\u00a0", " ");
+  };
+  return { field, type };
+}
 
-    fireEvent.click(screen.getByText("Another amount"));
-    const input = container.querySelector("[data-gift-money-amount]") as HTMLInputElement;
-    fireEvent.input(input, { target: { value: "5000" } });
+const offers = (container: HTMLElement) =>
+  [...container.querySelectorAll<HTMLInputElement>('input[name="gift-amount"]')]
+    .slice(0, -1)
+    .map((radio) => radio.closest("label")?.textContent?.replace(/[^\d.,]/g, ""));
+
+describe("the amounts on offer", () => {
+  it.each([
+    ["AUD", ["50.00", "100.00", "200.00"]],
+    ["HUF", ["5,000.00", "10,000.00", "20,000.00"]],
+    ["JPY", ["5,000", "10,000", "20,000"]],
+    ["KWD", ["5.000", "10.000", "20.000"]],
+  ])("suit the money they are in: %s", (currency, shown) => {
+    const { container } = renderPanel({ currency });
+    expect(offers(container)).toEqual(shown);
+  });
+
+  it("keep the guest's place when the couple change currency, and send the new money", async () => {
+    const { calls } = stubFetch(json({ url: "https://checkout.stripe.com/c/pay/cs_1" }));
+    const [currency, setCurrency] = createSignal("AUD");
+    const { container } = render(() => (
+      <GiftMoneyPanel
+        apiUrl={API}
+        slug={SLUG}
+        currency={currency()}
+        inviteHref={INVITE_HREF}
+        navigate={captureNavigation()}
+      />
+    ));
+    fireEvent.click(container.querySelectorAll('input[name="gift-amount"]')[1]!);
+
+    setCurrency("HUF");
+    await waitFor(() => expect(offers(container)).toEqual(["5,000.00", "10,000.00", "20,000.00"]));
     fireEvent.submit(container.querySelector("form") as HTMLFormElement);
 
     await waitFor(() => expect(calls).toHaveLength(1));
-    expect((calls[0]?.body as { amountMinor: number } | undefined)?.amountMinor).toBe(5000);
+    expect(calls[0]?.body).toMatchObject({ amount: "10000", currency: "HUF" });
+  });
+});
+
+describe("the amount a guest types", () => {
+  it.each([
+    ["HUF", "5000"],
+    ["JPY", "5000"],
+    ["AUD", "12.345"],
+  ])("goes to the API as typed, in %s: %s", async (currency, typed) => {
+    const { calls } = stubFetch(json({ url: "https://checkout.stripe.com/c/pay/cs_1" }));
+    const { container } = renderPanel({ currency, navigate: captureNavigation() });
+
+    another(container).type(typed);
+    fireEvent.submit(container.querySelector("form") as HTMLFormElement);
+
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.body).toMatchObject({ amount: typed, currency });
+    expect(calls[0]?.body).not.toHaveProperty("amountMinor");
   });
 
   it("cannot be submitted at all when the server would refuse it", async () => {
     const { calls } = stubFetch(json({ url: "https://checkout.stripe.com/c/pay/cs_1" }));
     const { container } = renderPanel({ navigate: captureNavigation() });
-
-    fireEvent.click(screen.getByText("Another amount"));
-    const input = container.querySelector("[data-gift-money-amount]") as HTMLInputElement;
+    const { field, type } = another(container);
     const button = screen.getByRole("button", { name: "Continue to payment" }) as HTMLButtonElement;
 
-    for (const value of ["", "0", "-20", "1", "999999999", "abc"]) {
-      fireEvent.input(input, { target: { value } });
-      expect(button.disabled).toBe(true);
-    }
+    const refused = ["", "0", "-20", "4.99", "10000.01", "abc", "1,000", "5e2", "0x64"];
+    const offered = refused.filter((value) => {
+      type(value);
+      return !button.disabled;
+    });
+    expect(offered).toEqual([]);
     fireEvent.submit(container.querySelector("form") as HTMLFormElement);
     await Promise.resolve();
     expect(calls).toHaveLength(0);
-    fireEvent.input(input, { target: { value: "75" } });
-    expect(button.disabled).toBe(false);
+    expect(field.maxLength).toBe(GIFT_TEXT_LENGTH);
 
+    type("75");
+    expect(button.disabled).toBe(false);
     fireEvent.submit(container.querySelector("form") as HTMLFormElement);
     await waitFor(() => expect(calls).toHaveLength(1));
-    expect((calls[0]?.body as { amountMinor: number } | undefined)?.amountMinor).toBe(7500);
+    expect(calls[0]?.body).toMatchObject({ amount: "75", currency: "AUD" });
+  });
+
+  it("says what will be given, once rounded", () => {
+    const { type } = another(renderPanel().container);
+    expect(type("75")).toMatch(/^You’ll give \S*75\.00\.$/);
+    expect(type("12.345")).toMatch(/^You’ll give \S*12\.35\.$/);
+    expect(type("5.000")).toMatch(/^You’ll give \S*5\.00\.$/);
+  });
+
+  it("says why an amount cannot be given, and what can", () => {
+    const { type } = another(renderPanel({ currency: "HUF" }).container);
+    const range = /^From HUF 500\.00 to HUF 1,000,000\.00\.$/;
+    expect(type("")).toMatch(range);
+    expect(type("50")).toBe("The least you can give is HUF 500.00.");
+    expect(type("1000000.01")).toBe("The most you can give is HUF 1,000,000.00.");
+    expect(type("5,000")).toBe("Write it in digits, with a point for decimals and no commas.");
   });
 });
 
@@ -183,6 +255,20 @@ describe("when it does not work", () => {
     expect(screen.queryByText(FUND_CLOSED)).toBeNull();
     expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
     expect(refreshList).not.toHaveBeenCalled();
+  });
+
+  it("reads the list again when the couple have changed currency, and says so", async () => {
+    stubFetch(json({ error: "currency_changed" }, 409));
+    const refreshList = vi.fn();
+    const assign = captureNavigation();
+    const { container } = renderPanel({ refreshList, navigate: assign });
+    fireEvent.submit(container.querySelector("form") as HTMLFormElement);
+    await screen.findByText(
+      "The couple’s list is in another currency now. Check the amount and try again.",
+    );
+    expect(refreshList).toHaveBeenCalledTimes(1);
+    expect(assign).not.toHaveBeenCalled();
+    expect(screen.queryByText(FUND_CLOSED)).toBeNull();
   });
 
   it("hands back the way in when the session has lapsed", async () => {
@@ -208,6 +294,7 @@ describe("when it does not work", () => {
   it("has its own words for every outcome, and blames the guest for none of them", () => {
     const messages = [
       giftMoneyMessage({ kind: "unavailable" }),
+      giftMoneyMessage({ kind: "currency-changed" }),
       giftMoneyMessage({ kind: "signed-out" }),
       giftMoneyMessage({ kind: "invalid" }),
       giftMoneyMessage({ kind: "error" }),
