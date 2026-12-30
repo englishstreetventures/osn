@@ -1210,6 +1210,8 @@ describe.concurrent("the queue", () => {
     d.eject(1, [host()]);
     await d.tick();
     expect(merges(d).filter((line) => line.startsWith("pr merge 1 "))).toHaveLength(2);
+    expect(d.state().red.flakes).toEqual({});
+    expect(d.issues()).toEqual([]);
   });
 
   test("a group built on the other's group is no second opinion", async () => {
@@ -1530,6 +1532,48 @@ describe.concurrent("a pull request's own run", () => {
     expect(d.stateAtStart().red.entries[0].stage).toBe("waking");
   });
 
+  const flow = (step: string) => ({
+    name: "E2E",
+    log: text(
+      "  ✘  22 tests/flows/a.flow.ts:2152:1 › seating (23.1s)",
+      `  1) tests/flows/a.flow.ts:2152:1 › seating › ${step}`,
+      LAST,
+    ),
+  });
+  const onTwo = async (d: Desk, end: (n: number, id: number) => void) => {
+    const ids: number[] = [];
+    for (const n of [1, 2]) {
+      const sha = d.pull(n);
+      d.session({ opened: n });
+      const id = d.run("pull_request", n, [flow(`step ${n}`)], { sha });
+      ids.push(id);
+      await d.tick();
+      end(n, id);
+      await d.tick();
+      await d.tick(11 * MINUTE);
+    }
+    expect(d.sent()).toEqual(ids.map((id) => `rerun ${id}`));
+  };
+
+  test("two pull requests that each break one test are no flake", async () => {
+    const d = await desk();
+    await onTwo(d, (n, id) => d.finish(id, [flow(`step ${n}`)]));
+    expect(d.state().red.flakes).toEqual({});
+    expect(d.issues()).toEqual([]);
+    expect(d.fixes()).toEqual([]);
+    expect(d.wakes()).toHaveLength(2);
+  });
+
+  test("one test that passes when two pull requests rerun it is two flakes", async () => {
+    const d = await desk();
+    await onTwo(d, (_, id) => d.finish(id));
+    expect(Object.values<any>(d.state().red.flakes).map((f) => f.runs.length)).toEqual([2]);
+    expect(d.issues()).toHaveLength(1);
+    expect(d.issues()[0].body).toContain("passed on the same code, twice in 7 days");
+    expect(d.fixes()).toHaveLength(1);
+    expect(d.wakes()).toEqual([]);
+  });
+
   test("a fault that comes back is listed, not blamed", async () => {
     const d = await desk();
     d.pull(1);
@@ -1838,10 +1882,12 @@ describe.concurrent("flakes", () => {
     d.pull(2);
     const names = Array.from({ length: 36 }, (_, i) => `(fail) queue > case ${i} [1.00ms]`);
     const log = text(...names, failed("cire/api"), LAST);
-    d.eject(1, [unit(log)]);
-    await d.tick();
-    d.eject(2, [unit(log)]);
-    await d.tick();
+    for (const n of [1, 2]) {
+      d.eject(n, [unit(log)]);
+      await d.tick();
+      d.change((fix) => (fix.pulls[n].state = "MERGED"));
+      await d.tick();
+    }
     expect(d.issues()).toHaveLength(1);
     expect(d.issues()[0].body).toContain("36 tests");
   });
