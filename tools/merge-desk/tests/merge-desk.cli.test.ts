@@ -349,14 +349,16 @@ exit $code
   test("other ignored files are archived too, and generated ones are not", () => {
     const d = desk();
     d.pull(1, "one", d.worktree("one"));
-    for (const dir of ["scratch/deep", "scratch/node_modules"])
+    for (const dir of ["scratch/deep", "scratch/node_modules", "scratch/.local-support/d1"])
       mkdirSync(join(d.dir("one"), dir), { recursive: true });
     writeFileSync(join(d.dir("one"), "scratch/deep/plan.txt"), "plan\n");
     writeFileSync(join(d.dir("one"), "scratch/node_modules/x.js"), "x\n");
+    writeFileSync(join(d.dir("one"), "scratch/.local-support/d1/tickets.sqlite"), "x\n");
     d.tick();
     const archive = join(d.app, "worktree-archive-2026-12-23/one");
     expect(readFileSync(join(archive, "scratch/deep/plan.txt"), "utf8")).toBe("plan\n");
     expect(existsSync(join(archive, "scratch/node_modules"))).toBe(false);
+    expect(existsSync(join(archive, "scratch/.local-support"))).toBe(false);
   });
 
   test("one with a worktree inside it stays", () => {

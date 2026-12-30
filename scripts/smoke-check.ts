@@ -112,6 +112,12 @@ const aiWorker = (osnApi: string): Probe => ({
   bearer: "INTERNAL_SERVICE_SECRET",
 });
 
+const supportWorker = (osnApi: string): Probe => ({
+  url: `${osnApi}/health/support`,
+  expects: { kind: "json", fields: { ok: true } },
+  bearer: "INTERNAL_SERVICE_SECRET",
+});
+
 const cireSession = (origin: string): Probe => ({
   url: `${origin}/api/auth/session`,
   expects: { kind: "json", fields: { signedIn: false } },
@@ -178,8 +184,9 @@ function marketingOf(origins: DevOrigins): string {
 /**
  * No target names a host: the stack job passes the origin its dev-hosts or
  * production-hosts step derives (SMOKE_ORIGIN, and the guest site's
- * SMOKE_MARKETING_ORIGIN); the Musubi AI Worker has no host, so its origin is
- * osn-api's. Each Worker is the script name the stack declares;
+ * SMOKE_MARKETING_ORIGIN); the Musubi AI Worker has no host and the support
+ * Worker's own answers its owner alone, so the origin of both is osn-api's.
+ * Each Worker is the script name the stack declares;
  * scripts/tests/smoke-targets.test.ts holds the production names to the
  * Wrangler configs' and the stacks' tests to their declarations.
  */
@@ -242,6 +249,14 @@ export const SMOKE_TARGETS = {
       worker: "musubi-ai-dev",
       access: false,
       probes: ({ origin }) => [aiWorker(origin)],
+      needsMarketing: false,
+    },
+  },
+  musubi_support: {
+    dev: {
+      worker: "musubi-support-dev",
+      access: false,
+      probes: ({ origin }) => [supportWorker(origin)],
       needsMarketing: false,
     },
   },
@@ -485,12 +500,12 @@ const isSupportedSigningJwk = (key: Jwk) =>
  * What one answer says about the Worker. `access` marks a host behind
  * Cloudflare Access, where a 401 or 403 comes from Access, not the Worker.
  *
- * A 429 is never the Worker's verdict on itself. The two probed routes that
- * rate-limit, osn-api's `/health/coordination` and `/health/ai`, each allow
- * more calls than a check makes, and Cloudflare answers 429 for every Worker
- * on the account once its daily request cap is spent — which anyone can bring
- * about from the public hosts. Counting it as wrong would let them turn a
- * release into a rollback.
+ * A 429 is never the Worker's verdict on itself. The three probed routes that
+ * rate-limit, osn-api's `/health/coordination`, `/health/ai` and
+ * `/health/support`, each allow more calls than a check makes, and Cloudflare
+ * answers 429 for every Worker on the account once its daily request cap is
+ * spent — which anyone can bring about from the public hosts. Counting it as
+ * wrong would let them turn a release into a rollback.
  */
 export function judge(probe: Probe, response: Response, body: string, access: boolean): Outcome {
   const { status } = response;
