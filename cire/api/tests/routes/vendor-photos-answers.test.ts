@@ -15,7 +15,7 @@ import type {
   ImagesBindingLike,
   ImageTransformHandle,
 } from "../../src/services/invite-image-transform";
-import { appRequest } from "../test-helpers";
+import { appRequest, beforeStatement } from "../test-helpers";
 import { captureLogs, captureScrubbed } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -109,6 +109,17 @@ async function ask({ app }: Setup, method: string, path: string, body?: BodyInit
     "content-type": "application/json",
   };
   return appRequest(app, path, { method, headers, ...(body === undefined ? null : { body }) });
+}
+
+async function onAWorker(method: string, path: string, body?: BodyInit) {
+  const request = new Request(`http://localhost${path}`, {
+    method,
+    headers: { authorization: `Bearer ${await auth.sign(ADMIN)}`, origin: ORIGIN },
+    ...(body === undefined ? null : { body }),
+  });
+  const held: Promise<unknown>[] = [];
+  setExecutionCtx(request, { waitUntil: (work) => void held.push(work) });
+  return { request, held };
 }
 
 const answerOf = async (asked: Promise<Response>) => {
@@ -325,10 +336,7 @@ describe("what a write to a listing's photos answers and counts", () => {
     const built = setup();
     addListing(built.db, LISTING);
     const photo = addPhoto(built);
-    const request = new Request(`http://localhost${PHOTOS}/${photo}`, {
-      method: "DELETE",
-      headers: { authorization: `Bearer ${await auth.sign(ADMIN)}`, origin: ORIGIN },
-    });
+    const { request, held } = await onAWorker("DELETE", `${PHOTOS}/${photo}`);
     const { promise: r2Answers, resolve: answerR2 } = Promise.withResolvers<void>();
     const remove = built.assets.delete.bind(built.assets);
     Object.assign(built.assets, {
@@ -337,30 +345,69 @@ describe("what a write to a listing's photos answers and counts", () => {
         await remove(keys as string);
       },
     });
-    const handedOver: Promise<unknown>[] = [];
-    setExecutionCtx(request, { waitUntil: (work) => void handedOver.push(work) });
     expect((await built.app.handle(request)).status).toBe(200);
     expect(built.assets._store.size).toBe(2);
-    expect(handedOver).toHaveLength(1);
+    expect(held).toHaveLength(1);
     answerR2();
-    await Promise.all(handedOver);
+    await Promise.all(held);
     expect(built.assets._store.size).toBe(0);
   });
+
+  it("finishes a removal whose caller hangs up, on a Worker, its objects included", async () => {
+    const built = setup();
+    addListing(built.db, LISTING);
+    const photo = addPhoto(built);
+    const { request, held } = await onAWorker("DELETE", `${PHOTOS}/${photo}`);
+    const { promise: heldAtWrite, resolve: writes } = Promise.withResolvers<number>();
+    beforeStatement(built.db, /^delete from "directory_vendor_photos"/i, () => writes(held.length));
+    const answering = built.app.handle(request);
+    expect(await heldAtWrite).toBe(1);
+    await held[0];
+    expect(built.db.select().from(directoryVendorPhotos).all()).toEqual([]);
+    expect(built.assets._store.size).toBe(0);
+    await answering;
+  });
+
+  it.each([
+    { photos: 1, change: "stands", meanwhile: () => {} },
+    {
+      photos: 0,
+      change: "is deleted",
+      meanwhile: (db: TestDb) => void db.delete(directoryVendors).run(),
+    },
+  ])(
+    "finishes an upload whose caller hangs up, on a Worker, while the listing $change",
+    async ({ photos, meanwhile }) => {
+      const built = setup();
+      addListing(built.db, LISTING);
+      const { request, held } = await onAWorker("POST", PHOTOS, PNG);
+      const { promise: heldAtFirstObject, resolve: stores } = Promise.withResolvers<number>();
+      const put = built.assets.put.bind(built.assets);
+      Object.assign(built.assets, {
+        put: (...args: Parameters<typeof put>) => {
+          stores(held.length);
+          meanwhile(built.db);
+          return put(...args);
+        },
+      });
+      const answering = built.app.handle(request);
+      expect(await heldAtFirstObject).toBe(1);
+      await held[0];
+      expect(built.db.select().from(directoryVendorPhotos).all()).toHaveLength(photos);
+      expect(built.assets._store.size).toBe(2 * photos);
+      await answering;
+    },
+  );
 
   it("logs an object that will not go through the redacting logger, on a Worker", async () => {
     const built = setup();
     addListing(built.db, LISTING);
     const photo = addPhoto(built);
     Object.assign(built.assets, { delete: () => Promise.reject(new Error("R2 is away")) });
-    const request = new Request(`http://localhost${PHOTOS}/${photo}`, {
-      method: "DELETE",
-      headers: { authorization: `Bearer ${await auth.sign(ADMIN)}`, origin: ORIGIN },
-    });
-    const handedOver: Promise<unknown>[] = [];
-    setExecutionCtx(request, { waitUntil: (work) => void handedOver.push(work) });
+    const { request, held } = await onAWorker("DELETE", `${PHOTOS}/${photo}`);
     const { logs, scrubbed } = await captureScrubbed("reason", async () => {
       expect((await built.app.handle(request)).status).toBe(200);
-      await Promise.all(handedOver);
+      await Promise.all(held);
     });
     expect(logs).toContain("r2 cleanup chunk failed");
     expect(logs).not.toContain("R2 is away");

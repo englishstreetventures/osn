@@ -37,7 +37,7 @@ import type {
 } from "../../src/services/registry";
 import { StripeError, type StripeClient } from "../../src/services/stripe";
 import type { Tier } from "../../src/services/tiers";
-import { appRequest, jsonBody, recordStatements, setTier } from "../test-helpers";
+import { appRequest, beforeStatement, jsonBody, recordStatements, setTier } from "../test-helpers";
 import type { RecordedStatement } from "../test-helpers";
 import { captureScrubbed } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
@@ -2293,6 +2293,45 @@ describe("deleting an item reaps its image", () => {
     expect(logs).toContain("r2 cleanup chunk failed");
     expect(logs).not.toContain("R2 is away");
     expect(scrubbed).toBe(1);
+  });
+
+  it("finishes a removal whose caller hangs up, on a Worker, its object included", async () => {
+    const assets = createAssetsStub();
+    const imageKey = `assets/${BOOTSTRAP_WEDDING_ID}/registry-pan`;
+    await assets.put(imageKey, PNG, { httpMetadata: { contentType: "image/png" } });
+    const held: Promise<unknown>[] = [];
+    const { promise: heldAtWrite, resolve: writes } = Promise.withResolvers<number>();
+    const now = Temporal.Now.instant();
+    const app = buildApp({
+      tier: "gold",
+      assets,
+      seed: (db) => {
+        db.insert(registryItems)
+          .values({
+            id: "ritem_pan",
+            weddingId: BOOTSTRAP_WEDDING_ID,
+            title: "Pan",
+            imageKey,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run();
+        beforeStatement(db, /^delete from "registry_items"/i, () => writes(held.length));
+      },
+    });
+    const request = new Request(`http://localhost${base}/items/ritem_pan`, {
+      method: "DELETE",
+      headers: {
+        authorization: `Bearer ${await auth.sign(EDITOR)}`,
+        origin: "http://localhost:4321",
+      },
+    });
+    setExecutionCtx(request, { waitUntil: (work) => void held.push(work) });
+    const answering = app.handle(request);
+    expect(await heldAtWrite).toBe(1);
+    await held[0];
+    expect(assets._store.size).toBe(0);
+    await answering;
   });
 });
 
