@@ -159,6 +159,7 @@ import { plusOneService } from "../../src/services/plus-one";
 import { createR2Stub, R2Service } from "../../src/services/r2-imports";
 import { RECONCILE_GRACE_MS } from "../../src/services/r2-reconcile";
 import { spendRealtimeSubscribe } from "../../src/services/realtime";
+import { refundRecordSweep } from "../../src/services/refund-record-sweep";
 import { regenerateCodeService } from "../../src/services/regenerate-code";
 import {
   householdClaimsQuery,
@@ -6891,6 +6892,33 @@ describe("cire/api over real D1 (Miniflare)", () => {
     },
     MF_TIMEOUT_MS,
   );
+
+  it("deletes a finished refund record seven years old, once, on D1", async () => {
+    const at = Temporal.Instant.from("2040-03-15T04:00:00Z");
+    const record = (id: string, status: "refunded" | "refunding", createdAt: string) => ({
+      id: `rfd_${id}`,
+      purchaseId: `upg_${id}`,
+      entitlement: "gold",
+      reason: "already_held" as const,
+      status,
+      createdAt: Temporal.Instant.from(createdAt),
+      updatedAt: Temporal.Instant.from(createdAt),
+    });
+    await db
+      .insert(platformRefunds)
+      .values([
+        record("d1_aged", "refunded", "2033-03-14T04:00:00Z"),
+        record("d1_young", "refunded", "2033-04-15T04:00:00Z"),
+        record("d1_owed", "refunding", "2000-01-01T00:00:00Z"),
+      ]);
+
+    expect(await run(refundRecordSweep.sweepExpiredRefundRecords(at))).toBe(1);
+    expect(await run(refundRecordSweep.sweepExpiredRefundRecords(at))).toBe(0);
+    const { results } = await d1
+      .prepare("SELECT id FROM platform_refunds WHERE id LIKE 'rfd_d1_%' ORDER BY id")
+      .all();
+    expect(results).toEqual([{ id: "rfd_d1_owed" }, { id: "rfd_d1_young" }]);
+  });
 
   it.each([
     {
