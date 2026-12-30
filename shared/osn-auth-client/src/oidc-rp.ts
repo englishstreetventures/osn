@@ -80,7 +80,10 @@ export type OidcComplete =
   | { ok: false; reason: OidcFailureReason; returnTo: string | null };
 
 interface TxState {
-  /** Schema version — a shape change must not be readable as the old shape. */
+  /**
+   * Schema version, raised for a shape the last release must not read. An
+   * optional field that release can ignore, like `a`, does not raise it.
+   */
   v: 1;
   /** CSRF binding: echoed by the issuer as `state`, matched against the cookie. */
   s: string;
@@ -92,6 +95,11 @@ interface TxState {
   r: string;
   /** Absolute expiry, ms since epoch. */
   x: number;
+  /**
+   * The earliest `auth_time` this sign-in takes, seconds since epoch: its start
+   * less the `max_age` it asked for. Absent when it asked for none.
+   */
+  a?: number;
 }
 
 const bytesToB64url = (bytes: Uint8Array): string =>
@@ -166,11 +174,14 @@ export const decodeTx = async (
       typeof tx.n !== "string" ||
       typeof tx.cv !== "string" ||
       typeof tx.r !== "string" ||
-      typeof tx.x !== "number"
+      typeof tx.x !== "number" ||
+      (tx.a !== undefined && typeof tx.a !== "number")
     ) {
       return null;
     }
-    return { v: 1, s: tx.s, n: tx.n, cv: tx.cv, r: tx.r, x: tx.x };
+    const state: TxState = { v: 1, s: tx.s, n: tx.n, cv: tx.cv, r: tx.r, x: tx.x };
+    if (tx.a !== undefined) state.a = tx.a;
+    return state;
   } catch {
     return null;
   }
@@ -213,6 +224,13 @@ export interface BeginLoginOptions {
    * `none` in particular, may cross this seam from a query string.
    */
   prompt?: "create" | "select_account";
+  /**
+   * The oldest sign-in to take, in seconds, sent as `max_age`: the issuer asks
+   * someone whose sign-in is older to sign in again, and {@link completeLogin}
+   * refuses an ID token whose `auth_time` is older or missing. The caller sets
+   * it in code, never from a query string.
+   */
+  maxAge?: number;
 }
 
 /**
@@ -243,20 +261,23 @@ export async function beginLogin(
   authorizeUrl.searchParams.set("code_challenge_method", "S256");
   if (options.prompt) authorizeUrl.searchParams.set("prompt", options.prompt);
 
+  const startedMs = Temporal.Now.instant().epochMilliseconds;
+  const tx: TxState = {
+    v: 1,
+    s: state,
+    n: nonce,
+    cv: codeVerifier,
+    r: returnTo,
+    x: startedMs + TX_TTL_SECONDS * 1000,
+  };
+  if (options.maxAge !== undefined) {
+    authorizeUrl.searchParams.set("max_age", String(options.maxAge));
+    tx.a = Math.floor(startedMs / 1000) - options.maxAge;
+  }
+
   return {
     authorizeUrl: authorizeUrl.toString(),
-    tx: await encodeTx(
-      {
-        v: 1,
-        s: state,
-        n: nonce,
-        cv: codeVerifier,
-        r: returnTo,
-        x: Temporal.Now.instant().epochMilliseconds + TX_TTL_SECONDS * 1000,
-      },
-      config.clientSecret,
-      config.txHmacInfo,
-    ),
+    tx: await encodeTx(tx, config.clientSecret, config.txHmacInfo),
     txMaxAgeSeconds: TX_TTL_SECONDS,
   };
 }
@@ -282,7 +303,9 @@ export interface CallbackInput {
 
 /**
  * Leg 2: match `state`, exchange the code, verify the ID token, and hand back
- * the identity to hang the product's own session on.
+ * the identity to hang the product's own session on. The age of the sign-in is
+ * counted back from leg 1, so time spent on the issuer's screens never makes
+ * one the issuer took too old here.
  */
 export async function completeLogin(
   config: OidcConfig,
@@ -335,6 +358,7 @@ export async function completeLogin(
     issuer: config.issuer,
     audience: config.clientId,
     nonce: tx.n,
+    earliestAuthTime: tx.a,
     algorithms: config.algorithms,
     testKey: config._testKey,
   });

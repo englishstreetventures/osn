@@ -1,5 +1,5 @@
 import { beginLogin, completeLogin, readReturnTo } from "@shared/osn-auth-client/oidc-rp";
-import type { OidcConfig } from "@shared/osn-auth-client/oidc-rp";
+import type { BeginLoginOptions, OidcConfig } from "@shared/osn-auth-client/oidc-rp";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
 import { epochMillisecondsToIso } from "@shared/temporal/iso";
@@ -26,6 +26,8 @@ import type { OsnProfileDisplayResolver } from "../services/osn-bridge";
 const PREFIX = "/api/auth";
 
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
+
+const SIGN_IN_MAX_AGE_SECONDS = 12 * 60 * 60;
 
 const redirect = (location: string, cookies: string[]): Response => {
   const headers = new Headers({ location, "cache-control": "no-store" });
@@ -158,13 +160,11 @@ export const createAuthOidcRoutes = (
         );
       }
       const returnTo = typeof query["return_to"] === "string" ? query["return_to"] : "";
-      const started = await beginLogin(
-        oidc,
-        returnTo,
-        query["prompt"] === "create" || query["prompt"] === "select_account"
-          ? { prompt: query["prompt"] }
-          : {},
-      );
+      const options: BeginLoginOptions = { maxAge: SIGN_IN_MAX_AGE_SECONDS };
+      if (query["prompt"] === "create" || query["prompt"] === "select_account") {
+        options.prompt = query["prompt"];
+      }
+      const started = await beginLogin(oidc, returnTo, options);
       if (!started) {
         metricOidcLogin("bad_request");
         return new Response(JSON.stringify({ error: "invalid_return_to" }), {

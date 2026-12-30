@@ -105,7 +105,7 @@ export interface ValidatedAuthorizeRequest {
 /** The device's session as `/authorize` sees it: who, and since when. */
 export interface AuthorizeSession {
   accountId: string;
-  /** Unix seconds — when the session was created, i.e. the real auth_time. */
+  /** Unix seconds — when the person signed in on this device, i.e. the real auth_time. */
   authTime: number;
 }
 
@@ -166,7 +166,7 @@ export interface DecisionInput {
    * profile in `AuthorizeNeeds.readyProfileIds` may do. Absent means true.
    */
   consentShown?: boolean;
-  /** Unix seconds — creation time of the session making the decision. */
+  /** Unix seconds — when the person signed in to the session making the decision. */
   authTime: number;
   /** The binding cookie's value, or null when the browser sent none. */
   bindingSecret: string | null;

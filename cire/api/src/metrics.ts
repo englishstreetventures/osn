@@ -492,7 +492,8 @@ type OrganiserSessionRevokedAttrs = { result: "ok" | "error" | "unauthorised" | 
  * `provider_error` — OSN handed us back an `error=` instead of a code.
  * `state_mismatch` — no transaction cookie, or its `state` did not match.
  * `exchange_failed` — the back-channel token request was refused or unreachable.
- * `token_invalid` — the ID token failed verification, or lacked a profile id.
+ * `token_invalid` — the ID token failed verification, lacked a profile id, or
+ *   named a sign-in older than the start leg asked for.
  * `bad_request` — the caller's own inputs were wrong (e.g. a foreign
  *   `return_to`); nothing reached the provider.
  */
