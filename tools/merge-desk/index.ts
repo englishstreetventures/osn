@@ -282,9 +282,15 @@ interface Asked {
   readonly waiting: readonly number[];
 }
 
+interface GoesFirst {
+  readonly sessions: readonly string[];
+  readonly folders: readonly string[];
+}
+
 interface Shown {
   readonly question: Asked | null;
-  readonly first: { readonly sessions: readonly string[]; readonly folders: readonly string[] };
+  readonly first: GoesFirst;
+  readonly flaky: GoesFirst;
 }
 
 interface Turns {
@@ -368,6 +374,12 @@ interface Flake {
   fixAt: number;
 }
 
+interface FlakeWork {
+  issues: Record<string, { openAt: number; isOpen: boolean }>;
+  branches: string[];
+  folders: Record<string, string>;
+}
+
 interface Filing {
   readonly run: number;
   readonly pull: number;
@@ -410,6 +422,7 @@ interface Red {
   filed: number[];
   due: DueFix[];
   flakeFixes: Fix[];
+  flakeWork: FlakeWork;
   mainFixes: Fix[];
 }
 
@@ -432,6 +445,7 @@ const NO_RED: Red = {
   filed: [],
   due: [],
   flakeFixes: [],
+  flakeWork: { issues: {}, branches: [], folders: {} },
   mainFixes: [],
 };
 
@@ -448,7 +462,11 @@ const NO_TURNS: Turns = {
   left: {},
 };
 
-const NOTHING_SHOWN: Shown = { question: null, first: { sessions: [], folders: [] } };
+const NOTHING_SHOWN: Shown = {
+  question: null,
+  first: { sessions: [], folders: [] },
+  flaky: { sessions: [], folders: [] },
+};
 
 interface Worktree {
   readonly path: string;
@@ -1480,6 +1498,12 @@ interface IssueEvent {
   readonly created_at: string;
 }
 
+const closedBy = (body: string) =>
+  Array.from(
+    body.matchAll(/^Closes (englishstreetventures\/osn(?:-tracker)?)?#(\d+)\b/gim),
+    (match) => ({ repo: match[1]?.toLowerCase() ?? REPO, issue: match[2] ?? "" }),
+  );
+
 function closeIssue(pass: Pass, pull: Pull, repo: string, issueNumber: string): void {
   const path = `repos/${repo}/issues/${issueNumber}`;
   const issue = gh<Json>(path);
@@ -1501,16 +1525,13 @@ function closeIssues(pass: Pass, entry: Pending): void {
   const last = now - entry.landedAt > DAY;
   const due = entry.retryAt <= now;
   let failed = false;
-  for (const match of pull.body.matchAll(
-    /^Closes (englishstreetventures\/osn(?:-tracker)?)?#(\d+)\b/gim,
-  )) {
-    const repo = match[1]?.toLowerCase() ?? REPO;
-    const key = `close:${repo}#${match[2]}`;
+  for (const { repo, issue } of closedBy(pull.body)) {
+    const key = `close:${repo}#${issue}`;
     if (entry.closed.includes(key)) continue;
-    const text = `#${pull.number} merged but ${basename(repo)}#${match[2]} could not be closed`;
+    const text = `#${pull.number} merged but ${basename(repo)}#${issue} could not be closed`;
     try {
       if (due) {
-        closeIssue(pass, pull, repo, match[2] ?? "");
+        closeIssue(pass, pull, repo, issue);
         entry.closed.push(key);
         continue;
       }
@@ -5580,6 +5601,63 @@ function foldersOfTurn(p: RedPass): string[] {
   return turn.folders;
 }
 
+const OPEN_PULLS = `query{repository(owner:"${OWNER}",name:"osn"){pullRequests(states:OPEN,first:100,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{body headRefName isCrossRepository authorAssociation}}}}`;
+
+type OpenPull = Pick<PullView, "authorAssociation" | "body" | "headRefName" | "isCrossRepository">;
+
+function openPulls(): readonly OpenPull[] {
+  const { data } = gh<{
+    data: { repository: { pullRequests: { nodes: readonly OpenPull[] } } };
+  }>("graphql", "-f", `query=${OPEN_PULLS}`);
+  return data.repository.pullRequests.nodes;
+}
+
+function followFlakeIssues({ red }: RedPass): void {
+  const followed = red.flakeWork;
+  const states = lookUp(Object.keys(followed.issues).map((issue) => `osn#${issue}`));
+  for (const [issue, known] of Object.entries(followed.issues)) {
+    known.isOpen = states.get(`osn#${issue}`) === "OPEN";
+    if (known.isOpen) known.openAt = now;
+    else if (now - known.openAt > 14 * DAY) delete followed.issues[issue];
+  }
+  const isFlaky = ({ repo, issue }: { readonly repo: string; readonly issue: string }) =>
+    repo === REPO && followed.issues[issue]?.isOpen === true;
+  const isAnyOpen = Object.values(followed.issues).some((known) => known.isOpen);
+  followed.branches = (isAnyOpen ? openPulls() : [])
+    .filter((pull) => trustedPull(pull) && closedBy(pull.body).some(isFlaky))
+    .map((pull) => pull.headRefName);
+}
+
+function flakyWork(p: RedPass): GoesFirst {
+  const { red } = p;
+  const followed = red.flakeWork;
+  const named = [
+    ...Object.values(red.flakes).map((flake) => flake.issue),
+    ...red.due.map((due) => due.issue),
+    ...red.flakeFixes.map((fix) => fix.due?.issue),
+  ];
+  for (const issue of named) if (issue) followed.issues[issue] ??= { openAt: now, isOpen: true };
+  if (Object.keys(followed.issues).length > 0)
+    try {
+      followFlakeIssues(p);
+    } catch (error) {
+      p.pass.log(`flaky-test fixes: ${String(error).slice(0, 200)}`);
+    }
+  const before = followed.folders;
+  const trees = followed.branches.length > 0 ? allWorktrees() : [];
+  followed.folders = Object.fromEntries(
+    trees.flatMap(({ path, branch }) => {
+      const its = branch ?? before[path] ?? "";
+      return path !== join(bare, "main") && followed.branches.includes(its) ? [[path, its]] : [];
+    }),
+  );
+  const fixes = red.flakeFixes.filter(({ due }) => !due || followed.issues[due.issue]?.isOpen);
+  return {
+    sessions: fixes.flatMap((fix) => sessionOf(p, fix)?.id ?? []),
+    folders: Object.keys(followed.folders),
+  };
+}
+
 const questionKey = (question: Question | null) =>
   question ? `${question.news}-${question.at}` : "";
 
@@ -5608,6 +5686,7 @@ function show(p: RedPass): void {
       sessions: [...mainsSessions(p), ...takers].map((s) => s.id),
       folders: foldersOfTurn(p),
     },
+    flaky: flakyWork(p),
   };
 }
 

@@ -8,7 +8,7 @@ related:
   - "[[contributing]]"
   - "[[wiki-search]]"
   - "[[review-findings]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # Agent tooling
@@ -381,7 +381,13 @@ Several browser test files in one command are a heavy run all the same: give the
 
 *Measured 2026-12-30 — `vitest run --project browser` in `cire/host`: 16 files at once outside the queue, at a load average of 250 to 340, failed 65 of 376 cases; the 12 files that failed, two at a time in one turn at 9 to 17, passed all 359.*
 
-**First come, first served, but for two.** A run of the session that fixes a red `main` goes before every other, and then one started in the worktree of the pull request that has the merge turn ([[#The line]]). They never stop the run that has the turn. The merge desk names them on its board; with no desk, or none that has had a good pass for 15 minutes, everything goes in the order it came. A worktree whose `scripts/heavy.ts` is older than this neither goes first nor lets another pass.
+**First come, first served, but for three kinds of run.** They go in this order, each kind by arrival, and then the rest:
+
+1. A run of the session that fixes a red `main`.
+2. A run started in the worktree of the pull request that has the merge turn ([[#The line]]).
+3. A run that fixes a flaky test: one of a session the merge desk started for it ([[#Sessions the desk starts]]), or one started in the worktree of an open pull request of this repository's own with a `Closes` line for an issue the desk opened or commented on for a flaky test. It counts until that issue is closed, whoever works on it.
+
+None of them stops the run that has the turn, and `status` says why each one is ahead. The merge desk names them on its board; with no desk, or none that has had a good pass for 15 minutes, everything goes in the order it came. While GitHub does not answer, the desk keeps the flaky-test fixes it last knew. A worktree whose `scripts/heavy.ts` is older than one of these rules neither goes first by it nor lets another pass.
 
 - **Run a heavy command with the Bash tool's `run_in_background`**, never with `&`. A mutation run can hold the turn for ten minutes or more, and a foreground shell stops at ten. A waiter leaves the queue when the shell that started it ends, which is what `&` leads to. Do not start a command again while it waits.
 - **It tests the tree as it is when its turn comes**, not when it was started. A run whose checkout moved to another commit meanwhile prints both commits. `test:mutation --changed` works out the changed lines once it has its turn.

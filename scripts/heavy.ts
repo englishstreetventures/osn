@@ -67,6 +67,7 @@ interface Entry {
   readonly since: number;
   readonly session: string;
   readonly ranks: boolean;
+  readonly flaky: boolean;
 }
 
 const say = (line: string) => void process.stderr.write(`heavy: ${line}\n`);
@@ -110,6 +111,7 @@ const entryFor = (command: readonly string[], pid: number): Entry => ({
   since: Date.now(),
   session: plain(Bun.env.CLAUDE_CODE_SESSION_ID ?? ""),
   ranks: true,
+  flaky: true,
 });
 
 function record(fd: number, entry: Entry): void {
@@ -128,6 +130,7 @@ interface StoredEntry {
   readonly since?: unknown;
   readonly session?: unknown;
   readonly ranks?: unknown;
+  readonly flaky?: unknown;
 }
 
 function readRecord(path: string): string {
@@ -153,15 +156,20 @@ function readEntry(path: string): Entry | null {
       cwd: plain(String(value.cwd)),
       session: plain(String(value.session ?? "")),
       ranks: value.ranks === true,
+      flaky: value.flaky === true,
     };
   } catch {
     return null;
   }
 }
 
-interface First {
+interface Named {
   readonly sessions: readonly string[];
   readonly folders: readonly string[];
+}
+
+interface First extends Named {
+  readonly flaky: Named;
 }
 
 const listOf = (value: unknown) =>
@@ -169,32 +177,54 @@ const listOf = (value: unknown) =>
     ? value.filter((one): one is string => typeof one === "string" && one !== "")
     : [];
 
+const NOBODY: Named = { sessions: [], folders: [] };
+
+type Listed = { readonly sessions?: unknown; readonly folders?: unknown } | null;
+
+const namedIn = (value: Listed | undefined): Named => ({
+  sessions: listOf(value?.sessions),
+  folders: listOf(value?.folders),
+});
+
 function whoGoesFirst(): First {
-  const nobody = { sessions: [], folders: [] };
+  const nobody = { ...NOBODY, flaky: NOBODY };
   try {
-    const board: { lastOk?: unknown; first?: { sessions?: unknown; folders?: unknown } } =
-      JSON.parse(readFileSync(BOARD, "utf8"));
+    const board: { lastOk?: unknown; first?: Listed; flaky?: Listed } = JSON.parse(
+      readFileSync(BOARD, "utf8"),
+    );
     if (Date.now() - Number(board.lastOk ?? 0) > OLD_BOARD_MS) return nobody;
-    return { sessions: listOf(board.first?.sessions), folders: listOf(board.first?.folders) };
+    return { ...namedIn(board.first), flaky: namedIn(board.flaky) };
   } catch {
     return nobody;
   }
 }
 
-const ROUTINE = 2;
+const WHY = [
+  "fixes a red main, goes first: ",
+  "has the merge turn, goes first: ",
+  "fixes a flaky test, goes before ordinary runs: ",
+];
+const FLAKY = 2;
+const ROUTINE = WHY.length;
+
+const isInside = (entry: Entry, folders: readonly string[]) =>
+  folders.some((path) => `${entry.cwd}/`.startsWith(`${path}/`));
 
 function rankOf(entry: Entry | null, first: First): number {
   if (!entry?.ranks) return ROUTINE;
   if (first.sessions.includes(entry.session)) return 0;
-  const isInside = first.folders.some((path) => `${entry.cwd}/`.startsWith(`${path}/`));
-  return isInside ? 1 : ROUTINE;
+  if (isInside(entry, first.folders)) return 1;
+  const { sessions, folders } = first.flaky;
+  const isFlaky = sessions.includes(entry.session) || isInside(entry, folders);
+  return entry.flaky && isFlaky ? FLAKY : ROUTINE;
 }
 
 const tickets = new Map<string, Entry>();
 
 function ranker(folder: string): (name: string) => number {
   const first = whoGoesFirst();
-  if (first.sessions.length + first.folders.length === 0) return () => ROUTINE;
+  const lists = [first.sessions, first.folders, first.flaky.sessions, first.flaky.folders];
+  if (lists.every((list) => list.length === 0)) return () => ROUTINE;
   return (name) => {
     const known = tickets.get(name) ?? readEntry(join(folder, name));
     if (known) tickets.set(name, known);
@@ -442,8 +472,7 @@ function status(): number {
           .map((name) => ({ name, rank: rank(name) }))
           .toSorted((a, b) => a.rank - b.rank)
           .map(({ name, rank: at }, n) => {
-            const why = ["fixes a red main, goes first: ", "has the merge turn, goes first: "][at];
-            return `  ${n + 1}. ${why ?? ""}${show(readEntry(join(folder, name)))}\n`;
+            return `  ${n + 1}. ${WHY[at] ?? ""}${show(readEntry(join(folder, name)))}\n`;
           });
   const running = isHeld(turn) ? show(readEntry(turn)) : "free";
   process.stdout.write(`turn: ${running}\nwaiting: ${waiting.length}\n${waiting.join("")}`);
