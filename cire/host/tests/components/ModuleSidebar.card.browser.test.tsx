@@ -227,15 +227,16 @@ async function collapse() {
 const rowTops = () =>
   ["Overview", "Checklist", "Registry", "Settings"].map((name) => box(row(name)).top);
 
+const compositeCtx = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true })!;
+let mediaDirty = false;
+
 function composite(layers: readonly string[]): string {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 1;
-  const ctx = canvas.getContext("2d")!;
+  compositeCtx.clearRect(0, 0, 1, 1);
   for (const layer of layers) {
-    ctx.fillStyle = layer;
-    ctx.fillRect(0, 0, 1, 1);
+    compositeCtx.fillStyle = layer;
+    compositeCtx.fillRect(0, 0, 1, 1);
   }
-  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+  const [r, g, b] = compositeCtx.getImageData(0, 0, 1, 1).data;
   return `rgb(${r}, ${g}, ${b})`;
 }
 
@@ -328,7 +329,10 @@ afterEach(async () => {
   document.documentElement.removeAttribute("style");
   delete document.documentElement.dataset.theme;
   localStorage.removeItem(RAIL_PREFERENCE_KEY);
-  await commands.emulateMedia({ reducedMotion: "no-preference", forcedColors: "none" });
+  if (mediaDirty) {
+    await commands.emulateMedia({ reducedMotion: "no-preference", forcedColors: "none" });
+    mediaDirty = false;
+  }
 });
 
 afterAll(async () => {
@@ -939,7 +943,10 @@ describe("the rail's wedding card", () => {
     for (const look of ["dark", "contrast"] as const) {
       it(`draws the whole focus ring on the count, ${state}, in ${look}`, async () => {
         if (look === "dark") document.documentElement.dataset.theme = "dark";
-        else await commands.emulateMedia({ forcedColors: "active" });
+        else {
+          mediaDirty = true;
+          await commands.emulateMedia({ forcedColors: "active" });
+        }
         await page.viewport(1280, 800);
         mount();
         await drawn();
