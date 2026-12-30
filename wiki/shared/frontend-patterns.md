@@ -477,6 +477,19 @@ measured on cire's RSVP table when it scrolled in its own box
 - **A wheel over the box moves its rows first**, and the page only once the box
   reaches its end — one reason cire's long tables scroll with the page.
 
+### A box resized in its own observer's callback reports a loop
+
+A `ResizeObserver` callback that changes the size of a box the same observer
+watches can leave a delivery undone. The browser then fires a window `error`
+event, "ResizeObserver loop completed with undelivered notifications.", once a
+frame for as long as something slides. Nothing looks wrong on screen, so a test
+that reads only positions passes. Make that change in the next
+`requestAnimationFrame`, where the box is measured afresh and still painted in
+that frame, and cancel the frame when the observer stops. `saveBarHeight` in
+`cire/host` ([save-bar.ts](../../cire/host/src/lib/save-bar.ts)) does this for a
+bar that follows the sidebar. Its test listens for `error` on the window while the
+sidebar folds.
+
 ### The top layer is above every `z-index`, and outside it everything is `inert`
 
 A `<dialog>` opened with `showModal()` paints above every stacking context in the
