@@ -142,8 +142,8 @@ describe("a view's heading stands without an eyebrow", () => {
         imageUrl={imageUrl}
         slot="hero"
         initialCrop={null}
-        onSave={async () => {}}
-        onReset={async () => {}}
+        onSave={async () => "saved"}
+        onReset={async () => "saved"}
         onClose={() => {}}
       />
     ));

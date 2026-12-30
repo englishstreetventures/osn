@@ -1339,7 +1339,7 @@ describe("InviteBuilder hero phone crop (migration 0046)", () => {
     expect(screen.queryByRole("button", { name: "Phone crop" })).toBeNull();
   });
 
-  it("a phone-crop save PUTs { crop, screen: 'mobile' } to the hero crop route", async () => {
+  it("a phone-crop save names the phone and the photo it was drawn on", async () => {
     authFetchMock.mockResolvedValueOnce(json(WITH_IMAGES));
     authFetchMock.mockResolvedValueOnce(json(WITH_IMAGES));
 
@@ -1355,12 +1355,13 @@ describe("InviteBuilder hero phone crop (migration 0046)", () => {
       expect(sentBody("/image/hero/crop")).toEqual({
         crop: { x: 0.6, y: 0, w: 0.3, h: 0.9 },
         screen: "mobile",
+        imageVersion: "1",
       }),
     );
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Phone crop saved"));
   });
 
-  it("a plain crop save PUTs { crop } with NO screen key (pre-0046 body unchanged)", async () => {
+  it("a plain crop save names the photo it was drawn on, and no screen", async () => {
     const crop = { x: 0.6, y: 0, w: 0.3, h: 0.9 };
     authFetchMock.mockResolvedValueOnce(json(WITH_IMAGES));
     authFetchMock.mockResolvedValueOnce(
@@ -1377,7 +1378,10 @@ describe("InviteBuilder hero phone crop (migration 0046)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "mock-save" }));
     await waitFor(() =>
-      expect(sentBody("/image/hero/crop")).toEqual({ crop: { x: 0.6, y: 0, w: 0.3, h: 0.9 } }),
+      expect(sentBody("/image/hero/crop")).toEqual({
+        crop: { x: 0.6, y: 0, w: 0.3, h: 0.9 },
+        imageVersion: "1",
+      }),
     );
     await waitFor(() => expect(inviteAccessor("wed_1")()?.hero.imageCrop).toEqual(crop));
   });
@@ -1426,14 +1430,18 @@ describe("InviteBuilder hero phone crop (migration 0046)", () => {
     await waitFor(() => screen.getByTestId("mock-crop-modal"));
     fireEvent.click(screen.getByRole("button", { name: "mock-reset" }));
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Crop reset"));
-    expect(lastSentBody("/image/hero/crop")).toEqual({ crop: null });
+    expect(lastSentBody("/image/hero/crop")).toEqual({ crop: null, imageVersion: "1" });
 
     fireEvent.click(screen.getByRole("button", { name: "Phone crop" }));
     const modal = await waitFor(() => screen.getByTestId("mock-crop-modal"));
     expect(modal.getAttribute("data-slot")).toBe("hero-mobile");
     fireEvent.click(screen.getByRole("button", { name: "mock-reset" }));
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Phone crop reset"));
-    expect(lastSentBody("/image/hero/crop")).toEqual({ crop: null, screen: "mobile" });
+    expect(lastSentBody("/image/hero/crop")).toEqual({
+      crop: null,
+      screen: "mobile",
+      imageVersion: "1",
+    });
   });
 
   it("shows the phone framing in the hero preview via the device toggle", async () => {

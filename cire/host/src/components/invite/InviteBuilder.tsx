@@ -40,6 +40,7 @@ import {
 } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../../lib/api";
+import { type CropOutcome, imageVersionOf, isImageChanged } from "../../lib/crop-save";
 import { INVITE_VIEWS, type InviteView } from "../../lib/dashboard-route";
 import type { ImageCrop } from "../../lib/image-crop";
 import { faqState, footerState, heroState, storyState } from "../../lib/invite-emptiness";
@@ -661,21 +662,35 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     }
   }
 
-  async function saveCrop(slot: ImageSlot, crop: ImageCrop | null, screen?: "desktop" | "mobile") {
-    await write(async () => {
+  async function saveCrop(
+    slot: ImageSlot,
+    drawnOn: string,
+    crop: ImageCrop | null,
+    screen?: "mobile",
+  ): Promise<CropOutcome> {
+    let outcome: CropOutcome = "saved";
+    await write(async (answerUnusable) => {
       const res = await authFetch(apiUrl(`${base()}/image/${slot}/crop`), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(screen ? { crop, screen } : { crop }),
+        body: JSON.stringify({ crop, screen, imageVersion: imageVersionOf(drawnOn) }),
       }).catch(leaveIfExpired);
       if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        const body = (await res.json().catch(() => ({}))) as { error?: string; reason?: string };
+        if (isImageChanged(res, body)) {
+          outcome = "image-changed";
+          answerUnusable();
+          return;
+        }
         throw new Error(body.error ?? `Save failed (${res.status})`);
       }
       commit((await res.json()) as InviteCustomisation);
     });
-    const noun = screen === "mobile" ? "Phone crop" : "Crop";
-    toast.success(crop ? `${noun} saved` : `${noun} reset`);
+    if (outcome === "saved") {
+      const noun = screen === "mobile" ? "Phone crop" : "Crop";
+      toast.success(crop ? `${noun} saved` : `${noun} reset`);
+    }
+    return outcome;
   }
 
   const resetLook = () =>
@@ -1077,8 +1092,8 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   busy={uploading.hero}
                   onSelect={(f) => void uploadImage("hero", f)}
                   onRemove={() => void removeImage("hero")}
-                  onSaveCrop={(c) => saveCrop("hero", c)}
-                  onSaveCropMobile={(c) => saveCrop("hero", c, "mobile")}
+                  onSaveCrop={(url, c) => saveCrop("hero", url, c)}
+                  onSaveCropMobile={(url, c) => saveCrop("hero", url, c, "mobile")}
                 />
                 <TextField
                   label="Couple title"
@@ -1192,7 +1207,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   busy={uploading.story}
                   onSelect={(f) => void uploadImage("story", f)}
                   onRemove={() => void removeImage("story")}
-                  onSaveCrop={(c) => saveCrop("story", c)}
+                  onSaveCrop={(url, c) => saveCrop("story", url, c)}
                 />
                 <TextField
                   label="Eyebrow"
@@ -1412,7 +1427,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   busy={uploading.footer}
                   onSelect={(f) => void uploadImage("footer", f)}
                   onRemove={() => void removeImage("footer")}
-                  onSaveCrop={(c) => saveCrop("footer", c)}
+                  onSaveCrop={(url, c) => saveCrop("footer", url, c)}
                 />
                 <TextAreaField
                   label="Closing note (optional)"

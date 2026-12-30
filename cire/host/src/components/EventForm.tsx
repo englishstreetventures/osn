@@ -7,6 +7,7 @@ import { Textarea } from "@shared/ui/ui/textarea";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, createUniqueId, flush, For, Show } from "solid-js";
 
+import type { CropOutcome } from "../lib/crop-save";
 import { splitIso } from "../lib/event-datetime";
 import { dayInFull } from "../lib/event-days";
 import {
@@ -166,7 +167,7 @@ export default function EventForm(props: {
   opensOn: string | null;
   photo: ShownPhoto | null;
   onPhoto: (photo: File | "remove") => void;
-  onSaveCrop: (crop: ImageCrop | null) => Promise<void>;
+  onSaveCrop: (src: string, crop: ImageCrop | null) => Promise<CropOutcome>;
   /** The form stands in the side column, whose foot is its own. */
   pane: boolean;
   /** A save or a delete is out. */

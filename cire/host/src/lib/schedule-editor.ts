@@ -18,6 +18,7 @@ import {
   loadHeadRevision,
   revisionOf,
 } from "./change-revision";
+import { type CropOutcome, imageVersionOf, isImageChanged } from "./crop-save";
 import { eventTimesChanged } from "./event-times-changed";
 import {
   ensureEvents,
@@ -559,21 +560,38 @@ export function createScheduleEditor(options: {
     if (behind) catchUp().catch(notCaughtUp);
   };
 
-  async function saveCrop(eventId: string, crop: ImageCrop | null): Promise<void> {
+  async function saveCrop(
+    eventId: string,
+    drawnOn: string,
+    crop: ImageCrop | null,
+  ): Promise<CropOutcome> {
     const res = await authFetch(photoUrl(eventId, "/crop"), {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ crop }),
+      body: JSON.stringify({ crop, imageVersion: imageVersionOf(drawnOn) }),
     });
     if (res.status === 401) {
       redirectToLogin();
       throw new SignedOut();
     }
     if (!res.ok) {
-      const { error } = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new Error(error ?? "Couldn't save the crop. Try again.");
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        reason?: string;
+        imageUrl?: string | null;
+        imageCrop?: ImageCrop | null;
+      };
+      if (isImageChanged(res, body)) {
+        patchRow(eventId, { imageUrl: body.imageUrl ?? null, imageCrop: body.imageCrop ?? null });
+        return "image-changed";
+      }
+      throw new Error(body.error ?? "Couldn't save the crop. Try again.");
     }
-    patchRow(eventId, { imageCrop: crop });
+    const shown = eventsAccessor(weddingId)()?.find((row) => row.id === eventId)?.imageUrl;
+    if (shown && imageVersionOf(shown) === imageVersionOf(drawnOn)) {
+      patchRow(eventId, { imageCrop: crop });
+    }
+    return "saved";
   }
 
   return {

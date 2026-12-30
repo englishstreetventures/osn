@@ -26,7 +26,7 @@ vi.mock("@cire/invite-frames", () => ({
 }));
 
 vi.mock("../../src/components/ImageCropModal", () => ({
-  default: (props: { onSave: (crop: unknown) => Promise<void>; onClose: () => void }) => (
+  default: (props: { onSave: (crop: unknown) => Promise<unknown>; onClose: () => void }) => (
     <button
       onClick={() =>
         void props.onSave({ x: 0, y: 0, w: 0.5, h: 0.5 }).then(

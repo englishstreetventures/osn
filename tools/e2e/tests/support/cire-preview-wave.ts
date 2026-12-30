@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 
 import { SCREENSHOT_DIR } from "../../src/config";
+import { CIRE_DESKTOP } from "./cire-desktop";
 import { expect, type Flow } from "./fixtures";
 
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-invite-preview-wave");
@@ -348,7 +349,7 @@ export async function builderPreviewWave(
     await flow.step("preview wave: it opens again after, and a wide window closes it", async () => {
       await preview.click();
       await expect(back).toBeVisible({ timeout: 10_000 });
-      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.setViewportSize(CIRE_DESKTOP);
       await expect(frame).toHaveCount(0);
       await expect(preview).toHaveCount(0);
       await page.setViewportSize(PHONE);
@@ -546,7 +547,7 @@ export async function builderPreviewWave(
     await flow.step(
       "preview wave: a wide window takes the column out of Distortion's wave",
       async () => {
-        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.setViewportSize(CIRE_DESKTOP);
         await expect(page.locator(WAVE)).toHaveCount(0);
         await expect(column).toBeVisible();
       },

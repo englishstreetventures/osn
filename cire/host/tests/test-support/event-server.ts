@@ -71,6 +71,11 @@ export interface PreviewBody {
   baseRevision: string;
 }
 
+export interface CropBody {
+  crop: EventRow["imageCrop"];
+  imageVersion?: string;
+}
+
 interface Call {
   method: string;
   path: string;
@@ -84,7 +89,8 @@ type Answer = Response | Promise<Response> | undefined;
  * rows, a preview, an apply and an event's photo. A test overrides one answer
  * with `on.<call>`; one that answers nothing leaves the call to the server.
  * `state.preview` puts fields over what the server works out for a preview, and
- * `coHost` lands another person's change, which moves the head. The rows come
+ * `coHost` lands another person's change, which moves the head. `coHostPhoto`
+ * puts another photo on an event, which does not. The rows come
  * with no head of their own, as an older API sends them, until
  * `state.namesHead`.
  */
@@ -102,7 +108,7 @@ export function createEventServer(rows: EventRow[] = [CEREMONY, RECEPTION]) {
     preview?: (body: PreviewBody) => Answer;
     apply?: (body: Record<string, unknown>) => Answer;
     photo?: (eventId: string, init: RequestInit) => Answer;
-    crop?: () => Answer;
+    crop?: (eventId: string, body: CropBody) => Answer;
   } = {};
   let pending: DesiredStateWire | null = null;
   let made = 0;
@@ -169,6 +175,23 @@ export function createEventServer(rows: EventRow[] = [CEREMONY, RECEPTION]) {
     return json({ eventId, imageUrl });
   }
 
+  function crop(eventId: string, { crop: drawn, imageVersion }: CropBody): Response {
+    const row = state.events.find(({ id }) => id === eventId);
+    if (!row) return json({ error: "Not found" }, 404);
+    const { imageUrl, imageCrop } = row;
+    const stored = imageUrl ? new URL(imageUrl, "https://api.test").searchParams.get("v") : null;
+    if (stored === null || stored !== imageVersion) {
+      const error = "The photo changed while it was being cropped, so nothing was saved.";
+      return json({ error, reason: "image_changed", imageUrl, imageCrop }, 409);
+    }
+    coHostPhoto(eventId, { imageUrl, imageCrop: drawn });
+    return json({ eventId, crop: drawn });
+  }
+
+  function coHostPhoto(eventId: string, theirs: Pick<EventRow, "imageUrl" | "imageCrop">): void {
+    state.events = state.events.map((row) => (row.id === eventId ? { ...row, ...theirs } : row));
+  }
+
   async function authFetch(url: string, init: RequestInit = {}): Promise<Response> {
     const { pathname } = new URL(url, "https://api.test");
     const path = pathname.replace(/^\/api\/organiser\/weddings\/[^/]+/, "");
@@ -184,7 +207,11 @@ export function createEventServer(rows: EventRow[] = [CEREMONY, RECEPTION]) {
     }
     const image = /^\/events\/([^/]+)\/image$/.exec(path);
     if (image) return (await on.photo?.(image[1]!, init)) ?? photo(image[1]!, init);
-    if (path.endsWith("/image/crop")) return (await on.crop?.()) ?? json({});
+    const cropped = /^\/events\/([^/]+)\/image\/crop$/.exec(path);
+    if (cropped) {
+      const eventId = cropped[1]!;
+      return (await on.crop?.(eventId, body as CropBody)) ?? crop(eventId, body as CropBody);
+    }
     return json({});
   }
 
@@ -199,6 +226,7 @@ export function createEventServer(rows: EventRow[] = [CEREMONY, RECEPTION]) {
     previews: () => sentTo("/changes/preview").map(({ body }) => body as PreviewBody),
     applies: () => sentTo("/changes/apply").map(({ body }) => body as Record<string, unknown>),
     photos: () => calls.filter(({ path }) => path.endsWith("/image")),
+    coHostPhoto,
     coHost(change: (events: EventRow[]) => EventRow[]) {
       state.events = change(state.events);
       state.revision += 1;

@@ -14,7 +14,7 @@ related:
   - "[[review-findings]]"
   - "[[testing-patterns]]"
   - "[[cire-development]]"
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-30
 ---
 
 # State transitions
@@ -123,7 +123,7 @@ A bare `onConflictDoNothing()` with no read-back silently drops the loser's valu
 
 ### Enforce the value set: `check()` on a new table, triggers on an existing one
 
-Drizzle's `enum:` is TypeScript only and adds no `CHECK`: `imports.status` is declared with `enum: ["preview", "applied", "reverted"]` and its DDL is plain `status text NOT NULL` (`cire/db/migrations/0001_initial.sql`). A new table states its values with `check()` in the schema, as `registry_claims_status_ck` does in `cire/db/src/schema.ts`.
+Drizzle's `enum:` is TypeScript only and adds no `CHECK`: `imports.format` is declared with `enum: ["csv", "tsv"]` and its DDL is plain `format text NOT NULL` (`cire/db/migrations/0001_initial.sql`). A new table states its values with `check()` in the schema, as `registry_claims_status_ck` does in `cire/db/src/schema.ts`.
 
 An existing table cannot gain a `CHECK`: SQLite has no `ADD CONSTRAINT`, so it takes a copy-and-swap rebuild, and D1 enforces foreign keys, so dropping the old table cascades into every child ([[cire-development]] has the rule against copy-and-swap). Two triggers hold the value set instead, one per write path. For a table `orders` whose `status` is `open`, `paid` or `refunded`:
 
@@ -140,7 +140,7 @@ BEGIN
 END;
 ```
 
-`cire/db/migrations-archive/long-lived/20261215092243_rsvp_value_sets.sql` holds `rsvps.status` and `rsvps.consent_source` this way. `NULL NOT IN (…)` is not true, so a NULL passes the trigger and meets the column's own `NOT NULL`. Rows already stored are not checked. Where one might hold a value outside the set, the update trigger's `WHEN` adds ``AND NEW.`status` IS NOT OLD.`status` ``, as that migration does, so an update that leaves the value as it is still passes. In cire the test DDL in `cire/api/src/db/setup.ts` gets the same triggers ([[cire-development]], three DDL surfaces).
+`cire/db/migrations-archive/long-lived/20261215092243_rsvp_value_sets.sql` holds `rsvps.status` and `rsvps.consent_source` this way, and the live migration `import_status_and_kind_values` holds `imports.status` and `imports.kind`. `NULL NOT IN (…)` is not true, so a NULL passes the trigger and meets the column's own `NOT NULL`. Rows already stored are not checked. Where one might hold a value outside the set, the update trigger's `WHEN` adds ``AND NEW.`status` IS NOT OLD.`status` ``, as that migration does, so an update that leaves the value as it is still passes. In cire the test DDL in `cire/api/src/db/setup.ts` gets the same triggers ([[cire-development]], three DDL surfaces).
 
 ### Refusal order
 

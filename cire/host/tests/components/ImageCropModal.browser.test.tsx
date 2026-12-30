@@ -10,6 +10,7 @@ const { haptic } = vi.hoisted(() => ({ haptic: vi.fn() }));
 vi.mock("../../src/lib/touch-feedback", () => ({ haptic }));
 
 import ImageCropModal from "../../src/components/ImageCropModal";
+import type { CropOutcome } from "../../src/lib/crop-save";
 import type { CropSlot, ImageCrop } from "../../src/lib/image-crop";
 import { setBrowserText } from "../test-support/browser-text";
 
@@ -62,8 +63,9 @@ async function fixtureUrl(width = 800, height = 400): Promise<string> {
 function open(
   imageUrl: string,
   initialCrop: ImageCrop | null = null,
-  save: (crop: ImageCrop) => Promise<void> = async () => {},
+  save: (crop: ImageCrop) => Promise<CropOutcome> = async () => "saved",
   slot: CropSlot = "hero",
+  reset: () => Promise<CropOutcome> = async () => "saved",
 ) {
   const onSave = vi.fn(save);
   const onClose = vi.fn();
@@ -73,7 +75,7 @@ function open(
       slot={slot}
       initialCrop={initialCrop}
       onSave={onSave}
-      onReset={async () => {}}
+      onReset={reset}
       onClose={onClose}
     />
   ));
@@ -791,8 +793,8 @@ describe("ImageCropModal in Chromium", () => {
 
   it("keeps the dialog open on Escape while a save runs, then closes as a save does", async () => {
     await page.viewport(1280, 900);
-    let finish = () => {};
-    const pending = new Promise<void>((resolve) => (finish = resolve));
+    let finish!: (outcome: CropOutcome) => void;
+    const pending = new Promise<CropOutcome>((resolve) => (finish = resolve));
     const { dialog, onSave, onClose } = open(await fixtureUrl(), null, () => pending);
     settle(dialog);
     await boxOpened();
@@ -807,11 +809,28 @@ describe("ImageCropModal in Chromium", () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(haptic).not.toHaveBeenCalled();
 
-    finish();
+    finish("saved");
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(dialog.open).toBe(false);
     expect(haptic.mock.calls).toEqual([["commit"]]);
   });
+
+  it.each(["Save crop", "Reset to full image"])(
+    "closes once on %s for a photo that changed, with the reject buzz and not the commit",
+    async (name) => {
+      await page.viewport(1280, 900);
+      const changed = async () => "image-changed" as const;
+      const { dialog, onClose } = open(await fixtureUrl(), null, changed, "event", changed);
+      settle(dialog);
+      await boxOpened();
+      haptic.mockClear();
+
+      screen.getByRole("button", { name }).click();
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(dialog.open).toBe(false);
+      expect(haptic.mock.calls).toEqual([["reject"]]);
+    },
+  );
 });
 
 const SPOKEN_MS = 700;

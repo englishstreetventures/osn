@@ -25,8 +25,8 @@ async function openOnPhone([natW, natH]: readonly [number, number] = [800, 450])
       imageUrl={canvas.toDataURL()}
       slot="hero"
       initialCrop={{ x: 0.3, y: 0.3, w: 0.3, h: 0.3, natW: natW, natH: natH }}
-      onSave={async () => {}}
-      onReset={async () => {}}
+      onSave={async () => "saved"}
+      onReset={async () => "saved"}
       onClose={() => {}}
     />
   ));

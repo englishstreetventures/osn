@@ -162,19 +162,26 @@ const CropField = Schema.NullOr(
 export const CROP_SCREENS = ["desktop", "mobile"] as const;
 export type CropScreen = (typeof CROP_SCREENS)[number];
 
+const MAX_IMAGE_VERSION = 16;
+
 /**
  * Request body for saving a single image's crop rectangle (the wedding-slot
  * `hero`/`story` and the per-event image share this shape). `crop: null` resets
  * the image to the default centre crop. The rectangle is validated against the
  * bounds above before it reaches the service.
  *
- * `screen` is optional and defaults to `desktop` (the pre-0046 behaviour, so an
- * older client's body keeps meaning what it always did). `mobile` is only
+ * `screen` is optional and defaults to `desktop`. `mobile` is only
  * meaningful for the `hero` slot — the route rejects it elsewhere; the story and
  * event images render at a single aspect and keep one rectangle.
+ *
+ * `imageVersion` is the `v` of the image URL the crop was drawn on, on a reset
+ * too. It is optional here so that the routes can answer a body without one, from
+ * a page loaded before the field existed, in words that say to reload. The
+ * longest one the API gives is 11 characters.
  */
 export const ImageCropBody = Schema.Struct({
   crop: CropField,
+  imageVersion: Schema.optional(Schema.String.check(Schema.isMaxLength(MAX_IMAGE_VERSION))),
   screen: Schema.optional(Schema.Literals(CROP_SCREENS)),
 });
 export type ImageCropBody = Schema.Schema.Type<typeof ImageCropBody>;

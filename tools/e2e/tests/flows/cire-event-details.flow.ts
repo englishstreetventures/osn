@@ -1472,6 +1472,159 @@ test("cire-event-details", async ({ page, context, flow }) => {
   flow.check("nor once cancelled", "event, attending", cancelled.after);
   flow.check("a cancelled delete sends no apply", 0, cancelled.applies);
 
+  const PHOTO_API = `${WEDDING_API}/events/${encodeURIComponent(addedId)}/image`;
+  const photoOf = (left: string, right: string) =>
+    page.evaluate(
+      ([a, b]) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 800;
+        canvas.height = 600;
+        const ctx = canvas.getContext("2d")!;
+        ctx.fillStyle = a!;
+        ctx.fillRect(0, 0, 400, 600);
+        ctx.fillStyle = b!;
+        ctx.fillRect(400, 0, 400, 600);
+        return canvas.toDataURL("image/png").split(",")[1]!;
+      },
+      [left, right],
+    );
+  const versionOf = (url: string | null) =>
+    url && new URL(url, ORIGINS.cireApi).searchParams.get("v");
+
+  const firstPhoto = await flow.step("give the added event a photo", async () => {
+    await form.getByLabel("Event photo").setInputFiles({
+      name: "tent.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(await photoOf("#c9a27e", "#3d5a73"), "base64"),
+    });
+    const stored = responseTo(page, "POST", PHOTO_API);
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    const response = await stored;
+    await expect(form).toHaveCount(0);
+    const { imageUrl } = (await response.json()) as { imageUrl: string };
+    return { status: response.status(), version: versionOf(imageUrl) };
+  });
+  flow.check("the photo is stored", 200, firstPhoto.status);
+
+  const TYPED = "3 Example Lane, Sample Hill";
+  const cropDialog = page.getByRole("dialog", { name: "Frame the image" });
+  const openCropDialog = async (opener: Locator) => {
+    await opener.click();
+    await expect
+      .poll(() =>
+        cropDialog
+          .locator("cropper-selection")
+          .evaluate((box) => box.getBoundingClientRect().width),
+      )
+      .toBeGreaterThan(0);
+  };
+  const saveCrop = async (path: string) => {
+    const crop = responseTo(page, "PUT", `${path}/crop`);
+    await cropDialog.getByRole("button", { name: "Save crop" }).click();
+    const response = await crop;
+    await expect(cropDialog).toHaveCount(0);
+    return response;
+  };
+  const storedCrop = () =>
+    queryOne<{ event_image_crop: string | null }>(
+      DB_FILES.cire,
+      "SELECT event_image_crop FROM events WHERE id = ?",
+      addedId,
+    )?.event_image_crop ?? "none";
+  const cropPhoto = form.getByRole("button", { name: "Crop photo" });
+  const isFocused = (control: Locator) => control.evaluate((el) => el === document.activeElement);
+  const photoField = form.locator('[data-pick-field="photo"]');
+  const photoChanged = photoField.getByRole("alert");
+  const refusedCrop = await flow.step(
+    "crop the photo after a co-host has replaced it",
+    async () => {
+      await openEvent(page, added.name);
+      const address = form.getByLabel("Address", { exact: true });
+      const storedAddress = await address.inputValue();
+      await address.fill(TYPED);
+      await openCropDialog(cropPhoto);
+
+      const replaced = await page.evaluate(
+        async ([url, png]) => {
+          const bytes = Uint8Array.from(atob(png!), (c) => c.charCodeAt(0));
+          const response = await fetch(url!, {
+            method: "POST",
+            credentials: "include",
+            body: bytes,
+          });
+          return ((await response.json()) as { imageUrl: string }).imageUrl;
+        },
+        [PHOTO_API, await photoOf("#6b8f71", "#e8d8b0")],
+      );
+
+      const response = await saveCrop(PHOTO_API);
+      await expect(photoChanged).toBeVisible();
+      const clearOfFoot = async () =>
+        (await photoChanged.evaluate((el) => el.getBoundingClientRect().bottom)) <=
+        (await form.locator("[data-event-foot]").evaluate((el) => el.getBoundingClientRect().top)) +
+          0.5;
+      const shown = await photoField.locator("img").getAttribute("src");
+      const read = {
+        status: response.status(),
+        reason: ((await response.json()) as { reason?: string }).reason ?? "none",
+        words: (await photoChanged.textContent()) ?? "",
+        replaced: versionOf(replaced) !== firstPhoto.version,
+        shown: versionOf(shown) === versionOf(replaced),
+        address: await address.inputValue(),
+        crop: storedCrop(),
+        clearOfFoot: await clearOfFoot(),
+        focused: await isFocused(cropPhoto),
+      };
+      await shootAt("crop-image-changed", () => photoChanged.scrollIntoViewIfNeeded());
+      await address.fill(storedAddress);
+      return read;
+    },
+  );
+  flow.check("the co-host's photo is another one", true, refusedCrop.replaced);
+  flow.check("a crop of the photo that was there is refused", 409, refusedCrop.status);
+  flow.check("the refusal names its reason", "image_changed", refusedCrop.reason);
+  flow.check(
+    "the form says the photo changed and nothing was saved",
+    "Warning: Someone changed this photo while you were cropping it, so nothing was saved.",
+    refusedCrop.words,
+  );
+  flow.check("the form shows the co-host's photo", true, refusedCrop.shown);
+  flow.check("the address being typed is still there", TYPED, refusedCrop.address);
+  flow.check("no crop is stored on the new photo", "none", refusedCrop.crop);
+  flow.check("the words are in view above the form's foot", true, refusedCrop.clearOfFoot);
+  flow.check("focus is back on Crop photo", true, refusedCrop.focused);
+
+  const savedCrop = await flow.step("crop the photo that is there now", async () => {
+    await openCropDialog(cropPhoto);
+    const status = (await saveCrop(PHOTO_API)).status();
+    return { status, crop: storedCrop(), words: await photoChanged.count() };
+  });
+  flow.check("a crop of the photo that is there is stored", 200, savedCrop.status);
+  flow.check("the event holds the crop", true, savedCrop.crop.startsWith("{"));
+  flow.check("the words are gone", 0, savedCrop.words);
+
+  const removedPhoto = await flow.step(
+    "crop the photo after a co-host has taken it off",
+    async () => {
+      await openCropDialog(cropPhoto);
+      await page.evaluate(async (url) => {
+        await fetch(url, { method: "DELETE", credentials: "include" });
+      }, PHOTO_API);
+      const status = (await saveCrop(PHOTO_API)).status();
+      await expect(photoChanged).toBeVisible();
+      return {
+        status,
+        crop: storedCrop(),
+        photos: await photoField.locator('img, [style*="aspect-ratio"]').count(),
+        focused: await isFocused(form.getByLabel("Event photo")),
+      };
+    },
+  );
+  flow.check("a crop of a photo that is gone is refused", 409, removedPhoto.status);
+  flow.check("no crop is stored for it", "none", removedPhoto.crop);
+  flow.check("the form shows no photo", 0, removedPhoto.photos);
+  flow.check("focus is on the picker", true, removedPhoto.focused);
+
   const deleted = await flow.step("delete the added event", async () => {
     const stored = await deleteEvent(page, WEDDING_API, added.name);
     return { ...stored, listed: await eventsListed(page) };
@@ -1480,4 +1633,36 @@ test("cire-event-details", async ({ page, context, flow }) => {
   flow.check("the page lists the events left", CIRE_EVENT_EDIT.seeded.join(" | "), deleted.listed);
   flow.check("the event and its reply are gone", "no event, no reply", stillThere());
   flow.check("and its invitation", 0, replyRow(addedId)?.invited ?? -1);
+
+  const HERO_API = `${WEDDING_API}/invite/image/hero`;
+  const heroCrop = await flow.step("give the invite a hero photo and crop it", async () => {
+    await page.goto("about:blank");
+    await page.goto(`${PORTAL_WEDDING}/invite/content`);
+    const uploaded = responseTo(page, "POST", HERO_API);
+    await page.getByLabel("Hero background image: choose a picture").setInputFiles({
+      name: "hero.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(await photoOf("#3d5a73", "#c9a27e"), "base64"),
+    });
+    await uploaded;
+    await openCropDialog(page.getByRole("button", { name: "Crop", exact: true }));
+    const status = (await saveCrop(HERO_API)).status();
+    await shot(page, "hero-cropped-1280");
+    const heldCrop = () =>
+      queryOne<{ hero_image_crop: string | null }>(
+        DB_FILES.cire,
+        "SELECT hero_image_crop FROM wedding_invite_customisations WHERE wedding_id = ?",
+        CIRE_EVENT_EDIT.weddingId,
+      )?.hero_image_crop ?? "none";
+    const crop = heldCrop();
+    const removed = await page.evaluate(
+      async (url) => (await fetch(url, { method: "DELETE", credentials: "include" })).status,
+      HERO_API,
+    );
+    return { status, crop, removed, left: heldCrop() };
+  });
+  flow.check("the hero's crop is stored", 200, heroCrop.status);
+  flow.check("the invite holds the crop", true, heroCrop.crop.startsWith("{"));
+  flow.check("the hero photo comes off again", 200, heroCrop.removed);
+  flow.check("and its crop with it", "none", heroCrop.left);
 });

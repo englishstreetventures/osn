@@ -6,7 +6,7 @@ import ImageField from "../../../src/components/invite/ImageField";
 
 afterEach(cleanup);
 
-const noop = async () => {};
+const saved = async () => "saved" as const;
 
 describe("ImageField", () => {
   it("names its file picker by the picture it sets", () => {
@@ -18,7 +18,7 @@ describe("ImageField", () => {
         crop={null}
         onSelect={() => {}}
         onRemove={() => {}}
-        onSaveCrop={noop}
+        onSaveCrop={saved}
       />
     ));
     const picker = document.querySelector('input[type="file"]');
@@ -39,8 +39,8 @@ describe("ImageField", () => {
         cropMobile={null}
         onSelect={() => {}}
         onRemove={() => {}}
-        onSaveCrop={noop}
-        onSaveCropMobile={mobile ? noop : undefined}
+        onSaveCrop={saved}
+        onSaveCropMobile={mobile ? saved : undefined}
       />
     ));
     const cropDialog = () => screen.queryByRole("dialog", { name: "Frame the image" });

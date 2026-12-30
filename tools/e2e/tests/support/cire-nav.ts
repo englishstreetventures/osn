@@ -4,11 +4,11 @@ import { resolve } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 
 import { SCREENSHOT_DIR } from "../../src/config";
+import { CIRE_DESKTOP } from "./cire-desktop";
 import { expect, type Flow } from "./fixtures";
 
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-nav");
 const PHONE = { width: 390, height: 844 } as const;
-const DESKTOP = { width: 1440, height: 900 } as const;
 
 function computed(target: Locator, property: string): Promise<string> {
   return target.evaluate((el, prop) => getComputedStyle(el).getPropertyValue(prop), property);
@@ -42,7 +42,7 @@ export async function navSurfaces(flow: Flow, page: Page, host: string): Promise
   const account = page.getByRole("button", { name: "Account menu" });
   const menu = page.getByRole("menu");
   await flow.step("nav: open the account menu", async () => {
-    await page.setViewportSize(DESKTOP);
+    await page.setViewportSize(CIRE_DESKTOP);
     await page.goto(`${host}/guests`);
     await account.click();
     await expect(menu).toBeVisible();
@@ -84,7 +84,7 @@ export async function navSurfaces(flow: Flow, page: Page, host: string): Promise
   await flow.step("nav: shoot the open account menu", async () => {
     mkdirSync(SHOTS, { recursive: true });
     await page.screenshot({
-      path: resolve(SHOTS, "account-menu-1440-dark.png"),
+      path: resolve(SHOTS, "account-menu-desktop-dark.png"),
       animations: "disabled",
     });
   });
@@ -104,7 +104,9 @@ export async function navSurfaces(flow: Flow, page: Page, host: string): Promise
     "500",
     await computed(chosenView, "font-weight"),
   );
-  await flow.step("nav: shoot the Guests views strip", () => shoot(page, "guests-strip", DESKTOP));
+  await flow.step("nav: shoot the Guests views strip", () =>
+    shoot(page, "guests-strip", CIRE_DESKTOP),
+  );
 
   const modes = page.getByRole("radiogroup", { name: "How do you want to edit?" });
   await flow.step("nav: open Edit, its modes a glass strip of radios", async () => {
@@ -123,7 +125,7 @@ export async function navSurfaces(flow: Flow, page: Page, host: string): Promise
     await expect(title).toBeVisible();
   });
   flow.check(
-    "nav: the views and the sections share one row at 1440",
+    "nav: the views and the sections share one row on a desktop",
     true,
     Math.abs((await top(sections)) - (await top(views))) <= 1,
   );
@@ -132,7 +134,7 @@ export async function navSurfaces(flow: Flow, page: Page, host: string): Promise
     "Template|Style|Content|Codes",
     (await views.getByRole("tab").allTextContents()).join("|"),
   );
-  await flow.step("nav: shoot the invite tiers", () => shoot(page, "invite-tiers", DESKTOP));
+  await flow.step("nav: shoot the invite tiers", () => shoot(page, "invite-tiers", CIRE_DESKTOP));
 
   const saved = await title.inputValue();
   const asked: string[] = [];
@@ -189,7 +191,7 @@ export async function navSurfaces(flow: Flow, page: Page, host: string): Promise
     await expect(place).toHaveAccessibleName("Invite: Welcome. Choose a view or section");
   });
   await flow.step("nav: back to Template at a desktop width", async () => {
-    await page.setViewportSize(DESKTOP);
+    await page.setViewportSize(CIRE_DESKTOP);
     await views.getByRole("tab", { name: "Template" }).click();
     await expect(page.getByRole("radiogroup", { name: "Invite frame" })).toBeVisible();
   });

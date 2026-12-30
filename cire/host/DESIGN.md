@@ -3645,7 +3645,11 @@ time (`EventsView.tsx`).
   "Ceremony saved", the card shows the change, and focus goes back to it.
 - **A photo is held until Save** like every other field, and a line under the
   picker says so with the file's name. A crop is stored as its
-  own dialog is saved, since that dialog has its own Save.
+  own dialog is saved, since that dialog has its own Save. If someone changed the
+  photo meanwhile, the dialog closes and a small warning `Notice` in the photo's
+  field says nothing was saved, scrolled into view with the picker, beside the
+  photo there now, or with focus on the picker when there is none. The invite
+  builder's picture fields do the same.
 - **A form under its card opens through `Reveal`** (§4) and closes at once. A
   press that asks for one field scrolls to it once the card has grown. Nothing
   else on the page moves but the colours of a card and its buttons: the replies'

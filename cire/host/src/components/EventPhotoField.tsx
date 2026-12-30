@@ -1,14 +1,22 @@
 import Button from "@cire/ui/button";
 import FileInput from "@cire/ui/file-input";
 import { Fieldset } from "@shared/ui/ui/field";
-import { createSignal, createUniqueId, lazy, Loading, Show } from "solid-js";
+import { Notice } from "@shared/ui/ui/notice";
+import { createUniqueId, lazy, Loading, Show } from "solid-js";
 
+import {
+  createCropSession,
+  type CropOutcome,
+  PHOTO_CHANGED,
+  showPhotoChanged,
+} from "../lib/crop-save";
 import {
   CROP_ASPECT,
   cropAspectRatio,
   cropBackgroundStyle,
   type ImageCrop,
 } from "../lib/image-crop";
+import { STOPS_CLEAR_OF_SAVE_BAR } from "../lib/save-bar";
 
 const ImageCropModal = lazy(() => import("./ImageCropModal"));
 
@@ -27,17 +35,20 @@ export interface ShownPhoto {
  * The photo in the event form. Choosing one or taking it off waits for Save,
  * as every other field does, and a chosen one says so by its name. A crop is
  * stored from its own dialog, at once, and so is offered only for a photo the
- * event has.
+ * event has. A crop of a photo someone changed meanwhile is not stored, and the
+ * field says so.
  */
 export default function EventPhotoField(props: {
   photo: ShownPhoto | null;
   onChoose: (file: File) => void;
   onRemove: () => void;
-  onSaveCrop: (crop: ImageCrop | null) => Promise<void>;
+  /** `src` is the photo the crop was drawn on. */
+  onSaveCrop: (src: string, crop: ImageCrop | null) => Promise<CropOutcome>;
 }) {
-  const [cropping, setCropping] = createSignal(false);
+  const cropping = createCropSession<ShownPhoto>();
   const waitsId = createUniqueId();
   let picker: HTMLInputElement | undefined;
+  let words: HTMLElement | undefined;
   const cropped = () =>
     props.photo ? cropBackgroundStyle(props.photo.src, props.photo.crop) : null;
   return (
@@ -75,11 +86,20 @@ export default function EventPhotoField(props: {
             aria-describedby={props.photo?.waits === undefined ? undefined : waitsId}
             onChange={(e) => {
               const file = e.currentTarget.files?.[0];
-              if (file) props.onChoose(file);
+              if (!file) return;
+              cropping.clearChanged();
+              props.onChoose(file);
             }}
           />
           <Show when={props.photo?.stored}>
-            <Button variant="link" type="button" class="min-h-6" onClick={() => setCropping(true)}>
+            <Button
+              variant="link"
+              type="button"
+              class="min-h-6"
+              onClick={() => {
+                if (props.photo) cropping.start(props.photo);
+              }}
+            >
               Crop photo
             </Button>
           </Show>
@@ -90,6 +110,7 @@ export default function EventPhotoField(props: {
               class="min-h-6"
               onClick={() => {
                 if (picker) picker.value = "";
+                cropping.clearChanged();
                 props.onRemove();
               }}
             >
@@ -107,16 +128,30 @@ export default function EventPhotoField(props: {
             </p>
           )}
         </Show>
-        <Show when={cropping() && props.photo}>
+        <Show when={cropping.changed()}>
+          <div ref={(el) => (words = el)} class={STOPS_CLEAR_OF_SAVE_BAR}>
+            <Notice tone="warn" size="sm" alert>
+              {PHOTO_CHANGED}
+            </Notice>
+          </div>
+        </Show>
+        <Show when={cropping.open()} keyed>
           {(photo) => (
             <Loading>
               <ImageCropModal
-                imageUrl={photo().src}
+                imageUrl={photo.src}
                 slot="event"
-                initialCrop={photo().crop}
-                onSave={props.onSaveCrop}
-                onReset={() => props.onSaveCrop(null)}
-                onClose={() => setCropping(false)}
+                initialCrop={photo.crop}
+                onSave={(crop) => cropping.watch(props.onSaveCrop(photo.src, crop))}
+                onReset={() => cropping.watch(props.onSaveCrop(photo.src, null))}
+                onClose={() => {
+                  if (!cropping.close()) return;
+                  showPhotoChanged({
+                    picker,
+                    words: () => words,
+                    hasPhoto: () => props.photo !== null,
+                  });
+                }}
               />
             </Loading>
           )}

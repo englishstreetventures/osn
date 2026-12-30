@@ -1117,6 +1117,26 @@ WHEN NEW.status NOT IN ('open', 'done') AND NEW.status IS NOT OLD.status
 BEGIN
   SELECT RAISE(ABORT, 'task status is not a known value');
 END;
+CREATE TRIGGER IF NOT EXISTS imports_status_value BEFORE INSERT ON imports
+WHEN NEW.status NOT IN ('preview', 'applied', 'reverted')
+BEGIN
+  SELECT RAISE(ABORT, 'import status is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS imports_status_value_update BEFORE UPDATE OF status ON imports
+WHEN NEW.status NOT IN ('preview', 'applied', 'reverted') AND NEW.status IS NOT OLD.status
+BEGIN
+  SELECT RAISE(ABORT, 'import status is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS imports_kind_value BEFORE INSERT ON imports
+WHEN NEW.kind NOT IN ('import', 'editor')
+BEGIN
+  SELECT RAISE(ABORT, 'import kind is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS imports_kind_value_update BEFORE UPDATE OF kind ON imports
+WHEN NEW.kind NOT IN ('import', 'editor') AND NEW.kind IS NOT OLD.kind
+BEGIN
+  SELECT RAISE(ABORT, 'import kind is not a known value');
+END;
 CREATE TRIGGER IF NOT EXISTS rsvps_status_value BEFORE INSERT ON rsvps
 WHEN NEW.status NOT IN ('attending', 'declined', 'maybe')
 BEGIN

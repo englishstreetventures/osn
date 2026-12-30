@@ -19,8 +19,8 @@ const CROP = { x: 0.1, y: 0.2, w: 0.5, h: 0.4 };
 const cropRefused = vi.hoisted(() => vi.fn());
 vi.mock("../../src/components/ImageCropModal", () => ({
   default: (props: {
-    onSave: (crop: typeof CROP) => Promise<void>;
-    onReset: () => Promise<void>;
+    onSave: (crop: typeof CROP) => Promise<unknown>;
+    onReset: () => Promise<unknown>;
   }) => (
     <div>
       <button type="button" onClick={() => props.onSave(CROP).catch(cropRefused)}>
@@ -338,7 +338,7 @@ describe("a chosen photo", () => {
 });
 
 describe("a crop", () => {
-  const stored = { ...CEREMONY, imageUrl: "/api/photos/evt_1" };
+  const stored = { ...CEREMONY, imageUrl: "/api/photos/evt_1?v=a1" };
   const openCrop = async (server: ReturnType<typeof createEventServer>) => {
     await openEvents(server);
     await openForm("Ceremony");
@@ -355,7 +355,7 @@ describe("a crop", () => {
       }),
     );
     expect(server.sentTo("/events/evt_1/image/crop")).toEqual([
-      { method: "PUT", path: "/events/evt_1/image/crop", body: { crop: CROP } },
+      { method: "PUT", path: "/events/evt_1/image/crop", body: { crop: CROP, imageVersion: "a1" } },
     ]);
     expect(server.previews()).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Whole photo" }));

@@ -104,8 +104,8 @@ export function negotiateFormat(accept: string | null | undefined): OutputFormat
  *    transforms, and bumping one slot never busts another slot's cached entry.
  *  - `blur` — the server-derived hero backdrop blur radius (per-wedding
  *    `hero_blur`, migration 0018), present only for the `hero-bg` variant. A
- *    blur-only save touches no image key, so the hero slot's version folds the
- *    radius into its digest as well (`heroVersionFromKey`, `invite.ts`) — `v`
+ *    blur-only save touches no image key, so the hero slot's version carries the
+ *    radius after a dash as well (`heroVersionFromKey`, `invite.ts`) — `v`
  *    busts the cache on its own. We ALSO fold `blur` in here defensively so the
  *    cached bytes can never disagree with the requested radius. It stays
  *    bounded: exactly one server-derived value per wedding, not a client-swept

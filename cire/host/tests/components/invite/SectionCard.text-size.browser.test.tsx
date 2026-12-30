@@ -16,7 +16,7 @@ afterEach(async () => {
   await setBrowserText(16);
 });
 
-const noop = async () => {};
+const saved = async () => "saved" as const;
 
 describe("an invite builder section on a phone, at the reader's text size", () => {
   it.each([390, 320].flatMap((width) => [16, 20, 24, 32].map((text) => ({ width, text }))))(
@@ -37,8 +37,8 @@ describe("an invite builder section on a phone, at the reader's text size", () =
                 cropMobile={null}
                 onSelect={() => {}}
                 onRemove={() => {}}
-                onSaveCrop={noop}
-                onSaveCropMobile={noop}
+                onSaveCrop={saved}
+                onSaveCropMobile={saved}
               />
             </SectionCard>
           </div>

@@ -914,14 +914,15 @@ CSV-import `R2Bucket` is text-only and is **not** widened in place). Routes:
   - `GET /api/invite/:slug/image/:slot` → image bytes from R2 (`Cache-Control:
     immutable` for the hero and story, an hour for the gated closing image; the
     URL is cache-busted by `?v=`, a digest of the slot's R2 key —
-    `versionFromKey` in `cire/api/src/services/event-image.ts`; the hero's
-    also folds in its blur).
+    `versionFromKey` in `cire/api/src/services/event-image.ts`; the hero's has
+    a dash and its blur after the digest).
   - Kept off the `osnAuth` gate (same sibling-instance split as `/api/rsvp`) so
     a guest with no OSN token can render the invite.
 - **Organiser (authed)** — under `/api/organiser/weddings/:weddingId/invite`,
   behind `osnAuth()`; the read behind `weddingMember()` (every role but helper),
   the writes behind `weddingEditor()` (owner or editor co-host; a viewer gets 403
-  `read_only_role`):
+  `read_only_role`). A JSON body is read to 64 KB at most, here and on
+  `POST /api/invite/resolve`, and one past that is a 413 `Payload too large`:
   - `GET /invite` → current customisation (text + image URLs + theme +
     `heroDisplay` + the stored `envelopeId`, `null` for an id the catalog does
     not hold), plus `envelopeEntitled`: whether the wedding may use premium
@@ -969,6 +970,16 @@ CSV-import `R2Bucket` is text-only and is **not** widened in place). Routes:
     browser refuses a PATCH preflight.
   - `POST /invite/image/:slot` → upload an image.
   - `DELETE /invite/image/:slot` → reset slot to default.
+  - `PUT /invite/image/:slot/crop` saves a crop, or with `crop: null` goes back to
+    the whole image. The body names the photo the crop was drawn on, as
+    `imageVersion`, the `v` of its URL. When the slot holds another photo, or none,
+    the route answers 409 with `reason: "image_changed"` and stores nothing. The
+    write has the photo's key in its `WHERE`, so an upload that lands between the
+    read and the write is refused too. A body with no `imageVersion` is a 400 that
+    says to reload the page. `PUT /events/:eventId/image/crop` works the same way,
+    and its 409 also carries the photo and crop there now (`imageUrl`,
+    `imageCrop`). `isDrawnOn` in `event-image.ts` compares the two; it reads the
+    hero's `v` up to the dash, so a new blur is not taken for a new photo.
   - The text, theme, design, envelope, visibility, crop, image-upload and
     image-delete writes answer with the whole customisation, built from the row
     the write's `RETURNING` clause hands back — they never read the row again.
@@ -1752,7 +1763,7 @@ unchanged**: a copy-only edit PUTs only `/invite/text`, a colour-only edit
 only `/invite/theme`, and a no-op save is unreachable from the UI.
 This keeps writes proportional to actual changes. On the server, a guest image
 URL's `?v=` and its transform cache key carry a digest of the slot's R2 key,
-and the hero's also folds in `heroBlur` (the one theme field that alters the
+and the hero's also carries `heroBlur` (the one theme field that alters the
 served bytes), so a copy, colour or crop save changes neither and guests
 download no image again (transforms are the metered resource, see the root
 `[[free-tier-limits]]`). Image upload, image removal and a `heroBlur` change
@@ -1953,6 +1964,17 @@ pointer (`any-pointer: fine`), and on a touch screen from the moment a keyboard
 reaches the box, where it takes its room from the stage and leaves a zoomed
 image zoomed. The key that brings the line acts on the stage as the line leaves
 it. The box's focus ring is in `cire/host/DESIGN.md` §4, Focus.
+
+**A crop names its photo.** The dialog keeps the photo it opened on, whatever is
+read behind it, and the save sends that photo's `v` (`createCropSession` and
+`imageVersionOf` in `lib/crop-save.ts`; the event form's photo field uses them
+too). On a 409 `image_changed` the dialog closes, the builder reads the invite
+again, and the image's field says "Someone changed this photo while you were
+cropping it, so nothing was saved." The words come after the dialog has closed,
+since a live region behind an open modal is not read out, and go when the dialog
+opens again or a picture is chosen or removed. The words and the picker are
+scrolled clear of the save bar (`showPhotoChanged`), and with the photo gone,
+focus goes to the picker. Text the host has typed stays.
 
 **A crop changes no stored image.** The guest page applies it in CSS, and the
 image routes resize a picture (`IMAGE_VARIANTS`) and never crop it. The editor's
