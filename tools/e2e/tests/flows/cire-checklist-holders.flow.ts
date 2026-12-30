@@ -461,8 +461,8 @@ async function settingsSteps(flow: Flow, page: Page): Promise<void> {
     await expect(toast).toBeVisible();
     await expect(planSection).toContainText("This wedding is on Crimson.");
     await expect(planSection.getByRole("button", { name: "Have a code?" })).toHaveCount(0);
-    await toast.getByRole("button", { name: "Dismiss notification" }).click();
-    await expect(toast).toHaveCount(0);
+    await page.mouse.move(0, 0);
+    await expect(page.locator(".ui-toast")).toHaveCount(0);
     return status;
   });
   flow.check("cire-api takes the Crimson code", 200, raised);
