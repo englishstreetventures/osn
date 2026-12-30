@@ -4,7 +4,7 @@ import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { commands, page } from "vitest/browser";
+import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -162,7 +162,18 @@ beforeAll(async () => {
   document.head.append(style);
 });
 
-beforeEach(() => {
+const CORNER = { x: 1, y: 1 };
+
+async function parkPointer() {
+  const spot = document.createElement("div");
+  spot.style.cssText = "position:fixed;inset:0";
+  document.body.append(spot);
+  await userEvent.hover(spot, { position: CORNER });
+  spot.remove();
+}
+
+beforeEach(async () => {
+  await parkPointer();
   vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
   vi.setSystemTime(NOW);
 });
