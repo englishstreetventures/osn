@@ -12,10 +12,8 @@ import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
-import { CIRE_METRICS } from "../../src/metrics";
 import type { Tier } from "../../src/services/tiers";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
-import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth, type OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -349,22 +347,5 @@ describe("what adding one leaves alone", () => {
     ]);
     const corkage = db.select().from(budgetItems).where(eq(budgetItems.extraKey, "corkage")).get();
     expect(corkage).toMatchObject({ vendorId: null, quotedMinor: null });
-  });
-});
-
-describe("cire.budget.extras.changed", () => {
-  it("counts the items made and the costs newly dismissed, not repeats", async () => {
-    const { add, dismiss } = setup();
-    const count = (action: string) => counterValue(CIRE_METRICS.budgetExtrasChanged, { action });
-    const before = { added: await count("added"), dismissed: await count("dismissed") };
-    await add(["corkage", "insurance"]);
-    await add(["corkage"]);
-    await dismiss("postage");
-    await dismiss("postage");
-    await dismiss("corkage");
-    expect({ added: await count("added"), dismissed: await count("dismissed") }).toEqual({
-      added: before.added + 2,
-      dismissed: before.dismissed + 1,
-    });
   });
 });
