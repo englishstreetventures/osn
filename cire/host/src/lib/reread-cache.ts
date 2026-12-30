@@ -19,8 +19,8 @@ interface RereadCache<T> {
   /** The wedding's value, `null` until loaded. Mints the entry, so a view
    *  subscribes even from a cold cache. */
   accessor(weddingId: string): Accessor<T | null>;
-  /** A fresh value is cached. Not reactive — never use it for a value a view
-   *  must track. */
+  /** A fresh value is cached. For a load to ask, never a view: see
+   *  `createSharedSignal`. */
   has(weddingId: string): boolean;
   /** Write a value, unless the wedding has been left. */
   setCached(weddingId: string, value: T): void;

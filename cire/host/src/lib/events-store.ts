@@ -95,8 +95,7 @@ export function noteEventsUnread(weddingId: string): void {
 
 /** Has this wedding's events already been fetched in this session? When true a
  *  remounting view can skip the network round-trip entirely.
- *  Not reactive: a load asks it once, whether to read again. For a value a
- *  view must track, use the accessor. */
+ *  For a load to ask, never a view: see `createSharedSignal`. */
 export function hasCachedEvents(weddingId: string): boolean {
   return !stale.has(weddingId) && cache.get(weddingId)?.held() != null;
 }

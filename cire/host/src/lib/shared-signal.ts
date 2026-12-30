@@ -9,9 +9,11 @@ import { type Accessor, createSignal, type Setter } from "solid-js";
  * value is held here as well: a read returns the last write, while every
  * computation that reads it still tracks the signal and reruns on the flush.
  *
- * The third function answers the last write and tracks nothing. It is for a
- * choice made once, as it is asked: whether a load has to read again. A value
- * that goes on screen is read through the first.
+ * The third function answers the last write and tracks nothing. The
+ * `hasCached…` checks of the stores that refresh behind what they show read
+ * it, as `has` on the caches does, for a load that asks once whether to read
+ * again. A view draws from the accessor, never from such a
+ * check: the check does not track, so what it drew would never change.
  */
 export function createSharedSignal<T>(initial: T): [Accessor<T>, Setter<T>, () => T] {
   let current = initial;

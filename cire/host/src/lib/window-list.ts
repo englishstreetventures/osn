@@ -251,6 +251,7 @@ interface Indexed<T> {
   joined: string;
 }
 
+const sizeKeyOf = (key: string, parts: number) => `${key}:${parts}`;
 const keyOfSize = (sizeKey: string) => sizeKey.slice(0, sizeKey.lastIndexOf(":"));
 
 export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
@@ -282,7 +283,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
       const list = [...o.items()];
       const keys = list.map(o.key);
       const parts = list.map(o.parts);
-      const sizeKeys = keys.map((key, i) => `${key}:${parts[i]}`);
+      const sizeKeys = keys.map((key, i) => sizeKeyOf(key, parts[i]!));
       partsByIndex = parts;
       listNow = list;
       return {

@@ -67,8 +67,7 @@ export function guestsAccessor(weddingId: string): Accessor<OrganiserGuestRow[] 
 
 /** Has this wedding's guest list already been fetched in this session? When true
  *  a remounting `GuestTable` can skip the network round-trip entirely.
- *  Not reactive: a load asks it once, whether to read again. For a value a
- *  view must track, use the accessor. */
+ *  For a load to ask, never a view: see `createSharedSignal`. */
 export function hasCachedGuests(weddingId: string): boolean {
   return !stale.has(weddingId) && cache.get(weddingId)?.held() != null;
 }

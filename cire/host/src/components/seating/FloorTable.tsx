@@ -608,7 +608,7 @@ export default function FloorTable(props: FloorTableProps): JSX.Element {
       </g>
       <g
         ref={chairGroup}
-        data-chairs={props.table.id}
+        data-chairs={props.id}
         data-settling={props.arrange?.settling ? "" : undefined}
         data-dimmed={dimmed() ? "" : undefined}
         opacity={dimmed() ? 0.5 : undefined}

@@ -1,5 +1,5 @@
 import { cleanup, render, screen, within } from "@tools/solid-testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -496,6 +496,8 @@ describe("the one household menu", () => {
 
 describe("a household's narrow menu left open", () => {
   it("follows the household as another host changes who may bring a plus-one", async () => {
+    const warned = vi.spyOn(console, "warn");
+    onTestFinished(() => warned.mockRestore());
     await mount(true, { guests: [ACTIVE] });
     await menuOf("Sharma");
     const greyed = () =>
@@ -509,5 +511,9 @@ describe("a household's narrow menu left open", () => {
 
     setCachedGuests("wed_a", [ACTIVE] as OrganiserGuestRow[]);
     await vi.waitFor(() => expect(greyed()).toEqual([false, true]));
+    const untracked = warned.mock.calls.filter(([text]) =>
+      String(text).includes("[STRICT_READ_UNTRACKED]"),
+    );
+    expect(untracked).toEqual([]);
   });
 });

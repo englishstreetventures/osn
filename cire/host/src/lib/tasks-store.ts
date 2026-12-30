@@ -107,8 +107,7 @@ export function viewerHostIdOf(weddingId: string): string | null {
   return seatFor(weddingId).seat();
 }
 
-/** Not reactive: a load asks it once, whether to read again. For a value a
- *  view must track, use the accessor. */
+/** For a load to ask, never a view: see `createSharedSignal`. */
 export function hasCachedTasks(weddingId: string): boolean {
   return cache.has(weddingId);
 }

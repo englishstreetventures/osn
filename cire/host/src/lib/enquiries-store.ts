@@ -116,8 +116,7 @@ export function enquiriesAccessor(weddingId: string): Accessor<EnquiryListItem[]
   };
 }
 
-/** Not reactive: a load asks it once, whether to read again. For a value a
- *  view must track, use the accessor. */
+/** For a load to ask, never a view: see `createSharedSignal`. */
 export function hasCachedEnquiries(weddingId: string): boolean {
   return !stale.has(weddingId) && cache.get(weddingId)?.held() != null;
 }

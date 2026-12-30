@@ -695,9 +695,10 @@
       // cire/vendor/src/lib. Each exposes a subscribing read
       // (`entryFor(id).accessor()`, which mints the cache entry) and a
       // deliberately non-subscribing one confined to its
-      // `peekCachedXxx`/`hasCachedXxx` functions (`cache.get(id)?.accessor()`,
-      // which does not). Outside those two shapes the non-minting form is a
-      // reactivity bug: see tools/oxlint/house/rules/no-non-subscribing-store-read.ts.
+      // `peekCachedXxx`/`hasCachedXxx` functions (`cache.get(id)?.accessor()`
+      // or `cache.get(id)?.held()`, which do not). Outside those two shapes
+      // the non-minting form is a reactivity bug: see
+      // tools/oxlint/house/rules/no-non-subscribing-store-read.ts.
       //
       // Scoped to cire/ rather than left unscoped: the review that widened
       // this glob from the too-narrow `cire/host/src/lib/*-store.ts` (which

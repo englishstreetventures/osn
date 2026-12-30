@@ -1,8 +1,9 @@
 import { cleanup, render, screen } from "@tools/solid-testing";
+import { createStore, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 
-import { createWindowList } from "../../src/lib/window-list";
+import { createWindowList, type WindowList } from "../../src/lib/window-list";
 import { WINDOW_ROW, WindowedRows } from "../../src/lib/windowed-rows";
 
 import "../../src/styles/global.css";
@@ -34,6 +35,45 @@ function List() {
       )}
     </WindowedRows>
   );
+}
+
+type Renamed = { id: string };
+
+function renamable() {
+  const [items, setItems] = createStore<Renamed[]>(ITEMS.map(({ id }) => ({ id })));
+  let list!: WindowList<Renamed>;
+  render(() => {
+    list = createWindowList<Renamed>({
+      items: () => items,
+      key: (item) => item.id,
+      parts: () => 1,
+      layout: () => "wide",
+      guess: () => ({ fixed: ROW_PX, perPart: 0 }),
+      pins: () => [],
+      stack: "0px",
+    });
+    return (
+      <WindowedRows list={list} noun="rows" data-testid="box">
+        {(item) => (
+          <div
+            ref={list.row(item)}
+            data-index={list.place(item)?.index}
+            class={WINDOW_ROW}
+            style={{ top: `${list.place(item)?.top ?? 0}px`, height: `${ROW_PX}px` }}
+          >
+            {item.id}
+          </div>
+        )}
+      </WindowedRows>
+    );
+  });
+  const rename = (index: number, id: string) => {
+    setItems((all) => {
+      all[index]!.id = id;
+    });
+    flush();
+  };
+  return { list, rename };
 }
 
 function drawn(): { run: string; misplaced: string[] } {
@@ -85,5 +125,15 @@ describe("window-list's rows", () => {
     expect(document.querySelector("p.sr-only")!.textContent).toBe(
       "Showing rows 97–124 of 200; scroll or Tab for more",
     );
+  });
+
+  it("answers a reveal with the same row once its item's key has changed in place", async () => {
+    const { list, rename } = renamable();
+    await frame();
+    await frame();
+    const row = screen.getByText("row-3");
+    rename(3, "saved-3");
+    expect(row.textContent).toBe("saved-3");
+    expect(await list.reveal(3, 0, { settle: true })).toBe(row);
   });
 });

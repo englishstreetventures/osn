@@ -264,8 +264,7 @@ export function registryAccessor(weddingId: string): Accessor<RegistrySnapshot |
   return entryFor(weddingId).snapshot;
 }
 
-/** Not reactive: a load asks it once, whether to read again. For a value a
- *  view must track, use the accessor. */
+/** For a load to ask, never a view: see `createSharedSignal`. */
 export function hasCachedRegistry(weddingId: string): boolean {
   return !stale.has(weddingId) && cache.get(weddingId)?.held() != null;
 }

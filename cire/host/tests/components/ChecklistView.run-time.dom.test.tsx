@@ -1,8 +1,6 @@
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
+import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
-
-import "../../src/styles/global.css";
 
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
@@ -34,10 +32,9 @@ function reset() {
   __resetSettingsCache();
 }
 
-beforeEach(async () => {
+beforeEach(() => {
   reset();
   authFetch.mockImplementation(async () => new Response("{}", { status: 500 }));
-  await page.viewport(1280, 800);
 });
 
 afterEach(reset);
@@ -46,15 +43,15 @@ describe("a task's time on its row", () => {
   it("is the new one when the time changes under a row already drawn", async () => {
     setCachedTasks(WEDDING, [at("2099-06-20T14:30:00Z")]);
     render(() => <ChecklistView weddingId={WEDDING} canEdit />);
-    await waitFor(() => expect(row()).toMatchTextContent(/No date · runs at 2:30\spm/i));
+    await waitFor(() => expect(row()).toHaveTextContent(/No date · runs at 2:30\spm/i));
     const drawn = row();
 
     setCachedTasks(WEDDING, [at("2099-06-20T16:45:00Z")]);
-    await waitFor(() => expect(row()).toMatchTextContent(/No date · runs at 4:45\spm/i));
-    expect(row()).not.toMatchTextContent(/2:30/);
+    await waitFor(() => expect(row()).toHaveTextContent(/No date · runs at 4:45\spm/i));
+    expect(row()).not.toHaveTextContent(/2:30/);
     expect(row()).toBe(drawn);
 
     setCachedTasks(WEDDING, [at(null)]);
-    await waitFor(() => expect(row()).not.toMatchTextContent(/runs at/));
+    await waitFor(() => expect(row()).not.toHaveTextContent(/runs at/));
   });
 });

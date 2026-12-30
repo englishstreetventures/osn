@@ -55,8 +55,7 @@ export function vendorsAccessor(weddingId: string): Accessor<VendorRow[] | null>
   return () => withoutDeleted(vendors(), idOf);
 }
 
-/** Not reactive: a load asks it once, whether to read again. For a value a
- *  view must track, use the accessor. */
+/** For a load to ask, never a view: see `createSharedSignal`. */
 export function hasCachedVendors(weddingId: string): boolean {
   return !stale.has(weddingId) && cache.get(weddingId)?.held() != null;
 }

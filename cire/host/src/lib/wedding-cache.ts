@@ -32,7 +32,7 @@ export interface WeddingCache<T> {
    *  Mints the entry, as {@link WeddingCache.accessor} does. */
   failed(weddingId: string): Accessor<boolean>;
   /** A value is cached, not marked stale and younger than the max age.
-   *  Not reactive — never use it for a value a view must track. */
+   *  For a load to ask, never a view: see `createSharedSignal`. */
   has(weddingId: string): boolean;
   /** The value, without minting the entry. Subscribes only when it exists. */
   peek(weddingId: string): T | null;
@@ -202,8 +202,8 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
         .then(
           (next) => {
             if (generationOf(weddingId) !== startedAt || isWeddingClosed(weddingId)) return false;
-            const held = cache.get(weddingId)?.value();
-            write(weddingId, held != null && rules.same?.(held, next) ? held : next);
+            const before = cache.get(weddingId)?.value();
+            write(weddingId, before != null && rules.same?.(before, next) ? before : next);
             readAt.set(weddingId, epochMilliseconds());
             stale.delete(weddingId);
             return true;

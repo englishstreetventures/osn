@@ -42,8 +42,7 @@ export function householdsAccessor(weddingId: string): Accessor<OrganiserHouseho
 }
 
 /** Has this wedding's household list already been fetched in this session?
- *  Not reactive: a load asks it once, whether to read again. For a value a
- *  view must track, use the accessor. */
+ *  For a load to ask, never a view: see `createSharedSignal`. */
 export function hasCachedHouseholds(weddingId: string): boolean {
   return !stale.has(weddingId) && cache.get(weddingId)?.held() != null;
 }
