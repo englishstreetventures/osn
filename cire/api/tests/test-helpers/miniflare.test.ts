@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, expect, it, spyOn } from "bun:test";
+import { afterAll, beforeAll, expect, it, setDefaultTimeout, spyOn } from "bun:test";
 import workerThreads, { type Worker, type WorkerOptions } from "node:worker_threads";
 
 import { Miniflare } from "./miniflare";
 
 const MF_TIMEOUT_MS = 30_000;
+setDefaultTimeout(MF_TIMEOUT_MS);
 const NOTIFY = "Atomics.notify(notifyHandle,";
 const STALL = "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);";
 const REPLY_WITHIN_MS = 10_000;
