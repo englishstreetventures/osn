@@ -663,17 +663,30 @@ describe("the code of a household deleted from the restored rows", () => {
     const db = restored();
     wedding(db, "w_else");
     gone(db, "gone_old", { changedAtMs: at(10) });
+    gone(db, "gone_older", { changedAtMs: at(5) });
     gone(db, "gone_since", { changedAtMs: at(40) });
     gone(db, "gone_else", { weddingId: "w_else", changedAtMs: at(10) });
     const bucket = await bucketWith([
       replaced("gone_old", at(30)),
+      replaced("gone_older", at(30)),
       replaced("gone_since", at(30)),
       replaced("gone_else", at(30)),
     ]);
-    const counts = { [ONE]: { applied: 1, unchanged: 1, needs_operator: 1 } };
+    const counts = { [ONE]: { applied: 2, unchanged: 1, needs_operator: 1 } };
     expect(await dryThenLive(db, bucket)).toEqual({ dry: counts, live: counts, dryWrote: false });
     expect(await operatorEntries(bucket)).toEqual([{ reason: "household_missing", subject: W }]);
     expect(left(db)).toEqual(["gone_else", "gone_since"]);
+  });
+
+  it("R13: goes when its household is live again with a newer code, which stays, as another's kept code does", async () => {
+    const db = restored({ [A]: { changedAtMs: at(40) }, [B]: { changedAtMs: at(40) } });
+    gone(db, A, { code: "EARLIER-A", changedAtMs: at(10) });
+    gone(db, B, { code: "EARLIER-B", changedAtMs: at(10) });
+    const bucket = await bucketWith([replaced(A, at(30))]);
+    const counts = { [ONE]: { unchanged: 1 } };
+    expect(await dryThenLive(db, bucket)).toEqual({ dry: counts, live: counts, dryWrote: false });
+    expect(left(db)).toEqual([B]);
+    expect({ a: kept(db, A), b: kept(db, B) }).toEqual({ a: true, b: true });
   });
 
   it("R13: goes to the operator when a live household has its code under another id", async () => {

@@ -1,10 +1,11 @@
-import { describe, it, expect } from "bun:test";
+import { describe, it, expect, spyOn } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, families, sessions, weddings } from "@cire/db";
 import { Temporal } from "@shared/temporal";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
+import { WORDLIST } from "../../src/data/pleasant-wordlist";
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
@@ -53,6 +54,49 @@ describe("remintCodesService.remint", () => {
       expect(f.publicId).not.toBe(beforeById.get(f.id));
       expect(f.publicId.split("-")).toHaveLength(3);
     }
+  });
+
+  it("leaves the host's preview household alone, and gives no household a code another has", async () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    db.delete(families).run();
+    const now = Temporal.Now.instant();
+    const code = (n: 0 | 1) => `SMITH-${WORDLIST[n]!.toUpperCase()}-${String(n).repeat(6)}`;
+    const row = (id: string, publicId: string, kind: "guest" | "host") => ({
+      id,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      publicId,
+      familyName: "Smith",
+      kind,
+      createdAt: now,
+      updatedAt: now,
+    });
+    db.insert(families)
+      .values([
+        row("fam_host", code(0), "host"),
+        row("fam_one", "OLD-ONE", "guest"),
+        row("fam_two", "OLD-TWO", "guest"),
+      ])
+      .run();
+    const host = () => db.select().from(families).where(eq(families.id, "fam_host")).get();
+    const before = host();
+    const real = crypto.getRandomValues.bind(crypto);
+    const draws = [0, 1, 1].flatMap((n) => Array.from({ length: 7 }, () => n));
+    const spy = spyOn(crypto, "getRandomValues").mockImplementation((buffer) => {
+      if (!(buffer instanceof Uint16Array) || draws.length === 0) return real(buffer);
+      buffer[0] = draws.shift()!;
+      return buffer;
+    });
+    try {
+      const { reminted } = await run(db, remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "simple"));
+      expect(reminted).toBe(2);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(host()).toEqual(before);
+    const given = guestFamilies(db, BOOTSTRAP_WEDDING_ID).map((f) => f.publicId);
+    expect(given).toContain(code(1));
+    expect(new Set([...given, code(0), "OLD-ONE", "OLD-TWO"]).size).toBe(5);
   });
 
   it("clears code_shared_at for rotated families", async () => {
