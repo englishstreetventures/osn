@@ -461,6 +461,9 @@ async function settingsSteps(flow: Flow, page: Page): Promise<void> {
     await expect(toast).toBeVisible();
     await expect(planSection).toContainText("This wedding is on Crimson.");
     await expect(planSection.getByRole("button", { name: "Have a code?" })).toHaveCount(0);
+    const planHeading = planSection.getByRole("heading", { name: "Plan", exact: true });
+    await expect(planHeading).toBeFocused();
+    await expect(planHeading).toBeInViewport({ ratio: 1 });
     await page.mouse.move(0, 0);
     await expect(page.locator(".ui-toast")).toHaveCount(0);
     return status;

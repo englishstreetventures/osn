@@ -266,11 +266,17 @@ describe("Settings, the plan", () => {
       expect(outside.map((el) => el.textContent)).toEqual([]);
       expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
       expect(getComputedStyle(document.documentElement).fontSize).toBe("32px");
-      for (const [part, block] of [
-        ["top", "start"],
-        ["foot", "end"],
+      const heading = within(plan()).getByRole("heading", { name: "Plan" });
+      const code = within(plan()).getByRole("button", { name: "Have a code?" });
+      for (const [part, block, shown] of [
+        ["top", "start", heading],
+        ["foot", "end", code],
       ] as const) {
-        plan().scrollIntoView({ block });
+        shown.scrollIntoView({ block, behavior: "instant" });
+        await frames(3);
+        const { x, y, width: w, height: h } = rect(shown);
+        expect(shown.contains(document.elementFromPoint(x + w / 2, y + 1))).toBe(true);
+        expect(shown.contains(document.elementFromPoint(x + w / 2, y + h - 1))).toBe(true);
         await shootAtTextSize(`large-text-${width}-${part}`);
       }
     },

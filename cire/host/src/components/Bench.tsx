@@ -400,7 +400,7 @@ export function BenchPage(props: {
 /** The heading of a card in the column beside a page. */
 export const sideHeadingClass = "font-display text-text text-ui-md leading-ui-tight font-light";
 
-/** The link at the foot of a card in the column beside a page. */
+/** A link on a line of its own in a card of the column beside a page. */
 export const sideLinkClass = `${proseLinkClass()} text-ui-sm self-start`;
 
 /** The heading over a card of rows, with a quiet word or a count at its end. */

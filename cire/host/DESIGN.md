@@ -2647,7 +2647,7 @@ that each shows its words and controls whole.
 
 ### The plan in Settings
 
-Settings → Profile holds two cards in the column beside its form (§5, A page that
+Settings › Profile holds two cards in the column beside its form (§5, A page that
 is a form or a card): "Household codes", then "Plan". Every role reads both. An
 owner's column goes on with "Downloads" and the danger zone. Each is a card of
 its own with the column's heading (`sideHeadingClass`), so one region is named
@@ -2679,7 +2679,7 @@ its own with the column's heading (`sideHeadingClass`), so one region is named
   column at its narrowest, and side by side from there, their buttons on one line. "Have a code?" comes last. A co-host on Ivory or
   Gold reads "An owner can upgrade this wedding." in their place.
 - **Downloads**, an owner's, leads with "Download the whole wedding", the link to
-  Settings → Export, which works on every plan. Under it, headed in the working
+  Settings › Export, which works on every plan. Under it, headed in the working
   face as a part of a card is, come the rows held in the modules the plan locks,
   when there are any. Their buttons are as wide as their words, as the plan's are:
   the same button fills a locked row's narrow card in the rail.

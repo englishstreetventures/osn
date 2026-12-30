@@ -12,20 +12,15 @@ const link = () => screen.queryByRole("link", { name: "Change the codes' style" 
 
 describe("the household codes' style, in Settings", () => {
   it.each([
-    ["secure", "Secure. Longer codes that are harder to guess."],
-    ["simple", "Simple. Shorter, friendlier codes — easy to read aloud or type."],
+    ["secure", "Style for new codes: Secure. Longer codes that are harder to guess."],
+    [
+      "simple",
+      "Style for new codes: Simple. Shorter, friendlier codes — easy to read aloud or type.",
+    ],
   ] as const)("names the %s style in its own words, without recommending one", (style, words) => {
     render(() => <HouseholdCodes style={style} />);
     expect(section()).toHaveTextContent(words);
     expect(section()).not.toHaveTextContent("Recommended");
-  });
-
-  it.each([
-    ["secure", "Style for new codes: Secure."],
-    ["simple", "Style for new codes: Simple."],
-  ] as const)("says that %s is the style of codes to come", (style, words) => {
-    render(() => <HouseholdCodes style={style} />);
-    expect(section()).toHaveTextContent(words);
   });
 
   it("leads an owner to the codes page through the dashboard", () => {

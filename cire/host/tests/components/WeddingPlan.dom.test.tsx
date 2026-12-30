@@ -162,15 +162,7 @@ describe("a wedding over its plan's limit", () => {
       .queryAllByText(/over its plan's/)
       .map((line) => line.textContent);
     expect(lines).toEqual(said);
-  });
-
-  it.each([
-    ["none within its limits", 62, 4, 0],
-    ["none at exactly its limits", 100, 6, 0],
-    ["one for each count over", 140, 9, 2],
-  ])("draws %s", (_which, guests, people, warnings) => {
-    show("ivory", { use: useOf("ivory", guests, people) });
-    expect(within(plan()).queryAllByText(/^Warning:/)).toHaveLength(warnings);
+    expect(within(plan()).queryAllByText(/^Warning:/)).toHaveLength(said.length);
   });
 });
 
