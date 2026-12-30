@@ -2359,10 +2359,16 @@ was weighed against:
   today: `index.astro`'s viewport meta has no `viewport-fit=cover`, so the
   browser keeps the page clear of the home indicator itself. The guests
   editor's save bar, the bar of a WithJoy file's preview, an open event's Save
-  under its card, the invite builder's
-  save bar (the owner's choice, 2026-12-24) and narrow preview, and the toasts
-  sit at `bottom: var(--foot-h)`; the shell pads its own foot by the same amount, so a
-  view's last row scrolls clear of it.
+  under its card, the invite builder's save bar (the owner's choice, 2026-12-24)
+  and narrow preview, and the toasts sit at `bottom: var(--foot-h)`; the shell
+  pads its own foot by the same amount, so a view's last row scrolls clear of
+  it.
+- **A bar fixed to the foot starts where the sidebar ends** (the owner's
+  choice, 2026-12-30: "Start at the sidebar's edge"). The guests editor's save
+  bar and the bar of a WithJoy file's preview run from the sidebar's edge to the
+  window's, and follow the sidebar as it folds and opens. No row of the sidebar
+  lies under them, and the sidebar does not move as they come and go. Where
+  there is no sidebar they run the whole width of the window.
 - **Toasts stand above a save bar.** While a save bar sticks, `saveBarHeight`
   writes `--toast-lift` on the root, the distance from the foot up to the bar's
   top edge, and the toasts add it to `--foot-h`. In a side column the distance
@@ -5294,11 +5300,12 @@ on a phone, so:
 - **The open count stays in view.** While a question is open or a pick differs
   from the preview, a bar stands at the foot of the window, on the phone's tab
   bar. It is the guests editor's save bar (`FIXED_BAR`): `fixed` in a `Portal`,
-  `--surface` at 95% under one hairline, `py-3`, its ends in line with the
+  `--surface` at 95% under one hairline, `py-3`, from the sidebar's edge to the
+  window's (§5, A bar fixed to the foot), what it holds in line with the
   report's own text (`save-bar-column`). Its words are in `--text`, where the
-  editor's are muted: they count what the host still has to answer. It says how many questions are open and, after a pick,
-  that the counts are from before it, and holds "Next open question" and Update
-  preview. The words take the row beside the buttons where 12rem is left for
+  editor's are muted: they count what the host still has to answer. It says how
+  many questions are open and, after a pick, that the counts are from before it,
+  and holds "Next open question" and Update preview. The words take the row beside the buttons where 12rem is left for
   them, and a row of their own where it is not; the buttons stay together. "Next
   open question" brings the next one to the middle of the window with the focus
   in it, going on from the question the focus was last in and round to the

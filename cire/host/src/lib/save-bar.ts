@@ -21,10 +21,13 @@ export const STOPS_CLEAR_OF_SAVE_BAR =
 /**
  * The box of a bar fixed to the foot of the window over the page: the guests
  * editor's, and a WithJoy file's preview's. Drawn in a `Portal`, with what it
- * holds in a `save-bar-column`.
+ * holds in a `save-bar-column`. It starts where the sidebar ends
+ * (`--save-bar-edge`, written by {@link saveBarHeight} with `column`), so it
+ * covers none of the sidebar's rows, and at the window's edge where there is no
+ * sidebar.
  */
 export const FIXED_BAR =
-  "border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur max-[20rem]:max-h-[40svh] max-[20rem]:overflow-y-auto max-[20rem]:overscroll-contain";
+  "border-border bg-surface/95 bar-rise fixed start-(--save-bar-edge,0px) end-0 bottom-(--foot-h) z-40 border-t backdrop-blur max-[20rem]:max-h-[40svh] max-[20rem]:overflow-y-auto max-[20rem]:overscroll-contain";
 
 /**
  * A ref for the save bar that writes its height as `--save-bar-h` on the box
@@ -39,8 +42,9 @@ export const FIXED_BAR =
  * how far above the window's foot, or the tab bar there, its top edge is. A bar
  * in a page's side column stands as far up as the column's own foot.
  *
- * With `column`, a bar as wide as the window also learns how far in from each
- * edge that box stands (`--save-bar-start`, `--save-bar-end`), so it holds its
+ * With `column`, a `FIXED_BAR` also learns where the sidebar ends
+ * (`--save-bar-edge`) and how far in from each of its own ends that box stands
+ * (`--save-bar-start`, `--save-bar-end`), so it holds its
  * words and buttons over the rows they are about (`save-bar-column` in
  * `global.css`). A bar that covers more than those rows takes two of these refs,
  * one naming each box. The box and the rail are watched for it: on some widths
@@ -54,6 +58,7 @@ export function saveBarHeight(
   onCleanup(() => stop?.());
   return (bar) => {
     const box = target(bar);
+    const rail = options.column ? document.querySelector("[data-rail]") : null;
     const root = document.documentElement;
     const last = new Map<string, string>();
     const set = (el: HTMLElement, property: string, px: number) => {
@@ -71,7 +76,9 @@ export function saveBarHeight(
       set(box, "--save-bar-h", height);
       set(root, "--toast-lift", height > 0 ? height + under : 0);
       if (!rows) return;
-      set(bar, "--save-bar-start", Math.max(0, rows.left - at.left));
+      const edge = rail?.getBoundingClientRect().right ?? 0;
+      set(bar, "--save-bar-edge", edge);
+      set(bar, "--save-bar-start", Math.max(0, rows.left - edge));
       set(bar, "--save-bar-end", Math.max(0, at.right - rows.right));
     };
     queueMicrotask(write);
@@ -79,7 +86,6 @@ export function saveBarHeight(
     const observer = new ResizeObserver(write);
     observer.observe(bar, { box: "border-box" });
     if (options.column) {
-      const rail = document.querySelector("[data-rail]");
       if (rail) observer.observe(rail);
       observer.observe(box);
     }

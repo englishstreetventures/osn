@@ -616,6 +616,7 @@ describe("a WithJoy file's preview, laid out", () => {
       expect(places()).toEqual(before);
       await barAtRest();
       expect(places()).toEqual(before);
+      expect(screen.queryByRole("button", { name: "Next open question" })).toBeNull();
       await shoot("counts-after-a-pick");
 
       answer(/^Ravi Shah is with/, /^Keep with/);
@@ -769,6 +770,68 @@ describe("a WithJoy file's preview, laid out", () => {
     const style = getComputedStyle(column);
     expect(at(column).left + Number.parseFloat(style.paddingLeft)).toBeCloseTo(report.left, 0);
     expect(at(column).right - Number.parseFloat(style.paddingRight)).toBeCloseTo(report.right, 0);
+  });
+
+  const BESIDE_THE_SIDEBAR = { covered: [], clearOfIt: true, pastThePage: true, toTheEnd: true };
+
+  const besideTheSidebar = (shown: HTMLElement) => {
+    const rail = document.querySelector<HTMLElement>("[data-rail]")!;
+    const links = [...rail.querySelectorAll("a, button")].filter((el) => el.checkVisibility());
+    if (links.length < 6) throw new Error("the sidebar is not on screen");
+    const covered = links.filter((el) => {
+      const [x, y] = [at(el).left + at(el).width / 2, at(el).top + at(el).height / 2];
+      return shown.contains(document.elementFromPoint(x, y));
+    });
+    return {
+      covered: covered.map((el) => el.textContent),
+      clearOfIt: at(shown).left >= at(rail).right,
+      pastThePage: at(shown).left <= at(document.querySelector("[data-view-bar]")!).left,
+      toTheEnd: Math.abs(at(shown).right - document.documentElement.clientWidth) < 1,
+    };
+  };
+
+  it.each([
+    [1280, 844],
+    [1280, 650],
+    [1024, 600],
+    [844, 390],
+  ])("starts at the sidebar's edge and covers no row of it, %i by %i", async (width, height) => {
+    await preview(second, width, height);
+    await answerOne();
+    expect(besideTheSidebar(bar())).toEqual(BESIDE_THE_SIDEBAR);
+    await shoot(`beside-the-sidebar-${height}-high`);
+  });
+
+  it("follows the sidebar as it folds and opens", async () => {
+    await preview(second, 1280, 650);
+    const open = at(bar()).left;
+    for (const press of ["Collapse sidebar", "Expand sidebar"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one press at a time
+      await userEvent.click(screen.getByRole("button", { name: press }));
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await whenStill();
+      expect(besideTheSidebar(bar())).toEqual(BESIDE_THE_SIDEBAR);
+      expect(at(bar()).left < open).toBe(press === "Collapse sidebar");
+    }
+    expect(at(bar()).left).toBeCloseTo(open, 0);
+  });
+
+  it("runs the whole width where there is no sidebar", async () => {
+    await preview(second, 390);
+    expect([at(bar()).left, at(bar()).right]).toEqual([0, document.documentElement.clientWidth]);
+  });
+
+  it("starts the guests editor's bar at the sidebar's edge too", async () => {
+    routeFetch(authFetch, {});
+    useFallbackFonts();
+    await page.viewport(1280, 650);
+    renderOrganiserPage({ module: "guests", sub: "edit" });
+    const [add] = await screen.findAllByRole("button", { name: "Add household" });
+    add!.click();
+    let shown = await screen.findByRole("button", { name: "Discard changes" });
+    while (getComputedStyle(shown).position !== "fixed") shown = shown.parentElement!;
+    await whenStill();
+    expect(besideTheSidebar(shown)).toEqual(BESIDE_THE_SIDEBAR);
   });
 
   it("rises from the window's foot at the first pick, and goes at once", async () => {

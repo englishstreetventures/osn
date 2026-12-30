@@ -2112,9 +2112,9 @@
 }
 
 /* What a bar fixed to the window's foot holds, standing over the rows it is
- * about: the guests editor's list, or a WithJoy file's report. The bar is as
- * wide as the window; `saveBarHeight` measures the rows and writes how far in
- * they start and end. */
+ * about: the guests editor's list, or a WithJoy file's report. The bar runs from
+ * the sidebar to the window's edge; `saveBarHeight` measures the rows and writes
+ * how far in they start and end. */
 @utility save-bar-column {
   padding-inline: var(--save-bar-start, 1.25rem) var(--save-bar-end, 1.25rem);
 }

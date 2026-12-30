@@ -126,11 +126,13 @@ The browser tier pins both rules: `cire/host/tests/styles/scroll-gutter.browser.
   collapse the host presses for it changes once the
   slide is over (`data-sliding`), so a side column does not step while the page
   beside it is still growing.
-- **A bar fixed to the window's foot runs its width and lines up with the page by
-  measurement.** It is `position: fixed` in a `<Portal>`, outside every
+- **A bar fixed to the window's foot starts where the rail ends and lines up with
+  the page by measurement.** It is `position: fixed` in a `<Portal>`, outside every
   container, so no container unit can place its contents. `saveBarHeight`
-  (`src/lib/save-bar.ts`) writes how far in the rows it is about start and end, and
-  `save-bar-column` pads by that. The guests editor and a WithJoy file's preview
+  (`src/lib/save-bar.ts`) writes the rail's end edge (`--save-bar-edge`), where the
+  bar starts (`FIXED_BAR`), and how far in from the bar's ends the rows it is about
+  start and end, which `save-bar-column` pads by. It writes them again as the rail
+  folds and opens; with no rail on screen the edge is `0px`. The guests editor and a WithJoy file's preview
   ask for it (`{ column: true }`). The preview's bar takes two such
   refs: one measures the report for the column, the other writes the height on
   the whole import panel, since the bar also stands over the counts, Apply and
