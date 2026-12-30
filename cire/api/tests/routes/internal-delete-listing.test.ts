@@ -270,6 +270,17 @@ describe("what an operator's delete of a listing refuses", () => {
     expect(logs).not.toContain(LISTING);
     expect(everything(db).listings).toHaveLength(2);
   });
+
+  it("with the reason in the log, and the listing's id in no part of it", async () => {
+    const { db, app } = setup();
+    db.$client.exec("DROP TABLE directory_vendor_photos");
+    const logs = await captureLogs(async () => {
+      expect(await ask(app)).toMatchObject({ status: 500 });
+    });
+    expect(logs).toContain("operator listing delete failed");
+    expect(logs).toContain("directory_vendor_photos");
+    expect(logs).not.toContain(LISTING);
+  });
 });
 
 describe("what an operator's delete of a listing does", () => {
