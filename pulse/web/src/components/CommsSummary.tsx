@@ -8,6 +8,7 @@ import { fetchCommsSummary } from "../lib/rsvps";
 
 function formatRelative(iso: string): string {
   const diff = epochMilliseconds() - isoToEpochMilliseconds(iso);
+  if (Number.isNaN(diff)) return "";
   if (diff < 60_000) return "just now";
   if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
   if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
@@ -44,8 +45,8 @@ export function CommsSummary(props: { eventId: string }) {
             {(blast) => (
               <li class="border-primary/40 border-l-2 pl-3 text-sm">
                 <p class="text-foreground break-words whitespace-pre-wrap">{blast.body}</p>
-                <p class="text-muted-foreground text-ui-xs mt-0.5 tracking-wide uppercase">
-                  {blast.channel} · {formatRelative(blast.createdAt)}
+                <p class="text-muted-foreground text-ui-xs mt-0.5 font-mono tracking-wide uppercase">
+                  {[blast.channel, formatRelative(blast.createdAt)].filter(Boolean).join(" · ")}
                 </p>
               </li>
             )}

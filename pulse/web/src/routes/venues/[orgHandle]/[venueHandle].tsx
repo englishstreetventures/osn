@@ -1,4 +1,5 @@
 import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { buttonVariants } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { useParams } from "@solidjs/router";
 import { createMemo, For, latest, Show } from "solid-js";
@@ -177,7 +178,7 @@ export function VenueDetailPage() {
                             href={url()}
                             target="_blank"
                             rel="noopener noreferrer"
-                            class="border-border bg-background hover:bg-muted inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs font-medium"
+                            class={buttonVariants({ variant: "outline", size: "sm" })}
                           >
                             Open in Maps →
                           </a>
@@ -224,7 +225,7 @@ export function VenueDetailPage() {
                           rel="noopener noreferrer"
                           aria-label="Website"
                           title="Website"
-                          class="border-border text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-9 items-center justify-center rounded-md border"
+                          class={buttonVariants({ variant: "outline", size: "icon" })}
                         >
                           <Icon name="globe" size={16} />
                         </a>
@@ -238,7 +239,7 @@ export function VenueDetailPage() {
                           rel="noopener noreferrer"
                           aria-label={`Instagram @${handle()}`}
                           title={`@${handle()}`}
-                          class="border-border text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-9 items-center justify-center rounded-md border"
+                          class={buttonVariants({ variant: "outline", size: "icon" })}
                         >
                           <Icon name="instagram" size={16} />
                         </a>
@@ -252,7 +253,7 @@ export function VenueDetailPage() {
             <Show when={featuredEvent()}>
               {(e) => (
                 <section class="flex flex-col gap-2">
-                  <p class="text-muted-foreground text-xs">
+                  <p class="text-muted-foreground font-mono text-xs">
                     {e().status === "ongoing" ? "Tonight" : "Next night"} ·{" "}
                     {formatNightDate(e().startTime, v.timezone)}
                   </p>

@@ -45,7 +45,7 @@ export function VenueLineupTimeline(props: Props) {
     <Card class="overflow-hidden">
       <div class="border-border/50 border-b p-4">
         <p class="text-muted-foreground text-ui-xs tracking-ui-widest font-mono uppercase">
-          Tonight's Lineup
+          Lineup
         </p>
         <Show when={props.heading}>{(h) => <h2 class="mt-1 text-xl">{h()}</h2>}</Show>
       </div>

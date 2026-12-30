@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderRouted } from "../helpers/router";
 
+vi.hoisted(() => vi.stubEnv("TZ", "America/Los_Angeles"));
+
 const route = vi.hoisted(() => ({ setVenueHandle: (_handle: string) => {} }));
 
 vi.mock("@solidjs/router", async () => {
@@ -124,6 +126,21 @@ describe("VenueDetailPage", () => {
     expect(await findByText("Mara Reso")).toBeTruthy();
     expect(await findByText("Anu")).toBeTruthy();
     expect(await findByText("Headliner")).toBeTruthy();
+  });
+
+  it("dates the night on the venue's calendar and claims no other day", async () => {
+    fetchVenue.mockResolvedValue(VENUE);
+    fetchVenueEvents.mockResolvedValue([
+      { ...EVENT_UPCOMING, startTime: "2030-06-07T23:30:00.000Z" },
+    ]);
+    fetchEventLineup.mockResolvedValue(SLOTS);
+
+    const { findByText, queryByText } = render(() => <VenueDetailPage />);
+    const line = await findByText(/^Next night/);
+    expect(line.textContent).toMatch(/Saturday/);
+    expect(line.textContent).toMatch(/\b8\b/);
+    expect(await findByText("Lineup")).toBeTruthy();
+    expect(queryByText(/tonight/i)).toBeNull();
   });
 
   it("falls back to 'Lineup to be announced.' when the event has no slots", async () => {

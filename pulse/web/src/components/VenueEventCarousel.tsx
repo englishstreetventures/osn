@@ -1,5 +1,6 @@
 import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { Badge } from "@shared/ui/ui/badge";
+import { Button } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { createSignal, For, onSettled, Show } from "solid-js";
 
@@ -133,13 +134,14 @@ function Chevron(props: { direction: "left" | "right" }) {
 
 function PageButton(props: { direction: "left" | "right"; onPage: () => void }) {
   return (
-    <button
+    <Button
       type="button"
+      variant="outline"
+      size="icon"
       aria-label={`Scroll programme ${props.direction}`}
       onClick={() => props.onPage()}
-      class="border-border/60 hover:bg-accent inline-flex h-8 w-8 items-center justify-center rounded-full border"
     >
       <Chevron direction={props.direction} />
-    </button>
+    </Button>
   );
 }
