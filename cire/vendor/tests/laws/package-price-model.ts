@@ -1,7 +1,16 @@
 import type { PackagePrice, PriceKind } from "@cire/places";
 
 import model from "../../laws/package-price/model.mjs";
-import type { Ch, Entry, List, Maybe, Price, Read } from "../../laws/package-price/model.mjs";
+import type {
+  Ch,
+  Entry,
+  Form,
+  List,
+  Maybe,
+  Packages,
+  Price,
+  Read,
+} from "../../laws/package-price/model.mjs";
 
 /** The most a package's price can be, as the form and cire-api each hold it. */
 export const LIMIT = 9_000_000_000_000;
@@ -105,15 +114,50 @@ const fromModel = (price: Maybe<Price>): PackagePrice | null =>
         kind: KIND_OF[price.value.kind.$],
       };
 
+const toPackages = (prices: readonly (PackagePrice | null)[]): Packages =>
+  list(prices.map(toModel));
+const fromPackages = (packages: Packages) => array(packages).map(fromModel);
+
+/** The prices the form shows, the ones it knows to be stored, or null when it does not know, and the stored ones. */
+export interface FormPrices {
+  shown: readonly (PackagePrice | null)[];
+  known: readonly (PackagePrice | null)[] | null;
+  stored: readonly (PackagePrice | null)[];
+}
+
+const toForm = ({ shown, known, stored }: FormPrices): Form => ({
+  $: "Form",
+  shown: toPackages(shown),
+  known: known === null ? { $: "None" } : { $: "Some", value: toPackages(known) },
+  stored: toPackages(stored),
+});
+
+/** Whether the model's save sends the packages. */
+export const modelSends = (form: FormPrices): boolean => {
+  const { shown, known } = toForm(form);
+  return model["saving:sends"](shown, known);
+};
+
+/** The model's form once the vendor has changed the prices to `step`, or a save has ended as it says. */
+export function modelStep(
+  step: readonly (PackagePrice | null)[] | "Answered" | "LostStored" | "LostUnstored" | "Gone",
+  form: FormPrices,
+): FormPrices {
+  const { shown, known, stored } = model["saving:step"](
+    typeof step === "string" ? { $: step } : { $: "Edit", to: toPackages(step) },
+    toForm(form),
+  );
+  return {
+    shown: fromPackages(shown),
+    known: known.$ === "None" ? null : fromPackages(known.value),
+    stored: fromPackages(stored),
+  };
+}
+
 /** What the model's form sends when it opens on `prices` and nothing in it is changed, or null for a refused save. */
 export function modelUntouched(
   prices: readonly (PackagePrice | null)[],
 ): (PackagePrice | null)[] | null {
-  const sent = model["package:untouched"](
-    LIMIT,
-    TABLE,
-    CODES.indexOf("USD"),
-    list(prices.map(toModel)),
-  );
-  return sent.$ === "None" ? null : array(sent.value).map(fromModel);
+  const sent = model["package:untouched"](LIMIT, TABLE, CODES.indexOf("USD"), toPackages(prices));
+  return sent.$ === "None" ? null : fromPackages(sent.value);
 }

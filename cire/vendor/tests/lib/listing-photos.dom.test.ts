@@ -559,6 +559,35 @@ describe.each(Object.entries(LOST))("%s whose answer is lost", (_, lost) => {
     expect(store.problems()).toEqual([lost.not]);
   });
 
+  it.each<[string, (asked: Asked) => Promise<void>]>([
+    ["no answer came", (asked) => asked.drop()],
+    ["something before the API answered", (asked) => asked.answer(502, "Bad gateway")],
+  ])(
+    "says that it can't tell when %s and the photos do not show it, and blames nobody after",
+    async (_, end) => {
+      const { store, next } = setup();
+      const done = lost.start(store);
+      await end(await next(lost.route));
+      await (await next("GET ")).answer(200, reads(three));
+      expect(await done).toBe(lost.notDone);
+      flush();
+      expect(store.photos()).toEqual(three);
+      expect(store.problems()).toEqual([lost.unsure]);
+
+      type(store, "c", "The lights");
+      void store.describe(photo("c"));
+      await (
+        await next("PATCH /photos/c")
+      ).answer(200, {
+        photos: [photo("a"), photo("b"), photo("c", "The lights")],
+      });
+      void store.move(0, 1);
+      await (await next("PUT /photos")).answer(409, { error: "photos_changed" });
+      await (await next("GET ")).answer(200, reads(lost.landed));
+      expect(store.news()).toBe("The photos had changed. Here they are now.");
+    },
+  );
+
   it("says that it can't tell when the photos cannot be read, and blames nobody after", async () => {
     const { store, done, read, next } = await lose();
     await read.answer(500, { error: "Internal error" });
@@ -659,6 +688,44 @@ describe("a change whose answer is lost", () => {
     expect(store.problems()).toEqual([UNSURE_ADDED]);
   });
 
+  it("does not take a file still on its way for the next one, when its photo comes late", async () => {
+    const { store, next } = setup();
+    const added = store.add([file("a.jpg"), file("b.jpg")]);
+    await (await next("POST /photos")).drop();
+    await (await next("GET ")).answer(200, reads(three));
+    await (await next("POST /photos")).answer(500, { error: "Internal error" });
+    await (await next("GET ")).answer(200, reads([...three, photo("n")]));
+    expect(await added).toBe(0);
+    expect(store.problems()).toEqual([
+      "We can't tell whether “a.jpg” and “b.jpg” were added. Reload the page to see.",
+    ]);
+  });
+
+  it.each<[string, (built: ReturnType<typeof setup>) => Promise<void>]>([
+    ["the photos could not be read", async ({ next }) => (await next("GET ")).drop()],
+    [
+      "it may be on its way still",
+      async ({ next }) => (await next("GET ")).answer(200, reads([photo("a", "The barn")])),
+    ],
+  ])("leaves a description to be put back while %s", async (_, read) => {
+    const barn = photo("a", "The barn");
+    const built = setup([barn]);
+    const { store, next } = built;
+    type(store, "a", "The pool");
+    const first = store.describe(barn);
+    await (await next("PATCH /photos/a")).drop();
+    await read(built);
+    expect(await first).toBe(false);
+
+    type(store, "a", "The barn");
+    const back = store.describe(barn);
+    const asked = await next("PATCH /photos/a");
+    expect(asked.body).toEqual({ altText: "The barn" });
+    await asked.answer(200, { photos: [barn] });
+    expect(await back).toBe(true);
+    expect(store.problems()).toEqual([]);
+  });
+
   it.each([
     [403, "forbidden"],
     [400, "Missing or invalid fields"],
@@ -712,6 +779,26 @@ describe("a delete whose answer is lost", () => {
     const again = store.deleteListing();
     await (await next("DELETE /dv_fern")).answer(404, { error: "listing_not_found" });
     expect(await again).toBe(true);
+    expect(ended).toHaveBeenCalledExactlyOnceWith("deleted");
+  });
+
+  it("is in doubt when no answer came and the listing is still there, and the vendor's own once it is gone", async () => {
+    const { store, next } = setup();
+    const ended = vi.fn();
+    store.tell({ ended, claimWaits: vi.fn() });
+    const first = store.deleteListing().catch((err: unknown) => err);
+    await (await next("DELETE /dv_fern")).drop();
+    await (await next("GET ")).answer(200, reads(three));
+    expect(await first).toBeInstanceOf(AnswerLostError);
+
+    const second = store.deleteListing().catch((err: unknown) => err);
+    await (await next("DELETE /dv_fern")).answer(500, { error: "Could not delete listing" });
+    await (await next("GET ")).answer(200, reads(three));
+    expect(await second).toMatchObject({ message: "Could not delete listing" });
+
+    const third = store.deleteListing();
+    await (await next("DELETE /dv_fern")).answer(404, { error: "listing_not_found" });
+    expect(await third).toBe(true);
     expect(ended).toHaveBeenCalledExactlyOnceWith("deleted");
   });
 
