@@ -2,7 +2,7 @@ import { createEffect, createSignal, untrack } from "solid-js";
 
 import { MONTH_PASSED, MONTH_PASSED_WORDS } from "../../lib/settings-refusals";
 import type { WeddingSettings } from "../../lib/settings-store";
-import { monthOf, thisMonth } from "../../lib/wedding-month";
+import { thisMonth } from "../../lib/wedding-month";
 import {
   Answers,
   createSave,
@@ -35,7 +35,7 @@ export default function MonthPage(props: SetupPageProps) {
 
 function MonthForm(props: SetupPageProps & { saved: WeddingSettings }) {
   const session = untrack(() => props.session);
-  const saved = untrack(() => monthOf(props.saved));
+  const saved = untrack(() => props.saved.weddingMonth);
   const save = createSave();
   let form!: HTMLFormElement;
   const drafted = session.drafts.month;
@@ -61,7 +61,7 @@ function MonthForm(props: SetupPageProps & { saved: WeddingSettings }) {
   const answer = (to: string | null) =>
     void save.run("go", async () => {
       setPassed(false);
-      const held = monthOf(session.profile() ?? props.saved);
+      const held = (session.profile() ?? props.saved).weddingMonth;
       if (to !== null && to !== held && to < thisMonth()) {
         refuse();
         return { message: null };

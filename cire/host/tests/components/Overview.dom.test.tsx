@@ -680,7 +680,7 @@ describe("Overview", () => {
   });
 
   describe("the countdown", () => {
-    const JUNE = { weddingMonth: "2099-06", weddingDate: "2099-06-01", currency: "AUD" };
+    const JUNE = { weddingMonth: "2099-06", currency: "AUD" };
     const open = async (events: unknown, settings: unknown = JUNE) => {
       routeFetch({ settings, rsvps: RSVPS, events, guests: GUESTS });
       render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
@@ -717,12 +717,6 @@ describe("Overview", () => {
       );
     });
 
-    it("shows the month of the date an older API answers alone", async () => {
-      expect(await open([inDays(-3)], { weddingDate: "2099-06-20", currency: "AUD" })).toBe(
-        "Wedding monthJune 2099",
-      );
-    });
-
     it("shows the month and no number when the events cannot be read", async () => {
       routeFetch({ settings: JUNE, rsvps: RSVPS, guests: GUESTS });
       const routed = authFetchMock.getMockImplementation()!;
@@ -752,7 +746,7 @@ describe("Overview", () => {
     it("says there is no month yet with neither, and sends an owner to set it", async () => {
       const onNavigate = vi.fn();
       routeFetch({
-        settings: { weddingMonth: null, weddingDate: null },
+        settings: { weddingMonth: null },
         rsvps: RSVPS,
         events: [inDays(-3)],
         guests: GUESTS,
@@ -765,7 +759,7 @@ describe("Overview", () => {
 
     it("says there is no month yet, and offers no button, to anyone who cannot set it", async () => {
       routeFetch({
-        settings: { weddingMonth: null, weddingDate: null },
+        settings: { weddingMonth: null },
         rsvps: RSVPS,
         events: [inDays(-3)],
         guests: GUESTS,

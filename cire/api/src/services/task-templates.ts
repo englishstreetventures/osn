@@ -44,8 +44,6 @@ export interface TemplatePreview {
   /** The day the due dates count from (`YYYY-MM-DD`), or null while the
    *  wedding has neither a month nor an event with a readable day. */
   countsFrom: string | null;
-  // DEFER: weddingDate is sent beside countsFrom, with its value, until englishstreetventures/osn#2979 lands.
-  weddingDate: string | null;
   items: TemplatePreviewItem[];
 }
 
@@ -93,8 +91,7 @@ export const taskTemplatesService = {
         dueAt: countsFrom === null ? null : addDays(countsFrom, item.offsetDays),
         state: added.has(item.key) ? "added" : removed.has(item.key) ? "removed" : "new",
       }));
-      // DEFER: weddingDate is sent beside countsFrom until englishstreetventures/osn#2979 lands.
-      return { templateId, countsFrom, weddingDate: countsFrom, items };
+      return { templateId, countsFrom, items };
     }).pipe(Effect.withSpan("cire.tasks.template_preview"));
   },
 

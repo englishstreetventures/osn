@@ -83,7 +83,6 @@ const SETTINGS: WeddingSettings = {
   slug: "r-and-v",
   displayName: "R & V",
   weddingMonth: "2099-06",
-  weddingDate: "2099-06-01",
   guestCountEstimate: null,
   currency: "AUD",
   budgetTotalMinor: null,
@@ -666,7 +665,7 @@ describe("ModuleShell", () => {
       within(rail()).queryByRole("group", { name: "Countdown and replies" })?.textContent;
     const setMonth = () => within(rail()).queryByRole("link", { name: "Set a month" });
     const noEvents = () => answer("/events", () => json([]));
-    const UNDECIDED = { ...SETTINGS, weddingMonth: null, weddingDate: null };
+    const UNDECIDED = { ...SETTINGS, weddingMonth: null };
     const answer = (path: string, respond: () => Response | Promise<Response>) => {
       const rest = authFetch.getMockImplementation()!;
       authFetch.mockImplementation(async (input: unknown) =>

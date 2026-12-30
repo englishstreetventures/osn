@@ -35,7 +35,6 @@ it("gives guests' last day to reply as chosen, to a host west of Greenwich", asy
         displayName: "Rosa & Viktor",
         country: "US",
         weddingMonth: "2099-06",
-        weddingDate: "2099-06-01",
         guestCountEstimate: 120,
         currency: "USD",
         budgetTotalMinor: null,

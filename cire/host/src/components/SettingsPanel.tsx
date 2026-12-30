@@ -26,7 +26,6 @@ import {
 import type { PaidTier, Tier } from "../lib/tiers";
 import { browserTimeZone, describeTimeZone } from "../lib/timezones";
 import { haptic } from "../lib/touch-feedback";
-import { legacyDate, monthOf } from "../lib/wedding-month";
 import type { CodeStyle } from "../lib/wedding-summary";
 import { BenchPage } from "./Bench";
 import DatePicker from "./DatePicker";
@@ -50,8 +49,6 @@ interface RsvpDeadlinePatch {
 interface WeddingSettingsPatch extends RsvpDeadlinePatch {
   displayName: string;
   weddingMonth: string | null;
-  // DEFER: weddingDate is sent beside weddingMonth until englishstreetventures/osn#2979 lands.
-  weddingDate: string | null;
   guestCountEstimate: number | null;
   currency: string;
   country?: string | null;
@@ -122,8 +119,6 @@ export default function SettingsPanel(props: SettingsPanelProps) {
   const [seededRsvpDeadline, setSeededRsvpDeadline] = createSignal("");
   const [codeStyle, setCodeStyle] = createSignal<CodeStyle>();
   const [planUse, setPlanUse] = createSignal<PlanUse | null>(null);
-  // DEFER: answeredDate is kept for legacyDate until englishstreetventures/osn#2979 lands.
-  let answeredDate: string | null = null;
 
   const [saving, setSaving] = createSignal(false);
 
@@ -134,13 +129,12 @@ export default function SettingsPanel(props: SettingsPanelProps) {
   function seed(profile: WeddingProfile) {
     setDisplayName(profile.displayName);
     setSlug(profile.slug);
-    setWeddingMonth(monthOf(profile));
-    answeredDate = profile.weddingDate;
+    setWeddingMonth(profile.weddingMonth);
     setGuestCount(profile.guestCountEstimate === null ? "" : String(profile.guestCountEstimate));
     setCurrency(profile.currency);
     setCountry(profile.country ?? null);
     setSaved({
-      month: monthOf(profile),
+      month: profile.weddingMonth,
       country: profile.country ?? null,
       currency: profile.currency,
     });
@@ -238,8 +232,6 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     const body: WeddingSettingsPatch = {
       displayName: name,
       weddingMonth: weddingMonth(),
-      // DEFER: weddingDate is sent beside weddingMonth until englishstreetventures/osn#2979 lands.
-      weddingDate: legacyDate(weddingMonth(), answeredDate),
       guestCountEstimate: guestNum,
       currency: currency(),
       ...rsvpDeadlineFields(),

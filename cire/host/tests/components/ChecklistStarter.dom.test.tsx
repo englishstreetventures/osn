@@ -77,7 +77,7 @@ interface Item {
 const PREVIEW_URL = "https://api.test/api/organiser/weddings/wed_1/tasks/templates/starter";
 
 function preview(countsFrom: string | null, items: Item[]) {
-  return json({ preview: { templateId: "starter", countsFrom, weddingDate: countsFrom, items } });
+  return json({ preview: { templateId: "starter", countsFrom, items } });
 }
 
 const BUDGET: Item = {
@@ -94,7 +94,6 @@ function settingsHeld(weddingMonth: string | null) {
     slug: "rosa-and-viktor",
     displayName: "Rosa & Viktor",
     weddingMonth,
-    weddingDate: weddingMonth && `${weddingMonth}-01`,
     guestCountEstimate: null,
     currency: "AUD",
     budgetTotalMinor: null,
@@ -184,15 +183,11 @@ describe("the starter's preview", () => {
   });
 
   it.each([
-    ["an API that names what it counts from", { countsFrom: "2099-06-19" }, false],
-    ["an API that knows only a wedding date", { weddingDate: "2099-06-19" }, false],
-    ["an older API with no date", { weddingDate: null }, true],
-    ["both, with neither set", { countsFrom: null, weddingDate: null }, true],
-  ])("asks for a month only when there is nothing to count from: %s", async (_api, sent, asks) => {
+    ["a day", "2099-06-19", false],
+    ["nothing", null, true],
+  ])("asks for a month only when there is nothing to count from: %s", async (_c, from, asks) => {
     setCachedTasks("wed_1", []);
-    authFetchMock.mockResolvedValueOnce(
-      json({ preview: { templateId: "starter", ...sent, items: [BUDGET] } }),
-    );
+    authFetchMock.mockResolvedValueOnce(preview(from, [BUDGET]));
     renderChecklist();
     const dialog = await openPreview();
     await dialog.findByRole("checkbox", { name: /agree on an overall budget/i });

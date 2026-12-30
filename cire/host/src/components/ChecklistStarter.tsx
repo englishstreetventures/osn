@@ -19,12 +19,9 @@ import {
   type StarterPreview as Preview,
   type StarterPreviewItem as PreviewItem,
   starterPreviewAccessor,
-  starterPreviewFrom,
-  type StarterPreviewWire,
 } from "../lib/starter-store";
 import { setFreshTasks, type TaskRow } from "../lib/tasks-store";
 import { haptic } from "../lib/touch-feedback";
-import { monthOf } from "../lib/wedding-month";
 import { needsSignIn, readWeddingJson } from "../lib/wedding-read";
 
 const PREVIEW_PATH = "/tasks/templates/starter";
@@ -91,12 +88,12 @@ export function createStarter(props: StarterProps) {
   const isPast = (item: PreviewItem) => past().has(item.key);
 
   async function fetchPreview(): Promise<Preview> {
-    const { preview: wire } = await readWeddingJson<{ preview: StarterPreviewWire }>(
+    const { preview: loaded } = await readWeddingJson<{ preview: Preview }>(
       authFetch,
       props.weddingId,
       PREVIEW_PATH,
     );
-    return starterPreviewFrom(wire);
+    return loaded;
   }
 
   function choose(loaded: Preview) {
@@ -167,7 +164,7 @@ export function createStarter(props: StarterProps) {
     }
     const profile = settings();
     if (!profile || profile === outdated()) return "Due dates count back from your wedding.";
-    if (monthOf(profile) !== null) {
+    if (profile.weddingMonth !== null) {
       return "Due dates count back from the first event in or after your wedding month. Until you add one, they count from the 1st.";
     }
     return props.canManage

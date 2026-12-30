@@ -46,7 +46,7 @@ const settings = (currency: string): WeddingSettings => ({
   id: "wed_1",
   slug: "r-and-v",
   displayName: "R & V",
-  weddingDate: null,
+  weddingMonth: null,
   guestCountEstimate: null,
   currency,
   budgetTotalMinor: null,

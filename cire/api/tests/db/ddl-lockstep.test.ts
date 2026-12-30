@@ -387,7 +387,9 @@ describe("lockstep: setup.ts test DDL ↔ migrated D1 shape", () => {
   }
 });
 
-const UNDECLARED_COLUMNS: Readonly<Record<string, readonly string[]>> = {};
+const UNDECLARED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
+  weddings: ["wedding_date"],
+};
 
 const UNDECLARED_TABLES: readonly string[] = [];
 

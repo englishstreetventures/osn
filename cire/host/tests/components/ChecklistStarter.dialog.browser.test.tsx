@@ -72,7 +72,7 @@ async function openStarter(
   weddingMonth: string | null,
   offered: Offered = ITEMS,
 ) {
-  routeFetch(authFetch, { settings: { wedding: { weddingMonth, weddingDate: null } } });
+  routeFetch(authFetch, { settings: { wedding: { weddingMonth } } });
   answerStarter(countsFrom, offered);
   await page.viewport(1280, 800);
   renderOrganiserPage({ module: "checklist", sub: "" });
@@ -107,7 +107,7 @@ function starterAnswer(countsFrom: string | null, offered: Offered) {
     state,
   }));
   return json({
-    preview: { templateId: "starter", countsFrom, weddingDate: countsFrom, items },
+    preview: { templateId: "starter", countsFrom, items },
   });
 }
 

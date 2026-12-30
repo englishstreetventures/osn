@@ -24,8 +24,7 @@ export const weddings = sqliteTable(
     codeStyle: text("code_style", { enum: ["simple", "secure"] })
       .notNull()
       .default("secure"),
-    // DEFER: weddingDate and the two triggers that keep it in step with weddingMonth stay until englishstreetventures/osn#2979 lands.
-    weddingDate: text("wedding_date"),
+    // DEFER: wedding_date and its two triggers stay in the database, undeclared here, until englishstreetventures/osn#2979 lands.
     guestCountEstimate: integer("guest_count_estimate"),
     currency: text("currency").notNull().default("AUD"),
     budgetTotalMinor: integer("budget_total_minor"),

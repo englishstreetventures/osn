@@ -103,6 +103,14 @@ async function req(
 
 const SETTINGS_PATH = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/settings`;
 
+function storedDate(db: TestDb): string | null {
+  return db.$client
+    .query<{ wedding_date: string | null }, [string]>(
+      "SELECT wedding_date FROM weddings WHERE id = ?",
+    )
+    .get(BOOTSTRAP_WEDDING_ID)!.wedding_date;
+}
+
 function firstEventId(db: TestDb): string {
   const row = db
     .select({ id: events.id })
@@ -141,7 +149,6 @@ describe("GET /api/organiser/weddings/:weddingId/settings", () => {
       displayName: "Cire Wedding",
       country: null,
       weddingMonth: null,
-      weddingDate: null,
       guestCountEstimate: null,
       currency: "AUD",
       budgetTotalMinor: null,
@@ -196,15 +203,12 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
     expect(getWedding(db).weddingMonth).toBe("2099-03");
   });
 
-  it.each([
-    ["weddingMonth", "2099-04"],
-    ["weddingDate", "2099-04-20"],
-  ])("refuses a co-host writing %s", async (field, value) => {
+  it("refuses a co-host writing the month", async () => {
     const { app, db } = buildApp();
     await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingMonth: "2099-03" });
-    const res = await req(app, "PUT", SETTINGS_PATH, CO_HOST, { [field]: value });
+    const res = await req(app, "PUT", SETTINGS_PATH, CO_HOST, { weddingMonth: "2099-04" });
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: "owner_only_fields", fields: [field] });
+    expect(await res.json()).toEqual({ error: "owner_only_fields", fields: ["weddingMonth"] });
     expect(getWedding(db).weddingMonth).toBe("2099-03");
   });
 
@@ -238,7 +242,6 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
       wedding: {
         displayName: "Renamed meanwhile",
         weddingMonth: "2099-09",
-        weddingDate: "2099-09-01",
         rsvpDeadline: "2099-02-20",
       },
     });
@@ -444,32 +447,37 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
   });
 
   it.each([
-    ["the date alone", { weddingDate: "2099-09-14" }, "2099-09"],
-    ["the date alone, cleared", { weddingDate: null }, null],
-    ["both, disagreeing", { weddingDate: "2099-09-14", weddingMonth: "2099-10" }, "2099-10"],
-    ["both, with no month", { weddingDate: "2099-09-14", weddingMonth: null }, null],
-    ["both, with no date", { weddingDate: null, weddingMonth: "2099-10" }, "2099-10"],
-    ["neither", { displayName: "Renamed" }, "2099-03"],
-  ])(
-    "answers the month and its 1st as the date, for a save sending %s",
-    async (_sent, body, month) => {
-      const { app, db } = buildApp();
-      await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingMonth: "2099-03" });
-      const saved = await req(app, "PUT", SETTINGS_PATH, OWNER, body);
-      expect(saved.status).toBe(200);
-      const read = await req(app, "GET", SETTINGS_PATH, OWNER);
-      for (const res of [saved, read]) {
-        const { wedding } = (await res.json()) as {
-          wedding: { weddingMonth: string | null; weddingDate: string | null };
-        };
-        expect([wedding.weddingMonth, wedding.weddingDate]).toEqual([
-          month,
-          month === null ? null : `${month}-01`,
-        ]);
-      }
-      expect(getWedding(db).weddingMonth).toBe(month);
-    },
-  );
+    ["a month", "2099-10"],
+    ["no month", null],
+  ])("takes a save that still sends the date, with %s", async (_sent, month) => {
+    const { app, db } = buildApp();
+    await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingMonth: "2099-03" });
+    const res = await req(app, "PUT", SETTINGS_PATH, OWNER, {
+      weddingMonth: month,
+      weddingDate: "2099-09-14",
+    });
+    expect(res.status).toBe(200);
+    const { wedding } = (await res.json()) as { wedding: Record<string, unknown> };
+    expect(wedding.weddingMonth).toBe(month);
+    expect(wedding).not.toHaveProperty("weddingDate");
+    expect(getWedding(db).weddingMonth).toBe(month);
+    expect(storedDate(db)).toBe(month === null ? null : `${month}-01`);
+  });
+
+  it.each([
+    ["a date", "2099-09-14"],
+    ["null", null],
+    ["no day at all", "20-03-2027"],
+  ])("ignores a date sent alone as %s", async (_sent, weddingDate) => {
+    const { app, db } = buildApp();
+    await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingMonth: "2099-03" });
+    for (const profile of [OWNER, CO_HOST]) {
+      const res = await req(app, "PUT", SETTINGS_PATH, profile, { weddingDate });
+      expect(res.status).toBe(200);
+      expect(getWedding(db).weddingMonth).toBe("2099-03");
+      expect(storedDate(db)).toBe("2099-03-01");
+    }
+  });
 
   it("never writes the slug — a slug in the body is ignored", async () => {
     const { app, db } = buildApp();
@@ -501,8 +509,6 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
       { weddingMonth: "2099-6" },
       { weddingMonth: "2099-06-01" },
       { weddingMonth: "12027-06" },
-      { weddingDate: "20-03-2027" },
-      { weddingDate: "2099-02-31" },
       { currency: "dollars" },
       { guestCountEstimate: 2.5 },
       { budgetTotalMinor: -1 },

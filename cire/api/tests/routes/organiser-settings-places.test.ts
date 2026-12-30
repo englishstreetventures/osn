@@ -160,27 +160,25 @@ describe("a currency that is not on the list", () => {
 });
 
 describe("a month that has passed", () => {
-  it.each([
-    ["the month", { weddingMonth: "2020-05" }],
-    ["an older portal's date", { weddingDate: "2020-05-20" }],
-  ])("is refused when it is new, sent as %s", async (_sent, body) => {
+  it("is refused when it is new", async () => {
     await expectRefused(
       { weddingMonth: "2020-06" },
-      { ...body, displayName: "Renamed" },
+      { weddingMonth: "2020-05", displayName: "Renamed" },
       {
         error: "wedding_month_in_past",
       },
     );
-    await expectRefused({ weddingMonth: null }, body, { error: "wedding_month_in_past" });
+    await expectRefused(
+      { weddingMonth: null },
+      { weddingMonth: "2020-05" },
+      { error: "wedding_month_in_past" },
+    );
   });
 
-  it.each([
-    ["the month", { weddingMonth: "2020-05" }],
-    ["an older portal's date", { weddingDate: "2020-05-20" }],
-  ])("does not stop a wedding that already holds it from saving, sent as %s", async (_s, body) => {
+  it("does not stop a wedding that already holds it from saving", async () => {
     await expectSaved(
       { weddingMonth: "2020-05" },
-      { ...body, guestCountEstimate: 80 },
+      { weddingMonth: "2020-05", guestCountEstimate: 80 },
       { weddingMonth: "2020-05", guestCountEstimate: 80 },
     );
   });
