@@ -1,8 +1,6 @@
 import {
-  type DeletionRecord,
   type DeletionRecordStore,
   missingDeletionRecordStore,
-  withDeletionRecord,
 } from "@shared/db-utils/deletion-records";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect, Schema } from "effect";
@@ -11,8 +9,8 @@ import { Elysia } from "elysia";
 import { DbService } from "../db";
 import type { Db } from "../db";
 import { PAYLOAD_TOO_LARGE, readBoundedJson } from "../lib/bounded-json";
-import { afterWrite, instrumentDeletionRecords, runToTheEnd } from "../lib/deletion-records";
-import { metricVendorListingDeleted, type VendorListingDeletedResult } from "../metrics";
+import { runToTheEnd } from "../lib/deletion-records";
+import { deleteRecordedListing } from "../lib/listing-delete";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddleware } from "../middleware/rate-limit";
@@ -21,7 +19,6 @@ import { ConsumeClaimBody, SetAvailabilityBody, UpsertListingBody } from "../sch
 import type { createDirectoryService } from "../services/directory";
 import type { AssetsBucket } from "../services/invite-assets";
 import type { OsnOrgMembershipResolver, OsnProfileOrgsResolver } from "../services/osn-bridge";
-import { reapR2Objects } from "../services/r2-cleanup";
 import { saveVendorCalendar, vendorCalendar } from "../services/vendor-availability";
 
 const manualParse = { parse: () => ({}) };
@@ -73,11 +70,6 @@ const notDeleted = (set: { status?: number | string }, status: 500 | 503, error:
     set.status = status;
     return { error };
   });
-
-const countDelete =
-  (result: VendorListingDeletedResult) =>
-  <A, E, R>(answer: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-    Effect.sync(() => metricVendorListingDeleted(result)).pipe(Effect.andThen(answer));
 
 const internal = (set: { status?: number | string }) =>
   Effect.sync(() => {
@@ -308,38 +300,21 @@ export function createVendorPortalRoutes(
 
         return runToTheEnd(
           request,
-          withDeletionRecord(instrumentDeletionRecords(deletionRecords), {
-            build: ({
-              at,
-              listingId,
-            }: {
-              readonly at: number;
-              readonly listingId: string;
-            }): DeletionRecord => ({ v: 1, kind: "vendor_listing_deleted", at, listingId }),
-            perform: (beforeWrite) =>
-              directoryService.deleteListingForOrg(params.orgId, params.listingId, { beforeWrite }),
-            accepted: () => true,
-            refused: (error) =>
-              error._tag === "ListingNotFound" || error._tag === "ListingAwaitingConfirmation",
-          }).pipe(
-            Effect.tap(({ imageKeys }) =>
-              Effect.promise(() =>
-                afterWrite(request, Effect.asVoid(reapR2Objects(assets, "assets", imageKeys))),
-              ),
-            ),
-            Effect.andThen(countDelete("ok")(Effect.succeed({ deleted: true }))),
+          deleteRecordedListing(request, { deletionRecords, assets }, (beforeWrite) =>
+            directoryService.deleteListingForOrg(params.orgId, params.listingId, { beforeWrite }),
+          ).pipe(
+            Effect.as({ deleted: true }),
             Effect.provideService(DbService, db),
             Effect.catchTags({
-              ListingNotFound: () => countDelete("refused")(listingNotFound(set)),
-              ListingAwaitingConfirmation: () => countDelete("refused")(awaitingConfirmation(set)),
+              ListingNotFound: () => listingNotFound(set),
+              ListingAwaitingConfirmation: () => awaitingConfirmation(set),
               DeletionRecordWriteError: () =>
-                countDelete("error")(notDeleted(set, 503, "Could not delete listing, try again")),
-              DeletionRecordRefused: () =>
-                countDelete("error")(notDeleted(set, 500, "Could not delete listing")),
+                notDeleted(set, 503, "Could not delete listing, try again"),
+              DeletionRecordRefused: () => notDeleted(set, 500, "Could not delete listing"),
             }),
             Effect.catchDefect((defect) =>
               Effect.logError("vendor listing delete failed", { reason: String(defect) }).pipe(
-                Effect.andThen(countDelete("error")(internal(set))),
+                Effect.andThen(internal(set)),
               ),
             ),
           ),
