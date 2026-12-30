@@ -477,9 +477,8 @@ export const createOrganiserEnquiriesRoutes = (
                 const body = yield* Schema.decodeUnknownEffect(ReplyBody)(raw.value);
                 const enquiry = yield* loadEnquiryInWedding(weddingId, params.id);
                 if (!enquiry) return yield* notFound(set);
-                const message = yield* enquiryService.reply({
+                const { message, enquiry: replied } = yield* enquiryService.replyFromCouple({
                   enquiry,
-                  side: "couple",
                   senderProfileId: osnProfileId,
                   senderName: "The couple",
                   recipientEmail: null,
@@ -488,7 +487,7 @@ export const createOrganiserEnquiriesRoutes = (
                   key: body.key,
                 });
                 set.status = 201;
-                return { message };
+                return { message, enquiry: replied };
               }).pipe(
                 Effect.provideService(DbService, db),
                 Effect.catchTag("SchemaError", () => badBody(set)),

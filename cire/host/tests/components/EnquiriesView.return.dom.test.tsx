@@ -266,8 +266,10 @@ describe("EnquiriesView: coming back to the tab", () => {
     rows = [strings];
     awayFor(REPLIES_FOCUS_FRESH_MS);
     expect(await screen.findByText(/pick an enquiry/i)).toBeInTheDocument();
-    expect(toast.error).toHaveBeenCalledWith(
-      "Your enquiry with Blue Roses is no longer in this wedding.",
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Your enquiry with Blue Roses is no longer in this wedding.",
+      ),
     );
     expect(document.activeElement).not.toBe(document.body);
     expect(listReads()).toBe(2);
@@ -313,6 +315,7 @@ describe("EnquiriesView: coming back to the tab", () => {
     awayFor(REPLIES_FOCUS_FRESH_MS);
     await waitFor(() => expect(listReads()).toBe(2));
     const before = rows;
+    messages = [sentReply, message()];
     await send("Lovely!");
     await waitFor(() => expect(cached("enq_roses")?.lastMessageAt).toBe(sentReply.createdAt));
 

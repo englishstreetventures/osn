@@ -1,4 +1,5 @@
 import type { EnquiryDetails } from "@cire/dietary/enquiry-details";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { type Accessor, type Setter } from "solid-js";
 
 import { isEnquiryDeleted } from "./deleted-enquiries";
@@ -145,6 +146,20 @@ const generationOf = (weddingId: string) => generation.get(weddingId) ?? 0;
 
 const stale = new Set<string>();
 
+interface PageOneRead {
+  at: number;
+  newest: number;
+}
+const lastRead = new Map<string, PageOneRead>();
+
+function landPageOne(weddingId: string, page: EnquiryPage): void {
+  lastRead.set(weddingId, {
+    at: epochMilliseconds(),
+    newest: page.enquiries[0]?.lastMessageAt ?? 0,
+  });
+  stale.delete(weddingId);
+}
+
 /**
  * Fold one row the server just returned into the rows loaded, if any are. A
  * read of page one that is out may have gone before the write, so it is
@@ -205,7 +220,7 @@ export function ensureEnquiriesLoaded(
           if (generationOf(weddingId) !== startedAt) return false;
           setCachedEnquiries(weddingId, page.enquiries);
           entryFor(weddingId).setNextCursor(page.nextCursor);
-          stale.delete(weddingId);
+          landPageOne(weddingId, page);
           return true;
         },
         (err: unknown) => {
@@ -227,6 +242,80 @@ function blank(weddingId: string): void {
   entry.setEnquiries(null);
   entry.setNextCursor(null);
   stale.delete(weddingId);
+  lastRead.delete(weddingId);
+}
+
+function mergePageOne(weddingId: string, page: EnquiryPage): void {
+  const entry = entryFor(weddingId);
+  const current = entry.enquiries() ?? [];
+  const currentById = new Map(current.map((e) => [e.id, e]));
+  const arrived = new Set(page.enquiries.map((e) => e.id));
+  const last = page.enquiries.at(-1);
+  const older =
+    page.nextCursor === null || last === undefined
+      ? []
+      : current.filter((e) => !arrived.has(e.id) && byNewestFirst(last, e) < 0);
+  const rows = [
+    ...page.enquiries.map((next) => {
+      const held = currentById.get(next.id);
+      return held && JSON.stringify(held) === JSON.stringify(next) ? held : next;
+    }),
+    ...older,
+  ];
+  const same = rows.length === current.length && rows.every((e, i) => e === current[i]);
+  if (!same || entry.enquiries() === null) setCachedEnquiries(weddingId, rows);
+
+  const newest = lastRead.get(weddingId)?.newest;
+  const meetsLastRead = last !== undefined && newest !== undefined && last.lastMessageAt < newest;
+  if (page.nextCursor === null || !meetsLastRead) entry.setNextCursor(page.nextCursor);
+}
+
+/**
+ * Page one read again over the rows already loaded, unless the last read of it
+ * is younger than `olderThanMs`. A read already out is joined, and with no rows
+ * yet it is {@link ensureEnquiriesLoaded}.
+ *
+ * The rows of later pages stay, and so does the cursor after them. A row that
+ * page one would hold and does not has been deleted, so it goes. When page one
+ * does not reach back to the newest row of the last read, rows between the two
+ * may be missing, so the next page is the one after page one. An unchanged row
+ * keeps its object, and an unchanged list keeps its array.
+ *
+ * A failed read keeps the rows and rethrows, unless `clearsOnError` says the
+ * failure must blank them. Resolves `false` when the read was dropped, as
+ * {@link ensureEnquiriesLoaded} does.
+ */
+export function refreshEnquiries(
+  weddingId: string,
+  fetcher: () => Promise<EnquiryPage>,
+  olderThanMs: number,
+  clearsOnError: (err: unknown) => boolean,
+): Promise<boolean> {
+  if (isWeddingClosed(weddingId)) return Promise.resolve(false);
+  const pending = inflight.get(weddingId);
+  if (pending) return pending;
+  if (peekCachedEnquiries(weddingId) === null) return ensureEnquiriesLoaded(weddingId, fetcher);
+  const age = epochMilliseconds() - (lastRead.get(weddingId)?.at ?? 0);
+  if (!stale.has(weddingId) && age < olderThanMs) return Promise.resolve(true);
+  const startedAt = generationOf(weddingId);
+  const load = fetcher()
+    .then(
+      (page) => {
+        if (generationOf(weddingId) !== startedAt || isWeddingClosed(weddingId)) return false;
+        mergePageOne(weddingId, page);
+        landPageOne(weddingId, page);
+        return true;
+      },
+      (err: unknown) => {
+        if (generationOf(weddingId) === startedAt && clearsOnError(err)) blank(weddingId);
+        throw err;
+      },
+    )
+    .finally(() => {
+      if (inflight.get(weddingId) === load) inflight.delete(weddingId);
+    });
+  inflight.set(weddingId, load);
+  return load;
 }
 
 /**
@@ -238,8 +327,9 @@ function blank(weddingId: string): void {
  *
  * The page is merged into the rows as they are when it ARRIVES, so a row
  * written meanwhile (a reply, a new enquiry) survives; where the page and the
- * cache hold the same enquiry, the page's copy wins, and the result is put in
- * {@link byNewestFirst} order.
+ * cache hold the same enquiry, the page's copy wins unless the cached one has a
+ * later message, and the result is put in {@link byNewestFirst} order. The
+ * cursor moves on only if {@link refreshEnquiries} has not set another.
  *
  * Fetching the next page is a server check like the refetch in
  * {@link ensureEnquiriesLoaded}, so a refusal blanks the rows the same way and
@@ -264,14 +354,16 @@ export function loadMoreEnquiries(
           if (generationOf(weddingId) !== startedAt) return false;
           const current = peekCachedEnquiries(weddingId);
           if (current === null) return false;
-          const arrived = new Set(page.enquiries.map((e) => e.id));
+          const arrived = new Map(page.enquiries.map((e) => [e.id, e]));
+          const kept = current.filter(
+            (e) => e.lastMessageAt > (arrived.get(e.id)?.lastMessageAt ?? Number.NEGATIVE_INFINITY),
+          );
+          const keptIds = new Set(kept.map((e) => e.id));
           setCachedEnquiries(
             weddingId,
-            [...current.filter((e) => !arrived.has(e.id)), ...page.enquiries].toSorted(
-              byNewestFirst,
-            ),
+            [...kept, ...page.enquiries.filter((e) => !keptIds.has(e.id))].toSorted(byNewestFirst),
           );
-          entryFor(weddingId).setNextCursor(page.nextCursor);
+          if (entry.nextCursor() === cursor) entry.setNextCursor(page.nextCursor);
           return true;
         },
         (err: unknown) => {
@@ -302,6 +394,7 @@ export function dropEnquiries(weddingId: string): void {
   inflight.delete(weddingId);
   moreInflight.delete(weddingId);
   stale.delete(weddingId);
+  lastRead.delete(weddingId);
   generation.set(weddingId, generationOf(weddingId) + 1);
 }
 
@@ -312,4 +405,5 @@ export function __resetEnquiriesCache(): void {
   moreInflight.clear();
   generation.clear();
   stale.clear();
+  lastRead.clear();
 }

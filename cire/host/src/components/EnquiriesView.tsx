@@ -1,5 +1,4 @@
 import { useAuth } from "@shared/rp-auth/solid";
-import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice } from "@shared/ui/ui/notice";
@@ -18,15 +17,18 @@ import {
 } from "../lib/directory-store";
 import {
   endedConversation,
+  enquiriesLostAccess,
   EnquiryApiError,
   enquiryErrorMessage,
   enquiryIsGone,
+  enquirySignedOut,
   enquiryUrl,
   fetchEnquiries,
   fetchMessages,
   movedWords,
   postEnquiryToBudget,
   replyEnquiry,
+  type SentReply,
 } from "../lib/enquiries-api";
 import {
   enquiriesAccessor,
@@ -36,10 +38,12 @@ import {
   type EnquiryMessage,
   invalidateEnquiries,
   loadMoreEnquiries,
+  refreshEnquiries,
   upsertCachedEnquiry,
 } from "../lib/enquiries-store";
 import { createEnquiryMove } from "../lib/enquiry-move";
 import { createLinePanel, type LineAction } from "../lib/line-panel";
+import { REPLIES_FOCUS_FRESH_MS } from "../lib/rsvps-store";
 import { haptic } from "../lib/touch-feedback";
 import { deleteWithUndo } from "../lib/undo-delete";
 import { inBudgetText, linesByVendor, linkableLines, saidOfAdd } from "../lib/vendor-budget";
@@ -104,28 +108,36 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     return enquiries().find((e) => e.id === id) ?? null;
   };
 
-  type Thread =
-    | { enquiryId: string; items: EnquiryMessage[]; ended: { justNow: boolean } | null }
-    | { enquiryId: string; error: unknown };
+  type Thread = { enquiryId: string; upTo: number } & (
+    | { items: EnquiryMessage[]; ended: { justNow: boolean } | null }
+    | { error: unknown }
+  );
   const [messages, setMessages] = createSignal<Thread | null>(null);
   const [messagesLoading, setMessagesLoading] = createSignal(false);
   let readSeq = 0;
-  const readThread = async (id: string) => {
+  const rowOf = (id: string) => enquiries().find((e) => e.id === id);
+  const readThread = async (id: string, onFailure: "say" | "keep" = "say") => {
     const mine = ++readSeq;
+    const upTo = untrack(() => rowOf(id)?.lastMessageAt ?? 0);
     setMessagesLoading(true);
     let next: Thread;
     try {
       const thread = await fetchMessages(authFetch, props.weddingId, id);
       next = {
         enquiryId: id,
+        upTo,
         items: thread.messages,
         ended: thread.ended ? { justNow: false } : null,
       };
     } catch (error) {
       if (isAuthExpired(error)) redirectToLogin();
-      const row = enquiries().find((e) => e.id === id);
+      const row = rowOf(id);
       if (enquiryIsGone(error) && row) return enquiryGone(row);
-      next = { enquiryId: id, error };
+      if (onFailure === "keep") {
+        if (mine === readSeq) setMessagesLoading(false);
+        return;
+      }
+      next = { enquiryId: id, upTo, error };
     }
     if (mine !== readSeq) return;
     setMessages(next);
@@ -154,22 +166,32 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     const row = selectedEnquiry();
     if (!row) return;
     const { id } = row;
-    let sent: EnquiryMessage;
+    let reply: SentReply;
     try {
-      sent = await replyEnquiry(authFetch, props.weddingId, id, message, key);
+      reply = await replyEnquiry(authFetch, props.weddingId, id, message, key);
     } catch (err) {
       if (endedConversation(err) && selectedId() === id) {
         readSeq += 1;
-        setMessages({ enquiryId: id, items: [], ended: { justNow: true } });
+        setMessages({
+          enquiryId: id,
+          upTo: row.lastMessageAt,
+          items: [],
+          ended: { justNow: true },
+        });
         setMessagesLoading(false);
       }
       if (enquiryIsGone(err)) enquiryGone(row);
       throw err;
     }
-    const current = selectedEnquiry();
+    const sent = reply.message;
+    const current = rowOf(id);
     if (current) {
-      const now = epochMilliseconds();
-      upsertCachedEnquiry(props.weddingId, { ...current, lastMessageAt: now, updatedAt: now });
+      upsertCachedEnquiry(props.weddingId, {
+        ...current,
+        ...(reply.enquiry ?? {
+          lastMessageAt: Math.max(current.lastMessageAt, sent.createdAt),
+        }),
+      });
     }
     const loaded = messages();
     if (loaded && "items" in loaded && loaded.enquiryId === id && !messagesLoading()) {
@@ -284,19 +306,65 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     flush();
     if (document.activeElement === document.body) find()?.focus();
   };
-  const enquiryGone = (enquiry: EnquiryListItem) => {
-    if (isEnquiryDeleted(enquiry.id)) return;
+  const leaveGone = (enquiry: EnquiryListItem) => {
     haptic("reject");
     toast.error(`Your enquiry with ${enquiry.vendorName} is no longer in this wedding.`);
     markDirectoryEnquiryGone(props.weddingId, enquiry.directoryVendorId);
     invalidateVendors(props.weddingId);
     if (!props.listLocked) readVendors(props.weddingId, authFetch);
-    invalidateEnquiries(props.weddingId);
-    void loadInbox();
     if (selectedId() !== enquiry.id) return;
     open(null);
     focusIfLost(() => inbox ?? null);
   };
+  const enquiryGone = (enquiry: EnquiryListItem) => {
+    if (isEnquiryDeleted(enquiry.id)) return;
+    invalidateEnquiries(props.weddingId);
+    void loadInbox();
+    leaveGone(enquiry);
+  };
+
+  const refreshInbox = async (): Promise<void> => {
+    const { weddingId } = props;
+    const landed = await refreshEnquiries(
+      weddingId,
+      () => fetchEnquiries(authFetch, weddingId),
+      REPLIES_FOCUS_FRESH_MS,
+      enquiriesLostAccess,
+    );
+    if (!landed && !isWeddingClosed(weddingId)) await refreshInbox();
+  };
+  const backInFront = async () => {
+    const before = selectedEnquiry();
+    try {
+      await refreshInbox();
+    } catch (err) {
+      if (isAuthExpired(err) || enquirySignedOut(err)) return redirectToLogin();
+      flush();
+      if (read() !== null) return;
+      setReadFailed(true);
+      open(null);
+      focusIfLost(() => inbox ?? null);
+      return;
+    }
+    flush();
+    const id = selectedId();
+    if (id === null) return;
+    const row = selectedEnquiry();
+    if (!row) {
+      if (before?.id === id) leaveGone(before);
+      return;
+    }
+    const thread = messages();
+    if (messagesLoading() || thread?.enquiryId !== id || row.lastMessageAt <= thread.upTo) return;
+    void readThread(id, "keep");
+  };
+  onSettled(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void backInFront();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  });
 
   const [deleteRefused, setDeleteRefused] = createSignal<string | null>(null);
   const refuseDelete = createDeleteRefusal(setDeleteRefused);

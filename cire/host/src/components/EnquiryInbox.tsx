@@ -1,7 +1,8 @@
 import Button from "@cire/ui/button";
+import { createSelected } from "@cire/ui/lib/selected";
 import { Chip, type ChipTone } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, Show, untrack } from "solid-js";
 
 import { countedDay, localDay } from "../lib/days";
 import type { EnquiryListItem } from "../lib/enquiries-store";
@@ -53,6 +54,15 @@ interface EnquiryInboxProps {
 }
 
 export default function EnquiryInbox(props: EnquiryInboxProps) {
+  const isOpen = createSelected(() => props.selectedId);
+  let list: HTMLUListElement | undefined;
+  createEffect(
+    () => ({ rows: props.items, focused: document.activeElement }),
+    ({ focused }) => {
+      if (document.activeElement !== document.body || !(focused instanceof HTMLElement)) return;
+      if (list?.contains(focused)) focused.focus({ preventScroll: true });
+    },
+  );
   const rowButtons = new Map<string, HTMLButtonElement>();
   const [announcement, setAnnouncement] = createSignal("");
   const loadMore = async () => {
@@ -83,52 +93,49 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
           </Show>
         }
       >
-        <ul class="flex flex-col gap-1">
-          <For each={props.items}>
-            {(item) => {
-              const isOpen = () => props.selectedId != null && props.selectedId === item.id;
-              return (
-                <li
-                  class={{ "row-return": isReturning(enquiryKey(item.id)) }}
-                  onAnimationEnd={(e) => {
-                    if (e.target === e.currentTarget) returned(enquiryKey(item.id));
-                  }}
+        <ul ref={list} class="flex flex-col gap-1">
+          <For each={props.items} keyed={(item) => item.id}>
+            {(item) => (
+              <li
+                class={{ "row-return": isReturning(enquiryKey(item().id)) }}
+                onAnimationEnd={(e) => {
+                  if (e.target === e.currentTarget) returned(enquiryKey(item().id));
+                }}
+              >
+                <button
+                  type="button"
+                  data-undo-key={enquiryKey(item().id)}
+                  ref={(el) => rowButtons.set(untrack(item).id, el)}
+                  onClick={() => props.onOpen(item().id)}
+                  aria-current={isOpen(item().id) ? "true" : undefined}
+                  class={[
+                    "rounded-ui-field transition-ui-colors flex w-full flex-wrap items-center gap-3 border px-3 py-2 text-left duration-(--dur-fast) ease-(--ease-out)",
+                    {
+                      "border-gold-mark bg-gold/5": isOpen(item().id),
+                      "border-border bg-surface/10 hover:bg-surface/20": !isOpen(item().id),
+                    },
+                  ]}
                 >
-                  <button
-                    type="button"
-                    data-undo-key={enquiryKey(item.id)}
-                    ref={(el) => rowButtons.set(item.id, el)}
-                    onClick={() => props.onOpen(item.id)}
-                    aria-current={isOpen() ? "true" : undefined}
-                    class={[
-                      "rounded-ui-field transition-ui-colors flex w-full flex-wrap items-center gap-3 border px-3 py-2 text-left duration-(--dur-fast) ease-(--ease-out)",
-                      {
-                        "border-gold-mark bg-gold/5": isOpen(),
-                        "border-border bg-surface/10 hover:bg-surface/20": !isOpen(),
-                      },
-                    ]}
-                  >
-                    <span class="text-text text-ui-base min-w-40 flex-1 font-medium wrap-anywhere max-[20rem]:min-w-[min(100%,10rem)]">
-                      {item.vendorName}
+                  <span class="text-text text-ui-base min-w-40 flex-1 font-medium wrap-anywhere max-[20rem]:min-w-[min(100%,10rem)]">
+                    {item().vendorName}
+                  </span>
+
+                  <Chip treatment="tag">{categoryLabel(item().category)}</Chip>
+
+                  <Chip tone={STATUS_TONE[item().status]}>{STATUS_CHIP[item().status]}</Chip>
+
+                  <Show when={item().quotedMinor != null && props.currency !== null}>
+                    <span class="text-text text-ui-sm">
+                      {formatMinor(item().quotedMinor!, props.currency!, { wholeUnits: "exact" })}
                     </span>
+                  </Show>
 
-                    <Chip treatment="tag">{categoryLabel(item.category)}</Chip>
-
-                    <Chip tone={STATUS_TONE[item.status]}>{STATUS_CHIP[item.status]}</Chip>
-
-                    <Show when={item.quotedMinor != null && props.currency !== null}>
-                      <span class="text-text text-ui-sm">
-                        {formatMinor(item.quotedMinor!, props.currency!, { wholeUnits: "exact" })}
-                      </span>
-                    </Show>
-
-                    <Show when={shortDate(item.lastMessageAt)}>
-                      {(date) => <span class="text-text-muted text-ui-sm shrink-0">{date()}</span>}
-                    </Show>
-                  </button>
-                </li>
-              );
-            }}
+                  <Show when={shortDate(item().lastMessageAt)}>
+                    {(date) => <span class="text-text-muted text-ui-sm shrink-0">{date()}</span>}
+                  </Show>
+                </button>
+              </li>
+            )}
           </For>
         </ul>
       </Show>

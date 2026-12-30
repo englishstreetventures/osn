@@ -1239,8 +1239,9 @@ describe("one thread, both portals", () => {
   }
 
   it("shows a co-host's reply on the couple's side, a vendor's by name, and one person's messages on the side each came from", async () => {
-    const { couplePath, vendorPath, say, read, fakeZap } = await openThread();
+    const { id, couplePath, vendorPath, say, read, fakeZap } = await openThread();
     expect((await say(couplePath, COHOST, "from the co-host")).body).toEqual({
+      enquiry: expect.objectContaining({ id, lastMessageAt: expect.any(Number) }),
       message: {
         id: "msg_2",
         side: "couple",

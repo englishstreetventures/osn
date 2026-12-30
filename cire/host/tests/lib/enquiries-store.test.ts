@@ -519,7 +519,10 @@ describe("enquiries-store refresh", () => {
     const before = peekCachedEnquiries("wed_1")!;
     vi.advanceTimersByTime(FRESH_MS);
     await refresh(async () =>
-      page([at("enq_a", 500, { status: "quoted" }), at("enq_d", 400)], "400.enq_d"),
+      page(
+        [at("enq_a", 500, { status: "quoted" }), at("enq_d", 400), at("enq_c", 300)],
+        "300.enq_c",
+      ),
     );
     const after = peekCachedEnquiries("wed_1")!;
     expect(ids()).toEqual(["enq_a", "enq_d", "enq_c", "enq_b"]);
@@ -539,7 +542,9 @@ describe("enquiries-store refresh", () => {
   it("still offers no next page once every page is loaded", async () => {
     await loadTwoPages(null);
     vi.advanceTimersByTime(FRESH_MS);
-    await refresh(async () => page([at("enq_e", 500), at("enq_d", 400)], "400.enq_d"));
+    await refresh(async () =>
+      page([at("enq_e", 500), at("enq_d", 400), at("enq_c", 300)], "300.enq_c"),
+    );
     expect(ids()).toEqual(["enq_e", "enq_d", "enq_c", "enq_b", "enq_a"]);
     expect(enquiriesNextCursor("wed_1")()).toBeNull();
   });

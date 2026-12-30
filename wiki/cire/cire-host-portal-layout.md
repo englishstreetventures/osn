@@ -540,27 +540,31 @@ sits on a descendant.
      otherwise A's correspondence renders under B's name for a round-trip; a
      read that a later one overtook is dropped (`readSeq`). Re-fetching the _same_ enquiry
      (after sending) still matches, so the thread doesn't blank.
-  4. `handleSend` refreshes the list with `setCachedEnquiries` — it
-     already holds the new row, so writing it straight in skips a pointless
-     round trip. The thread works the same way: the reply's response carries
-     the sent message, so `handleSend` puts it at the head of the loaded
-     thread (the API lists a thread newest first) instead of reading the
-     thread again. Only a thread still loading, or showing another enquiry,
-     is read again. What _has_ changed is
-     `invalidateEnquiries` itself: it no longer does `cache.delete(...)` (the
-     historical bug this note used to warn about, which minted a new signal
-     the always-mounted inbox never saw). It now marks the wedding `stale`,
-     bumps the generation, and drops the inflight slot instead — see
-     "Organiser client caches: stale-while-revalidate" below. The rule for
-     the _other_ kind of reload — recovering after a failed write, rather
-     than folding in a response you already have — is the mirror image of
-     `handleSend`'s: go through `invalidateXxx` + `ensureXxxLoaded`, never a
-     bare `setCachedXxx`, because only `ensureXxxLoaded` carries the
-     generation guard and the failure branch that blanks the rows on a
-     refused refetch. That is exactly what `BudgetView`, `ChecklistView`,
-     `RegistryView` and `VendorsView`'s `reload()` do. The store-level fix
-     is shipped — PR #860 (write through the signal instead of
-     deleting the entry) and PR #864 (stale-while-revalidate).
+  4. `handleSend` reads nothing again. The reply's answer carries the enquiry's
+     row as the server stored it, and `upsertCachedEnquiry` puts that in the
+     list, so its date and place are the server's, whatever the browser's clock
+     says. From an API whose answer has no `enquiry`, the row takes the sent
+     message's own time. The answer also carries the message, which goes at the
+     head of the loaded thread (the API lists a thread newest first). Only a
+     thread still loading, or showing another enquiry, is read again. Recovering
+     from a failed write is the other case: go through `invalidateXxx` and
+     `ensureXxxLoaded`, never a bare `setCachedXxx`, because only
+     `ensureXxxLoaded` carries the generation guard and blanks the rows on a
+     refused refetch ([[#Organiser client caches: stale-while-revalidate]]).
+     `BudgetView`, `ChecklistView`, `RegistryView` and `VendorsView` do this in
+     `reload()`.
+
+  **It reads again when the tab comes back to the front.** One read of page one
+  (`refreshEnquiries`), once the last is ten seconds old
+  (`REPLIES_FOCUS_FRESH_MS`) and never while the tab is hidden, brings in a
+  vendor's reply or quote. The pages already loaded, the open thread, the draft
+  and the focus stay: `EnquiryInbox` keys its rows by id, and gives the focus
+  back to a row that moves. When the open enquiry's row has a later message than
+  its thread was read with, the thread is read too, with its messages on screen
+  meanwhile; if that read fails they stay, and the next return tries again. An
+  open enquiry that a co-host has deleted closes, and a toast says so. A failed
+  read of the list changes nothing, except a 403 or 404, which empties it, and a
+  401, which goes to sign-in.
 
 - **Events** (`EventsView`, `EventCard`) — a list with a side column (above). The
   day stands beside its cards from 48rem of `list`, and a card's photo beside its
@@ -753,12 +757,13 @@ Shared export surface, and what each does under a stale mark:
 | `dropXxx(id)`                  | Not a stale mark: forgets the wedding. See "Lifetime" below                                                                                                                        |
 
 **The enquiries cache is paged.** Beside the rows it keeps the cursor after
-the last page loaded, and two exports the other caches do not have:
+the last page loaded, and three exports the other caches do not have:
 
 | Export                           | What it does                                                                                                                                                                                                                                                                                                                                                                                            |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `enquiriesNextCursor(id)`        | The cursor accessor; `null` once every page is loaded                                                                                                                                                                                                                                                                                                                                                   |
-| `loadMoreEnquiries(id, fetcher)` | Fetches the next page and merges it into the rows as they are when it arrives, in the server's order. Fetches nothing for a closed wedding, with no cursor or no rows, or while the wedding is stale, since a page from the old cursor would land below a fresh page one with rows missing between them. A refused page blanks rows and cursor and rethrows, like a refused refetch. Generation-guarded |
+| `loadMoreEnquiries(id, fetcher)` | Fetches the next page and merges it into the rows as they are when it arrives, in the server's order; a row held with a later message than the page's copy stays. Fetches nothing for a closed wedding, with no cursor or no rows, or while the wedding is stale, since a page from the old cursor would land below a fresh page one with rows missing between them. A refused page blanks rows and cursor and rethrows, like a refused refetch. Generation-guarded |
+| `refreshEnquiries(id, fetcher, olderThanMs, clearsOnError)` | Reads page one again over the rows loaded, unless the last read is younger than `olderThanMs`. Joins a read already out. Keeps the rows of later pages and their cursor, and drops a row page one would hold and does not. When page one does not reach back past the newest row of the last read, rows between may be missing, so the cursor becomes page one's. A failed read keeps the rows, unless `clearsOnError` says to blank them. Generation-guarded |
 
 `ensureEnquiriesLoaded` stores page one and its cursor; a refetch after an
 invalidate puts the inbox back to page one. `invalidateEnquiries` and
@@ -1113,6 +1118,7 @@ What that leaves testable, and where it lives:
 | What the caterer is told: only those attending counted, each need once a guest, every note shown, and a need the API says may not be passed on left out and counted | `RsvpGlance.dom.test.tsx` |
 | Households two across: the order on screen and in the document, rows of unlike height, the range line, the head strips over their columns, the reader's place across the change of width, and one across on paper | `GuestTable.halves.browser.test.tsx` |
 | Master-detail behaviour: draft-per-enquiry, no cross-thread messages, placeholder, `aria-current` cardinality, post-reply refresh | `EnquiriesView.dom.test.tsx`, `EnquiryInbox.dom.test.tsx` |
+| The inbox after a reply and on the tab's return: the server's time on a skewed clock, one list read, and the draft, thread and focus kept | `EnquiriesView.return.dom.test.tsx`; the merge itself in `enquiries-store.test.ts` |
 | Which preview layer mounts, and that its crossover matches `@4xl/builder` | `InviteBuilder.dom.test.tsx` — a stub `ResizeObserver` reporting a fixed content-box width; a reasonable cheap choice in the unit tier, since happy-dom runs no layout, not a workaround for a missing harness |
 | The RSVP view's event tabs (in the view bar beside the shell's sub-tabs, ids apart, keys, a strip of twelve), sort heads, the head row stuck under the bar, and the stacked rows on a phone | `RsvpView.events.browser.test.tsx`, real Chromium, with the real `ModuleShell` around it; screenshots in light and dark land in its gitignored `__screenshots__/` |
 | Where the rail opens on its own, the choice across widths and a reload, and a phone held sideways: icons, no bar at the foot, a top bar that scrolls away, the open row in view | `ModuleSidebar.window.browser.test.tsx` |
