@@ -1,27 +1,17 @@
 import { render, screen } from "@tools/solid-testing";
-import { createRenderEffect } from "solid-js";
 import { describe, expect, it } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 
 import { Checkbox } from "../src/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "../src/ui/radio-group";
 import { Switch } from "../src/ui/switch";
+import { Restore } from "./test-support/restore";
 
 import "./test-support/tailwind.css";
 
 type Media = { forcedColors?: "active" | "none" };
 const emulate = (media: Media) =>
   (commands as unknown as { emulateMedia: (m: Media) => Promise<void> }).emulateMedia(media);
-
-function Restore(props: { holder: () => HTMLElement | undefined }) {
-  createRenderEffect(
-    () => props.holder(),
-    (holder) => {
-      for (const input of holder?.querySelectorAll("input") ?? []) input.checked = true;
-    },
-  );
-  return null;
-}
 
 describe("a state the browser put back before mount", () => {
   it("gives way to the caller's value, for every part and box", () => {
@@ -35,7 +25,7 @@ describe("a state the browser put back before mount", () => {
           <RadioGroupItem value="a" label="A" />
           <RadioGroupItem value="b" label="B" />
         </RadioGroup>
-        <Restore holder={() => holder} />
+        <Restore holder={() => holder} checked={true} />
       </div>
     ));
     const states = [...holder!.querySelectorAll("input")].map((i) => i.checked);

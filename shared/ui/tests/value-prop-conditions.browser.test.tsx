@@ -1,6 +1,6 @@
 // WARNING: keep each value prop a condition written in the JSX. Hoisted into a function it compiles to no memo, and the test proves nothing.
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
-import { createRenderEffect, createSignal, flush } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 
@@ -10,6 +10,7 @@ import { Orb } from "../src/ui/orb";
 import { OtpInput } from "../src/ui/otp-input";
 import { RadioGroup, RadioGroupItem } from "../src/ui/radio-group";
 import { Switch } from "../src/ui/switch";
+import { Restore } from "./test-support/restore";
 
 import "./test-support/tailwind.css";
 
@@ -27,16 +28,6 @@ const frames = async (count: number) => {
     await new Promise((resolve) => requestAnimationFrame(resolve));
   }
 };
-
-function PutBack(props: { holder: () => HTMLElement | undefined; state: boolean }) {
-  createRenderEffect(
-    () => props.holder(),
-    (holder) => {
-      for (const input of holder?.querySelectorAll("input") ?? []) input.checked = props.state;
-    },
-  );
-  return null;
-}
 
 describe("Checkbox and Switch with a condition for `checked`", () => {
   const parts = [
@@ -62,7 +53,7 @@ describe("Checkbox and Switch with a condition for `checked`", () => {
                 label="Part"
               />
             )}
-            <PutBack holder={() => holder} state={!start} />
+            <Restore holder={() => holder} checked={!start} />
           </div>
         ));
         flush();
@@ -121,7 +112,7 @@ describe("RadioGroup with conditions for `value` and `name`", () => {
           <RadioGroupItem value="a" label="A" />
           <RadioGroupItem value="b" label="B" />
         </RadioGroup>
-        <PutBack holder={() => holder} state={true} />
+        <Restore holder={() => holder} checked={true} />
       </div>
     ));
     flush();
