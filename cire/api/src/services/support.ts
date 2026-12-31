@@ -125,9 +125,9 @@ export const createSupportClient = (binding: SupportBinding | null) => ({
     calling("close", binding && (() => binding.close(input)), SupportDoneAnswer),
 });
 
-/** Why a person may not open the ticket they asked for. */
+/** Why a person may not write the ticket or the message they sent. */
 export class SupportNotAllowed extends Data.TaggedError("SupportNotAllowed")<{
-  readonly reason: "signed_out" | "wedding_not_found" | "forbidden";
+  readonly reason: "signed_out" | "other_profile" | "wedding_not_found" | "forbidden";
 }> {}
 
 const supportSubject = (id: string, stored: string): Pick<SupportAbout, "subject"> => {

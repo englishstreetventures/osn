@@ -122,7 +122,7 @@ afterAll(async () => {
 
 const portal = () => String(cireApiOf("dev").vars.WEB_ORIGIN).split(",")[0] ?? "";
 
-async function ask(profile: string, method: string, path: string, body?: unknown) {
+async function ask(profile: string, method: string, path: string, body?: object) {
   const response = await booted.mf.dispatchFetch(`${API}${path}`, {
     method,
     headers: {
@@ -131,7 +131,7 @@ async function ask(profile: string, method: string, path: string, body?: unknown
       "cf-connecting-ip": "198.51.100.9",
       "content-type": "application/json",
     },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    ...(method === "GET" ? {} : { body: JSON.stringify({ ...body, expectedProfile: profile }) }),
   });
   return {
     status: response.status,
@@ -140,7 +140,7 @@ async function ask(profile: string, method: string, path: string, body?: unknown
   };
 }
 
-const told = async (profile: string, method: string, path: string, body?: unknown) => {
+const told = async (profile: string, method: string, path: string, body?: object) => {
   const { status, text } = await ask(profile, method, path, body);
   return { status, body: JSON.parse(text) as unknown };
 };

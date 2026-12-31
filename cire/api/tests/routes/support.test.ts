@@ -105,7 +105,13 @@ function setUp({
     return cookie;
   };
   const as = async (profile: string, method: string, path: string, body?: unknown) =>
-    send(method, path, { headers: { cookie: await cookieOf(profile) }, body });
+    send(method, path, {
+      headers: { cookie: await cookieOf(profile) },
+      body:
+        method === "POST" && typeof body !== "string"
+          ? { ...(body as object | undefined), expectedProfile: profile }
+          : body,
+    });
   return { db, app, worker, send, as, cookieOf };
 }
 
@@ -115,14 +121,15 @@ const TICKETS = "/api/support/tickets";
 const FROM_HOST = { as: "host", sendKey: "key_host", text: WORDS, page: "guests" };
 const FROM_VENDOR = { as: "vendor", sendKey: "key_vendor", text: WORDS, page: "listing" };
 const MORE = { sendKey: "key_more", text: WORDS };
+const MINE = { expectedProfile: ASKER };
 
 const SUMMARY = ["GET", "/api/support?as=host", undefined] as const;
 const OTHERS = [
   ["GET", `${TICKETS}?as=host`, undefined],
-  ["POST", TICKETS, FROM_HOST],
+  ["POST", TICKETS, { ...FROM_HOST, ...MINE }],
   ["GET", `${TICKETS}/ticket_1`, undefined],
-  ["POST", `${TICKETS}/ticket_1/messages`, MORE],
-  ["POST", `${TICKETS}/ticket_1/close`, {}],
+  ["POST", `${TICKETS}/ticket_1/messages`, { ...MORE, ...MINE }],
+  ["POST", `${TICKETS}/ticket_1/close`, MINE],
 ] as const;
 const ROUTES = [SUMMARY, ...OTHERS] as const;
 
@@ -200,6 +207,65 @@ describe("who may reach /api/support", () => {
       // oxlint-disable-next-line no-await-in-loop -- one request at a time
       const kept = [await send(method, path, { body }), await as(ASKER, method, path, body)];
       expect(kept.map((res) => res.headers.get("cache-control"))).toEqual(["no-store", "no-store"]);
+    }
+  });
+});
+
+describe("a write from a page opened for someone else", () => {
+  const WRITES = OTHERS.filter(([method]) => method === "POST");
+
+  it.each(WRITES)(
+    "%s %s is 401 other_profile, writes nothing and calls no Worker, the removals' queue included",
+    async (method, path, body) => {
+      const { db, worker, send, cookieOf } = setUp();
+      const theirs = await send("POST", TICKETS, {
+        headers: { cookie: await cookieOf(COHOST) },
+        body: { ...FROM_HOST, expectedProfile: COHOST },
+      });
+      expect(theirs.status).toBe(201);
+      worker.calls.length = 0;
+      db.run(
+        sql`INSERT INTO support_forgets (kind, id, asked_at) VALUES ('person', ${COHOST}, 1500)`,
+      );
+      const res = await send(method, path, { headers: { cookie: await cookieOf(COHOST) }, body });
+      expect(await answered(res)).toEqual({ status: 401, body: { error: "other_profile" } });
+      expect(worker.calls).toEqual([]);
+    },
+  );
+
+  it.each(
+    WRITES.flatMap(([method, path, body]) =>
+      [undefined, "", 7, null, "u".repeat(257)].map(
+        (named) =>
+          [method, path, typeof named === "string" ? named.length : named, named, body] as const,
+      ),
+    ),
+  )(
+    "%s %s that names no one it knows (%s) is a bad request",
+    async (method, path, _what, named, body) => {
+      const { worker, send, cookieOf } = setUp();
+      const res = await send(method, path, {
+        headers: { cookie: await cookieOf(ASKER) },
+        body: { ...body, expectedProfile: named },
+      });
+      expect(await answered(res)).toEqual({ status: 400, body: { error: "bad_request" } });
+      expect(worker.calls).toEqual([]);
+    },
+  );
+
+  it("is refused before its wedding or organisation is looked at", async () => {
+    const { send, cookieOf } = setUp({
+      orgMembership: () => Promise.reject(new Error("not to be asked")),
+    });
+    const cookie = await cookieOf(STRANGER);
+    for (const about of [
+      { ...FROM_HOST, weddingId: "wed_nowhere" },
+      { ...FROM_VENDOR, orgId: ORG },
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one request at a time
+      const res = await send("POST", TICKETS, { headers: { cookie }, body: { ...about, ...MINE } });
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      expect(await answered(res)).toEqual({ status: 401, body: { error: "other_profile" } });
     }
   });
 });
@@ -592,7 +658,7 @@ describe("POST /api/support/tickets", () => {
     const ask = async (profile: string, weddingId: string) =>
       send("POST", TICKETS, {
         headers: { cookie: `cire_org_session=${await seedOrganiserSession(db, profile)}` },
-        body: { ...FROM_HOST, weddingId },
+        body: { ...FROM_HOST, weddingId, expectedProfile: profile },
       });
     expect((await ask(ASKER, WED)).status).toBe(201);
     expect(reads).toHaveLength(1);
@@ -621,7 +687,10 @@ describe("POST /api/support/tickets", () => {
       expect((await as(ASKER, "POST", TICKETS, body)).status).toBe(201);
     }
     const cookie = `cire_org_session=${await seedOrganiserSession(db, ASKER)}`;
-    const elsewhere = await send("POST", TICKETS, { headers: { cookie }, body: FROM_HOST });
+    const elsewhere = await send("POST", TICKETS, {
+      headers: { cookie },
+      body: { ...FROM_HOST, ...MINE },
+    });
     expect(elsewhere.status).toBe(201);
     const [first, again, other, later] = keysOf();
     expect(again).toBe(first!);
@@ -653,8 +722,8 @@ describe("POST /api/support/tickets", () => {
   it("takes a body of 32 KiB and refuses a longer one with 413, as a message does", async () => {
     const { worker, as } = setUp();
     const padded = (body: object, bytes: number) => {
-      const bare = JSON.stringify({ ...body, pad: "" });
-      return JSON.stringify({ ...body, pad: "a".repeat(bytes - bare.length) });
+      const bare = JSON.stringify({ ...body, ...MINE, pad: "" });
+      return JSON.stringify({ ...body, ...MINE, pad: "a".repeat(bytes - bare.length) });
     };
     expect((await as(ASKER, "POST", TICKETS, padded(FROM_HOST, MAX_BODY))).status).toBe(201);
     const messages = `${TICKETS}/ticket_1/messages`;
@@ -663,6 +732,7 @@ describe("POST /api/support/tickets", () => {
     for (const [path, body] of [
       [TICKETS, FROM_HOST],
       [messages, MORE],
+      [`${TICKETS}/ticket_1/close`, {}],
     ] as const) {
       // oxlint-disable-next-line no-await-in-loop -- one request at a time
       const res = await as(ASKER, "POST", path, padded(body, MAX_BODY + 1));

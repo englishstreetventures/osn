@@ -4004,6 +4004,7 @@ describe("support at the Worker entry", () => {
         text: "Help",
         page: "guests",
         weddingId: WED,
+        expectedProfile: HOST,
       }),
     });
     expect(res.status).toBe(201);
