@@ -155,7 +155,7 @@ A refusal comes in this order: 401 with no sign-in, 404 `support_off`, 429 past 
 | 503 `support_unavailable` | The Worker could not be asked |
 | 503 `rate_limiter_unavailable` | The rate limit's binding is missing. One that throws answers 429 |
 
-To open a ticket, cire-api asks its own database once, on the primary: that this session still stands, that the wedding is live, that the person holds a seat on it, what it is called, and what time it is there. That time is `begunAt`. So the wedding's name in a ticket comes from cire's database, never from the browser, and a session a removal has ended opens nothing.
+To open a ticket, cire-api asks its own database once, on the primary: that this session still stands, that the wedding is live, that the person holds a seat on it, what it is called, or which listing the organisation named owns, and what time it is there. That time is `begunAt`. So the name of the wedding or the listing in a ticket comes from cire's database, never from the browser, and a session a removal has ended opens nothing.
 
 The `sendKey` cire-api sends with it is a SHA-256 over the session's id and the browser's own key. A send repeated in one session gets its first ticket. One repeated after a removal and a new sign-in opens a new ticket: under the browser's key alone, the Worker would answer with the ticket the removal is about to delete. A message is sent under the browser's key, which the Worker holds to one ticket.
 

@@ -3,8 +3,11 @@ import { describe, expect, it } from "bun:test";
 import { Deferred, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 
+import { DbService } from "../../src/db";
+import { createDb } from "../../src/db/setup";
 import type { SupportBinding } from "../../src/lib/support-worker";
-import { createSupportClient } from "../../src/services/support";
+import { beginTicket, createSupportClient } from "../../src/services/support";
+import { recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 
 type Client = ReturnType<typeof createSupportClient>;
@@ -67,6 +70,33 @@ describe("how long cire-api waits for the Musubi support Worker", () => {
     );
     expect(reason).toBe("unavailable");
     expect(logs).toContain("timed_out");
+  });
+});
+
+describe("the check before a ticket is opened", () => {
+  it.each([
+    ["nothing", {}],
+    ["a wedding", { weddingId: "wed_asked" }],
+    ["an organisation's listing", { orgId: "org_asked" }],
+  ])("is one statement that reads no table whole, for a ticket about %s", async (_, about) => {
+    const db = createDb(":memory:");
+    const statements = recordStatements(db);
+    const refused = await Effect.runPromise(
+      beginTicket({ sessionId: "oss_none", ...about }).pipe(
+        Effect.flip,
+        Effect.provideService(DbService, db),
+      ),
+    );
+    expect(refused.reason).toBe("signed_out");
+    expect(statements).toHaveLength(1);
+    const { sql, params } = statements[0]!;
+    const plan = (
+      db.$client.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...(params as never[])) as {
+        detail: string;
+      }[]
+    ).map(({ detail }) => detail);
+    expect(plan.filter((step) => step.startsWith("SEARCH")).length).toBeGreaterThan(1);
+    expect(plan.filter((step) => step.includes("SCAN"))).toEqual([]);
   });
 });
 

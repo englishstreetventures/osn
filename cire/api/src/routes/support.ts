@@ -17,7 +17,6 @@ import {
   SupportPortal,
   type SupportTicketView,
 } from "../schemas/support";
-import type { createDirectoryService } from "../services/directory";
 import type { OsnOrgMembershipResolver } from "../services/osn-bridge";
 import {
   beginTicket,
@@ -26,7 +25,6 @@ import {
   openingKey,
   type SupportNotAllowed,
   type SupportRefused,
-  supportSubject,
   UNREAD_TIMEOUT_MS,
 } from "../services/support";
 import { forgetQueuedTickets } from "../services/support-forgets";
@@ -112,7 +110,6 @@ const messageView = ({ id, author, text, createdAt }: SupportMessageView): Suppo
 export interface SupportDeps {
   readonly support: SupportConfig;
   readonly orgMembership: OsnOrgMembershipResolver;
-  readonly directoryService: Pick<ReturnType<typeof createDirectoryService>, "getListingByOrg">;
   /** Per profile, across every route here. */
   readonly limiter: RateLimiterBackend;
   /** Where the last check before a ticket runs. Absent where the database has no replicas. */
@@ -156,7 +153,7 @@ export interface SupportDeps {
 export function createSupportRoutes(
   db: Db,
   osnAuthOptions: OsnAuthOptions,
-  { support, orgMembership, directoryService, limiter, fromPrimary }: SupportDeps,
+  { support, orgMembership, limiter, fromPrimary }: SupportDeps,
 ) {
   const isOn = support.open && (support.binding !== null || support.expected);
   const client = createSupportClient(support.binding);
@@ -171,16 +168,6 @@ export function createSupportRoutes(
       Effect.andThen(asked),
       Effect.provideService(DbService, db),
     );
-
-  const listingOf = (orgId: string, profile: string) =>
-    Effect.gen(function* () {
-      const role = yield* Effect.promise(() => orgMembership(orgId, profile));
-      if (role === null) return null;
-      const listing = yield* directoryService.getListingByOrg(orgId);
-      return listing === null || listing.awaitingConfirmation
-        ? {}
-        : supportSubject(listing.id, listing.name);
-    });
 
   return new Elysia({ prefix: "/api/support" })
     .onBeforeHandle(({ set }) => {
@@ -235,10 +222,14 @@ export function createSupportRoutes(
           Effect.gen(function* () {
             const body = yield* Schema.decodeUnknownEffect(OpenTicketBody)(raw.value);
             const { as, sendKey, text, page, reason, replyTo, orgId, weddingId } = body;
-            const listing = orgId === undefined ? {} : yield* listingOf(orgId, profile);
-            if (listing === null) return refuse(set, "not_org_member");
-            const { begunAt, ...wedding } = yield* beginTicket(
-              { sessionId: session.id, weddingId },
+            if (
+              orgId !== undefined &&
+              (yield* Effect.promise(() => orgMembership(orgId, profile))) === null
+            ) {
+              return refuse(set, "not_org_member");
+            }
+            const { begunAt, ...subject } = yield* beginTicket(
+              { sessionId: session.id, weddingId, orgId },
               fromPrimary,
             );
             const { id, reference } = yield* client.open({
@@ -246,7 +237,7 @@ export function createSupportRoutes(
               sender: as,
               sendKey: openingKey(session.id, sendKey),
               text,
-              about: { page, ...listing, ...wedding, ...(reason && { reason }) },
+              about: { page, ...subject, ...(reason && { reason }) },
               ...(replyTo !== undefined && { replyTo }),
               begunAt,
             });

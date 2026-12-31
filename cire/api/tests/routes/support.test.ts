@@ -4,7 +4,6 @@ import { directoryVendors, organiserSessions, weddingHosts } from "@cire/db";
 import { createRateLimiter, type RateLimiterBackend } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
-import { Effect } from "effect";
 
 import { type AppOptions, createApp, organiserAuthOptions } from "../../src/app";
 import { createDb, type TestDb } from "../../src/db/setup";
@@ -212,7 +211,6 @@ describe("the support routes on their own, with no header another route's plugin
     const app = createSupportRoutes(db, organiserAuthOptions(db, options), {
       support: { binding: fakeSupportWorker().binding, expected: true, open: true },
       orgMembership: memberOf,
-      directoryService: { getListingByOrg: () => Effect.succeed(null) },
       limiter: plenty(),
     });
     const cookie = `cire_org_session=${await seedOrganiserSession(db, ASKER)}`;
@@ -630,7 +628,7 @@ describe("POST /api/support/tickets", () => {
     expect(new Set([first, other, later, "key_host", "key_other"]).size).toBe(5);
   });
 
-  it("asks the database for no wedding where none is named", async () => {
+  it("asks the primary once, by keys no wedding or listing has where none is named", async () => {
     const reads: unknown[] = [];
     const { db, as, cookieOf } = setUp({
       fromPrimary: async (read) => {
@@ -643,7 +641,7 @@ describe("POST /api/support/tickets", () => {
     await cookieOf(ASKER);
     const [session] = db.select().from(organiserSessions).all();
     expect((await as(ASKER, "POST", TICKETS, FROM_HOST)).status).toBe(201);
-    expect(reads).toEqual([[session!.id]]);
+    expect(reads).toEqual([["", "", session!.id]]);
   });
 
   it("takes a key of 256 characters", async () => {

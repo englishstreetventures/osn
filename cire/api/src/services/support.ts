@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 
-import { organiserSessions, weddingHosts, weddings } from "@cire/db";
+import { directoryVendors, organiserSessions, weddingHosts, weddings } from "@cire/db";
 import { singleLine } from "@shared/email";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Data, Effect, type Schema } from "effect";
 
 import { DbService, dbQuery } from "../db";
@@ -129,8 +129,7 @@ export class SupportNotAllowed extends Data.TaggedError("SupportNotAllowed")<{
   readonly reason: "signed_out" | "wedding_not_found" | "forbidden";
 }> {}
 
-/** What a ticket is about, by its name from cire's database, or nothing for a name that shows nothing. */
-export const supportSubject = (id: string, stored: string): Pick<SupportAbout, "subject"> => {
+const supportSubject = (id: string, stored: string): Pick<SupportAbout, "subject"> => {
   const name = singleLine(stored);
   return name === "" ? {} : { subject: { id, name } };
 };
@@ -164,10 +163,25 @@ export interface BegunTicket extends Pick<SupportAbout, "subject"> {
  * and there is no ticket, or carries a time at or after `begunAt`. It must run
  * on the primary, where a removal commits: a replica may not have heard of it.
  *
+ * With an `orgId`, whose membership the caller has checked, the same statement
+ * finds the listing the organisation owns, of which there is at most one. One
+ * whose claim an operator has yet to confirm has no owner, so it is not named.
+ *
+ * What was asked for is the ticket's subject, by its name from cire's database;
+ * a name that shows nothing gives none.
+ *
  * With no session it fails `signed_out` whatever the wedding is.
  */
 export const beginTicket = (
-  { sessionId, weddingId }: { readonly sessionId: string; readonly weddingId?: string | undefined },
+  {
+    sessionId,
+    weddingId,
+    orgId,
+  }: {
+    readonly sessionId: string;
+    readonly weddingId?: string | undefined;
+    readonly orgId?: string | undefined;
+  },
   fromPrimary: FromPrimary = (read) => read(),
 ): Effect.Effect<BegunTicket, SupportNotAllowed, DbService> =>
   Effect.gen(function* () {
@@ -179,12 +193,11 @@ export const beginTicket = (
             begunAt: databaseNowMs,
             weddingName: weddings.displayName,
             seatId: weddingHosts.id,
+            listingId: directoryVendors.id,
+            listingName: directoryVendors.name,
           })
           .from(organiserSessions)
-          .leftJoin(
-            weddings,
-            weddingId === undefined ? sql`0` : and(eq(weddings.id, weddingId), weddingIsLive),
-          )
+          .leftJoin(weddings, and(eq(weddings.id, weddingId ?? ""), weddingIsLive))
           .leftJoin(
             weddingHosts,
             and(
@@ -192,6 +205,7 @@ export const beginTicket = (
               eq(weddingHosts.osnProfileId, organiserSessions.osnProfileId),
             ),
           )
+          .leftJoin(directoryVendors, eq(directoryVendors.ownerOrgId, orgId ?? ""))
           .where(eq(organiserSessions.id, sessionId))
           .all(),
       ),
@@ -199,8 +213,12 @@ export const beginTicket = (
     const refuse = (reason: SupportNotAllowed["reason"]) =>
       Effect.fail(new SupportNotAllowed({ reason }));
     if (row === undefined) return yield* refuse("signed_out");
-    const { begunAt, weddingName, seatId } = row;
-    if (weddingId === undefined) return { begunAt };
+    const { begunAt, weddingName, seatId, listingId, listingName } = row;
+    if (weddingId === undefined) {
+      return listingId === null || listingName === null
+        ? { begunAt }
+        : { begunAt, ...supportSubject(listingId, listingName) };
+    }
     if (weddingName === null) return yield* refuse("wedding_not_found");
     if (seatId === null) return yield* refuse("forbidden");
     return { begunAt, ...supportSubject(weddingId, weddingName) };

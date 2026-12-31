@@ -1415,7 +1415,6 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       createSupportRoutes(db, osnAuthOptions, {
         support,
         orgMembership: resolveOrgRole,
-        directoryService: vendorDirectoryService,
         limiter: supportLimiter,
         fromPrimary,
       }),
