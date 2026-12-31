@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
 import { epochMilliseconds } from "@shared/temporal/now";
+import { Response as MiniflareResponse } from "miniflare";
 import { afterAll, beforeAll, expect, expectTypeOf, test } from "vitest";
 
 import type { SupportBinding } from "../../../../cire/api/src/lib/support-worker";
@@ -12,15 +13,22 @@ import { buildMusubiWorker } from "../../../../musubi/infra/tests/workerd/build"
 import { SUPPORT_WORKER } from "../../../../musubi/infra/tests/workerd/support-worker";
 import type { CireSupportCalls } from "../../../../musubi/support/src/contract";
 import { scrubbed } from "../../../../shared/infra/tests/support/ai-proof";
-import { bootCireApi, cireApiOf, secretNamesOf, type Booted } from "./boot";
+import { bootCireApi, cireApiOf, secretNamesOf, SUPPORT_CALLER_WORKER, type Booted } from "./boot";
 import { buildCireApi } from "./build";
 
 const ARTIFACTS = resolve(import.meta.dirname, "../../../../e2e-artifacts/support-connect");
-const API = "https://api.example.test/api/support";
+const ORIGIN = "https://api.example.test";
+const API = `${ORIGIN}/api/support`;
 const HOST = "usr_support_host";
 const COHOST = "usr_support_cohost";
 const WED = "wed_support";
 const WED_NAME = "Ana and Ben";
+const PAST_WED = "wed_support_past";
+const NEW_WED = "wed_support_new";
+const PAST_NAME = "Ana again";
+const ACCOUNT = "acc_support";
+const STEP_UP = "step_up_support_0123456789";
+const CODE = "code_support_0123456789";
 const WORDS = "The guest list will not load";
 const MORE = "It still will not load";
 const ADDRESS = "ana@support.example";
@@ -31,7 +39,7 @@ const names: Record<string, string> = {};
 
 let work: string;
 let booted: Booted;
-let cookies: Readonly<Record<string, string>>;
+let cookies: Record<string, string>;
 
 const cireDb = () => booted.mf.getD1Database("DB", "cire-api");
 const supportDb = () => booted.mf.getD1Database("DB", SUPPORT_WORKER);
@@ -56,24 +64,25 @@ async function signedIn(profile: string): Promise<string> {
   return `__Host-cire_org_session=${token}`;
 }
 
-async function seedWedding(): Promise<void> {
+async function seedWedding(
+  id: string,
+  name: string,
+  seats: Readonly<Record<string, "owner" | "editor">>,
+): Promise<void> {
   const now = Math.floor(epochMilliseconds() / 1_000);
   const db = await cireDb();
   await db
     .prepare(
-      "INSERT INTO weddings (id, slug, display_name, created_at, updated_at) VALUES (?1, 'support', ?2, ?3, ?3)",
+      "INSERT INTO weddings (id, slug, display_name, created_at, updated_at) VALUES (?1, ?1, ?2, ?3, ?3)",
     )
-    .bind(WED, WED_NAME, now)
+    .bind(id, name, now)
     .run();
-  for (const [profile, role] of [
-    [HOST, "owner"],
-    [COHOST, "editor"],
-  ]) {
+  for (const [profile, role] of Object.entries(seats)) {
     await db
       .prepare(
         "INSERT INTO wedding_hosts (id, wedding_id, osn_profile_id, added_by_osn_profile_id, role, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
       )
-      .bind(`whost_${profile}`, WED, profile, HOST, role, now)
+      .bind(`whost_${id}_${profile}`, id, profile, HOST, role, now)
       .run();
   }
 }
@@ -85,8 +94,19 @@ beforeAll(async () => {
   booted = await bootCireApi(cireApi, built, "dev", secretNamesOf("dev"), {
     support: { outdir: support, built: buildMusubiWorker("MusubiSupport", "dev", support) },
     extraVars: { SUPPORT_OPEN: "true" },
+    outbound: async (request) => {
+      const { pathname, searchParams } = new URL(request.url);
+      if (pathname === "/internal/step-up/requests")
+        return MiniflareResponse.json({ request_id: STEP_UP });
+      if (pathname === "/internal/step-up/verify")
+        return MiniflareResponse.json({ ok: true, account_id: ACCOUNT, profile_ids: [HOST] });
+      return pathname === "/graph/internal/profile-account" &&
+        searchParams.get("profileId") === HOST
+        ? MiniflareResponse.json({ accountId: ACCOUNT })
+        : undefined;
+    },
   });
-  await seedWedding();
+  await seedWedding(WED, WED_NAME, { [HOST]: "owner", [COHOST]: "editor" });
   cookies = { [HOST]: await signedIn(HOST), [COHOST]: await signedIn(COHOST) };
 }, 600_000);
 
@@ -100,12 +120,14 @@ afterAll(async () => {
   rmSync(work, { recursive: true, force: true });
 });
 
+const portal = () => String(cireApiOf("dev").vars.WEB_ORIGIN).split(",")[0] ?? "";
+
 async function ask(profile: string, method: string, path: string, body?: unknown) {
   const response = await booted.mf.dispatchFetch(`${API}${path}`, {
     method,
     headers: {
       cookie: cookies[profile] ?? "",
-      origin: String(cireApiOf("dev").vars.WEB_ORIGIN).split(",")[0] ?? "",
+      origin: portal(),
       "cf-connecting-ip": "198.51.100.9",
       "content-type": "application/json",
     },
@@ -265,10 +287,178 @@ test("a co-host of the same wedding sees nothing of it: each call answers as for
   expect(await held()).toEqual(before);
 });
 
-test("what cire-api and the Musubi support Worker logged holds no words, address, name, reference or id", () => {
+const tickets = async () => {
+  const db = await supportDb();
+  const { results } = await db
+    .prepare(
+      "SELECT profile_id AS profile, page, subject_id AS subject, subject_name AS name FROM tickets ORDER BY page",
+    )
+    .all<Readonly<Record<"profile" | "page" | "subject" | "name", string | null>>>();
+  return results;
+};
+
+const forgets = async () => {
+  const db = await cireDb();
+  const { results } = await db
+    .prepare(
+      "SELECT kind, id, asked_at AS askedAt, answered_at IS NOT NULL AS answered, failed_at AS failedAt FROM support_forgets ORDER BY kind, id",
+    )
+    .all<Readonly<Record<string, string | number | null>>>();
+  return results;
+};
+
+const anHourPasses = async () => {
+  const db = await cireDb();
+  await db
+    .prepare("UPDATE support_forgets SET answered_at = answered_at - 3600000 WHERE answered_at > 0")
+    .run();
+};
+
+const runCron = async (cron: string) => {
+  const worker = await booted.mf.getWorker("cire-api");
+  await worker.scheduled({ cron });
+};
+
+const open = async (profile: string, page: string, weddingId: string) => {
+  const opened = await told(profile, "POST", "/tickets", {
+    as: "host",
+    sendKey: `key_support_${page}`,
+    text: WORDS,
+    page,
+    weddingId,
+  });
+  const { id, reference } = opened.body as { readonly id: string; readonly reference: string };
+  Object.assign(names, { [id]: `ticket of ${page}`, [reference]: `reference of ${page}` });
+  return opened.status;
+};
+
+async function removeCireData(profile: string): Promise<number> {
+  const headers = {
+    origin: portal(),
+    "cf-connecting-ip": "198.51.100.9",
+    "content-type": "application/json",
+  };
+  const asked = await booted.mf.dispatchFetch(
+    `${ORIGIN}/api/organiser/account/removal/confirmation`,
+    { method: "POST", headers: { ...headers, cookie: cookies[profile] ?? "" }, body: "{}" },
+  );
+  expect(asked.status).toBe(200);
+  const confirmation = (asked.headers.get("set-cookie") ?? "").split(";")[0];
+  const removed = await booted.mf.dispatchFetch(`${ORIGIN}/api/organiser/account`, {
+    method: "DELETE",
+    headers: { ...headers, cookie: `${cookies[profile]}; ${confirmation}` },
+    body: JSON.stringify({ code: CODE, deleteEverything: true }),
+  });
+  await removed.text();
+  return removed.status;
+}
+
+const HAND_BACK_CRON = "30 4 * * *";
+const DAILY_CRON = "0 4 * * *";
+
+test("after 'Remove my Cire data', a ticket begun before the removal is deleted even when it was written after the first request to forget, and one the person writes after signing in again stays", async () => {
+  await seedWedding(PAST_WED, PAST_NAME, { [HOST]: "owner" });
+  expect(await open(COHOST, "cohost", WED)).toBe(201);
+  const theirs = { profile: COHOST, page: "cohost", subject: WED, name: WED_NAME };
+  const before = await tickets();
+  expect(before).toEqual([theirs, { profile: HOST, page: "guests", subject: WED, name: WED_NAME }]);
+
+  const begunAt = epochMilliseconds();
+  const status = await removeCireData(HOST);
+  expect(status).toBe(200);
+  await expect.poll(tickets, { timeout: 15_000 }).toEqual([theirs]);
+  const afterFirstAsk = await tickets();
+  const queued = await forgets();
+  expect(queued).toEqual([
+    { kind: "person", id: HOST, askedAt: expect.any(Number), answered: 0, failedAt: null },
+  ]);
+  expect(Number(queued[0]?.askedAt)).toBeGreaterThanOrEqual(begunAt);
+
+  const caller = await booted.mf.getWorker(SUPPORT_CALLER_WORKER);
+  const late = await caller.fetch("http://localhost/", {
+    method: "POST",
+    body: JSON.stringify({
+      binding: "SUPPORT",
+      method: "open",
+      input: {
+        profile: HOST,
+        sender: "host",
+        sendKey: "key_support_late",
+        text: WORDS,
+        about: { page: "late" },
+        begunAt,
+      },
+    }),
+  });
+  const written = (await late.json()) as { readonly id: string; readonly reference: string };
+  expect(written).toMatchObject({ ok: true });
+  Object.assign(names, { [written.id]: "ticket late", [written.reference]: "reference late" });
+
+  cookies[HOST] = await signedIn(HOST);
+  await seedWedding(NEW_WED, PAST_NAME, { [HOST]: "owner" });
+  expect(await open(HOST, "new", NEW_WED)).toBe(201);
+  const anew = { profile: HOST, page: "new", subject: NEW_WED, name: PAST_NAME };
+  const lateHeld = await tickets();
+  expect(lateHeld).toEqual([
+    theirs,
+    { profile: HOST, page: "late", subject: null, name: null },
+    anew,
+  ]);
+
+  await runCron(HAND_BACK_CRON);
+  await expect.poll(tickets, { timeout: 15_000 }).toEqual([theirs, anew]);
+  await expect.poll(forgets, { timeout: 15_000 }).toEqual([{ ...queued[0], answered: 1 }]);
+  await anHourPasses();
+  await runCron(HAND_BACK_CRON);
+  await expect.poll(forgets, { timeout: 15_000 }).toEqual([]);
+  const last = await tickets();
+  expect(last).toEqual([theirs, anew]);
+  Object.assign(proof, {
+    "a host removes their Cire data": {
+      before,
+      status,
+      "after the first ask": afterFirstAsk,
+      "a ticket begun before it lands, and one after signing in again": lateHeld,
+      "after two scheduled asks": last,
+    },
+  });
+});
+
+test("a purged wedding is taken off each ticket that names it, which stays", async () => {
+  const db = await cireDb();
+  await db
+    .prepare("UPDATE weddings SET deleted_at = ?1 WHERE id = ?2")
+    .bind(Math.floor(epochMilliseconds() / 1_000) - 9 * 86_400, NEW_WED)
+    .run();
+  const before = await tickets();
+  await runCron(DAILY_CRON);
+  const nameless = { subject: null, name: null };
+  await expect
+    .poll(tickets, { timeout: 30_000 })
+    .toEqual(before.map((ticketOf) => ({ ...ticketOf, ...nameless })));
+  const queued = await forgets();
+  expect(queued.map(({ kind, answered }) => ({ kind, answered }))).toEqual(
+    [PAST_WED, WED, NEW_WED].map(() => ({ kind: "wedding", answered: 0 })),
+  );
+  Object.assign(proof, {
+    "a wedding is purged": { before, after: await tickets(), queued: queued.length },
+  });
+  await runCron(HAND_BACK_CRON);
+  await expect
+    .poll(async () => (await forgets()).every(({ answered }) => answered === 1), {
+      timeout: 15_000,
+    })
+    .toBe(true);
+});
+
+test("what cire-api and the Musubi support Worker logged holds no words, address, name, reference or ticket, and no line about support holds an id", () => {
   const logs = stripVTControlCharacters(booted.logs.join(""));
   expect(logs).toContain("musubi_support: call refused");
-  const kept = [...Object.keys(names), HOST, COHOST, WED, WED_NAME, WORDS, MORE, ADDRESS];
+  const kept = [...Object.keys(names), WED_NAME, PAST_NAME, WORDS, MORE, ADDRESS];
   expect(kept.length).toBeGreaterThan(9);
   expect(kept.filter((value) => logs.includes(value))).toEqual([]);
+  const ids = [HOST, COHOST, WED, PAST_WED, NEW_WED];
+  const lines = logs.split("\n").filter((line) => /musubi.support/i.test(line));
+  expect(lines.length).toBeGreaterThan(0);
+  expect(lines.filter((line) => ids.some((id) => line.includes(id)))).toEqual([]);
 });

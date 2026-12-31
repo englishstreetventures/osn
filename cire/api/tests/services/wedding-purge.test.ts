@@ -14,6 +14,7 @@ import { DbService } from "../../src/db";
 import type { Db } from "../../src/db";
 import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
+import { NO_SUPPORT } from "../../src/lib/support-worker";
 import { CIRE_METRICS } from "../../src/metrics";
 import { CLAIM_TTL_MS } from "../../src/services/changes";
 import {
@@ -95,7 +96,7 @@ function recordingBucket(): DeletableBucket & { deleted: string[] } {
 const purge = (db: TestDb, buckets = {}, now = NOW) =>
   Effect.runPromise(
     maintenanceSweeps
-      .purgeDeletedWeddings(now, buckets, {}, { aiExpected: false })
+      .purgeDeletedWeddings(now, buckets, {}, { aiExpected: false, support: NO_SUPPORT })
       .pipe(Effect.provideService(DbService, db)),
   );
 
@@ -318,7 +319,7 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
     });
     const run = await Effect.runPromise(
       maintenanceSweeps
-        .purgeDeletedWeddings(NOW, {}, {}, { aiExpected: false })
+        .purgeDeletedWeddings(NOW, {}, {}, { aiExpected: false, support: NO_SUPPORT })
         .pipe(Effect.provideService(DbService, raced)),
     );
     expect(run).toEqual({ purged: 0, held: 1, errors: 0, backlog: 0 });
@@ -337,7 +338,7 @@ describe("maintenanceSweeps.purgeDeletedWeddings — failures", () => {
     const err = await Effect.runPromise(
       Effect.flip(
         maintenanceSweeps
-          .purgeDeletedWeddings(NOW, {}, {}, { aiExpected: false })
+          .purgeDeletedWeddings(NOW, {}, {}, { aiExpected: false, support: NO_SUPPORT })
           .pipe(Effect.provideService(DbService, throwingDb)),
       ),
     );
@@ -368,7 +369,7 @@ describe("maintenanceSweeps.purgeDeletedWeddings — failures", () => {
 
     const run = await Effect.runPromise(
       maintenanceSweeps
-        .purgeDeletedWeddings(NOW, {}, {}, { aiExpected: false })
+        .purgeDeletedWeddings(NOW, {}, {}, { aiExpected: false, support: NO_SUPPORT })
         .pipe(Effect.provideService(DbService, failing)),
     );
 
@@ -406,7 +407,7 @@ describe("handing a purged wedding's Standard account back", () => {
   const purgeWith = (db: TestDb, stripe: PurgeStripe) =>
     Effect.runPromise(
       maintenanceSweeps
-        .purgeDeletedWeddings(NOW, {}, stripe, { aiExpected: false })
+        .purgeDeletedWeddings(NOW, {}, stripe, { aiExpected: false, support: NO_SUPPORT })
         .pipe(Effect.provideService(DbService, db)),
     );
 
@@ -502,7 +503,7 @@ describe("handing a purged wedding's Standard account back", () => {
     const { handedBack, stripe } = recordingStripe();
     const run = await Effect.runPromise(
       maintenanceSweeps
-        .purgeDeletedWeddings(NOW, {}, stripe, { aiExpected: false })
+        .purgeDeletedWeddings(NOW, {}, stripe, { aiExpected: false, support: NO_SUPPORT })
         .pipe(Effect.provideService(DbService, raced)),
     );
     expect(run.held).toBe(1);
@@ -580,7 +581,7 @@ describe("handing a purged wedding's Standard account back", () => {
     const logs = await captureLogs(async () => {
       run = await Effect.runPromise(
         maintenanceSweeps
-          .purgeDeletedWeddings(NOW, {}, stripe, { aiExpected: false })
+          .purgeDeletedWeddings(NOW, {}, stripe, { aiExpected: false, support: NO_SUPPORT })
           .pipe(Effect.provideService(DbService, failing)),
       );
     });
@@ -898,7 +899,7 @@ describe("maintenanceSweeps.purgeDeletedWeddings — after a restore", () => {
     });
     const run = await Effect.runPromise(
       maintenanceSweeps
-        .purgeDeletedWeddings(NOW, {}, {}, { aiExpected: false })
+        .purgeDeletedWeddings(NOW, {}, {}, { aiExpected: false, support: NO_SUPPORT })
         .pipe(Effect.provideService(DbService, raced)),
     );
     expect(run).toEqual({ purged: 0, held: 1, errors: 0, backlog: 0 });

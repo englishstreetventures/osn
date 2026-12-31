@@ -64,7 +64,7 @@ import { counterValue } from "./test-helpers/metrics-harness";
 import { Miniflare } from "./test-helpers/miniflare";
 import { seedOrganiserSession } from "./test-helpers/organiser-session";
 import { KID_SECRET, osnArc as osnArcStandIn } from "./test-helpers/osn-arc";
-import { fakeSupportWorker } from "./test-helpers/support-worker";
+import { fakeForgetWorker, fakeSupportWorker } from "./test-helpers/support-worker";
 import { ownerSeat } from "./test-helpers/wedding";
 
 let mf: Miniflare;
@@ -1586,6 +1586,110 @@ describe("D1 session routing at the entry points", () => {
     );
     expect(pending).toEqual([]);
   }, 30_000);
+
+  describe("the support Worker's forgets on the hand-back trigger", () => {
+    const EXPECTED = { SUPPORT_EXPECTED: "true" };
+
+    const waiting = async () =>
+      (
+        await DB.prepare(
+          "SELECT id, answered_at IS NOT NULL AS answered FROM support_forgets ORDER BY id",
+        ).all<{ id: string; answered: number }>()
+      ).results.map(({ id, answered }) => [id, answered]);
+
+    beforeEach(async () => {
+      await DB.exec(
+        "INSERT INTO support_forgets (kind, id, asked_at) VALUES ('person', 'usr_cron_gone', 1), ('wedding', 'wed_cron_gone', 1)",
+      );
+    });
+    afterEach(async () => {
+      await DB.exec("DELETE FROM support_forgets");
+    });
+
+    it.each([
+      ["on its own trigger", HAND_BACK_CRON],
+      ["at 04:30 on the hourly trigger", HOURLY_CRON],
+    ])("asks for them %s, on the mirrored runtime", async (_label, cron) => {
+      const support = fakeForgetWorker();
+      const { pending, opened } = await runCron({ SUPPORT: support.binding }, undefined, cron);
+      expect(pending).toHaveLength(1);
+      expect(opened).toContain("cire.support.forgets.drain");
+      expect(support.calls.toSorted((a, b) => a.method.localeCompare(b.method))).toEqual([
+        { method: "forgetPeople", input: { people: [{ profile: "usr_cron_gone", before: 1 }] } },
+        { method: "forgetSubjects", input: { ids: ["wed_cron_gone"] } },
+      ]);
+      expect(await waiting()).toEqual([
+        ["usr_cron_gone", 1],
+        ["wed_cron_gone", 1],
+      ]);
+    });
+
+    it("keeps them, and logs one error with no id, where the Worker is expected and not bound", async () => {
+      const logs = await captureLogs(() => runCron(EXPECTED, undefined, HAND_BACK_CRON));
+      expect(logs.match(/ERROR/g)).toHaveLength(1);
+      expect(logs).toContain("Musubi support forgets waiting");
+      expect(logs).toContain('"reason":"not_bound"');
+      expect(logs).not.toContain("cron_gone");
+      expect(await waiting()).toEqual([
+        ["usr_cron_gone", 0],
+        ["wed_cron_gone", 0],
+      ]);
+    });
+
+    it("neither calls nor reads the queue where the Worker is not expected, nor on the daily trigger or the hourly one at another hour", async () => {
+      const support = fakeForgetWorker();
+      const off = await runCron({}, undefined, HAND_BACK_CRON);
+      const daily = await runCron({ SUPPORT: support.binding });
+      const hourly = await runCron(
+        { SUPPORT: support.binding },
+        undefined,
+        HOURLY_CRON,
+        undefined,
+        "2026-12-15T05:30:00Z",
+      );
+      expect(off.pending).toEqual([]);
+      expect(off.probe.sessionQueries).toEqual([]);
+      for (const { opened } of [daily, hourly])
+        expect(opened).not.toContain("cire.support.forgets.drain");
+      expect(support.calls).toEqual([]);
+    });
+
+    it("waits while sweep/stop stands, or a deployed tier binds no bucket", async () => {
+      const support = fakeForgetWorker();
+      const stopped = memoryDeletionRecordBucket();
+      await stopped.put(SWEEP_STOP_KEY, "restore");
+      await captureLogs(async () => {
+        for (const DELETION_RECORDS of [stopped, undefined]) {
+          // oxlint-disable-next-line no-await-in-loop -- one run at a time
+          await runCron({ SUPPORT: support.binding, DELETION_RECORDS }, undefined, HAND_BACK_CRON);
+        }
+      });
+      expect(support.calls).toEqual([]);
+    });
+
+    it.each([
+      ["bound", true, ["wed_cron_support"]],
+      ["not expected", false, []],
+    ])("the daily purge with the Worker %s queues and asks there alone", async (_, on, gone) => {
+      for (const statement of fullWeddingStatements("wed_cron_support", {
+        deletedAt: Temporal.Now.instant().subtract({ hours: 9 * 24 }),
+      })) {
+        // oxlint-disable-next-line no-await-in-loop -- in order
+        await drizzle(DB).run(statement);
+      }
+      const support = fakeForgetWorker();
+      await runCron(on ? { SUPPORT: support.binding } : {});
+      expect(
+        await DB.prepare("SELECT id FROM weddings WHERE id = 'wed_cron_support'").first(),
+      ).toBeNull();
+      expect(support.calls).toEqual(
+        gone.length > 0 ? [{ method: "forgetSubjects", input: { ids: gone } }] : [],
+      );
+      expect((await waiting()).map(([id]) => id)).toEqual(
+        ["usr_cron_gone", "wed_cron_gone", ...gone].toSorted(),
+      );
+    });
+  });
 
   describe("the Musubi AI endings on the hand-back trigger", () => {
     const EXPECTED = { AI_EXPECTED: "true" };

@@ -9,7 +9,11 @@ import {
   stageHosts,
   tierSecrets,
 } from "@shared/infra/no-alchemy";
-import { Miniflare, Response as MiniflareResponse } from "miniflare";
+import {
+  Miniflare,
+  type Request as MiniflareRequest,
+  Response as MiniflareResponse,
+} from "miniflare";
 
 import {
   AI_WORKER,
@@ -85,7 +89,7 @@ export interface Booted {
   readonly logs: string[];
 }
 
-const AI_CALLER = `
+const CALLER = `
 export default {
   async fetch(request, env) {
     const { binding, method, input } = await request.json();
@@ -97,6 +101,9 @@ export default {
 /** The Worker that calls the Musubi AI Worker's two classes for a test: `POST { binding: "CIRE" | "ACCOUNT", method, input }`. */
 export const AI_CALLER_WORKER = "ai-caller";
 
+/** The Worker that calls the Musubi support Worker's `CireSupport` past cire-api: `POST { binding: "SUPPORT", method, input }`. */
+export const SUPPORT_CALLER_WORKER = "support-caller";
+
 /** The Musubi Workers for cire-api's bindings to reach, and what a test sets that the declaration does not. */
 export interface Beside {
   /** For `AI`. */
@@ -107,6 +114,8 @@ export interface Beside {
   readonly extraSecrets?: Readonly<Record<string, string>>;
   /** The vars no tier declares yet. */
   readonly extraVars?: Readonly<Record<string, string>>;
+  /** Answers cire-api's outbound calls; the ones it leaves answer 502. */
+  readonly outbound?: (request: MiniflareRequest) => Promise<MiniflareResponse | undefined>;
 }
 
 /**
@@ -114,14 +123,15 @@ export interface Beside {
  * declaration gives it and the named secrets; an outbound call answers 502 and
  * a service binding 503. A binding the declaration points at a Musubi Worker
  * that `beside` holds reaches that one instead, on a migrated database, and
- * {@link AI_CALLER_WORKER} runs beside Musubi AI's.
+ * {@link AI_CALLER_WORKER} runs beside Musubi AI's, {@link SUPPORT_CALLER_WORKER}
+ * beside Musubi support's.
  */
 export async function bootCireApi(
   outdir: string,
   built: BuiltWorker,
   stage: Stage,
   secretNames: readonly string[] = secretNamesOf(stage),
-  { ai, support, extraSecrets, extraVars }: Beside = {},
+  { ai, support, extraSecrets, extraVars, outbound }: Beside = {},
 ): Promise<Booted> {
   const api = cireApiOf(stage);
   const secrets = { ...(await secretsOf(secretNames)), ...extraSecrets };
@@ -176,7 +186,8 @@ export async function bootCireApi(
         binding.kind === "service" ? [[name, reached(binding.target)]] : [],
       ),
     ),
-    outboundService: () => new MiniflareResponse("not served", { status: 502 }),
+    outboundService: async (request: MiniflareRequest) =>
+      (await outbound?.(request)) ?? new MiniflareResponse("not served", { status: 502 }),
   };
   const mf = new Miniflare({
     workers: [
@@ -188,7 +199,7 @@ export async function bootCireApi(
             {
               name: AI_CALLER_WORKER,
               modules: true,
-              script: AI_CALLER,
+              script: CALLER,
               compatibilityDate: built.compatibility.date,
               serviceBindings: {
                 CIRE: { name: AI_WORKER, entrypoint: "CireAi" },
@@ -196,7 +207,20 @@ export async function bootCireApi(
               },
             },
           ]),
-      ...(support === undefined ? [] : [supportWorkerOptions(support)]),
+      ...(support === undefined
+        ? []
+        : [
+            supportWorkerOptions(support),
+            {
+              name: SUPPORT_CALLER_WORKER,
+              modules: true,
+              script: CALLER,
+              compatibilityDate: built.compatibility.date,
+              serviceBindings: {
+                SUPPORT: { name: SUPPORT_WORKER, entrypoint: "CireSupport" },
+              },
+            },
+          ]),
     ],
     handleRuntimeStdio: (stdout: Readable, stderr: Readable) => {
       for (const stream of [stdout, stderr])

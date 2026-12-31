@@ -28,6 +28,7 @@ import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
 import { gift } from "../test-helpers/gift";
 import { counterValue } from "../test-helpers/metrics-harness";
+import { fakeForgetWorker } from "../test-helpers/support-worker";
 import { insertWedding } from "../test-helpers/wedding";
 
 const SECRET = "operator-erasure-".repeat(3);
@@ -282,14 +283,20 @@ describe("POST /internal/erase-cire-data — who may call it", () => {
 
 describe("POST /internal/erase-cire-data — what one call sends", () => {
   it.each([
-    [false, 3, [200], 35],
-    [false, 4, [202, 200], 29],
-    [true, 2, [200], 35],
-    [true, 3, [202, 200], 31],
+    [false, false, 3, [200], 35],
+    [false, false, 4, [202, 200], 29],
+    [true, false, 2, [200], 35],
+    [true, false, 3, [202, 200], 31],
+    [false, true, 3, [200], 36],
+    [false, true, 4, [202, 200], 30],
+    [true, true, 2, [200], 36],
+    [true, true, 3, [202, 200], 32],
   ])(
-    "Worker expected %j, %i owned weddings: answers %j, at most %i of 50 D1 statements a call",
-    async (expected, owned, statuses, most) => {
-      const h = setup({ ai: { binding: null, expected } }, (db) => {
+    "AI Worker expected %j, support Worker expected %j, %i owned weddings: answers %j, at most %i of 50 D1 statements a call",
+    async (expected, supported, owned, statuses, most) => {
+      const worker = fakeForgetWorker();
+      const support = { binding: worker.binding, expected: supported, open: false };
+      const h = setup({ ai: { binding: null, expected }, support }, (db) => {
         for (let i = 0; i < owned; i += 1) wedding(db, `w${i}`, [P, OTHER]);
         wedding(db, "w_held", [OTHER, P]);
         holds(db, "w_held", P);
@@ -305,6 +312,16 @@ describe("POST /internal/erase-cire-data — what one call sends", () => {
       }
       expect(Math.max(...sent)).toBe(most);
       expect(seatsOf(h.db, P)).toEqual([{ weddingId: "w_held", role: "owner" }]);
+      expect(worker.calls).toEqual(
+        supported
+          ? [
+              {
+                method: "forgetPeople",
+                input: { people: [{ profile: P, before: expect.any(Number) }] },
+              },
+            ]
+          : [],
+      );
     },
   );
 });

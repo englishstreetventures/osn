@@ -724,6 +724,21 @@ describe("POST /internal/deletion-records/replay — answers", () => {
     ]);
   });
 
+  it("queues the erased person's support tickets, with the time their record gives, only where that Worker is expected", async () => {
+    for (const expected of [false, true]) {
+      // oxlint-disable no-await-in-loop -- one app at a time
+      const h = await setup({ app: { support: { binding: null, expected, open: false } } });
+      expect((await call(h, replayBody())).status).toBe(200);
+      // oxlint-enable no-await-in-loop
+      const queued = h.db.all<{ kind: string; id: string; askedAt: number }>(
+        sql`SELECT kind, id, asked_at AS askedAt FROM support_forgets`,
+      );
+      expect(queued.map(({ kind, id }) => `${kind} ${id}`)).toEqual(
+        expected ? [`person ${P}`] : [],
+      );
+    }
+  });
+
   it("answers a dry run's counts and writes nothing", async () => {
     const h = await setup({ noStop: true });
     const before = everyRow(h.db);

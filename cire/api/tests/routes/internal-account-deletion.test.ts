@@ -21,7 +21,7 @@ import {
 } from "@shared/db-utils/deletion-records";
 import { makeLogEmailLive } from "@shared/email";
 import { Temporal } from "@shared/temporal";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { Effect } from "effect";
 
@@ -56,6 +56,7 @@ import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { KID_SECRET, OSN_HOLDS, OSN_ISSUER, osnArc } from "../test-helpers/osn-arc";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
+import { fakeForgetWorker } from "../test-helpers/support-worker";
 import { insertWedding } from "../test-helpers/wedding";
 
 const PREVIEW = "/internal/account-deletion-preview";
@@ -458,6 +459,20 @@ describe("the account-deletion calls", () => {
         },
       ],
     });
+  });
+
+  it("erase queues the person's support tickets, and asks for them at once, with one time, where that Worker is expected", async () => {
+    const worker = fakeForgetWorker();
+    const { db, app } = setup(undefined, undefined, undefined, {
+      support: { binding: worker.binding, expected: true, open: false },
+    });
+    const res = await post(app, ERASE, await arc.token("account:erase"), eraseBody);
+    expect(res.status).toBe(200);
+    const rows = db.all<{ profile: string; before: number }>(
+      sql`SELECT id AS profile, asked_at AS before FROM support_forgets`,
+    );
+    expect(rows).toEqual([{ profile: P, before: expect.any(Number) }]);
+    expect(worker.calls).toEqual([{ method: "forgetPeople", input: { people: rows } }]);
   });
 
   it("erase queues the end of the person's Musubi AI loans where the Worker is expected", async () => {

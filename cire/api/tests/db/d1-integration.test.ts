@@ -96,6 +96,7 @@ import type { DigestStopTarget } from "../../src/lib/digest-stop";
 import { decodeEnquiryCursor, type EnquiryCursor } from "../../src/lib/enquiry-page";
 import { guestLinkKeysFor } from "../../src/lib/guest-comms-links";
 import { rsvpBasisKeyFor } from "../../src/lib/rsvp-basis";
+import { NO_SUPPORT } from "../../src/lib/support-worker";
 import { isDirectoryDuplicate } from "../../src/routes/vendor-directory";
 import type { DesiredFamily, ImportPlan } from "../../src/schemas/import";
 import { INVITE_IMAGE_SLOTS } from "../../src/schemas/invite";
@@ -6830,7 +6831,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
                 handedBack.push(accountId);
               }),
           },
-          { aiExpected: false },
+          { aiExpected: false, support: NO_SUPPORT },
         ),
       );
       expect(result.purged).toBe(1);
@@ -9070,6 +9071,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
           profileIds: [erased],
           onPayoutHolderLeft: (weddingId) => Effect.sync(() => void told.push(weddingId)),
           aiExpected: false,
+          supportExpected: false,
         }),
       );
       expect(answer).toEqual({ status: "done", kept: [] });
@@ -9121,6 +9123,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         profileIds: [holder],
         scope: "all_but_payout",
         aiExpected: false,
+        supportExpected: false,
       }),
     );
     expect(result).toEqual({ status: "done", kept: [] });
@@ -9190,11 +9193,17 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         accountId: "acc_d1_ai",
         profileIds: [leaver],
         aiExpected: true,
+        supportExpected: false,
       }),
     );
     expect(erased.status).toBe("done");
     await run(
-      maintenanceSweeps.purgeDeletedWeddings(Temporal.Now.instant(), {}, {}, { aiExpected: true }),
+      maintenanceSweeps.purgeDeletedWeddings(
+        Temporal.Now.instant(),
+        {},
+        {},
+        { aiExpected: true, support: NO_SUPPORT },
+      ),
     );
     const rows = [
       [edited, leaver, null],
@@ -9287,6 +9296,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
           accountId: "acc_d1_erased",
           profileIds: profiles,
           aiExpected: false,
+          supportExpected: false,
         }),
       );
       expect(answer).toEqual({ status: "done", kept: [] });
@@ -9310,7 +9320,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
           Temporal.Now.instant(),
           {},
           {},
-          { aiExpected: false },
+          { aiExpected: false, support: NO_SUPPORT },
         ),
       );
       expect(result.purged).toBe(1);
@@ -9347,6 +9357,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
           accountId: "acc_d1_held",
           profileIds: [erased],
           aiExpected: false,
+          supportExpected: false,
         }),
       );
       expect(first).toEqual({ status: "not_finished" });
@@ -9355,6 +9366,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
           accountId: "acc_d1_held",
           profileIds: [erased],
           aiExpected: false,
+          supportExpected: false,
         }),
       );
       expect(answer).toEqual({
@@ -9389,7 +9401,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
           Temporal.Now.instant(),
           {},
           {},
-          { aiExpected: false },
+          { aiExpected: false, support: NO_SUPPORT },
         ),
       );
       expect(

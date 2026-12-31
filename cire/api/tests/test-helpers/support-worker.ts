@@ -1,4 +1,9 @@
-import type { SupportBinding, SupportOpenInput } from "../../src/lib/support-worker";
+import type {
+  SupportBinding,
+  SupportForgetPeopleInput,
+  SupportForgetSubjectsInput,
+  SupportOpenInput,
+} from "../../src/lib/support-worker";
 
 /** The methods cire-api's routes call. */
 export type SupportMethod = "open" | "list" | "read" | "writeAgain" | "close" | "unread";
@@ -85,5 +90,31 @@ export function fakeSupportWorker(answers: Partial<Record<SupportMethod, () => u
     unread: answer("unread"),
   } as unknown as SupportBinding;
 
+  return { binding, calls };
+}
+
+/** One call to forget that the stand-in took. */
+export type ForgetCall =
+  | { readonly method: "forgetPeople"; readonly input: SupportForgetPeopleInput }
+  | { readonly method: "forgetSubjects"; readonly input: SupportForgetSubjectsInput };
+
+/** How many people or weddings `call` names. */
+export const forgetSizeOf = (call: ForgetCall): number =>
+  call.method === "forgetPeople" ? call.input.people.length : call.input.ids.length;
+
+/** A stand-in for the two calls that forget. `answer` is given each call and how many it is of its method. */
+export function fakeForgetWorker(
+  answer: (call: ForgetCall, nth: number) => unknown = () => ({ ok: true }),
+) {
+  const calls: ForgetCall[] = [];
+  const take = async (call: ForgetCall) => {
+    calls.push(call);
+    return answer(call, calls.filter(({ method }) => method === call.method).length);
+  };
+  const binding = {
+    forgetPeople: (input: SupportForgetPeopleInput) => take({ method: "forgetPeople", input }),
+    forgetSubjects: (input: SupportForgetSubjectsInput) =>
+      take({ method: "forgetSubjects", input }),
+  } as unknown as SupportBinding;
   return { binding, calls };
 }
