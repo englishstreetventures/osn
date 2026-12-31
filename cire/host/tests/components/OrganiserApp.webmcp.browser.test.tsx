@@ -71,6 +71,7 @@ async function openPortal(role = "owner"): Promise<void> {
   render(() => <OrganiserApp />);
   await waitFor(() => expect(screen.getByTestId("module-shell").textContent).toBe("wed_a"));
   await expect.poll(names).toEqual(NAMES);
+  await expect.poll(() => server.asked, { timeout: 5_000 }).toContain("GET /api/support");
 }
 
 beforeAll(async () => {
