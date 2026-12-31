@@ -333,6 +333,7 @@ test("cire-guests-speed", async ({ page, flow }) => {
       const record = async (to: string) => {
         await status.selectOption(to);
         await saveReply.click();
+        await expect(reply).toBeFocused();
         await saveReply.waitFor({ state: "detached" });
       };
       await reply.click();

@@ -11,6 +11,7 @@ const PHONE = { width: 390, height: 844 } as const;
 const DESKTOP = { width: 1440, height: 900 } as const;
 const NARROW = { width: 320, height: 568 } as const;
 const CLEAR = "rgba(0, 0, 0, 0)";
+const HOST_ENTERED = "Recorded by a host (phone/paper RSVP)";
 
 function painted(target: Locator) {
   return target.evaluate(async (el) => {
@@ -157,7 +158,7 @@ export async function badgeTip(flow: Flow, page: Page): Promise<void> {
       await event.click();
       await expect(event).toHaveAttribute("aria-selected", "true");
       const record = page.getByRole("button", { name: /^Record reply for / }).first();
-      const label = (await record.getAttribute("aria-label")) ?? "";
+      const label = (await record.getAttribute("aria-label"))!;
       await record.click();
       await page.getByLabel("Status").selectOption("attending");
       await page.getByRole("button", { name: "Save reply" }).click();
@@ -176,7 +177,7 @@ export async function badgeTip(flow: Flow, page: Page): Promise<void> {
     .locator("[data-meta] button")
     .first();
   await expect(badge).toBeVisible();
-  await flow.step("buttons: Tab onto the first RSVP badge", async () => {
+  await flow.step("buttons: Tab onto the recorded guest's RSVP badge", async () => {
     await badge.evaluate((el) => {
       const tabbable = [
         ...document.querySelectorAll<HTMLElement>(
@@ -190,9 +191,12 @@ export async function badgeTip(flow: Flow, page: Page): Promise<void> {
   });
   const tip = page.locator('[role="tooltip"]:visible');
   await expect(tip).toBeVisible();
-  const said = (await tip.textContent()) ?? "";
-  flow.check("buttons: the focused RSVP badge's tooltip says something", true, said.length > 0);
-  await expect(badge).toHaveAccessibleDescription(said);
+  flow.check(
+    "buttons: the recorded guest's RSVP badge says who entered the reply",
+    HOST_ENTERED,
+    await tip.innerText(),
+  );
+  await expect(badge).toHaveAccessibleDescription(HOST_ENTERED);
   flow.check(
     "buttons: the focused RSVP badge draws its ring inside its own box",
     "solid -2px",

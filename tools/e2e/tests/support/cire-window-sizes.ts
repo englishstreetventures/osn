@@ -633,11 +633,13 @@ export async function windowSizeSteps(flow: Flow, page: Page): Promise<void> {
     const tables = await page.getByRole("tabpanel").getByRole("table").count();
     const before = await glance(page);
     await shoot("rsvps-1440x900");
-    await page.getByRole("button", { name: "Edit reply for Cy Casement" }).click();
+    const editCy = page.getByRole("button", { name: "Edit reply for Cy Casement" });
+    await editCy.click();
     await page.getByLabel("Status", { exact: true }).selectOption("maybe");
     await shoot("reply-beside-1440x900");
     const save = page.getByRole("button", { name: "Save reply" });
     await save.click();
+    await expect(editCy).toBeFocused();
     await expect(save).toBeHidden();
     const after = await glance(page);
     const row = queryOne<{ status: string }>(
