@@ -1,7 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -246,6 +246,24 @@ for (const viewport of WIDTHS) {
     });
   });
 }
+
+describe("the people search in a contrast theme", () => {
+  it("draws a solid 2px outline on keyboard focus", async () => {
+    await commands.emulateMedia({ forcedColors: "active" });
+    try {
+      const { button } = drawAssign(CROWD);
+      button().focus();
+      await userEvent.keyboard("{Enter}");
+      const search = await screen.findByRole("combobox", { name: "Find a person" });
+      await waitFor(() => expect(document.activeElement).toBe(search));
+      expect(search.matches(":focus-visible")).toBe(true);
+      const style = getComputedStyle(search);
+      expect([style.outlineStyle, style.outlineWidth]).toEqual(["solid", "2px"]);
+    } finally {
+      await commands.emulateMedia({ forcedColors: "none" });
+    }
+  });
+});
 
 describe("the button as a filter", () => {
   const STEPS = [
