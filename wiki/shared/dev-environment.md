@@ -11,6 +11,7 @@ related:
   - "[[oidc-provider]]"
   - "[[devloop-urls]]"
   - "[[ai-worker]]"
+  - "[[support]]"
 last-reviewed: 2026-12-30
 ---
 
@@ -60,6 +61,7 @@ its value. Each run's summary prints every host under **Dev hosts**.
 | OSN identity API | `id.musubi.<D>` | `osn-api-dev` (musubi) | `id.musubi.social` |
 | Cire's billing Worker, Stripe's webhook only ([[cire-billing]]) | `billing.cire.<D>` | `billing-api-cire-dev` (cire) | `billing.cireweddings.com` |
 | Musubi AI ([[ai-worker]]) | none: osn-api and cire-api bind it | `musubi-ai-dev` (musubi) | none |
+| Musubi support ([[support]]) | `support.musubi.<D>`, the owner's inbox; osn-api binds it | `musubi-support-dev` (musubi) | none |
 | OSN social / consent | `musubi.<D>` | `osn-social-dev` (musubi) | `musubi.social` |
 | Musubi marketing | `www.musubi.<D>` | `musubi-landing-dev` (musubi) | `www.musubi.social` |
 | Zap API | `zap.cire.<D>` | `zap-api-dev` (zap) | `zap.cireweddings.com` |
@@ -78,6 +80,7 @@ Backing resources, all in the dev account:
 | D1 | `billing-db-dev` | `billing-db-prod` |
 | D1 | `zap-db-dev` | `zap-db-prod` |
 | D1 | `musubi-ai-db-dev` | none |
+| D1 | `musubi-support-db-dev` | none |
 | R2 | `cire-sheets-dev`, `cire-assets-dev` | `cire-sheets`, `cire-assets` |
 | R2, deletion records ([[backup-dr#Deletion records outside the databases]]) | `osn-deletion-records-dev`, `cire-deletion-records-dev`, `zap-deletion-records-dev` | `osn-deletion-records`, `cire-deletion-records`, `zap-deletion-records` |
 | Rate-limit namespaces | cire `1101`–`1106`, osn `2101`–`2107`, Musubi AI `2108` | cire `1001`–`1006`, osn `2001`–`2007` |
@@ -115,8 +118,11 @@ enrol once on the dev musubi social host and that key does nothing on
 
 ### What dev does *not* do
 
-- **No mail to anyone but us.** `ZAP_API_URL` is unset on `cire-api-dev`, so the
-  enquiry chat bridge is off: an enquiry is stored and waits, and no chat opens.
+- **No vendor chat.** `ZAP_API_URL` is unset on `cire-api-dev`, so the enquiry
+  chat bridge is off: an enquiry is stored and waits, and no chat opens.
+- **No cire email but guest email.** cire-api sends guest email alone
+  ([[email#Configuration]]): no vendor, owner or operator email, but the operator's
+  alert through Cloudflare. Dev sends real mail; the sample wedding sends no guest email.
 - **No live feature flags.** `GROWTHBOOK_CLIENT_KEY` unset ⇒ every flag serves
   its coded default with zero network.
 - **No Turnstile verification.** `TURNSTILE_SECRET_KEY` is unset on
@@ -132,6 +138,9 @@ osn-api.
 - **The Musubi AI Worker.** `musubi-ai-dev` and its database exist on dev alone, with
   AI on (`AI_ENABLED` is `"true"`). Without `MUSUBI_AI_ANTHROPIC_KEY` every call is
   refused as off ([[ai-worker#Turning it on]]).
+- **The Musubi support Worker.** `musubi-support-dev` and its database exist on dev
+  alone, with support on (`SUPPORT_ENABLED` is `"true"`). Its inbox opens and its
+  emails go only after the owner's steps in [[support#Turning it on]].
 - **Passkey-less sign-in.** `DEV_LOGIN_SECRET` and `DEV_LOGIN_RETURN_ORIGINS`
   mount `GET /dev/login` on `osn-api-dev`; production refuses it
   ([[#Passkey-less sign-in on local and dev]]).
@@ -553,8 +562,11 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
      **raw** ES256 JWK), `CIRE_OIDC_CLIENT_SECRET`,
      `CIRE_OWNER_NOTICE_MARK_SECRET` (at least 32 characters, `openssl rand
      -base64 32`, cire-api's alone; [[production-deploy#5.12 The owner-notice mark key 🔑]]),
-     optionally `CIRE_GUEST_LINK_SECRET` (at least 32 characters, made the
+     `CIRE_GUEST_LINK_SECRET` (at least 32 characters, made the
      same way, cire-api's alone; [[production-deploy#5.13 The guest link key 🔑]]),
+     `RESEND_API_KEY` (osn-api's value above),
+     optionally `CIRE_OPS_EMAIL` (the operator's address;
+     [[email#The operator's alert through Cloudflare]]),
      `STRIPE_SECRET_KEY` (a
      test-mode key, starting `sk_test_` or `rk_test_`), `STRIPE_WEBHOOK_SECRET`.
      The musubi stack job's `cire_seed` step
@@ -577,6 +589,10 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
    - Optional: `MUSUBI_AI_ANTHROPIC_KEY`, an Anthropic API key from a workspace
      with a spend limit, for the Musubi AI Worker alone. Without it the musubi stack deploys
      and AI stays off ([[ai-worker#Turning it on]]).
+   - Optional: `SUPPORT_OPERATOR_EMAIL`, `SUPPORT_ACCESS_TEAM` and
+     `SUPPORT_ACCESS_AUD`, for the Musubi support Worker alone. Without them the
+     musubi stack deploys and the support inbox answers 503
+     ([[support#Turning it on]]).
    - The guest site's build: `ASTRO_KEY`, from `bunx --bun astro create-key` in
      `cire/invites`, fixed so two builds of one commit match. Root `turbo.json`
      passes it to the build without hashing it, and that build runs with turbo's
@@ -590,7 +606,7 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
    dev rule: a `STRIPE_SECRET_KEY` or `BILLING_STRIPE_SECRET_KEY` that is not
    a test-mode key, a `STRIPE_BILLING_WEBHOOK_SECRET` that does not start
    `whsec_`, or a `DEV_LOGIN_SECRET`, `CIRE_INTERNAL_REVOKE_SECRET`,
-   `CIRE_OWNER_NOTICE_MARK_SECRET`, `CIRE_GUEST_LINK_SECRET` (when set),
+   `CIRE_OWNER_NOTICE_MARK_SECRET`, `CIRE_GUEST_LINK_SECRET`,
    `INTERNAL_SERVICE_SECRET` or
    `OSN_ARC_KID_SECRET` shorter than 32 characters, an `OSN_ARC_KID_SECRET`
    equal to `INTERNAL_SERVICE_SECRET`, or a `MUSUBI_AI_ANTHROPIC_KEY` (when set)
@@ -729,6 +745,11 @@ Things to know when building it:
 > policy. They stay guarded by the CORS allowlist and `origin-guard.ts`, exactly
 > as production is. `billing.cire.<D>` stays open too: Stripe cannot pass
 > Access, and the Worker's one route checks Stripe's signature.
+
+The support inbox, `support.musubi.<D>` ([[support#Turning it on]]), needs an
+application too, and the second has room for it. The Worker checks Access's token
+itself, so with no application in front, or with its secrets unset, the inbox
+opens for no one. The smoke check does not ask this host.
 
 ### The smoke check's service token
 
@@ -923,8 +944,9 @@ state between them.
 
 Every stack job already asks each of its surfaces whether it answers (§2):
 osn-api's `/health`, JWKS and `/health/coordination`, the Musubi AI Worker through
-osn-api's `/health/ai` ([[ai-worker#Health and deploys]]), cire-api's `/api/auth/session`, zap-api's
-`/health`, the guest site's `/` and an unknown-slug page, each site's `/`,
+osn-api's `/health/ai` ([[ai-worker#Health and deploys]]), the Musubi support
+Worker through `/health/support` ([[support#Health and deploys]]), cire-api's
+`/api/auth/session`, zap-api's `/health`, the guest site's `/` and an unknown-slug page, each site's `/`,
 musubi social's deep-link fallback and pulse landing's `/api/geo`, and on each
 browser host `/` without the Access token (§5). Steps 1 and 2 below go further
 by hand; steps 3 to 6 are what no machine checks; step 7 repeats by hand what

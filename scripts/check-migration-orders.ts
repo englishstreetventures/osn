@@ -11,6 +11,7 @@ import { listMigrations, migrationStatements, sortMigrationNames } from "./migra
 export const LIVE_DIRS = [
   "cire/db/migrations",
   "musubi/ai/migrations",
+  "musubi/support/migrations",
   "osn/db/drizzle",
   "pulse/db/drizzle",
   "shared/billing-worker/migrations",
@@ -21,6 +22,7 @@ export const LIVE_DIRS = [
 export const ALCHEMY_DIRS = [
   "cire/db/migrations",
   "musubi/ai/migrations",
+  "musubi/support/migrations",
   "osn/db/drizzle",
   "shared/billing-worker/migrations",
   "zap/db/drizzle",

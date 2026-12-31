@@ -1,5 +1,23 @@
 # @shared/infra
 
+## 0.21.2
+
+### Patch Changes
+
+- 2abc668: Adds the support inbox's host, the Musubi support Worker's secret inventory row and the MusubiSupport service target. A dev deploy refuses SUPPORT_ACCESS_TEAM unless it is a host alone, and SUPPORT_OPERATOR_EMAIL unless it is one address.
+
+## 0.21.1
+
+### Patch Changes
+
+- e4550bc: An organiser can preview ten changes a minute to a wedding's guest list or schedule, apply ten and revert ten, each counted apart. Past that the route answers 429 with `Retry-After: 60` and stores nothing. The host portal keeps the edits or the chosen sheet and says to wait a minute and try again. A preview's body is at most 1 MB, an apply's 64 KB and a revert's 1 KB.
+
+## 0.21.0
+
+### Minor Changes
+
+- 29f3a9b: Dev's cire-api now requires `RESEND_API_KEY`, the same value as osn-api's, and `CIRE_GUEST_LINK_SECRET`, and takes `CIRE_OPS_EMAIL` where it is set. Both tiers' cire-api gets an `OPS_EMAIL` email binding and an hourly cron trigger in place of the one at 04:30 UTC, which the hourly one covers.
+
 ## 0.20.7
 
 ### Patch Changes

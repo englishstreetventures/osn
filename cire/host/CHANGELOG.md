@@ -1,5 +1,114 @@
 # @cire/host
 
+## 0.106.20
+
+### Patch Changes
+
+- @shared/realtime@0.3.16
+
+## 0.106.19
+
+### Patch Changes
+
+- 193fce2: Codes counts and lists the households from one read, counts every household a re-mint gives a new code, and reads them again as the confirmation opens and after a re-mint that may have changed some. While a re-mint nobody answered may still be running, the message offers no code. The confirmation takes the keyboard's focus and gives it back. A redeemed code sets the wedding's plan with no further request. The text boxes in the gift list, a recorded reply and a vendor's notes have no resize grip, and an event card asks the browser to decode its picture asynchronously.
+
+## 0.106.18
+
+### Patch Changes
+
+- 588f6fe: Nothing changes on screen. Cire now sends and reads only your wedding's month,
+  and no longer passes an exact date beside it.
+
+  For developers: `@cire/db` stops declaring `weddings.wedding_date`; the column
+  and its triggers stay in the database.
+
+## 0.106.17
+
+### Patch Changes
+
+- Updated dependencies [e4a2fc0]
+  - @cire/dietary@0.3.2
+  - @cire/places@0.3.0
+  - @cire/ui@0.21.7
+
+## 0.106.16
+
+### Patch Changes
+
+- 4790f2a: Drop `tasks.assigned_host_id` and its index, which nothing has used since a task could have several holders. The organiser portal no longer reads the old one-assignee task shape.
+
+## 0.106.15
+
+### Patch Changes
+
+- ea2e5d3: Cire spells the sign-in account "Musubi" throughout. The organiser and vendor portals, the invitation, the hosts' privacy notice, the email stop pages and cire-api's error messages no longer say "OSN" or "musubi". The account-email notice on the invitation keeps its words.
+- Updated dependencies [ea2e5d3]
+  - @cire/ui@0.21.6
+  - @cire/guest-email@0.1.3
+
+## 0.106.14
+
+### Patch Changes
+
+- Updated dependencies [0a38e98]
+  - @shared/rp-auth@0.3.8
+  - @cire/ui@0.21.5
+
+## 0.106.13
+
+### Patch Changes
+
+- e4550bc: An organiser can preview ten changes a minute to a wedding's guest list or schedule, apply ten and revert ten, each counted apart. Past that the route answers 429 with `Retry-After: 60` and stores nothing. The host portal keeps the edits or the chosen sheet and says to wait a minute and try again. A preview's body is at most 1 MB, an apply's 64 KB and a revert's 1 KB.
+
+## 0.106.12
+
+### Patch Changes
+
+- 1c4bf32: A household that comes back when a change is reverted keeps its invite code where one is kept, and stays deactivated if it was; otherwise it gets a new code. A change of every invite's code style is refused while another change to the wedding is being saved. The preview of an upload says how many households will use the invite codes in the file.
+
+## 0.106.11
+
+### Patch Changes
+
+- 352fc4f: The change history's date test passes in an `en_AU` locale, and the money tests drop the formatters they build with a swapped `Intl`, so the tests after them read their own.
+
+## 0.106.10
+
+### Patch Changes
+
+- a43afbb: A household's code follows the word "Code" on its Edit card, and the preview before a guest list is saved says what deleting a household takes with it. A co-host with no handle shows as "Musubi profile id" and the id. A guest's email line wraps, so the whole of it shows. A module's hint shows on hover and on keyboard focus on the open rail as on the collapsed one, and a link pill drawn as its mark alone shows its word the same way. The face of someone who holds a task shows their name on hover, on a helper's run sheet as in the rest of the portal.
+
+## 0.106.9
+
+### Patch Changes
+
+- Updated dependencies [803c518]
+  - @shared/ui@0.31.9
+  - @cire/ui@0.21.4
+
+## 0.106.8
+
+### Patch Changes
+
+- 70d420e: Mutation runs can mutate a component's markup: Stryker's switches no longer make Solid create a memo where a part reads the prop.
+
+## 0.106.7
+
+### Patch Changes
+
+- Updated dependencies [29f3a9b]
+- Updated dependencies [29f3a9b]
+  - @cire/guest-email@0.1.2
+  - @cire/ui@0.21.3
+
+## 0.106.6
+
+### Patch Changes
+
+- 278fa4e: The empty ring on the vendor portal's Clear pick is drawn in the colour of the host portal's ring for a guest with no reply.
+- Updated dependencies [278fa4e]
+  - @cire/ui@0.21.2
+
 ## 0.106.5
 
 ### Patch Changes

@@ -22,6 +22,7 @@ import type { AccountLinking } from "./lib/account-linking";
 import { type AiConfig, NO_AI } from "./lib/ai-worker";
 import { deriveDigestStopKey } from "./lib/digest-stop";
 import { guestLinkKeysFor } from "./lib/guest-comms-links";
+import type { OpsAlertChannel } from "./lib/guest-mail-alert";
 import { DEFAULT_ORGANISER_ORIGIN } from "./lib/organiser-origin";
 import { originGuard } from "./lib/origin-guard";
 import { createOwnerNotices } from "./lib/owner-notice-email";
@@ -150,6 +151,7 @@ import type {
 import { cacheAccountResolver, cacheProfileDisplayResolver } from "./services/osn-bridge";
 import type { R2Bucket } from "./services/r2-imports";
 import { createWeddingSignals } from "./services/realtime";
+import { savedAddressMailFrom } from "./services/saved-address-mail";
 import type { StripeClient } from "./services/stripe";
 import type { StripeConnectOAuth } from "./services/stripe-connect-oauth";
 import { createBillingUpgradeShop } from "./services/upgrade-shop";
@@ -231,6 +233,11 @@ export interface AppOptions {
    */
   organiserOrigin?: string;
   /**
+   * The marketing site (`MARKETING_ORIGIN`), whose hosts' privacy notice a
+   * kept item of an erasure links. Absent or not `https:`, it has no link.
+   */
+  marketingOrigin?: string;
+  /**
    * Vendor portal origin (`vendor.cireweddings.com`) — base for the vendor
    * claim link (`/claim/?token=…`). Threaded into the default directory service
    * so dev/staging tiers mint claim URLs on the correct host. Ignored when a
@@ -254,6 +261,14 @@ export interface AppOptions {
    *  app a test builds counts on its own; the Worker builds one app an
    *  isolate. */
   rsvpsReadLimiter?: RateLimiterBackend;
+  /** Override the per-user limiter on previews of a change to the guest list
+   *  or the schedule (useful for testing). This one and the two below default
+   *  to 10 a minute each, made per app like `rsvpsReadLimiter`. */
+  changePreviewLimiter?: RateLimiterBackend;
+  /** Override the per-user limiter on applying a previewed change (useful for testing). */
+  changeApplyLimiter?: RateLimiterBackend;
+  /** Override the per-user limiter on reverting an applied change (useful for testing). */
+  changeRevertLimiter?: RateLimiterBackend;
   /** Override the gift-log download's own per-user rate limiter (useful for testing). */
   giftExportLimiter?: RateLimiterBackend;
   /** Per-user limiter for the whole-wedding archive, before the shared export one. */
@@ -453,6 +468,12 @@ export interface AppOptions {
    * routes answer 503 and the guest comms pipeline's delivery is off.
    */
   guestLinkSecret?: string | null;
+  /** cire-api's own origin (`CIRE_API_ORIGIN`), where a guest email's links answer. Absent: no guest email goes. */
+  apiOrigin?: string;
+  /** Whether this is a deployed tier: the sample wedding then sends no guest email. */
+  deployed?: boolean;
+  /** Where the operator hears that guest email is failing. Absent: an error log alone. */
+  opsAlert?: OpsAlertChannel | null;
   /** Override the guest email link routes' rate limiter (useful for testing). */
   guestCommsLinkLimiter?: RateLimiterBackend;
   /**
@@ -548,12 +569,13 @@ export interface AppOptions {
    */
   directoryService?: ReturnType<typeof createDirectoryService>;
   /**
-   * Email transport layer for vendor claim-invite emails. Defaults to
-   * `LogEmailLive` (no network). Tests inject their own `LogEmailLive`
-   * instance; production index.ts injects `ResendEmailLive` when
-   * `RESEND_API_KEY` is set.
+   * Email transport layer for every email but a guest's: vendor claim invites
+   * and owner notices. Defaults to `LogEmailLive` (no network). Tests inject their
+   * own `LogEmailLive` instance; the Worker injects what `otherEmailConfig` allows.
    */
   emailLayer?: Layer.Layer<EmailService>;
+  /** Email transport layer for the email that follows a guest's save. Defaults to `emailLayer`. */
+  guestEmailLayer?: Layer.Layer<EmailService>;
   /**
    * Resolves whether an OSN profile is a member of an org (server-to-server,
    * ARC) for the vendor portal org-gate. When omitted, the vendor portal
@@ -580,9 +602,8 @@ export interface AppOptions {
   /**
    * Email transport layer for enquiry notifications (enquiry-new / -reply /
    * -quote). Defaults to the vendor email layer (`emailLayer` ?? LogEmailLive),
-   * so a deployment with `RESEND_API_KEY` dispatches for real and tests capture
-   * in-memory. The enquiry service wraps `EmailService.send` with error channel
-   * `never` (a broken transport logs a warning, never fails the enquiry).
+   * so tests capture in-memory. The enquiry service wraps `EmailService.send` with
+   * error channel `never` (a broken transport logs a warning, never fails the enquiry).
    */
   enquiryEmailLayer?: Layer.Layer<EmailService>;
   /** Override the couple-side enquiry write rate limiter (useful for testing). */
@@ -753,6 +774,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   const {
     webOrigin = "http://localhost:4321",
     organiserOrigin = DEFAULT_ORGANISER_ORIGIN,
+    marketingOrigin,
     vendorPortalOrigin = DEFAULT_VENDOR_PORTAL_ORIGIN,
     allowedOrigins,
     claimLimiter = defaultClaimLimiter,
@@ -760,6 +782,9 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     accountLinkLimiter = defaultAccountLinkLimiter,
     exportLimiter = defaultExportLimiter,
     rsvpsReadLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 }),
+    changePreviewLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 }),
+    changeApplyLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 }),
+    changeRevertLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 }),
     giftExportLimiter = defaultGiftExportLimiter,
     archiveLimiter = defaultArchiveLimiter,
     inviteLimiter = defaultInviteLimiter,
@@ -816,6 +841,9 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     guestLinkSecret = null,
     vendorInviteSecret = null,
     guestCommsLinkLimiter = defaultGuestCommsLinkLimiter,
+    apiOrigin,
+    deployed = false,
+    opsAlert = null,
     resolveOsnAccountId,
     resolveOsnProfileByHandle,
     osnBlockCheck,
@@ -828,6 +856,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     turnstileVerifier = null,
     directoryService: directoryServiceOption,
     emailLayer: emailLayerOption,
+    guestEmailLayer,
     orgMembership,
     profileOrgs,
     enquiryZapClient = null,
@@ -944,6 +973,16 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     organiserEmail: organiserEmailLookup,
   });
 
+  const linkKeys = guestLinkKeysFor(guestLinkSecret);
+  const savedAddressMail = savedAddressMailFrom({
+    linkKeys,
+    apiOrigin,
+    webOrigin,
+    emailLayer: guestEmailLayer ?? vendorEmailLayer,
+    restoreStop: { bucket: deletionRecordBucket ?? undefined, deployed },
+    alert: opsAlert,
+  });
+
   const ownerNotices =
     organiserEmailLookup && emailLayerOption
       ? createOwnerNotices({
@@ -1020,6 +1059,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         limiter: operatorErasureLimiter,
         bridge: accountRemovalBridge,
         organiserOrigin,
+        marketingOrigin,
         deletionRecords,
         signals: weddingSignals,
         aiExpected: ai.expected,
@@ -1044,6 +1084,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       createInternalAccountDeletionRoutes(db, {
         osnArc: { osnIssuer: osnIssuerUrl, kidSecret: osnArcKidSecret },
         organiserOrigin,
+        marketingOrigin,
         ownerNotices,
         deletionRecords,
         ownerNoticeMarkers,
@@ -1065,7 +1106,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     )
     .use(
       createGuestCommsLinkRoutes(db, {
-        keys: guestLinkKeysFor(guestLinkSecret),
+        keys: linkKeys,
         limiter: guestCommsLinkLimiter,
         deletionRecords,
       }),
@@ -1105,6 +1146,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         limiter: claimSessionLimiter,
         accountLinking,
         deletionRecords,
+        savedAddressMail,
         secureCookies,
       }),
     )
@@ -1185,7 +1227,19 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         resolveOsnConnectionSearch,
       ),
     )
-    .use(createOrganiserChangeRoutes(db, r2, osnAuthOptions, weddingSignals))
+    .use(
+      createOrganiserChangeRoutes(
+        db,
+        r2,
+        osnAuthOptions,
+        {
+          preview: changePreviewLimiter,
+          apply: changeApplyLimiter,
+          revert: changeRevertLimiter,
+        },
+        weddingSignals,
+      ),
+    )
     .use(createOrganiserSettingsRoutes(db, osnAuthOptions, settingsWriteLimiter, weddingSignals))
     .use(
       createOrganiserRsvpRoutes(

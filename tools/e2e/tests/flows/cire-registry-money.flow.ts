@@ -813,7 +813,7 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
     const again = await flow.newPage(page.context());
     await again.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/registry/list`);
     await expect(again).toHaveURL(/\/login\/(\?|$)/);
-    await expect(again.getByRole("button", { name: "Continue with musubi" })).toBeVisible();
+    await expect(again.getByRole("button", { name: "Continue with Musubi" })).toBeVisible();
     return new URL(again.url()).pathname;
   });
   flow.check("the portal lands on its sign-in page", "/login/", portal);

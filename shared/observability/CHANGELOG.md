@@ -1,5 +1,11 @@
 # @shared/observability
 
+## 0.30.10
+
+### Patch Changes
+
+- 2abc668: Logs and traces redact replyTo, reply_to, operatorEmail, subjectName and subject_name.
+
 ## 0.30.9
 
 ### Patch Changes

@@ -5,6 +5,7 @@ import type { JSHandle, Locator, Page } from "@playwright/test";
 
 import { CIRE_WINDOW_SIZES, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import { expect, type Flow, queryOne } from "./fixtures";
+import { settled } from "./settled";
 
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-window-sizes");
 const PORTAL = `${ORIGINS.cireHost}/#`;
@@ -82,19 +83,6 @@ const PAGES = [
   "/security",
 ] as const;
 
-// WARNING: wait on a ResizeObserver, not on requestAnimationFrame: the suite clock makes that a timer, which runs whether or not the browser has drawn the page at its new size.
-const drawn = (page: Page) =>
-  page.evaluate(
-    () =>
-      new Promise<void>((done) => {
-        const watch = new ResizeObserver(() => {
-          watch.disconnect();
-          done();
-        });
-        watch.observe(document.documentElement);
-      }),
-  );
-
 // WARNING: no test browser animates a swipe, so this says what one would on every Back and Forward until it is restored.
 const swipeNext = (page: Page): Promise<JSHandle<() => void>> =>
   page.evaluateHandle(() => {
@@ -117,11 +105,6 @@ const frames = (page: Page, count: number) =>
 
 // WARNING: the shell puts the field in hand back on screen four frames after a resize; two frames measure too soon.
 const RESIZE_FRAMES = 8;
-
-async function settled(page: Page): Promise<void> {
-  await drawn(page);
-  await drawn(page);
-}
 
 // WARNING: a `goto` that changes only the hash returns with the last page still up; wait for this mark.
 function landed(page: Page, path: string) {

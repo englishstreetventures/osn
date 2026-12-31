@@ -123,6 +123,7 @@ export const DEV_ENV = {
     ...billingEventsUrl(urls),
   }),
   "@tools/local-ai": () => ({}),
+  "@tools/local-support": () => ({}),
   "@tools/lab": () => ({}),
   "@tools/metrics": () => ({}),
 } satisfies Record<DevAppId, (urls: Urls, self: DevAppId, env: DevEnv) => Record<string, string>>;

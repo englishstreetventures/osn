@@ -33,6 +33,7 @@ import {
 } from "../../src/services/account-erasure";
 import { beforeStatement, failStatements, recordStatements } from "../test-helpers";
 import { fullWeddingStatements } from "../test-helpers/full-wedding";
+import { gift } from "../test-helpers/gift";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -102,7 +103,12 @@ const preview = (db: TestDb, profileIds: readonly string[] = [P], origin = PORTA
 
 function erase(
   db: TestDb,
-  opts: { profileIds?: readonly string[]; now?: Temporal.Instant; scope?: "account" | "host" } = {},
+  opts: {
+    profileIds?: readonly string[];
+    now?: Temporal.Instant;
+    scope?: "account" | "host";
+    marketingOrigin?: string;
+  } = {},
 ) {
   const result = run(
     db,
@@ -111,6 +117,7 @@ function erase(
       profileIds: opts.profileIds ?? [P],
       now: opts.now ?? NOW,
       ...(opts.scope ? { scope: opts.scope } : {}),
+      ...(opts.marketingOrigin === undefined ? {} : { marketingOrigin: opts.marketingOrigin }),
       aiExpected: false,
     }),
   );
@@ -767,22 +774,6 @@ function seedAttribution(db: TestDb, weddingId: string, profile: string): void {
 
 const OTHER_ACCOUNT_PROFILE = "usr_other_account";
 
-function gift(
-  db: TestDb,
-  weddingId: string,
-  status: "pending" | "succeeded" | "disputed",
-  opts: { createdAt?: Temporal.Instant; amountMinor?: number; currency?: string } = {},
-): void {
-  const s = Math.floor((opts.createdAt ?? NOW).epochMilliseconds / 1000);
-  const fam = `fam_${weddingId}`;
-  db.run(
-    sql`INSERT OR IGNORE INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES (${fam}, ${weddingId}, ${`CODE-${weddingId}`}, 'Family', ${s}, ${s})`,
-  );
-  db.run(
-    sql`INSERT INTO registry_contributions (id, wedding_id, family_id, status, amount_minor, currency, created_at, updated_at) VALUES (${`rcon_${weddingId}_${status}_${s}`}, ${weddingId}, ${fam}, ${status}, ${opts.amountMinor ?? 5000}, ${opts.currency ?? "AUD"}, ${s}, ${s})`,
-  );
-}
-
 function otherAccountsHeldWedding(db: TestDb, id = "w_other_account"): void {
   wedding(db, id, [], {
     deletedAt: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds - DAY_S * 1000),
@@ -872,6 +863,45 @@ describe("accountErasureService.erase — deleted weddings the purge holds", () 
     otherAccountsHeldWedding(db);
 
     expect(await eraseToDone(db)).toEqual({
+      status: "done",
+      kept: [{ what: ONE_HELD, erasedOn: null, requestUrl: null }],
+    });
+  });
+
+  it.each([
+    ["the production site", "https://cireweddings.com"],
+    ["a trailing slash", "https://cireweddings.com/"],
+    ["a path, a query and a fragment", "https://cireweddings.com/some/path/?a=b#c"],
+    ["credentials", "https://name:word@cireweddings.com"],
+  ])("links the hosts' privacy notice from a value with %s", async (_label, marketingOrigin) => {
+    const db = makeDb();
+    wedding(db, "w_held", [P]);
+    gift(db, "w_held", "disputed");
+
+    expect(await erase(db, { marketingOrigin }).result).toEqual({
+      status: "done",
+      kept: [
+        {
+          what: ONE_HELD,
+          erasedOn: null,
+          requestUrl: "https://cireweddings.com/privacy/hosts/",
+        },
+      ],
+    });
+  });
+
+  it.each([
+    ["unset", undefined],
+    ["empty", ""],
+    ["http", "http://cireweddings.com"],
+    ["no scheme", "cireweddings.com"],
+    ["not a URL", "https://"],
+  ])("answers no link where the marketing origin is %s", async (_label, marketingOrigin) => {
+    const db = makeDb();
+    wedding(db, "w_held", [P]);
+    gift(db, "w_held", "disputed");
+
+    expect(await erase(db, { marketingOrigin }).result).toEqual({
       status: "done",
       kept: [{ what: ONE_HELD, erasedOn: null, requestUrl: null }],
     });
@@ -1103,12 +1133,19 @@ describe("accountErasureService.erase — the account's own rows and its name on
       db.insert(ownerNoticeBudget)
         .values([
           { key: `actor:${profile}`, day: "2026-11-16" },
-          { key: `asks:${profile}`, day: "2026-11-16", sent: 4 },
-          { key: `asks-by:${profile}:${TAG}`, day: "2026-11-16", sent: 2 },
+          { key: `guest-mail:${profile}`, day: "2026-11-16", sent: 4 },
+          { key: `guest-mail-by:${profile}:${TAG}`, day: "2026-11-16", sent: 2 },
+          { key: `guest-mail-saves:${profile}`, day: "2026-11-16", sent: 3 },
         ])
         .run();
     }
-    const unnamed = ["wedding:wed_a", `asks-to:${TAG}`, `asks-by:${P}_too:${TAG}`];
+    const unnamed = [
+      "wedding:wed_a",
+      `guest-mail-to:${TAG}`,
+      `guest-mail-saves-to:${TAG}`,
+      `guest-mail-by:${P}_too:${TAG}`,
+      `guest-mail-saves:${P}_too`,
+    ];
     db.insert(ownerNoticeBudget)
       .values(unnamed.map((key) => ({ key, day: "2026-11-16" })))
       .run();
@@ -1131,7 +1168,13 @@ describe("accountErasureService.erase — the account's own rows and its name on
         .map((r) => r.key)
         .toSorted(),
     ).toEqual(
-      [`actor:${OTHER}`, `asks:${OTHER}`, `asks-by:${OTHER}:${TAG}`, ...unnamed].toSorted(),
+      [
+        `actor:${OTHER}`,
+        `guest-mail:${OTHER}`,
+        `guest-mail-by:${OTHER}:${TAG}`,
+        `guest-mail-saves:${OTHER}`,
+        ...unnamed,
+      ].toSorted(),
     );
   });
 
@@ -1979,8 +2022,9 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
     db.insert(ownerNoticeBudget)
       .values([
         { key: `actor:${profile}`, day: "2026-11-16" },
-        { key: `asks:${profile}`, day: "2026-11-16", sent: 4 },
-        { key: `asks-by:${profile}:${TAG}`, day: "2026-11-16", sent: 2 },
+        { key: `guest-mail:${profile}`, day: "2026-11-16", sent: 4 },
+        { key: `guest-mail-by:${profile}:${TAG}`, day: "2026-11-16", sent: 2 },
+        { key: `guest-mail-saves:${profile}`, day: "2026-11-16", sent: 3 },
       ])
       .run();
   }
@@ -2107,7 +2151,12 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
         .all()
         .map((r) => r.key)
         .toSorted(),
-    ).toEqual([`actor:${BYSTANDER}`, `asks-by:${BYSTANDER}:${TAG}`, `asks:${BYSTANDER}`]);
+    ).toEqual([
+      `actor:${BYSTANDER}`,
+      `guest-mail-by:${BYSTANDER}:${TAG}`,
+      `guest-mail-saves:${BYSTANDER}`,
+      `guest-mail:${BYSTANDER}`,
+    ]);
 
     for (const [table, column, where, after] of ATTRIBUTION) {
       const held = where.replace("wed_attr", "w_held");

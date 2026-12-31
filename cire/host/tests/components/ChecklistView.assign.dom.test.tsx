@@ -29,9 +29,9 @@ import {
   setFreshHosts,
 } from "../../src/lib/hosts-store";
 import {
-  peekCachedTasks,
   __resetTasksCache,
   dropTasks,
+  peekCachedTasks,
   setCachedTasks,
   type TaskRow,
 } from "../../src/lib/tasks-store";
@@ -199,8 +199,8 @@ describe("who holds a task", () => {
     await waitFor(() => expect(heldBy("Book venue")).toBe("Held by 3 people"));
     expect(heldBy("Carry the rings")).toBe("Held by 1 person");
     expect(faces("Book venue")).toEqual(["whost_sam", "whost_jo", "whost_anon"]);
-    expect(face("Book venue", "whost_sam")).not.toHaveAttribute("title");
-    expect(rowOf("Mind the cake").querySelector("[data-more]")).toHaveAttribute("title", "");
+    expect(face("Book venue", "whost_sam")).not.toHaveAttribute("data-tip");
+    expect(rowOf("Mind the cake").querySelector("[data-more]")).not.toHaveAttribute("data-tip");
     seats.answer(hostsAnswer([SAM, JO, ANON])());
 
     await waitFor(() =>
@@ -264,11 +264,12 @@ describe("who holds a task", () => {
     );
     expect(faces("Book venue")).toEqual(["whost_sam", "whost_jo", "whost_anon"]);
     expect(more("Book venue")).toBe("+2");
-    expect(face("Book venue", "whost_sam")).toHaveAttribute("title", "Sam Lee");
+    expect(face("Book venue", "whost_sam")).toHaveAttribute("data-tip", "Sam Lee");
     expect(rowOf("Book venue").querySelector("[data-more]")).toHaveAttribute(
-      "title",
+      "data-tip",
       "Kim Park, Robin Hart",
     );
+    expect(rowOf("Book venue").querySelector("[title]")).toBeNull();
     expect(faces("Carry the rings")).toEqual(["whost_sam", "whost_jo", "whost_anon"]);
     expect(more("Carry the rings")).toBeNull();
   });
@@ -321,78 +322,14 @@ describe("who holds a task", () => {
     await openTask("Book venue");
     expect(calls("/hosts")).toHaveLength(1);
   });
-});
 
-describe("a checklist from the API before holders", () => {
-  const oldRow = (over: Partial<TaskRow>, assignedHostId: string | null = null) => {
-    const task: Partial<TaskRow> & { assignedHostId: string | null } = {
-      ...row(over),
-      assignedHostId,
-    };
-    delete task.assigneeHostIds;
-    return task;
-  };
-
-  it("shows a list that names no holders, and asks for nobody's names", async () => {
-    api({ tasks: () => json({ tasks: [oldRow({ id: "a", title: "Book venue" })] }) });
-    render(() => <ChecklistView weddingId="wed_1" canEdit={false} />);
-
-    await screen.findByText("Book venue");
-    expect(
-      within(rowOf("Book venue")).getByRole("img", { name: "Nobody assigned yet" }),
-    ).toBeVisible();
-    expect(calls("/hosts")).toHaveLength(0);
-  });
-
-  it("shows the one assignee that API names as the task's holder", async () => {
-    api({
-      hosts: hostsAnswer([SAM, JO]),
-      tasks: () =>
-        json({
-          tasks: [
-            oldRow({ id: "a", title: "Book venue" }, "whost_jo"),
-            oldRow({ id: "b", title: "Carry the rings", sortOrder: 1 }),
-          ],
-        }),
-    });
-    render(() => <ChecklistView weddingId="wed_1" canEdit={false} />);
-
-    await waitFor(() => expect(heldBy("Book venue")).toBe("Held by @jo"));
-    expect(faces("Book venue")).toEqual(["whost_jo"]);
-    expect(heldBy("Carry the rings")).toBeNull();
-  });
-
-  it("adds a task that API answers with, held by nobody", async () => {
-    setCachedTasks("wed_1", [row({ id: "a", title: "Book venue" })]);
-    api({
-      tasks: () => json({ task: oldRow({ id: "b", title: "Send invites", sortOrder: 1 }) }, 201),
-    });
-    render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
-    await screen.findByText("Book venue");
-
-    fireEvent.click(screen.getByRole("button", { name: "Add task" }));
-    const form = screen.getByRole("form", { name: "Add a task" });
-    fireEvent.input(within(form).getByLabelText("Task"), { target: { value: "Send invites" } });
-    fireEvent.submit(form);
-
-    expect(await screen.findByRole("button", { name: "Send invites" })).toBeInTheDocument();
-    expect(faces("Send invites")).toEqual([]);
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(calls("/tasks")).toHaveLength(0);
-  });
-
-  it("ticks off a task that API answers with, and keeps its holder", async () => {
+  it("takes only what a tick sent from its answer, not the title or the holders", async () => {
     setCachedTasks("wed_1", [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_jo"] })]);
     authFetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       const path = new URL(url, "https://api.test").pathname;
       if (path.endsWith("/hosts")) return hostsAnswer([SAM, JO])();
       if (path.endsWith("/tasks/a") && init?.method === "PATCH") {
-        return json({
-          task: oldRow(
-            { id: "a", title: "Book the venue", status: "done", completedAt: 2 },
-            "whost_jo",
-          ),
-        });
+        return stored([], { title: "Book the venue", status: "done", completedAt: 2 });
       }
       throw new Error(`unexpected ${init?.method ?? "GET"} ${path}`);
     });
@@ -401,12 +338,11 @@ describe("a checklist from the API before holders", () => {
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Book venue" }));
 
-    await waitFor(() => expect(calls("/tasks/a", "PATCH")).toHaveLength(1));
     await waitFor(() => expect(peekCachedTasks("wed_1")![0]!.completedAt).toBe(2));
+    flush();
     expect(screen.getByRole("checkbox", { name: "Book venue" })).toBeChecked();
     expect(heldBy("Book venue")).toBe("Held by @jo");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(calls("/tasks")).toHaveLength(0);
   });
 });
 
@@ -581,7 +517,10 @@ describe("the people in a task's details", () => {
     api({
       hosts: hostsAnswer([KIM, LOOKALIKE]),
       tasks: () =>
-        json({ tasks: [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_like"] })] }),
+        json({
+          tasks: [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_like"] })],
+          viewerHostId: null,
+        }),
     });
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
     await screen.findByText("Book venue");
@@ -647,7 +586,7 @@ describe("the people in a task's details", () => {
     expect(faces("Book venue")).toEqual([]);
     expect(calls("/tasks")).toHaveLength(1);
     await waitFor(() => expect(calls("/hosts").length).toBeGreaterThan(hostReadsBefore));
-    reread.answer(json({ tasks: [row({ id: "a", title: "Book venue" })] }));
+    reread.answer(json({ tasks: [row({ id: "a", title: "Book venue" })], viewerHostId: null }));
 
     fireEvent.click(person("Sam Lee"));
     await waitFor(() => expect(heldBy("Book venue")).toBe("Held by Sam Lee"));
@@ -676,7 +615,7 @@ describe("the people in a task's details", () => {
     expect(calls("/tasks")).toHaveLength(1);
     expect(haptic).toHaveBeenLastCalledWith("reject");
     expect(calls("/hosts")).toHaveLength(1);
-    reread.answer(json({ tasks: [before] }));
+    reread.answer(json({ tasks: [before], viewerHostId: null }));
   });
 
   it("takes a person back and says so when the write never reaches the server", async () => {
@@ -686,7 +625,7 @@ describe("the people in a task's details", () => {
       holder: () => {
         throw new TypeError("Failed to fetch");
       },
-      tasks: () => json({ tasks: [row({ id: "a", title: "Book venue" })] }),
+      tasks: () => json({ tasks: [row({ id: "a", title: "Book venue" })], viewerHostId: null }),
     });
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
     await openTask("Book venue");
@@ -923,7 +862,10 @@ describe("people picked while a write is out", () => {
     expect(holding()).toEqual(["@jo"]);
     expect(faces("Book venue")).toEqual(["whost_jo"]);
     reread.answer(
-      json({ tasks: [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_jo"] })] }),
+      json({
+        tasks: [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_jo"] })],
+        viewerHostId: null,
+      }),
     );
   });
 
@@ -944,7 +886,10 @@ describe("people picked while a write is out", () => {
     expect(holding()).toEqual(["Sam Lee"]);
     expect(faces("Book venue")).toEqual(["whost_sam"]);
     reread.answer(
-      json({ tasks: [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_sam"] })] }),
+      json({
+        tasks: [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_sam"] })],
+        viewerHostId: null,
+      }),
     );
   });
 
@@ -961,7 +906,10 @@ describe("people picked while a write is out", () => {
     expect(holding()).toEqual(["@jo"]);
     expect(faces("Book venue")).toEqual(["whost_jo"]);
     reread.answer(
-      json({ tasks: [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_jo"] })] }),
+      json({
+        tasks: [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_jo"] })],
+        viewerHostId: null,
+      }),
     );
   });
 
@@ -1137,7 +1085,10 @@ describe("people picked while a write is out", () => {
     expect(holding()).toEqual(["@jo"]);
     expect(faces("Book venue")).toEqual(["whost_jo"]);
     reread.answer(
-      json({ tasks: [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_jo"] })] }),
+      json({
+        tasks: [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_jo"] })],
+        viewerHostId: null,
+      }),
     );
   });
 
@@ -1148,7 +1099,10 @@ describe("people picked while a write is out", () => {
       tasks: (init) => {
         reads += 1;
         return reads === 1
-          ? json({ tasks: [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_sam"] })] })
+          ? json({
+              tasks: [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_sam"] })],
+              viewerHostId: null,
+            })
           : later.route(init);
       },
     });
@@ -1164,7 +1118,10 @@ describe("people picked while a write is out", () => {
     expect(holding()).toEqual(["Sam Lee"]);
     expect(reads).toBe(2);
     later.answer(
-      json({ tasks: [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_sam"] })] }),
+      json({
+        tasks: [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_sam"] })],
+        viewerHostId: null,
+      }),
     );
   });
 
@@ -1176,6 +1133,7 @@ describe("people picked while a write is out", () => {
           tasks: [
             row({ id: "a", title: "Book venue", assigneeHostIds: joStored ? ["whost_jo"] : [] }),
           ],
+          viewerHostId: null,
         }),
     });
 

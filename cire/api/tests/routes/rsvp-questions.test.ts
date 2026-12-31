@@ -14,7 +14,6 @@ import {
   weddingHosts,
 } from "@cire/db";
 import {
-  GUEST_DIETARY_CONSENT,
   GUEST_RSVP_CONSENT,
   MAX_LIVE_OPTIONS_PER_QUESTION,
   MAX_LIVE_QUESTIONS_PER_EVENT,
@@ -36,6 +35,7 @@ import { appRequest, jsonBody, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
 import { counterValue } from "../test-helpers/metrics-harness";
+import { OLD_CONSENT } from "../test-helpers/old-consent";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -813,10 +813,10 @@ describe("rsvp questions — answered wording", () => {
     const replies = [
       [{}, 1],
       [{ status: "maybe" }, 0],
-      [{ dietaryConsentVersion: GUEST_DIETARY_CONSENT.version }, 0],
+      [{ dietaryConsentVersion: OLD_CONSENT.guest }, 0],
       [
         {
-          dietaryConsentVersion: GUEST_DIETARY_CONSENT.version,
+          dietaryConsentVersion: OLD_CONSENT.guest,
           hostAttestedVersion: ORGANISER_RSVP_ATTESTATION.version,
         },
         1,

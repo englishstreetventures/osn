@@ -15,6 +15,7 @@ import { SLOT_COLUMNS } from "../../src/services/invite";
 export const WEDDING_CHILD_TABLES = [
   "wedding_hosts",
   "families",
+  "removed_households",
   "guests",
   "events",
   "guest_events",
@@ -55,9 +56,9 @@ export const WEDDING_CHILD_TABLES = [
   "rsvp_household_answers",
   "run_of_show_items",
   "email_suppressions",
-  "email_confirmations",
   "email_confirmation_asks",
   "guest_comms_log",
+  "guest_mail_waiting",
 ] as const;
 
 /** The household's claim code {@link fullWeddingStatements} writes. Upper
@@ -145,9 +146,9 @@ export function fullWeddingStatements(
     sql`INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES (${fam}, ${id}, ${fullWeddingCode(id)}, 'Family', ${s}, ${s})`,
     sql`INSERT INTO guests (id, family_id, first_name, created_at, updated_at, email, email_source, email_consent_at, email_consent_version, email_hash) VALUES (${guest}, ${fam}, 'Ada', ${s}, ${s}, 'ada@example.test', 'guest', ${s}, 'guest-email-2026-10-21', ${`hash_${id}`})`,
     sql`INSERT INTO email_suppressions (id, wedding_id, email_hash, guest_id, reason, created_at) VALUES (${`sup_${id}`}, ${id}, ${`hash_${id}`}, ${guest}, 'guest_removed', ${s})`,
-    sql`INSERT INTO email_confirmations (wedding_id, email_hash, confirmed_at) VALUES (${id}, ${`hash_${id}`}, ${s})`,
     sql`INSERT INTO email_confirmation_asks (wedding_id, mailbox_hash, claim_id, requested_at, requests) VALUES (${id}, ${`hash_${id}`}, 'claim', ${s}, 1)`,
     sql`INSERT INTO guest_comms_log (id, wedding_id, guest_id, kind, result, reason, via_account, created_at) VALUES (${`gcl_${id}`}, ${id}, ${guest}, 'save_the_date', 'sent', NULL, 0, ${s})`,
+    sql`INSERT INTO guest_mail_waiting (guest_id, kind, saved_at, send_id, attempts, next_at, created_at, unsure_since) VALUES (${guest}, 'address_saved', ${s}, ${`send_${id}`}, 0, ${s + 3600}, ${s}, ${s})`,
     sql`INSERT INTO events (id, wedding_id, slug, name, start_at, end_at, timezone, event_image_key) VALUES (${event}, ${id}, 'ceremony', 'Ceremony', '2027-01-01T10:00', '2027-01-01T11:00', 'UTC', ${assets.event})`,
     sql`INSERT INTO guest_events (guest_id, event_id) VALUES (${guest}, ${event})`,
     sql`INSERT INTO run_of_show_items (event_id, wedding_id, sort_order, time, label) VALUES (${event}, ${id}, 0, '16:00', 'Ceremony')`,
@@ -178,6 +179,7 @@ export function fullWeddingStatements(
     sql`INSERT INTO vendors (id, wedding_id, name, category, created_at, updated_at) VALUES (${vendor}, ${id}, 'Florist', 'florist', ${s}, ${s})`,
     sql`INSERT INTO vendor_enquiries (id, wedding_id, directory_vendor_id, vendor_id, created_by, last_message_at, created_at, updated_at) VALUES (${`enq_${id}`}, ${id}, ${dirVendor}, ${vendor}, ${owner}, ${s}, ${s}, ${s})`,
     sql`INSERT INTO vendor_enquiry_sends (wedding_id, directory_vendor_id, opened_at, email_at) VALUES (${id}, ${dirVendor}, ${s}, ${s})`,
+    sql`INSERT INTO removed_households (wedding_id, public_id, household_id, name_key, created_at, removed_at) VALUES (${id}, ${`GONE-${id}`}, ${`gone_${id}`}, 'gone', ${s}, ${s})`,
     sql`INSERT INTO wedding_entitlements (wedding_id, entitlement, source, granted_at, granted_by) VALUES (${id}, 'registry', 'comp', ${s}, ${owner})`,
     sql`INSERT INTO registry_settings (wedding_id, created_at, updated_at, published) VALUES (${id}, ${s}, ${s}, 1)`,
     sql`INSERT INTO registry_items (id, wedding_id, title, image_key, created_at, updated_at) VALUES (${item}, ${id}, 'Vase', ${assets.registry}, ${s}, ${s})`,

@@ -432,9 +432,14 @@ cire/invites   worker  243314 15900   # measured shared 243714, atelier 14430, g
 # household codes, the downloads as a card of their own, and the price dialog that starts clean when it opens again. It
 # adds no dependency. The other 1457 B is main's own: its source at c46adc2b0, built beside this one, totals 852087 B.
 # The threshold is the measured total.
-# cire/host is then lowered by 2535 B (englishstreetventures/osn#3275, 2026-12-31): setup's styles are one sheet,
-# with the dependency sweep's releases. The threshold is the measured total with main at 4a72c1661b merged in.
-cire/host      static  851157   # measured 851157
+# cire/host is then raised by 2084 B for Codes (2026-12-31): one list of households for the re-mint and the message, the
+# read as the confirmation opens, its focus, the line for a list that did not load, and the wait before codes are
+# offered after a re-mint nobody answered. It adds no dependency. The increase is against the threshold above, 853692;
+# main was not built again, so any change main made since that was measured is in it. The threshold is the measured
+# total.
+# cire/host is then lowered by 3904 B (englishstreetventures/osn#3275, 2026-12-31): setup's styles are one sheet,
+# with the dependency sweep's releases. The threshold is the measured total with main at ff5fe7545c merged in.
+cire/host      static  851872   # measured 851872
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -517,9 +522,9 @@ cire/host      static  851157   # measured 851157
 # dependency added. The threshold is the measured total.
 # cire/vendor is then raised by 112 B (englishstreetventures/osn#3259, 2026-12-30): a currency's decimals come from the
 # list in @cire/places/amount, not from the browser. It adds no dependency. The threshold is the measured total.
-# cire/vendor is then lowered by 1055 B (englishstreetventures/osn#3275, 2026-12-31) with the dependency sweep's
-# releases. The threshold is the measured total with main at 4a72c1661b merged in.
-cire/vendor    static  225067   # measured 225067
+# cire/vendor is then lowered by 1051 B (englishstreetventures/osn#3275, 2026-12-31) with the dependency sweep's
+# releases. The threshold is the measured total with main at ff5fe7545c merged in.
+cire/vendor    static  225071   # measured 225071
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.

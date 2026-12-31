@@ -10,7 +10,8 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-30
+  - "[[support]]"
+last-reviewed: 2026-12-31
 ---
 
 # DSAR Runbook
@@ -94,6 +95,7 @@ Use `GET /account/export`. The endpoint returns a JSON bundle:
   - `musubi_ai.permissions[]` — each approval of a product and each loan: `id`, `product`, `loan`, `profile`, `group`, `monthlyLimit`, `used`, `endedAt`.
   - `musubi_ai.free_use[]` — what each profile's free groups have spent: `product`, `profile`, `spent`.
   - `musubi_ai.calls[]` — each model call a profile ran, or that the wallet or a profile's free limit paid for. A call the person ran has `feature`, `model`, `paidBy`, `group`, `charged`, `inputTokens`, `outputTokens`, `outcome` and `at`; the model, the charge and the tokens are null where somebody else's loan paid. A call somebody else ran has only `paidBy`, `charged` and its UTC `day`, and never says who (Art. 15(4)); once its ids are cleared after 90 days ([[retention]]) it says `no_longer_known`. No prompt and no answer is kept, so none is here.
+- No support tickets: nothing calls the Musubi support Worker's `exportRows` ([[support#Who calls it]]). No product opens a ticket yet, and the Worker is on dev alone.
 - `consents[]` — once consent records ship.
 - `dsar_requests[]` — once the `dsar_requests` table ships.
 
@@ -240,7 +242,7 @@ owners, each with an `owner` seat. Two consequences:
     account links (by the account or a
     profile), first clearing `submitted_via_link` on the replies their seats
     sent; `registry_stripe_oauth_states`, `realtime_subscribe_budget` and
-    the `actor:`, `asks:` and `asks-by:` rows of `owner_notice_budget` (the
+    the `actor:`, `guest-mail:`, `guest-mail-by:` and `guest-mail-saves:` rows of `owner_notice_budget` (the
     day's `vendor_invite_counts` rows stay, those under a tag of the profile
     or of its wedding included: the next 04:00 UTC run after their day deletes
     them, at most 28 hours after that day began); an enquiry the person opened
@@ -262,13 +264,16 @@ owners, each with an `owner` seat. Two consequences:
     holds, and answers them as one kept item, which the `account-deleted`
     email lists: "A deleted wedding you owned, kept until a payment or gift
     for it settles, then erased in Cire's daily clean-up." (or "<n> deleted
-    weddings …"), with no date and no link. It names no wedding, since a
-    wedding's name usually names the couple. Three limits: a repeat call
-    after osn-api lost cire's done answer reports nothing kept, since the
-    deleters are gone by then; a wedding someone else deleted and then left to
-    the person alone names no profile of theirs, so it is not counted; nor is
-    one an earlier "Remove my Cire data" deleted, which cleared its deleter
-    then.
+    weddings …"), with no date. The item links the hosts' privacy notice,
+    `/privacy/hosts/` on the marketing site `MARKETING_ORIGIN` names, and has
+    no link where that variable is unset or not `https:`
+    ([`hosts-notice-url.ts`](../../cire/api/src/lib/hosts-notice-url.ts)). It
+    names no wedding, since a wedding's name usually names the couple. Three
+    limits: a repeat call after osn-api lost cire's done answer reports nothing
+    kept, since the deleters are gone by then; a wedding someone else deleted
+    and then left to the person alone names no profile of theirs, so it is not
+    counted; nor is one an earlier "Remove my Cire data" deleted, which cleared
+    its deleter then.
   - *A host removing their Cire data* and keeping the account
     ([[cire-auth#A host removes their Cire data]]): the same erasure, at once,
     for every profile of the account, after a passkey step-up the person
@@ -392,7 +397,13 @@ owners, each with an `owner` seat. Two consequences:
   answers are stored that no screen or file shows
   ([[cire-rsvp-questions#What the couple reads]]), in two tables: a guest's own in `rsvp_answers`, read by
   **guest id**, and the household's in `rsvp_household_answers`, read by
-  **family id** (`guests.family_id`), which no guest id finds. A no leaves
+  **family id** (`guests.family_id`), which no guest id finds. When a change in
+  the portal deletes a household, `removed_households` keeps its name and invite
+  code for a revert ([[retention]]), and no screen shows it. Cire supplies those
+  rows for an access request and deletes them for an erasure: every row of the
+  wedding (`wedding_id`) with the household's `name_key` (its name in lower case,
+  spaces tidied), its code (`public_id`) or an id it had (`household_id`).
+  A no leaves
   none to read: it deletes the guest's own, with their dietary needs, and the
   household's once nobody of it may come ([[cire-rsvp-questions#A no removes the answers]]). The rest are
   hidden from the couple in four cases:
@@ -562,11 +573,16 @@ owners, each with an `owner` seat. Two consequences:
   The mailbox's hash also finds its `email_confirmation_asks` row (how often it
   was asked to confirm after an unsubscribe, and when last). The guest's
   `guest_comms_log` rows are found by their `guest_id`: which wedding emails went, were skipped or failed, and when; no
-  address is kept there. How many confirmation emails the mailbox had that day
-  sits in `owner_notice_budget` under a keyed tag of it (`asks-to:`, and
-  `asks-by:` with the host's profile id). Only cire-api's
-  `CIRE_GUEST_LINK_SECRET` can work out which tag is whose, and the rows go
-  with the next confirmation email or owner notice after the day. An
+  address is kept there. A `guest_mail_waiting` row, found the same way, says
+  that the email after their own save has not gone yet; the first hourly run
+  after 72 hours deletes it, later while a restore's stop stands. How many guest
+  emails the mailbox had that day sits in
+  `owner_notice_budget` under a keyed tag of it (`guest-mail-to:` and
+  `guest-mail-saves-to:`, and with a host's profile id, a wedding or a
+  household before it `guest-mail-by:`, `guest-mail-wedding-to:` and
+  `guest-saves:`). Only cire-api's `CIRE_GUEST_LINK_SECRET` can work out which
+  tag is whose, and the rows go with the next guest email or owner notice
+  after the day. An
   unsubscribe from a guest email to the address deletes it from every guest of the
   wedding who has it and leaves an `unsubscribed` suppression row, which is
   treated as the objection above. Only the confirmation link sent to that
@@ -619,7 +635,8 @@ owners, each with an `owner` seat. Two consequences:
   The row stays, so the code's use and the wedding's tier keep their record; it
   goes with the wedding when the purge deletes it ([[retention]]).
 - **Checklist assignments (migration 0091).** Each `task_assignees` row names
-  a `wedding_hosts` seat holding a task and when it was put on it, so which
+  a `wedding_hosts` seat holding a task and when it was put on it (for a row
+  migration 0091 copied, when the migration ran), so which
   tasks an organiser holds is part of their cire data. An access request finds
   them through the requester's seats:
   `SELECT a.wedding_id, t.title, t.status, a.assigned_at FROM task_assignees a JOIN wedding_hosts h ON h.id = a.host_id AND h.wedding_id = a.wedding_id JOIN tasks t ON t.id = a.task_id WHERE h.osn_profile_id = ?`.
@@ -629,15 +646,7 @@ owners, each with an `owner` seat. Two consequences:
   through the foreign key (ON DELETE CASCADE) and keeps the tasks, which are the
   wedding's planning record, with their other holders, so no separate step is
   needed. An OSN account deletion removes the seat, so its assignments go
-  with it. Until the first
-  cire-api release after the one shipping 0091 reaches production drops it
-  (englishstreetventures/osn#1636), `tasks.assigned_host_id` (migration 0087)
-  also holds, per task, the seat that held it when 0091 copied it onto
-  `task_assignees`, read and written only by the Worker before 0091 if it
-  serves again; an access request reads it too,
-  `SELECT t.wedding_id, t.title FROM tasks t JOIN wedding_hosts h ON h.id = t.assigned_host_id WHERE h.osn_profile_id = ?`,
-  and removing the seat clears it (ON DELETE SET NULL). See
-  [[cire-checklist-tasks#Assignees]].
+  with it. See [[cire-checklist-tasks#Assignees]].
 - **Mentions in task notes.** A task's notes may mention an organiser by their
   seat id, `@[whost_…]` inside `tasks.notes`. An access request finds them
   through the requester's seats:

@@ -162,7 +162,6 @@ describe("GET …/settings?include=plan", () => {
           displayName: "Plan Wedding",
           country: null,
           weddingMonth: null,
-          weddingDate: null,
           guestCountEstimate: null,
           currency: "AUD",
           budgetTotalMinor: null,

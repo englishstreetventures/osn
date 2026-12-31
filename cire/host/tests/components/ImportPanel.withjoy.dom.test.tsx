@@ -268,26 +268,32 @@ describe("ImportPanel, a WithJoy file's preview", () => {
     expect(screen.getByRole("status").textContent).toContain("1 question is still open.");
   });
 
-  it("shows a failed update as a failed preview, and keeps the picks for the next one", async () => {
-    await previewed(report({ identity: [JANE] }));
-    await pick(mainEvent(), "Ceremony");
-    await pick(answer(group(/^This file has Jane Smith/), "Same guest"));
+  it.each([
+    [500, "stop here", "stop here"],
+    [429, "Too many requests", "Too many changes at once. Wait a minute and try again."],
+  ])(
+    "shows an update refused with %i as a failed preview, and keeps the picks for the next one",
+    async (status, error, shown) => {
+      await previewed(report({ identity: [JANE] }));
+      await pick(mainEvent(), "Ceremony");
+      await pick(answer(group(/^This file has Jane Smith/), "Same guest"));
 
-    authFetchMock.mockResolvedValueOnce(Response.json({ error: "stop here" }, { status: 500 }));
-    button("Update preview").focus();
-    fireEvent.click(button("Update preview"));
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("stop here"));
-    expect(reportHeading()).toBeNull();
-    noButton("Apply import");
-    expect(document.activeElement).toBe(button("Preview"));
+      authFetchMock.mockResolvedValueOnce(Response.json({ error }, { status }));
+      button("Update preview").focus();
+      fireEvent.click(button("Update preview"));
+      await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(shown));
+      expect(reportHeading()).toBeNull();
+      noButton("Apply import");
+      expect(document.activeElement).toBe(button("Preview"));
 
-    await pressPreview(previewOf(report({ mainEvent: "Ceremony" })));
-    expect(sent(2)).toEqual({
-      guestsCsv: CSV,
-      mainEvent: "Ceremony",
-      answers: [{ row: 2, about: JANE.about, person: "same" }],
-    });
-  });
+      await pressPreview(previewOf(report({ mainEvent: "Ceremony" })));
+      expect(sent(2)).toEqual({
+        guestsCsv: CSV,
+        mainEvent: "Ceremony",
+        answers: [{ row: 2, about: JANE.about, person: "same" }],
+      });
+    },
+  );
 
   it("forgets the report, its notice and the picks on Reset, and on another file", async () => {
     const notice = () => screen.queryByText(/^Guests only —/)?.textContent;

@@ -52,7 +52,8 @@ export type BindingDescription =
       readonly period: 10 | 60;
     }
   | { readonly kind: "service"; readonly target: ServiceTarget }
-  | { readonly kind: "queue"; readonly queue: BillingQueue };
+  | { readonly kind: "queue"; readonly queue: BillingQueue }
+  | { readonly kind: "send-email"; readonly from: string };
 
 /** The billing Worker's two queues, by the key a queue binding names. */
 export type BillingQueue = "billingEvents" | "billingTick";
@@ -87,6 +88,8 @@ export interface BillingQueues {
     readonly maxWaitTimeMs: number;
   };
 }
+
+const opsEmailFrom = (hosts: StageHosts): string => `hello@${hosts.cireLanding}`;
 
 /** cire-api's Worker input apart from the values only the stack holds: resources and secrets. */
 interface CireApiDeclaration extends Omit<ApiWorkerInput, "bindings" | "secrets"> {
@@ -481,12 +484,13 @@ export function cireProductionApis(input: {
         ],
       },
       domain: hosts.cireApi,
-      crons: ["0 4 * * *", "30 4 * * *"],
+      crons: ["0 4 * * *", "30 * * * *"],
       workersDev: false,
       previewUrls: false,
       vars: {
         OSN_ENV: "production",
         WEB_ORIGIN: [hosts.cireInvites, hosts.cireHost, hosts.cireVendor].map(origin).join(","),
+        MARKETING_ORIGIN: origin(hosts.cireLanding),
         OSN_JWKS_URL: `${issuer}/.well-known/jwks.json`,
         OSN_ISSUER_URL: issuer,
         OSN_AUDIENCE: "osn-access",
@@ -495,6 +499,7 @@ export function cireProductionApis(input: {
         ZAP_API_URL: origin(hosts.zapApi),
         GROWTHBOOK_API_HOST: "https://cdn.growthbook.io",
         CIRE_R2_RECONCILE_DISABLED: "false",
+        CIRE_OPS_EMAIL_FROM: opsEmailFrom(hosts),
         ENQUIRY_HANDOFFS_PER_RUN: "20",
         ENQUIRY_OWED_EMAILS_PER_RUN: "10",
       },
@@ -504,6 +509,7 @@ export function cireProductionApis(input: {
         ASSETS: { kind: "r2" },
         DELETION_RECORDS: { kind: "r2" },
         IMAGES: { kind: "images" },
+        OPS_EMAIL: { kind: "send-email", from: opsEmailFrom(hosts) },
         REALTIME_HUB: { kind: "durable-object", className: "TopicHub" },
         ...Object.fromEntries(
           PRODUCTION_RATE_LIMITS.map((limit): [string, BindingDescription] => [
@@ -690,13 +696,14 @@ export function cireDeclaration(input: {
         ],
       },
       domain: hosts.cireApi,
-      crons: ["0 4 * * *", "30 4 * * *"],
+      crons: ["0 4 * * *", "30 * * * *"],
       workersDev: false,
       // DEFER: preview URLs stay off, since no Access application covers their public hosts, until englishstreetventures/osn#1578 lands.
       previewUrls: false,
       vars: {
         OSN_ENV: "dev",
         WEB_ORIGIN: [hosts.cireInvites, hosts.cireHost, hosts.cireVendor].map(origin).join(","),
+        MARKETING_ORIGIN: origin(hosts.cireLanding),
         OSN_JWKS_URL: `${issuer}/.well-known/jwks.json`,
         OSN_ISSUER_URL: issuer,
         OSN_AUDIENCE: "osn-access",
@@ -704,6 +711,7 @@ export function cireDeclaration(input: {
         CIRE_OIDC_CLIENT_ID: "cid_cire",
         GROWTHBOOK_API_HOST: "https://cdn.growthbook.io",
         CIRE_R2_RECONCILE_DISABLED: "false",
+        CIRE_OPS_EMAIL_FROM: opsEmailFrom(hosts),
         OSN_API_URL: issuer,
         VENDOR_BILLING_CHECKOUT_ENABLED: "true",
         VENDOR_BILLING_ENFORCED: "false",
@@ -717,6 +725,7 @@ export function cireDeclaration(input: {
         ASSETS: { kind: "r2" },
         DELETION_RECORDS: { kind: "r2" },
         IMAGES: { kind: "images" },
+        OPS_EMAIL: { kind: "send-email", from: opsEmailFrom(hosts) },
         REALTIME_HUB: { kind: "durable-object", className: "TopicHub" },
         BILLING: { kind: "service", target: CIRE_BILLING_SERVICE },
         ...ai.bindings,

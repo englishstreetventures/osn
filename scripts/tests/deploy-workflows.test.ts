@@ -156,6 +156,7 @@ const DEV_CREDENTIALS = {
 const ON_SNAPSHOT = "${{ !cancelled() && steps.snapshot.outcome == 'success' }}";
 const SMOKE_CONDITION: Readonly<Partial<Record<SurfaceKey, string>>> = {
   musubi_ai: "${{ !cancelled() && steps.smoke_osn_api.outcome == 'success' }}",
+  musubi_support: "${{ !cancelled() && steps.smoke_osn_api.outcome == 'success' }}",
 };
 const ON_ORDER = "${{ steps.order.outputs.deploy == 'true' }}";
 
@@ -168,6 +169,7 @@ const DEV_HOST_OUTPUT: Readonly<Record<SurfaceKey, string>> = {
   cire_landing: "cire_landing_origin",
   osn_api: "osn_api_origin",
   musubi_ai: "osn_api_origin",
+  musubi_support: "osn_api_origin",
   osn_social: "musubi_social_origin",
   musubi_landing: "musubi_landing_origin",
   zap_api: "zap_api_origin",
@@ -2689,14 +2691,17 @@ describe("every deploy build of a cire site that retargets its CSP names its tie
 const recordSurfaces = PRODUCTION_SURFACES;
 const surface = (key: SurfaceKey): Surface => SURFACES.find((s) => s.key === key)!;
 
-test("musubi_ai's check, which asks osn-api, runs after osn-api's and holds the stack job red when it fails", () => {
-  const job = stackJobOf("musubi");
-  expect(stepIndex(job, "smoke_osn_api")).toBeGreaterThan(-1);
-  expect(stepIndex(job, "smoke_musubi_ai")).toBeGreaterThan(stepIndex(job, "smoke_osn_api"));
-  const verdict = stepsOf(job).at(-1);
-  expect(verdict?.name).toBe("Fail when any check failed");
-  expect(verdict?.if).toContain("steps.smoke_musubi_ai.outcome == 'failure'");
-});
+test.each(["musubi_ai", "musubi_support"])(
+  "%s's check, which asks osn-api, runs after osn-api's and holds the stack job red when it fails",
+  (key) => {
+    const job = stackJobOf("musubi");
+    expect(stepIndex(job, "smoke_osn_api")).toBeGreaterThan(-1);
+    expect(stepIndex(job, `smoke_${key}`)).toBeGreaterThan(stepIndex(job, "smoke_osn_api"));
+    const verdict = stepsOf(job).at(-1);
+    expect(verdict?.name).toBe("Fail when any check failed");
+    expect(verdict?.if).toContain(`steps.smoke_${key}.outcome == 'failure'`);
+  },
+);
 
 const bearersOf = (probes: readonly Probe[]): string[] => [
   ...new Set(probes.flatMap((probe) => (probe.bearer === undefined ? [] : [probe.bearer]))),
@@ -2784,6 +2789,10 @@ const ALCHEMY_OUTSIDE_INFRA: ReadonlyMap<string, string> = new Map([
   [
     "@tools/local-billing",
     "bundles the billing Worker with the bundler the cire stack deploys with; it depends on @shared/infra, as @cire/billing does, so a filtered install already holds every Alchemy package it reads",
+  ],
+  [
+    "@tools/local-support",
+    "bundles the Musubi support Worker with the bundler the musubi stack deploys with; it depends on @musubi/infra for the Worker's build options, so a filtered install already holds every Alchemy package it reads",
   ],
 ]);
 

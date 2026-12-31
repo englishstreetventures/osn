@@ -207,6 +207,14 @@ describe("guest comms links", () => {
     for (const email of ["vic@gmail.com", "v.i.c+wedding@googlemail.com"]) {
       expect(await mailboxTag(mailbox, email)).toBe(documentedTag);
     }
+    const elsewhere = await mailboxTag(mailbox, "vic@icloud.com");
+    expect(await mailboxTag(mailbox, "vic+a+b@icloud.com")).toBe(elsewhere);
+    for (const email of ["v.ic@icloud.com", "vic@me.com"]) {
+      expect(await mailboxTag(mailbox, email)).not.toBe(elsewhere);
+    }
+    expect(await mailboxTag(mailbox, "+a@icloud.com")).not.toBe(
+      await mailboxTag(mailbox, "+b@icloud.com"),
+    );
     expect(await mailboxTag(mailbox, "vi@gmail.com")).not.toBe(documentedTag);
     const other = await deriveGuestLinkKeys(`${SECRET}-other`);
     expect(await mailboxTag(other.mailbox, "vic@gmail.com")).not.toBe(documentedTag);

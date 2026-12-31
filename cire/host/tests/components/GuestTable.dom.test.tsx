@@ -181,18 +181,7 @@ describe("GuestTable", () => {
       "unsubscribed from wedding emails",
       "own@example.test · added by the guest",
     ]);
-    expect(
-      [...container.querySelectorAll("span.block[title]")].map((line) =>
-        line.getAttribute("title"),
-      ),
-    ).toEqual([
-      "plain@example.test · added by a host",
-      "opted out: no wedding email goes here · opted@example.test · added by a host",
-      "unsubscribed: the guest must confirm first · asked@example.test · added by a host",
-      "opted out: no wedding email goes here · both@example.test · added by a host",
-      "unsubscribed from wedding emails",
-      "own@example.test · added by the guest",
-    ]);
+    expect(container.querySelector("[title]")).toBeNull();
   });
 
   it("holds the panel until the guest list arrives", async () => {

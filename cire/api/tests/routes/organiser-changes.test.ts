@@ -20,11 +20,7 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
-import {
-  GUEST_DIETARY_CONSENT,
-  GUEST_RSVP_CONSENT,
-  ORGANISER_RSVP_ATTESTATION,
-} from "@cire/dietary";
+import { GUEST_RSVP_CONSENT, ORGANISER_RSVP_ATTESTATION } from "@cire/dietary";
 import type { HubNamespace } from "@shared/realtime/server";
 import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
@@ -47,6 +43,7 @@ import {
   setTier,
 } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { OLD_CONSENT } from "../test-helpers/old-consent";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -2513,7 +2510,7 @@ describe("a change's warnings are read for its preview only", () => {
       {
         bo: consent,
         cy: {
-          dietaryConsentVersion: GUEST_DIETARY_CONSENT.version,
+          dietaryConsentVersion: OLD_CONSENT.guest,
           hostAttestedVersion: ORGANISER_RSVP_ATTESTATION.version,
           status: "attending" as const,
         },
@@ -2649,12 +2646,19 @@ describe("a change's warnings are read for its preview only", () => {
         { ...question, id: "rq_dance", eventId: mehndi },
       ])
       .run();
+    const current = GUEST_RSVP_CONSENT.version;
     const answered = [
-      { who: ada, at: reception, questionId: "rq_bus", dietary: "" },
-      { who: bo, at: reception, questionId: "rq_bus", dietary: "Halal" },
-      { who: bo, at: mehndi, questionId: "rq_dance", dietary: "" },
+      { who: ada, at: reception, questionId: "rq_bus", dietary: "", version: current },
+      {
+        who: bo,
+        at: reception,
+        questionId: "rq_bus",
+        dietary: "Halal",
+        version: OLD_CONSENT.guest,
+      },
+      { who: bo, at: mehndi, questionId: "rq_dance", dietary: "", version: current },
     ];
-    for (const { who, at, questionId, dietary } of answered) {
+    for (const { who, at, questionId, dietary, version } of answered) {
       db.insert(rsvps)
         .values({
           id: `rsvp_${who.id}_${at}`,
@@ -2663,7 +2667,7 @@ describe("a change's warnings are read for its preview only", () => {
           status: "attending",
           dietary,
           dietaryConsentAt: now,
-          dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
+          dietaryConsentVersion: version,
           consentSource: "guest",
           createdAt: now,
         })
@@ -2698,8 +2702,8 @@ describe("a change's warnings are read for its preview only", () => {
       Object.fromEntries(records.map((r) => [r.id, [r.dietaryConsentVersion, r.status]])),
     ).toEqual({
       [`rsvp_${ada.id}_${reception}`]: [null, "attending"],
-      [`rsvp_${bo.id}_${reception}`]: [GUEST_RSVP_CONSENT.version, "attending"],
-      [`rsvp_${bo.id}_${mehndi}`]: [GUEST_RSVP_CONSENT.version, "attending"],
+      [`rsvp_${bo.id}_${reception}`]: [OLD_CONSENT.guest, "attending"],
+      [`rsvp_${bo.id}_${mehndi}`]: [current, "attending"],
     });
   });
 
@@ -5273,5 +5277,35 @@ describe("a schedule change and the checklist tasks linked to its events", () =>
       runTimezone: "Australia/Sydney",
     });
     expect(task(db, "tsk_toast")?.eventRemovedAt).not.toBeNull();
+  });
+});
+
+describe("a change previewed before every code was re-minted", () => {
+  it("is refused at apply, and its preview does not say which style it was made in", async () => {
+    const { app, db } = buildApp();
+    const preview = await editorPreview(app, {
+      desiredState: {
+        events: [],
+        families: [
+          {
+            familyName: "Smith",
+            guests: [{ firstName: "Ana", lastName: "Smith", nickname: null, eventNames: [] }],
+          },
+        ],
+      },
+      scope: "guests",
+    });
+    expect(preview.status).toBe(200);
+    const body = (await preview.json()) as { changeId: string; plan: Record<string, unknown> };
+    expect(body.plan.familyCreates).toHaveLength(1);
+    expect(body.plan).not.toHaveProperty("codeStyle");
+    const remint = await ownerPost(app, `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/remint`, {
+      codeStyle: "simple",
+    });
+    expect(remint.status).toBe(200);
+    const res = await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: body.changeId });
+    expect(res.status).toBe(409);
+    expect(await jsonBody(res)).toMatchObject({ reason: "head_moved" });
+    expect(db.select().from(families).where(eq(families.familyName, "Smith")).all()).toEqual([]);
   });
 });

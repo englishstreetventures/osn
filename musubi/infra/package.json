@@ -1,6 +1,6 @@
 {
   "name": "@musubi/infra",
-  "version": "0.13.2",
+  "version": "0.13.5",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -10,7 +10,8 @@
     "url": "git+https://github.com/englishstreetventures/osn.git"
   },
   "exports": {
-    "./ai-worker": "./src/ai-worker.ts"
+    "./ai-worker": "./src/ai-worker.ts",
+    "./support-worker": "./src/support-worker.ts"
   },
   "scripts": {
     "typecheck": "bun check --no-script",

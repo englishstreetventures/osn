@@ -30,6 +30,10 @@ const UNSET_ON_DEV: Readonly<Record<string, string>> = {
     "read only through src/local.ts, the Bun dev server, to seed the E2E suite's gift-list wedding",
   CIRE_E2E_RSVP_DEADLINE:
     "read only through src/local.ts, the Bun dev server, to give the E2E suite's sample wedding its RSVP deadline",
+  CIRE_E2E_UNMETERED_CHANGES:
+    "read only by src/local.ts, the Bun dev server, which then admits every change the E2E suite's one organiser saves; the inventory forbids it on both tiers",
+  CIRE_OTHER_EMAIL_ENABLED:
+    "unset on both tiers, cire-api's Resend key sends guest email alone (lib/resend-email.ts)",
   CIRE_LOCAL_DB_PATH: "read only by src/local.ts, the Bun dev server",
   CIRE_LOCAL_HOSTNAME:
     "read only by src/local.ts, the Bun dev server, which listens on the address it names; the E2E suite sets it to loopback",
@@ -39,14 +43,10 @@ const UNSET_ON_DEV: Readonly<Record<string, string>> = {
     "read only by src/local.ts, the Bun dev server, which builds vendor chat for the E2E suite's Zap stand-in; the inventory forbids it on both tiers",
   CIRE_OPERATOR_ERASURE_SECRET:
     "unset, the operator's erasure route answers 503 (routes/internal-operator-erasure.ts); production holds it only for a run, and a release refuses while it is there",
-  CIRE_OPS_EMAIL:
-    "unset, no vendor-claim reminder is sent (lib/claim-review-email.ts); the inventory declares it on neither tier",
   GROWTHBOOK_CLIENT_KEY: "dev has no GrowthBook key; every flag serves its coded default",
   KV_GB_PAYLOAD:
     "the optional GrowthBook payload cache; no tier binds it, and each isolate caches its own",
   PORT: "read only by src/local.ts, the Bun dev server",
-  RESEND_API_KEY:
-    "unset, email goes to the log transport (index.ts); the inventory declares it on neither tier",
   RESEND_API_URL:
     "the local Resend emulator's origin; a deployed tier refuses it (lib/resend-email.ts), and the inventory forbids it on both tiers",
   STRIPE_API_URL:

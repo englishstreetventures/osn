@@ -387,7 +387,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   const panelHeading = page.getByRole("heading", { level: 2, name: "Checklist", exact: true });
   const panelLeft = async (): Promise<number> => (await panelHeading.boundingBox())?.x ?? -1;
 
-  const railLabels = page.locator("[data-rail-tip]");
+  const railTip = page.locator("[data-rail-tip]");
   const railRow = (name: string) =>
     nav.getByRole(
       "button",
@@ -395,16 +395,18 @@ test("cire-checklist-starter", async ({ page, flow }) => {
         ? { name: new RegExp(`^${name}(,|$)`) }
         : { name, exact: true },
     );
-  const labelsOnFocus = async (name: string): Promise<number> => {
-    await railRow(name).focus();
-    return railLabels.count();
+  const tipOnHover = async (name: string): Promise<string> => {
+    await railRow(name).hover();
+    const rowTip = page.locator("[data-rail-tip]", { hasNotText: "sidebar" });
+    await expect(rowTip).toBeVisible();
+    return rowTip.innerText();
   };
 
   const collapsed = await flow.step("collapse the module rail", async () => {
     const toggle = page.getByRole("button", { name: "Collapse sidebar" });
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(await railWidth()).toBe(RAIL_EXPANDED);
-    const expandedLabels = await labelsOnFocus("Overview");
+    const expandedTip = await tipOnHover("Overview");
     const before = await panelLeft();
     await toggle.click();
     const expand = page.getByRole("button", { name: "Expand sidebar" });
@@ -416,13 +418,17 @@ test("cire-checklist-starter", async ({ page, flow }) => {
       if (await railRow(name).isVisible()) reachable += 1;
     }
     return {
-      expandedLabels,
+      expandedTip,
       width: await railWidth(),
       gave: before - (await panelLeft()),
       reachable,
     };
   });
-  flow.check("rail: expanded, a focused row shows no label", 0, collapsed.expandedLabels);
+  flow.check(
+    "rail: expanded, a row's tooltip is its hint alone",
+    "Your wedding at a glance",
+    collapsed.expandedTip,
+  );
   flow.check("rail: collapsed to its icons, in px", RAIL_COLLAPSED, collapsed.width);
   flow.check("rail: the panel took the width the rail gave up", true, collapsed.gave >= 160);
   flow.check(
@@ -474,15 +480,19 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     );
     await expect.poll(railWidth).toBe(RAIL_EXPANDED);
     await expect(nav.getByText("Run sheet", { exact: true })).toBeVisible();
-    const labels = await labelsOnFocus("Overview");
+    const tip = await tipOnHover("Overview");
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.getByRole("main").hover({ position: { x: 8, y: 8 } });
-    await expect(railLabels).toHaveCount(0);
-    return { width: await railWidth(), slides: await railSlides(page), labels };
+    await expect(railTip).toHaveCount(0);
+    return { width: await railWidth(), slides: await railSlides(page), tip };
   });
   flow.check("rail: expanded again, in px", RAIL_EXPANDED, expanded.width);
   flow.check("rail: the press slides it open, the one slide since the reload", 1, expanded.slides);
-  flow.check("rail: expanded again, a focused row shows no label", 0, expanded.labels);
+  flow.check(
+    "rail: expanded again, a row's tooltip is its hint alone",
+    "Your wedding at a glance",
+    expanded.tip,
+  );
 
   const upgrade = await flow.step(
     "press the rail footer's Upgrade on a Gold wedding, and see Crimson's step price",

@@ -1,9 +1,4 @@
-import {
-  ORGANISER_DIETARY_ATTESTATION,
-  ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
-  ORGANISER_PLUS_ONE_RSVP_ATTESTATION,
-  ORGANISER_RSVP_ATTESTATION,
-} from "@cire/dietary";
+import { ORGANISER_PLUS_ONE_RSVP_ATTESTATION, ORGANISER_RSVP_ATTESTATION } from "@cire/dietary";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect, Schema } from "effect";
 import { Elysia } from "elysia";
@@ -23,8 +18,6 @@ import { organiserRsvpService, type RecordedReply } from "../services/organiser-
 const manualParse = { parse: () => ({}) };
 
 const KNOWN_ATTESTATIONS: ReadonlySet<string> = new Set([
-  ORGANISER_DIETARY_ATTESTATION.version,
-  ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version,
   ORGANISER_RSVP_ATTESTATION.version,
   ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version,
 ]);
@@ -48,11 +41,6 @@ const REFUSALS = {
     422,
     "dietary_attestation_mismatch",
     "dietary attestation names another person",
-  ],
-  ConsentOutdated: [
-    422,
-    "dietary_attestation_outdated",
-    "dietary-only attestation over a record that covers answers",
   ],
   AnswersNeedGold: [402, "payment_required", null],
   AnswerInvalid: [422, "answer_invalid", null],
@@ -264,9 +252,10 @@ const createOrganiserRsvpWriteRoutes = (
  * `answer_invalid`).
  *
  * Dietary data on a plus-one's reply needs the organiser's plus-one
- * attestation (`ORGANISER_PLUS_ONE_RSVP_ATTESTATION`, or its dietary-only copy
- * from a page loaded before the form asked the couple's questions) for the name
- * the row carries now; on anyone else's, the guest attestation.
+ * attestation (`ORGANISER_PLUS_ONE_RSVP_ATTESTATION`) for the name the row
+ * carries now; on anyone else's, the guest attestation. A version that is
+ * neither is refused (422 `dietary_attestation_outdated`): the page that sent
+ * it showed words the API does not take.
  *
  * `answers` records the guest's answers to the couple's questions of this
  * event and their household's, written with the reply in one D1 batch; absent
@@ -276,11 +265,6 @@ const createOrganiserRsvpWriteRoutes = (
  * guest may give (422 `answer_invalid`) and the wording the portal showed (409
  * `question_changed`). A plus-one's answers, cleared ones included, need the
  * name the row carries now (409 `plus_one_changed`).
- *
- * Dietary data attested under a dietary-only copy is refused (422
- * `dietary_attestation_outdated`) while the reply holds answers on the record
- * the guest or their household made for them: the page that sent it is older
- * than the questions.
  *
  * The wedding's RSVP DEADLINE does not gate either. It closes the GUEST
  * invite (`POST /api/rsvp` → 403 `rsvp_closed`) so late self-service replies

@@ -124,6 +124,16 @@ describe("the revert question", () => {
     expect(text).toMatch(/restored to exactly the state before it was applied/);
   });
 
+  it.each([
+    ["sheet", true],
+    ["guests-2", true],
+    ["events-3", false],
+  ])("for %s says what becomes of a household's code: %s", async (id, says) => {
+    expect((await question(id)).includes("keeps its invite code where we still have it")).toBe(
+      says,
+    );
+  });
+
   it.each(["events-3", "guests-2"])("for %s, with none after it, counts none", async (id) => {
     expect(await question(id)).toMatch(/^Revert this change\? (Events|Households, guests) /);
     expect(String(confirm.mock.calls[0]![0])).not.toContain("later");
@@ -139,8 +149,12 @@ describe("the revert question", () => {
 });
 
 it("says which restore points are kept", async () => {
-  await history([change("old", { revertable: false })]);
-  expect(screen.getByText("Restore point no longer available").getAttribute("title")).toBe(
-    "Restore points are kept for the last ten changes to your events, and the last ten of everything else.",
-  );
+  const [row] = await history([change("old", { revertable: false })]);
+  expect(row!.textContent).toContain("Restore point no longer available");
+  expect(
+    screen.getAllByText(
+      "You can revert the last ten changes to your events, and the last ten of everything else.",
+    ),
+  ).toHaveLength(1);
+  expect(document.querySelector("[title]")).toBeNull();
 });

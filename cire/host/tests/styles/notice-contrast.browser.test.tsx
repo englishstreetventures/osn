@@ -93,4 +93,20 @@ describe("Notice and Note contrast on cire's grounds", () => {
       WCAG_TEXT_MIN,
     );
   });
+  for (const theme of THEMES) {
+    it(`holds an inline danger line at ${WCAG_TEXT_MIN}:1 in a danger-tinted confirmation, ${theme}`, () => {
+      document.documentElement.dataset.theme = theme;
+      const { container } = render(() => (
+        <div class={cardClass()}>
+          <div class="bg-error/5">
+            <Notice tone="danger" size="inline">
+              Words
+            </Notice>
+          </div>
+        </div>
+      ));
+      const line = container.firstElementChild!.firstElementChild!.firstElementChild!;
+      expect(ratioOf(line)).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
+    });
+  }
 });

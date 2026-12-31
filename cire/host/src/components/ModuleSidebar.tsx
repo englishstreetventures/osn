@@ -1059,7 +1059,7 @@ export default function ModuleSidebar(props: {
   const [sliding, setSliding] = createSignal(false);
   const [fitting, setFitting] = createSignal(false);
   const [cardOpen, setCardOpen] = createSignal(false);
-  const railTips = () => collapsed() && !cardOpen();
+  const collapsedTips = () => collapsed() && !cardOpen();
   const navId = createUniqueId();
 
   const toggleRail = () => {
@@ -1170,13 +1170,17 @@ export default function ModuleSidebar(props: {
         when={locked()}
         fallback={
           <RailTip
-            enabled={railTips()}
-            label={mod.label}
+            enabled={!cardOpen()}
+            label={collapsed() ? mod.label : undefined}
             detail={
               <>
                 <span class={tipDetail}>{mod.hint}</span>
-                <Show when={note}>{(text) => <span class={tipDetail}>{text()()}</span>}</Show>
-                <Show when={count()}>{(c) => <span class={tipDetail}>{c().spoken}</span>}</Show>
+                <Show when={collapsed() && note}>
+                  {(text) => <span class={tipDetail}>{text()()}</span>}
+                </Show>
+                <Show when={collapsed() && count()}>
+                  {(c) => <span class={tipDetail}>{c().spoken}</span>}
+                </Show>
               </>
             }
           >
@@ -1184,22 +1188,14 @@ export default function ModuleSidebar(props: {
               ref={(mod.section === "footer" ? footerPill : pill).item(mod.id)}
               aria-current={isActive() ? "page" : undefined}
               aria-label={count() ? `${mod.label}, ${count()!.spoken}` : undefined}
-              title={collapsed() ? undefined : mod.hint}
               onClick={() => props.onSelect(mod.id)}
               class={`${rowClass()} ${isActive() ? railActive : rowIdle}`}
-              render={(attrs) => (
-                <button
-                  {...unreferenced(attrs)}
-                  aria-describedby={collapsed() ? hintId : undefined}
-                />
-              )}
+              render={(attrs) => <button {...unreferenced(attrs)} aria-describedby={hintId} />}
             >
               <Body />
-              <Show when={collapsed()}>
-                <span id={hintId} hidden>
-                  {mod.hint}
-                </span>
-              </Show>
+              <span id={hintId} hidden>
+                {mod.hint}
+              </span>
             </TooltipTrigger>
           </RailTip>
         }
@@ -1209,7 +1205,7 @@ export default function ModuleSidebar(props: {
           placement="right-start"
           rowClass={`${rowClass()} ${rowLocked}`}
           dwell={!collapsed()}
-          tip={railTips()}
+          tip={collapsedTips()}
           onCardChange={setCardOpen}
           onUpgrade={(row) => offerUpgrade(lockOffer(mod), row)}
           canUpgrade={props.canManage}
@@ -1408,7 +1404,7 @@ export default function ModuleSidebar(props: {
             <div class="border-border mt-2 shrink-0 border-t pt-2">
               <div ref={footerPill.track} class="relative flex flex-col gap-0.5">
                 <RailPill style={footerPill.style()} />
-                <RailTip enabled={railTips()} label={planName()}>
+                <RailTip enabled={collapsedTips()} label={planName()}>
                   <TooltipTrigger
                     data-rail-plan=""
                     class={`${rowLayout} ${railRowText} ${collapsed() ? "" : "gap-3"} text-text-muted short:hidden cursor-default px-3`}

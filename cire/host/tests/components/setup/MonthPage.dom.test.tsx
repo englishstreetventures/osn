@@ -110,6 +110,7 @@ describe("the month page", () => {
     const offered = months().filter((one) => !one.disabled);
     expect(offered.map((one) => one.value)).toEqual(["03", ""]);
     expect(tile("April, has passed").disabled).toBe(true);
+    expect(document.querySelector("[title]")).toBeNull();
     pickYear(NEXT);
     expect(months().every((one) => !one.disabled)).toBe(true);
   });
@@ -173,6 +174,19 @@ describe("the month page", () => {
     fireEvent.click(button("Continue"));
     await question("How big, and how much?");
     expect(api.world.profile.weddingMonth).toBeNull();
+  });
+
+  it("takes this month back once it has passed, when it was saved and the step was not", async () => {
+    const api = await open();
+    api.next("PUT", /onboarding/, () => json({}, 500));
+    pick("June");
+    fireEvent.click(button("Continue"));
+    await screen.findByRole("alert");
+    expect(api.world.profile.weddingMonth).toBe(`${YEAR}-06`);
+    vi.setSystemTime(isoToEpochMilliseconds(`${YEAR}-07-01T01:00:00`));
+    fireEvent.click(button("Continue"));
+    await question("How big, and how much?");
+    expect(screen.queryByText("That month has passed. Choose a later one.")).toBeNull();
   });
 
   it("takes not decided as an answer", async () => {

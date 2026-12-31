@@ -1,5 +1,44 @@
 # @cire/ui
 
+## 0.21.7
+
+### Patch Changes
+
+- Updated dependencies [e4a2fc0]
+  - @cire/dietary@0.3.2
+
+## 0.21.6
+
+### Patch Changes
+
+- ea2e5d3: Cire spells the sign-in account "Musubi" throughout. The organiser and vendor portals, the invitation, the hosts' privacy notice, the email stop pages and cire-api's error messages no longer say "OSN" or "musubi". The account-email notice on the invitation keeps its words.
+
+## 0.21.5
+
+### Patch Changes
+
+- Updated dependencies [0a38e98]
+  - @shared/rp-auth@0.3.8
+
+## 0.21.4
+
+### Patch Changes
+
+- Updated dependencies [803c518]
+  - @shared/ui@0.31.9
+
+## 0.21.3
+
+### Patch Changes
+
+- 29f3a9b: The guest privacy notice says that saving an address brings an email, how often cire asks an unsubscribed address to confirm, what it keeps while an email waits, and that it counts, by the day, the emails sent to an address and a household's saves of one.
+
+## 0.21.2
+
+### Patch Changes
+
+- 278fa4e: The empty ring on the vendor portal's Clear pick is drawn in the colour of the host portal's ring for a guest with no reply.
+
 ## 0.21.1
 
 ### Patch Changes

@@ -25,6 +25,19 @@ const AT_LEAST_32: ValueRule = {
   fits: (value) => value.length >= 32,
 };
 
+const BARE_HOST =
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+const isBareHost = (value: string): boolean => BARE_HOST.test(value.toLowerCase());
+
+const isAddress = (value: string): boolean => {
+  const at = value.lastIndexOf("@");
+  return (
+    /^[^\s@<>()[\]:;,"\\]+$/.test(value.slice(0, Math.max(at, 0))) &&
+    isBareHost(value.slice(at + 1))
+  );
+};
+
 const TIER_DISTINCT_PAIRS = {
   dev: [["OSN_ARC_KID_SECRET", "INTERNAL_SERVICE_SECRET"]],
   production: [],
@@ -59,6 +72,17 @@ const TIER_VALUE_RULES = {
         rule: "an Anthropic API key, starting sk-ant-, with no whitespace in it, and not an admin key, an OAuth token, a session key or a request token",
         fits: (value) => /^sk-ant-(?!admin|oat|ort|sid|req)\S+$/.test(value),
       },
+    ],
+    [
+      "SUPPORT_ACCESS_TEAM",
+      {
+        rule: "the Access team's host alone, <team>.cloudflareaccess.com, with no scheme, port or path",
+        fits: isBareHost,
+      },
+    ],
+    [
+      "SUPPORT_OPERATOR_EMAIL",
+      { rule: "one email address alone, with no display name", fits: isAddress },
     ],
     ["DEV_LOGIN_SECRET", AT_LEAST_32],
     ["CIRE_GUEST_LINK_SECRET", AT_LEAST_32],

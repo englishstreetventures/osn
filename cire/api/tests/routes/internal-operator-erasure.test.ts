@@ -26,6 +26,7 @@ import {
 } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
+import { gift } from "../test-helpers/gift";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -535,6 +536,20 @@ describe("POST /internal/erase-cire-data — what it refuses before any write", 
 });
 
 describe("POST /internal/erase-cire-data — the erasure", () => {
+  it("answers a held wedding it deleted as a kept item linked to the hosts' privacy notice", async () => {
+    const h = setup({ marketingOrigin: "https://cireweddings.com" }, (db) => {
+      wedding(db, "w_mine", [P]);
+      gift(db, "w_mine", "disputed");
+    });
+    const res = await post(h.app, { profileIds: [P], deleteEverything: true });
+
+    expect(res.status).toBe(200);
+    expect(await jsonBody(res)).toMatchObject({
+      status: "done",
+      kept: [{ erasedOn: null, requestUrl: "https://cireweddings.com/privacy/hosts/" }],
+    });
+  });
+
   it("erases all but the held seat, names the wedding it kept, records what it did, and leaves the bystander alone", async () => {
     const h = setup();
     const done = await requests("done");

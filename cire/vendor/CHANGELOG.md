@@ -1,5 +1,59 @@
 # @cire/vendor
 
+## 0.12.10
+
+### Patch Changes
+
+- Updated dependencies [e4a2fc0]
+  - @cire/dietary@0.3.2
+  - @cire/places@0.3.0
+  - @cire/ui@0.21.7
+
+## 0.12.9
+
+### Patch Changes
+
+- ea2e5d3: Cire spells the sign-in account "Musubi" throughout. The organiser and vendor portals, the invitation, the hosts' privacy notice, the email stop pages and cire-api's error messages no longer say "OSN" or "musubi". The account-email notice on the invitation keeps its words.
+- Updated dependencies [ea2e5d3]
+  - @cire/ui@0.21.6
+
+## 0.12.8
+
+### Patch Changes
+
+- Updated dependencies [0a38e98]
+  - @shared/rp-auth@0.3.8
+  - @cire/ui@0.21.5
+
+## 0.12.7
+
+### Patch Changes
+
+- Updated dependencies [803c518]
+  - @shared/ui@0.31.9
+  - @cire/ui@0.21.4
+
+## 0.12.6
+
+### Patch Changes
+
+- 70d420e: Mutation runs can mutate a component's markup: Stryker's switches no longer make Solid create a memo where a part reads the prop.
+
+## 0.12.5
+
+### Patch Changes
+
+- Updated dependencies [29f3a9b]
+  - @cire/ui@0.21.3
+
+## 0.12.4
+
+### Patch Changes
+
+- 278fa4e: The empty ring on the vendor portal's Clear pick is drawn in the colour of the host portal's ring for a guest with no reply.
+- Updated dependencies [278fa4e]
+  - @cire/ui@0.21.2
+
 ## 0.12.3
 
 ### Patch Changes

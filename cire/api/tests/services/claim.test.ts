@@ -18,10 +18,8 @@ import {
 } from "@cire/db";
 import { events as eventsData } from "@cire/db/seed";
 import {
-  GUEST_DIETARY_CONSENT,
   GUEST_RSVP_CONSENT,
   ORGANISER_RSVP_ATTESTATION,
-  PLUS_ONE_DIETARY_ATTESTATION,
   PLUS_ONE_RSVP_ATTESTATION,
 } from "@cire/dietary";
 import { Temporal } from "@shared/temporal";
@@ -53,6 +51,7 @@ import {
   setTier,
 } from "../test-helpers";
 import { counterValue } from "../test-helpers/metrics-harness";
+import { OLD_CONSENT } from "../test-helpers/old-consent";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { allowPlusOne, eventIdsOf, guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 import { insertWedding } from "../test-helpers/wedding";
@@ -195,7 +194,7 @@ describe("claimService.lookup", () => {
           );
 
         yield* insertRsvp(HINDU_ID, GUEST_RSVP_CONSENT.version);
-        yield* insertRsvp(RECEPTION_ID, GUEST_DIETARY_CONSENT.version);
+        yield* insertRsvp(RECEPTION_ID, OLD_CONSENT.guest);
 
         const result = yield* claimService.lookup("TESTONE-IVY-AA11");
         const current = result.rsvps.find((r) => r.eventId === HINDU_ID);
@@ -1024,10 +1023,10 @@ describe("plus-ones in the claim payload and the organiser guest read", () => {
     const cleo = guestNamed(db, "Cleo");
     reply(bo.id, first, "guest", GUEST_RSVP_CONSENT.version);
     reply(bo.id, second, "organiser_attested", ORGANISER_RSVP_ATTESTATION.version);
-    reply(cleo.id, first, "guest", GUEST_DIETARY_CONSENT.version);
+    reply(cleo.id, first, "guest", OLD_CONSENT.guest);
     reply(cleo.id, second, "guest", PLUS_ONE_RSVP_ATTESTATION.version);
     reply(samId, first, "inviter_attested", PLUS_ONE_RSVP_ATTESTATION.version);
-    reply(samId, second, "inviter_attested", PLUS_ONE_DIETARY_ATTESTATION.version);
+    reply(samId, second, "inviter_attested", OLD_CONSENT.plusOne);
 
     const claim = await run(claimService.lookup("TESTTWO-OAK-BB22"));
     const current = (guestId: string, eventId: string) =>
@@ -1340,7 +1339,7 @@ describe("what the claim payload hides of the couple's questions and the answers
 
   it("hides every answer while no reply holds consent to the copy that names answers", async () => {
     const { seen, boReply } = setUp();
-    boReply({ dietaryConsentVersion: GUEST_DIETARY_CONSENT.version });
+    boReply({ dietaryConsentVersion: OLD_CONSENT.guest });
     expect(await seen()).toEqual([]);
     boReply({ dietaryConsentVersion: null, dietaryConsentAt: null });
     expect(await seen()).toEqual([]);

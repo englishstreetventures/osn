@@ -1,5 +1,29 @@
 # @osn/osn
 
+## 3.71.7
+
+### Patch Changes
+
+- 2abc668: GET /health/support says whether the Musubi support Worker reads its database, and the six-hourly run has it delete old tickets and send waiting emails. GET /health/ai and GET /health/support log the reason `defect` for a fault in osn-api's own code.
+- Updated dependencies [2abc668]
+- Updated dependencies [2abc668]
+  - @shared/email@0.30.0
+  - @shared/observability@0.30.10
+  - @shared/crypto@0.20.11
+
+## 3.71.6
+
+### Patch Changes
+
+- 2af6a19: Every sign-in to Cire, from the host portal, the vendor portal or an invitation, asks for a musubi sign-in made in the last 12 hours. Someone whose sign-in is older signs in to musubi again. `beginLogin` takes a `maxAge`, and `completeLogin` checks the ID token's `auth_time` against it.
+
+## 3.71.5
+
+### Patch Changes
+
+- Updated dependencies [29f3a9b]
+  - @shared/email@0.29.0
+
 ## 3.71.4
 
 ### Patch Changes

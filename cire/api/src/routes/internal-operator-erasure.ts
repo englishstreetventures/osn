@@ -78,6 +78,8 @@ export interface OperatorErasureRouteOptions {
   readonly bridge?: OsnRemovalBridge;
   /** The organiser portal, where each kept wedding's Money gifts page is. */
   readonly organiserOrigin: string;
+  /** The marketing site, where a kept item's privacy notice is; absent, it has no link. */
+  readonly marketingOrigin?: string;
   /** Where each erasure is recorded before it runs; absent, every call answers 503. */
   readonly deletionRecords?: DeletionRecordStore;
   /** The realtime hub's signals, to close the person's sockets on each wedding they left. */
@@ -135,6 +137,7 @@ export const createInternalOperatorErasureRoutes = (
     limiter,
     bridge,
     organiserOrigin,
+    marketingOrigin,
     deletionRecords,
     signals,
     aiExpected,
@@ -227,6 +230,7 @@ export const createInternalOperatorErasureRoutes = (
                 scope: "all_but_payout",
                 answeredDeletes: answeredDeletes(body.choices, body.deleteEverything),
                 aiExpected,
+                marketingOrigin,
               },
               progress,
             )

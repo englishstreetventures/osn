@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
+import { STATE_DIR } from "../src/config";
 import { API_COMMAND, appSpecs, baseEnv, CLOCK_MODULE, INHERITED_ENV } from "../src/stack";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
@@ -90,6 +91,13 @@ describe("appSpecs", () => {
     expect(billing?.env["BILLING_LOCAL_HOST"]).toBe("127.0.0.1");
     expect(billing?.command).not.toContain(CLOCK_MODULE);
     expect(billing?.command).toContain("--no-env-file");
+  });
+
+  test("the support Worker runs off the suite clock its workerd cannot share, with a database of the run's own", () => {
+    const support = appSpecs().find((s) => s.name === "support");
+    expect(support?.env["SUPPORT_LOCAL_STATE"]).toBe(resolve(STATE_DIR, "support"));
+    expect(support?.command).not.toContain(CLOCK_MODULE);
+    expect(support?.command).toContain("--no-env-file");
   });
 
   test("cire-api sells wedding upgrades, and the billing Worker posts each purchase change to it", () => {

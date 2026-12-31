@@ -254,6 +254,7 @@ function signedOut<T extends Record<string, Array<Record<string, unknown>>>>(row
     ...rows,
     organiser_sessions: rows.organiser_sessions!.filter((row) => String(row.id).startsWith("osr_")),
     sessions: [],
+    ...("guest_mail_waiting" in rows ? { guest_mail_waiting: [] } : {}),
     guest_account_links: rows.guest_account_links!.map((row) =>
       Object.fromEntries(
         Object.entries(row).map(([column, value]) => [
@@ -275,7 +276,8 @@ function sessionsTheRecordsLeave(db: TestDb): () => string[] {
   Object.defineProperty(client, "query", {
     configurable: true,
     value: (text: string) => {
-      if (signOuts === 1 && !putBack && held.length > 0 && text !== 'delete from "sessions"') {
+      const inSignOut = /^delete from "(sessions|guest_mail_waiting)"/.test(text);
+      if (signOuts === 1 && !putBack && held.length > 0 && !inSignOut) {
         putBack = true;
         db.insert(organiserSessions).values(held).onConflictDoNothing().run();
       }
@@ -2780,7 +2782,7 @@ describe("a run", () => {
   });
 
   const HOLD_HOOKS = 3;
-  const FIRST_SIGN_OUT = 2;
+  const FIRST_SIGN_OUT = 3;
   const LAST_SIGN_OUT = 3;
   const DRY_SIGN_OUT = 1;
 
@@ -2790,7 +2792,7 @@ describe("a run", () => {
     CIRE_REPLAY_COST.guest +
     REPLAY_ERASURE_COST.removeGuestLinks;
 
-  it("a call spends no more statements than its subjects are charged and the hooks' eight", async () => {
+  it("a call spends no more statements than its subjects are charged and the hooks' nine", async () => {
     const db = makeDb();
     const records = await everyKind(db);
     const { bucket } = await bucketWith(records);

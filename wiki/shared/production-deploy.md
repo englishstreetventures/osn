@@ -18,7 +18,8 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-30
+  - "[[support]]"
+last-reviewed: 2026-12-31
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -122,7 +123,7 @@ marked **TBD** blocks the deploy.
 | `INTERNAL_SERVICE_SECRET` (bearer for the coordination and Musubi AI probes and register-service) | osn-api + its smoke-check step | **required** — the release refuses to deploy osn-api while its Worker lacks it (§5.9), and the post-deploy smoke check sends it to `GET /health/coordination`. It also guards `POST /graph/internal/register-service`, which registers cire's ARC key, and `PUT /graph/internal/service-scopes/:serviceId`, which renews its scopes (§6.2). The `production` Environment secret of that name holds the Worker's value, for the smoke-check step and for the production operator workflow's `register-cire-arc` (§6.2): it is the one Worker secret value that Environment keeps |
 | `CIRE_INTERNAL_REVOKE_SECRET` (one value, ≥32 characters) | osn-api + cire-api | **optional; set on both production Workers on 2026-11-19, by the owner** — without it on both Workers, sign out everywhere else, revoking cire's connection, an email change, a disowned recovery, a profile's deletion and an account deletion's soft delete leave cire organiser sessions alone, to end within their 7 days, and the account's address on its guest links ([[sessions#Sign out everywhere else reaches cire]]). To set or replace it: `openssl rand -base64 32`, keep your copy, then `wrangler secret put CIRE_INTERNAL_REVOKE_SECRET --env production` in `osn/api` and again in `cire/api`; no Environment copy (§5.9). On dev: set the `dev` Environment secret, then deploy both the musubi and cire stacks (each Worker gets it only from its own stack's deploy). Rotate the same way, both Workers together: with one side changed every revoke is refused with 401. |
 | `CIRE_OWNER_NOTICE_MARK_SECRET` (one value per tier, ≥32 characters) | cire-api | **required** — keys the HMAC each owner-notice mark in `cire-deletion-records` keeps per owner told, and the tags in the day's counts of vendor invites. The release refuses to deploy cire-api while its Worker lacks it, and the dev stack refuses without the `dev` Environment secret. Create it as §5.12 says: on dev before the pull request that requires it merges, on production before the release that ships it. |
-| `CIRE_GUEST_LINK_SECRET` (one value per tier, ≥32 characters) | cire-api | optional — seals the unsubscribe and confirm links in every guest email, and tags a mailbox in the day's count of confirmation emails. Without it the two link routes answer 503 and no guest email is sent. Create it as §5.13 says before cire-api sends guest email on that tier. |
+| `CIRE_GUEST_LINK_SECRET` (one value per tier, ≥32 characters) | cire-api | optional — seals the unsubscribe and confirm links in every guest email, and tags a mailbox in the day's counts of guest email. Without it the two link routes answer 503 and no guest email is sent. Guest email goes out on production once it and cire-api's own `RESEND_API_KEY` are both set (§5.13). |
 | `OSN_ARC_KID_SECRET` (one value per tier, ≥32 characters) | osn-api + zap-api + cire-api | **required** — keys the MAC on osn-api's outbound ARC key ids, held for that alone; each app refuses a key id whose MAC does not verify under its copy before it asks osn-api for the key. The release refuses to deploy any of the three while its Worker lacks it, and osn-api answers 503 while it is shorter than 32 characters or equals `INTERNAL_SERVICE_SECRET`. Set it as §5.11 says before a tier deploys without it: on dev before the next merge, on production before the next release. Rotate it as §5.11 says. |
 | `TRUSTED_PROXY_COUNT` (proxy hops in front of osn-api) | osn-api rate limits | optional — CF sets `cf-connecting-ip`, usually unneeded on Workers |
 | osn D1 `database_id` per env | osn-api wrangler.toml | **DONE** — dev `a1dfceb8-2e7a-48eb-a161-ad428f3ddff5`, staging `eb71428e-8540-4a30-815f-fb9cd4ae97ea`, prod `767a9ac1-129b-4efa-9fcf-f68ed7a48c38` |
@@ -561,7 +562,7 @@ bunx wrangler secret put TURNSTILE_SECRET_KEY        --env <staging|production>
 | `RESEND_API_URL` | **Never set** | **Must be absent** | Local emulation only ([[email#Local emulation]]). osn-api refuses to boot with it in any non-local tier (503 on every route), and the release refuses to deploy osn-api while its Worker holds it as a secret (§5.9). |
 | `OSN_EMAIL_VERIFICATION_API` | `[env.production.vars]` and `musubiProductionApis` (`musubi/infra/src/declaration.ts`), which PA1 holds equal | No (default off) | Truthy (`true`/`1`/`yes`/`on`) lets sign-up accept a browser Email Verification API token, which proves the address with no emailed link. **`true` on production**, and on dev, set in `musubiDeclaration` ([[email-verification-api#Our code]]). Read once, in `build-deps.ts`. |
 | `OSN_EMAIL_VERIFICATION_EMULATOR_URL` | **Never set** | **Must be absent** | Local E2E only: points the token verifier at a stand-in issuer. osn-api refuses to boot with it unless `OSN_ENV` is exactly `local`, and the release refuses to deploy osn-api while its Worker holds it as a secret (§5.9). |
-| `INTERNAL_SERVICE_SECRET` | `wrangler secret put` | **Yes** | Bearer secret for `GET /health/coordination` (`routes/health-coordination.ts`), which the post-deploy smoke check asks, for `GET /health/ai` (`routes/health-ai.ts`), which dev's check alone asks, for `POST /graph/internal/register-service` (`routes/graph-internal.ts`), which registers cire-api's ARC public key, and for `PUT /graph/internal/service-scopes/:serviceId` beside it, which renews its scopes (§6.2). Each answers 501 when it is unset, and a 501 from the probe fails the smoke check, which rolls the deploy back. zap-api registers its ARC key with its own copy, so the two hold one value, generated (`openssl rand -base64 32`), never chosen. It keys no MAC, and osn-api answers 503 while `OSN_ARC_KID_SECRET` equals it (row below). The `production` GitHub Environment holds the same value for the smoke-check step and for the production operator workflow's `register-cire-arc` (§6.2). |
+| `INTERNAL_SERVICE_SECRET` | `wrangler secret put` | **Yes** | Bearer secret for `GET /health/coordination` (`routes/health-coordination.ts`), which the post-deploy smoke check asks, for `GET /health/ai` (`routes/health-ai.ts`) and `GET /health/support` (`routes/health-support.ts`), which dev's check alone asks, for `POST /graph/internal/register-service` (`routes/graph-internal.ts`), which registers cire-api's ARC public key, and for `PUT /graph/internal/service-scopes/:serviceId` beside it, which renews its scopes (§6.2). Each answers 501 when it is unset, and a 501 from the probe fails the smoke check, which rolls the deploy back. zap-api registers its ARC key with its own copy, so the two hold one value, generated (`openssl rand -base64 32`), never chosen. It keys no MAC, and osn-api answers 503 while `OSN_ARC_KID_SECRET` equals it (row below). The `production` GitHub Environment holds the same value for the smoke-check step and for the production operator workflow's `register-cire-arc` (§6.2). |
 | `TURNSTILE_SECRET_KEY` | `wrangler secret put` | **Optional (key-optional)** | Cloudflare Turnstile secret. When set, `/register/begin` + `/login/passkey/begin` **require** a valid Turnstile token and **fail-closed** (reject on missing/invalid/duplicate; single-use enforced by Cloudflare). When unset, those gates are skipped and the flows behave as before — safe to leave unset until the widget exists. **Currently SET** on `osn-api-production` (#160), so the gates bite. Server half of the sitekey baked into the **musubi/social** build as `VITE_TURNSTILE_SITEKEY` (§3.3) — it was the organiser-portal build until the 2026-07-27 OIDC swap moved the ceremonies. Create the widget in §3.4. (`build-deps.ts` → `createTurnstileVerifier`). |
 | `TRUSTED_PROXY_COUNT` | `[env.<env>.vars]` | Optional | On Workers, Cloudflare sets `cf-connecting-ip`, so this is usually unneeded. Set only if a proxy sits in front and XFF must be trusted N hops. |
 | `OSN_RP_NAME` | `[env.<env>.vars]` | Optional | Display name in passkey prompts and the issuer label in authenticator apps (default: the instance name, `Musubi`). Display only: changing it leaves existing passkeys and authenticator codes working, since sign-in checks `OSN_RP_ID` and the TOTP secret, never the name. |
@@ -607,7 +608,8 @@ quietly accepting tokens from anywhere.
 | Name | How to set | Required? | Notes |
 |---|---|---|---|
 | D1 `database_id` | `wrangler.toml` `[env.production]` | **Yes** | §2.1 — `6e835474-e0a7-4db9-8883-3247c3c891cd`, already set. The top-level block names a local-only id. |
-| `WEB_ORIGIN` | `wrangler.toml` `[env.production.vars]` | **Yes** | Comma-sep allowlist; must include the guest, organiser **and** vendor origins. Each entry must be an exact origin (`new URL(o).origin === o`: no path, trailing slash or userinfo) over `https://`, or the Worker fails closed at the edge with a 503; `http://localhost` is accepted only when `OSN_ENV` is `local` (`cire/api/src/lib/web-origin.ts`). Prod = **`https://invite.cireweddings.com,https://host.cireweddings.com,https://vendor.cireweddings.com`**. |
+| `WEB_ORIGIN` | `wrangler.toml` `[env.production.vars]`, and the cire stack's production variables (`cire/infra/src/declaration.ts`) with the same value | **Yes** | Comma-sep allowlist; must include the guest, organiser **and** vendor origins. Each entry must be an exact origin (`new URL(o).origin === o`: no path, trailing slash or userinfo) over `https://`, or the Worker fails closed at the edge with a 503; `http://localhost` is accepted only when `OSN_ENV` is `local` (`cire/api/src/lib/web-origin.ts`). Prod = **`https://invite.cireweddings.com,https://host.cireweddings.com,https://vendor.cireweddings.com`**. |
+| `MARKETING_ORIGIN` | `wrangler.toml` `[env.production.vars]`, and the cire stack's production variables (`cire/infra/src/declaration.ts`) with the same value | No | The marketing site's origin, whose `/privacy/hosts/` page an account erasure's kept item links. Unset or not `https:`, the item has no link and the Worker starts as usual (`cire/api/src/lib/hosts-notice-url.ts`). Prod = **`https://cireweddings.com`**. |
 | `OSN_JWKS_URL` | `wrangler.toml` `[env.production.vars]` | **Yes** | Deployed osn-api JWKS URL (`<OSN_ISSUER_URL>/.well-known/jwks.json`). Prod = **`https://id.musubi.social/.well-known/jwks.json`**. |
 | `OSN_ISSUER_URL` | `wrangler.toml` `[env.production.vars]` | **Yes — Worker answers 503 without it** | Deployed osn-api origin; must equal osn-api's own `OSN_ISSUER_URL`, since it is the `iss` claim cire checks. Since 2026-08-30 it is on the edge required-vars list (`cire/api/src/index.ts`), so an unset value takes the Worker down rather than falling back to the localhost default and 401ing every request with nothing to say why. Prod = **`https://id.musubi.social`**. |
 | `OSN_AUDIENCE` | `wrangler.toml` `[env.production.vars]` | **Yes** | `osn-access` (the user access-token audience). |
@@ -617,15 +619,16 @@ quietly accepting tokens from anywhere.
 | `CIRE_API_ORIGIN` | `wrangler.toml` `[env.production.vars]` | **Yes** | This Worker's own public origin. It builds the OIDC redirect URI (`<origin>/api/auth/oidc/callback`), which must match one of the client's registered `redirect_uris` **byte for byte**. Prod = **`https://api.cireweddings.com`**. |
 | `CIRE_OIDC_CLIENT_ID` | `wrangler.toml` `[env.production.vars]` | **Yes** | **`cid_cire`** — the registered client. Not a secret. |
 | `CIRE_OIDC_CLIENT_SECRET` | `wrangler secret put CIRE_OIDC_CLIENT_SECRET --env production` | **Yes** | The client secret, presented as `client_secret_post` at the token endpoint. Must be the pre-image of `oauth_clients.client_secret_hash` in osn's D1 — **rotate both together or organiser sign-in dies at the exchange** (§3.5). Any of the five OIDC values (these three, `OSN_ISSUER_URL` and `OSN_JWKS_URL`) absent ⇒ `/api/auth/oidc/*` sends the browser to the organiser `/login` with `?auth_error=sign_in_unavailable`, and logs `OIDC client config incomplete` (`oidcConfigFromEnv` in `src/lib/oidc.ts`). This secret also derives the keys of the RSVP digest's stop links and of the `basis` on an organiser's read of one reply, so without it both routes answer 503 ([[cire-rsvp-changes]], [[cire-rsvp-questions#The read]]). |
-| `CIRE_OPS_EMAIL` | `printf '%s' "$VALUE" \| bunx wrangler secret put CIRE_OPS_EMAIL --env production` from `cire/api` (§5.9). cire-api's production row in `shared/infra/src/secrets/inventory.ts` lists it as optional; no Environment copy | **Optional** | The operator address for the daily "vendor claims are waiting for review" email and the R2 orphan reconcilers' alerts ([[backup-dr]]). A secret because the repo is public. Needs `RESEND_API_KEY` on this Worker too; with either unset no email is sent and the cron's log line is the only signal (`src/index.ts` `scheduled`). [[cire-vendors]] |
+| `CIRE_OPS_EMAIL` | `printf '%s' "$VALUE" \| bunx wrangler secret put CIRE_OPS_EMAIL --env production` from `cire/api` (§5.9). cire-api's production row in `shared/infra/src/secrets/inventory.ts` lists it as optional; no Environment copy | **Optional** | The operator address for the daily "vendor claims are waiting for review" email and the R2 orphan reconcilers' alerts ([[backup-dr]]), which need `RESEND_API_KEY` and `CIRE_OTHER_EMAIL_ENABLED` on this Worker too (`src/index.ts` `scheduled`, [[email#Configuration]]), and for the alert that guest email is failing, which goes through Cloudflare and needs its domain onboarded instead ([[email#The operator's alert through Cloudflare]]). A secret because the repo is public. Where an email cannot go, the log line is the only signal. [[cire-vendors]] |
 | `CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS` | `wrangler secret put CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS --env production` | **Optional** | Comma-separated wedding ids whose households get the household member step ("Who are you?", reply attribution, `member_required`, "Answered by") only while `cire.account-linking` is on for them (and the ARC bridge is configured); every other guest household always gets it. A secret because the repo is public and a wedding id is the couple's; never a `[vars]` entry, since a declared var's name cannot also be a secret. Unset or empty ⇒ no wedding excluded. The owner finds an id by hand, never an agent and never in a pull request, issue or changeset: `bunx wrangler d1 execute cire-db --env production --remote --command "SELECT id FROM weddings WHERE slug = '<slug>'"`. Set it **before** approving the release that first deploys the code reading it, or that wedding's households are asked "Who are you?" and their replies stamped until it lands; rows stamped by then keep their stamp. An isolate reads it once when it builds the app and logs `member step exclusion loaded` with the count (a warning when an entry is not a `wed_…` id), never the ids; a later change reaches a warm isolate only once cire-api deploys again, and a release deploys it only when its code or declaration changed (§5.9). [[cire-auth]] |
 | `CIRE_INTERNAL_REVOKE_SECRET` | `wrangler secret put CIRE_INTERNAL_REVOKE_SECRET --env production` | **Optional; set on production 2026-11-19, by the owner** | What osn-api presents to `POST /internal/revoke-organiser-sessions`. Unset or shorter than 32 characters ⇒ the route answers 503, and osn-api's sign out everywhere else, cire connection revoke, email change, disowned recovery, profile deletion and account deletion's soft delete leave organiser sessions alone. The same value osn-api holds; how to set it is in the pre-deploy table at the top of this page. [[cire-auth]] |
 | `CIRE_OWNER_NOTICE_MARK_SECRET` | `printf '%s' "$VALUE" \| bunx wrangler secret put CIRE_OWNER_NOTICE_MARK_SECRET --env production` from `cire/api` (§5.12) | **Yes** | Keys the HMAC-SHA-256 of `<wedding id>:<profile id>` that each owner-notice mark keeps per owner told (`src/lib/owner-notice-markers.ts`), and derives the keys behind the four tags in the day's counts of vendor invites (`src/lib/vendor-invite-tags.ts`). At least 32 characters; absent or shorter ⇒ the payout-holder email goes to every owner and no mark is read or written, and the two routes that send a vendor's claim invite answer 503. Held by cire-api alone. |
-| `CIRE_GUEST_LINK_SECRET` | `printf '%s' "$VALUE" \| bunx wrangler secret put CIRE_GUEST_LINK_SECRET --env production` from `cire/api` (§5.13) | No | Derives (HKDF-SHA-256) the AES-GCM keys that seal the unsubscribe and confirm links in guest email, and the HMAC key that tags a mailbox in the day's count of confirmation emails (`src/lib/guest-comms-links.ts`). At least 32 characters; absent or shorter ⇒ `/api/guest-comms/*` answer 503 and no guest email goes. Held by cire-api alone. |
+| `CIRE_GUEST_LINK_SECRET` | `printf '%s' "$VALUE" \| bunx wrangler secret put CIRE_GUEST_LINK_SECRET --env production` from `cire/api` (§5.13) | No | Derives (HKDF-SHA-256) the AES-GCM keys that seal the unsubscribe and confirm links in guest email, and the HMAC key that tags a mailbox in the day's counts of guest email (`src/lib/guest-comms-links.ts`). At least 32 characters; absent or shorter ⇒ `/api/guest-comms/*` answer 503 and no guest email goes. Held by cire-api alone. |
 | `OSN_ARC_KID_SECRET` | `printf '%s' "$VALUE" \| bunx wrangler secret put OSN_ARC_KID_SECRET --env production` from `cire/api` (§5.11) | **Yes** | The value osn-api keys the MAC on its ARC key ids with, the same on all three Workers. osn-api's account deletion and export calls are refused before any key fetch unless their key id carries a MAC under it. Unset or shorter than 32 characters ⇒ no key id is checked, and a short one is logged once per app build; the release refuses to deploy cire-api while its Worker lacks it. |
 | `CIRE_OPERATOR_ERASURE_SECRET` | Put for one run and deleted after, from the repository root: `bunx wrangler secret put CIRE_OPERATOR_ERASURE_SECRET --env production --config cire/api/wrangler.toml < ~/cire-erasure.secret`, then `bunx wrangler secret delete CIRE_OPERATOR_ERASURE_SECRET --env production --config cire/api/wrangler.toml` ([[dsar#Erasing a payout account's holder by email]]); no Environment copy | **Must be absent at a release; set only for a run** | The bearer an operator presents to `POST /internal/erase-cire-data`, a fresh `openssl rand -hex 32` each run. Unset or shorter than 32 characters ⇒ the route answers 503. cire-api's production row in `shared/infra/src/secrets/inventory.ts` lists it as forbidden, so a release that ships cire-api refuses while one is left behind, naming the `wrangler secret delete` to run; that holds back the whole release, and a release that leaves cire-api out does not look. |
 | `CIRE_DELETION_REPLAY_SECRET` | Put for one run and deleted after, from the repository root, on the Worker and in the `production` Environment under the same name: `bunx wrangler secret put CIRE_DELETION_REPLAY_SECRET --env production --config cire/api/wrangler.toml < ~/cire-replay.secret` and `gh secret set CIRE_DELETION_REPLAY_SECRET --env production < ~/cire-replay.secret`, then `bunx wrangler secret delete …` and `gh secret delete CIRE_DELETION_REPLAY_SECRET --env production` ([[backup-dr#cire-api, after a restore of cire-db]]) | **Must be absent at a release; set only for a run** | The bearer `production-operator.yml`'s `replay-deletions` job presents to `POST /internal/deletion-records/replay` when `product` is `cire`, a fresh `openssl rand -hex 32` each run, a release of holds included. It can delete and restore weddings and erase seats. Unset or shorter than 32 characters ⇒ the route answers 501; a wrong bearer answers 401, and 429 past ten a minute from one address. cire-api's production row in `shared/infra/src/secrets/inventory.ts` lists it as forbidden, so a release that ships cire-api refuses while one is left behind, naming the `wrangler secret delete` to run; that holds back the whole release, and a release that leaves cire-api out does not look. |
 | `CIRE_R2_RECONCILE_DISABLED` | `wrangler.toml` `[env.production.vars]` (and every other tier's vars block) | **Yes — `"false"` or `"true"`** | Tier-wide switch for the cron's two R2 orphan reconcilers. `"true"` (any value but `"false"`) leaves both out of `scheduled`, logs `r2 reconcile disabled by CIRE_R2_RECONCILE_DISABLED` and emails `CIRE_OPS_EMAIL` each run; every other cron job still runs. It changes only with a deploy; to stop the reconcilers at once, around a `cire-db` restore, put `reconcile/stop` in each bucket instead ([[backup-dr]]). A dashboard edit is written back by the next deploy. Never a secret: it is a declared var. `tests/services/r2-reconcile.test.ts` fails unless every tier holds `"false"` or `"true"`. |
+| `RESEND_API_KEY` | `printf '%s' "$VALUE" \| bunx wrangler secret put RESEND_API_KEY --env production` from `cire/api` (§5.9) | No | The same value as osn-api's: both send through one Resend account. With `CIRE_GUEST_LINK_SECRET` it turns guest email on (§5.13). Every other cire-api email also needs the variable `CIRE_OTHER_EMAIL_ENABLED` at `true`, set on no tier ([[email#Configuration]]) |
 | `ENQUIRY_HANDOFFS_PER_RUN`, `ENQUIRY_OWED_EMAILS_PER_RUN` | `wrangler.toml` `[env.production.vars]`, and the cire stack's production variables (`cire/infra/src/declaration.ts`) with the same values | **Optional** | How many waiting enquiries the daily run hands to their vendors, and how many owed emails it sends again. Prod = **`20`** and **`10`**; unset or blank ⇒ 10 and 5, which dev keeps. A whole number from 1 to 100, in digits; anything else logs a warning and keeps the default. Each is at most one email, so check the mail plan's daily allowance before raising either ([[free-tier-limits]]). |
 | `RESEND_API_URL` | **Never set** | **Must be absent** | Local emulation only ([[email#Local emulation]]). In a deployed tier cire-api refuses it: no mail is sent, and `email disabled: Resend misconfigured` is logged. The release refuses to deploy cire-api while its Worker holds it as a secret (§5.9). |
 | `TURNSTILE_SECRET_KEY` | `wrangler secret put TURNSTILE_SECRET_KEY` | **Optional (key-optional)** | Cloudflare Turnstile secret. When set, the guest **`/api/claim`** + **`/api/rsvp`** endpoints require a valid Turnstile token and **fail-closed** (403 on missing/invalid/duplicate). Unset ⇒ those gates are skipped (guest flow unchanged). Same widget/secret as osn-api — the widget's domains must cover every gated origin. **Currently unset** on `cire-api-production`: a mismatched secret rejected every guest claim on 2026-07-20 and was deleted, which reverts the gate to a no-op. Create the widget in §3.4. (`src/index.ts` → `createTurnstileVerifier`). |
@@ -1183,13 +1186,13 @@ there.
 | No migration ledger, or an empty one | A wrong database, or a first conversion that could not read `d1_migrations` and left an empty `__alchemy_migrations` (its first migration then failed on a table that exists, writing nothing else) | When `__alchemy_migrations` holds no row and `d1_migrations` does: `DROP TABLE "__alchemy_migrations"`, then dispatch the release again |
 | No migration ledger, or an empty `__alchemy_migrations`, on a database the release builds that holds schema objects of its own | Something wrote to a database made empty for its first release (`billing-db-prod`, §2.5): a migration run by hand, a first migrate step whose migration landed only in part, or the wrong database. The refusal names no object and gives no count; the stack's `read:live` line for the database ends `; <n> schema objects of its own` | Read the object names under your own login. A database made for its first release holds no data, so drop each object, or delete the database and make it again, empty, under its name; then dispatch the release again |
 | An empty `__alchemy_migrations` and no `d1_migrations`, on `billing-db-prod` | Its first migrate step failed: Alchemy creates its ledger in a query of its own, then D1 rolled back the migration that failed. The failed step leaves `BillingDb` in Alchemy's state, so the next plan shows it as an update; the deploy never ran, so the plan still shows `[BillingApiCire] create`, and while it does the guard passes the database, listed as `billing-db-prod is empty: an empty __alchemy_migrations and no other schema object of its own …` | When the migration failed on its own SQL, fix it in a pull request; otherwise nothing. Dispatch the release again: its migrate step finishes the build. When the plan shows `BillingApiCire` as anything but `create`, a deploy has run against the database and the guard refuses it as one that lost what it held: find out why before anything rebuilds it |
-| A row names no migration file | A migration ran there that this checkout lacks, or a file was renamed or deleted after it applied | Read the names; restore the file under its name, or, for a file the chain never needed, a pull request that names it as archived |
-| Timestamped files that sort before one the ledger records | A migration merged after a newer one shipped, past CI's check that new files sort last | A pull request that renames each to the current UTC time, keeping the rest of its name, then a new release. Never a write on the database |
+| A row names no migration file | A migration ran there that this checkout lacks, or a file was renamed or deleted after it applied | Read the names; restore the file under its name, or, for a file the chain never needed, a pull request that names it as archived. For a file of `cire/db/migrations-archive/long-lived/`, the `Migration history` check refuses the restoring pull request, label or not, so an owner merges it past the check |
+| Timestamped files that sort before one the ledger records | A migration merged after a newer one shipped, past CI's check that new files sort last | A pull request that renames each to the current UTC time, keeping the rest of its name, then a new release. Never a write on the database. The `Migration history` check refuses the rename of a merged `.sql` file of cire's `migrations/` or `long-lived/`, label or not, so for one an owner merges the pull request past the check |
 | Files missing behind ones applied after them, or archived files missing | The chain was applied without them: Alchemy would run them (an archived one fails on its placeholder) | Read the names; a pull request that brings the database level forward, never the archived SQL applied by hand under the Worker serving |
 | Wrangler names missing from `__alchemy_migrations` | A conversion that copied part of Wrangler's ledger | Insert the missing names with their files' hashes (`migrationHash()` in `shared/infra/src/migrations.ts`). `DROP TABLE "__alchemy_migrations"` instead only while it names nothing but Wrangler's names: not the freeze file, nor any later one |
 | `d1_migrations` frozen, `__alchemy_migrations` gone | Alchemy's ledger was dropped after the move: only the conversion release creates the trigger. Wrangler's ledger stops at the move, so a new conversion would apply every migration since again | Put `__alchemy_migrations` back: restore a D1 Time Travel bookmark from before the drop, or rebuild it by hand with every applied migration's name and its file's hash, the freeze file and each later one included |
 | The trigger is gone and Alchemy's ledger records the freeze | A `d1_migrations` repair dropped the trigger and did not put it back | Run the freeze file's statement (`FREEZE_MIGRATION.sql`), then dispatch the release again |
-| A file changed after it applied | A rewrite, or a squash that changed a moved file, changed the bytes Alchemy recorded | Restore the applied bytes; ship the change as a new migration. A squash keeps every moved file's bytes in `cire/db/migrations-archive/long-lived/` (`cire/db/README.md` §Squashing the chain) |
+| A file changed after it applied | A rewrite, or a squash that changed a moved file, changed the bytes Alchemy recorded | Restore the applied bytes; ship the change as a new migration. A squash keeps every moved file's bytes in `cire/db/migrations-archive/long-lived/` (`cire/db/README.md` §Squashing the chain). For a file of `long-lived/`, the `Migration history` check refuses the restoring pull request, label or not, so an owner merges it past the check |
 | Another migration ledger (drizzle-kit, Prisma) | Alchemy would read it before Wrangler's | Find what wrote it before anything else |
 | Read replication differs | The migrate step would change it | Set it in the dashboard to the declared value, or change the declaration |
 
@@ -1444,6 +1447,7 @@ Which job owns which surface:
 | `musubi_landing` | `Record musubi/landing — production`, after the musubi stack job | `— dev` | `www.musubi.social` |
 | `pulse_landing` | **none** | `— dev` | dev only |
 | `musubi_ai` | **none** | `— dev` | dev only, with no host ([[ai-worker]]) |
+| `musubi_support` | **none** | `— dev` | dev only, on `support.musubi.<DEV_DOMAIN>` ([[support]]) |
 
 The three stack jobs are `Alchemy musubi stack — production`, `Alchemy cire stack —
 production` and `Alchemy zap stack — production`. The job names are how the planner ties
@@ -1628,6 +1632,14 @@ needs it (§5.9, §6.2). As for osn-api, nothing deploys cire-api by hand (§5.1
 > record and leave the host's alone, which the daily run clears once the newer
 > Worker is back. Roll forward instead unless the rollback cannot wait. See
 > [[cire-rsvp-questions#Two records on one reply]].
+
+> [!warning]
+> **Rolling cire-api back past `removed_households` leaves its rows out of date.**
+> A Worker built before migration `20261230145716_removed_households` neither reads
+> nor writes the table. Before cire-api goes forward again, the owner empties it
+> (`bunx wrangler d1 execute cire-db --env production --remote --command
+> "DELETE FROM removed_households"`). A revert of an earlier delete then gives new
+> codes. See [[cire-guest-event-editor]].
 
 ### 5.3 cire/invites (guest SSR Worker) + cire/host, cire/vendor, cire/landing (sites)
 
@@ -1882,12 +1894,12 @@ change. If such a release carries a contract change that breaks a pairing, rejec
 the portal side has to reach production in a release that does not carry the API side.
 
 A contract change in which every pairing of old and new Worker, portal and database
-works may ship in one release. The wedding month does
-(`20261222215205_wedding_month_and_setup.sql`): each side reads either shape and sends
-both, and two triggers keep the old and new columns in step for a Worker from before
-the migration. The country does too (`20261226070549_wedding_country.sql`): the column
-is nullable, an older Worker neither reads nor writes it, and setup goes on when an
-older API refuses the country's step.
+works may ship in one release. The wedding month shipped that way
+(`20261222215205_wedding_month_and_setup.sql`): for one release each side read either
+shape and sent both, and two triggers keep `wedding_date` in step with `wedding_month`
+until englishstreetventures/osn#2979 drops them. The country shipped that way too
+(`20261226070549_wedding_country.sql`): the column is nullable, an older Worker neither
+reads nor writes it, and setup goes on when an older API refuses the country's step.
 
 The order matters because only one pairing breaks. The new portal reads either
 wedding-list shape: `tier` when the API sends it, the legacy entitlement keys
@@ -2341,14 +2353,17 @@ cd ../..
 
 `CIRE_GUEST_LINK_SECRET` seals the unsubscribe and confirm links in every email
 a wedding sends its guests ([[cire-guest-comms#Links]]), and tags each mailbox
-in the day's count of confirmation emails. One value per tier,
+in the day's counts of guest email. One value per tier,
 held by cire-api alone, at least 32 characters, generated on its own. The
-inventory lists it as optional on both tiers, and the dev stack refuses a value
-under 32 characters. Without it cire-api sends no guest email, and the two link
-routes answer 503. A new value breaks every link already sent: an old
-unsubscribe link then shows the page that names the privacy address. It also
-starts that day's counts for each mailbox again. So set it once and keep it. Never use the fixed local key in the source
-(`LOCAL_GUEST_LINK_SECRET`). Keep the production value in your password
+inventory requires it on dev, whose stack refuses to deploy without it or with one
+under 32 characters, and lists it as optional on production. Without it cire-api
+sends no guest email, and the two link routes answer 503. Guest email starts on
+production once this and cire-api's own `RESEND_API_KEY` (§3.2) are both set.
+
+A new value breaks every link already sent: an old unsubscribe link then shows the
+page that names the privacy address. It also starts that day's counts for each
+mailbox again. So set it once and keep it. Never use the fixed local key in the
+source (`LOCAL_GUEST_LINK_SECRET`). Keep the production value in your password
 manager, since Cloudflare never returns it.
 
 **Dev.** In fish:
@@ -2361,8 +2376,17 @@ set -e link_secret
 
 The next Deploy run uploads it to `cire-api-dev`.
 
-**Production.** A value of its own, never dev's. In fish, from a checkout of
-`main`:
+**Production.** Turn guest email on with the release that ships the guest privacy
+notice that describes it, in this order:
+
+1. Approve that release and wait until its deploy ends. `wrangler secret put` acts
+   at once, so a key set earlier would reach the code before it.
+2. Open `https://invite.cireweddings.com/privacy` and check that "The first email"
+   says that saving an address brings an email.
+3. Set `CIRE_GUEST_LINK_SECRET`, as below: a value of its own, never dev's.
+4. Set cire-api's `RESEND_API_KEY` last (§3.2). Guest email starts then.
+
+In fish, from a checkout of `main`:
 
 ```fish
 set -gx CLOUDFLARE_ACCOUNT_ID <the production account id>
@@ -2574,6 +2598,7 @@ which writes every API Worker's origin and every non-off site's
 | musubi landing | `https://www.musubi.social/` | `/` | 200 HTML |
 | musubi social | `https://musubi.social/`, `/smoke-check-deep-link` and `/.well-known/apple-app-site-association` | `/` and `/smoke-check-deep-link` | 200 HTML for both: the second is the single-page fallback; and on production 200 `application/json` holding a JSON object, the file iOS reads to offer the app's passkeys. |
 | Musubi AI | none: production has no such Worker | `/health/ai` on osn-api's origin, once osn-api's own check passed | 200 `{"ok":true}`: osn-api reached the Worker and it read its database ([[ai-worker#Health and deploys]]). Sent with the `INTERNAL_SERVICE_SECRET` bearer |
+| Musubi support | none: production has no such Worker | `/health/support` on osn-api's origin, once osn-api's own check passed | 200 `{"ok":true}`: osn-api reached the Worker and it read its database ([[support#Health and deploys]]). Sent with the `INTERNAL_SERVICE_SECRET` bearer |
 | pulse landing | none (`off` on production) | `/` and `/api/geo` | 200 HTML; 200 with a JSON object, from the Worker's own code |
 | every dev browser host: cire-invites, cire host, cire vendor, cire landing, musubi social, musubi landing, pulse landing | none | `/` with no service token, following no redirect | a 301, 302, 303 or 307 to a `*.cloudflareaccess.com` host: Access's sign-in |
 
@@ -2639,11 +2664,11 @@ How it decides:
   place (Access, a bot challenge, a 429): no rollback, since code is not what failed. A
   429 counts here because Cloudflare answers every Worker on the account with one once
   the daily request cap is spent, and anyone can spend it from the public hosts. The
-  two probed routes with a limit of their own, osn-api's `/health/coordination` and
-  `/health/ai`, each allow 10 calls a minute per IP, and a check, which asks for a
-  minute, asks its route at most 8 times.
-- **osn-api refused the bearer**: `/health/coordination` or `/health/ai` answered 401, so the
-  `INTERNAL_SERVICE_SECRET` the job holds is not the Worker's. No rollback: new code
+  three probed routes with a limit of their own, osn-api's `/health/coordination`,
+  `/health/ai` and `/health/support`, each allow 10 calls a minute per IP, and a check,
+  which asks for a minute, asks its route at most 8 times.
+- **osn-api refused the bearer**: `/health/coordination`, `/health/ai` or `/health/support`
+  answered 401, so the `INTERNAL_SERVICE_SECRET` the job holds is not the Worker's. No rollback: new code
   cannot fix a secret. Set the Environment's value to the Worker's (`gh secret set
   INTERNAL_SERVICE_SECRET --env <tier>`) and run the check again. The check refuses
   to start at all, before any request, when the job has no value for it.
@@ -2823,7 +2848,7 @@ Expected: `access-control-allow-origin: https://vendor.cireweddings.com`.
 
 No new secret is required for the vendor portal itself:
 
-- `RESEND_API_KEY` — the `vendor-claim-invite` email needs it on **cire-api** (`cire/api/src/index.ts` picks the Resend layer only when it is present). Confirm with `bunx wrangler secret list --env production` from `cire/api` before the first vendor invite; without it the invite email is not sent. See §1.1 and §3.2.
+- `RESEND_API_KEY` and `CIRE_OTHER_EMAIL_ENABLED = "true"` — the `vendor-claim-invite` email needs both on **cire-api** (`otherEmailConfig` in `cire/api/src/lib/resend-email.ts`). The key alone sends guest email, once `CIRE_GUEST_LINK_SECRET` is beside it (§5.13), and the variable is a plain one for the production vars, set on no tier today. Confirm with `bunx wrangler secret list --env production` from `cire/api` before the first vendor invite; without it the invite email is not sent. See §1.1 and §3.2.
 - The vendor portal (`cire/vendor`) is a static site, served by the `cire-vendor` Worker, with no server-side secrets. It reads from `cire-api` and `osn-api` via `authFetch` in the browser.
 
 ### 8.3 ARC re-registration (org:read scope)

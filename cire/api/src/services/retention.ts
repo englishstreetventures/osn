@@ -7,6 +7,7 @@ import {
   guestEvents,
   guests,
   imports,
+  removedHouseholds,
   registryClaims,
   registryContributions,
   registrySettings,
@@ -589,6 +590,7 @@ export const retentionService = {
                 db.delete(guests).where(inArray(guests.familyId, households)),
                 db.delete(families).where(inArray(families.weddingId, due)),
                 db.delete(imports).where(inArray(imports.weddingId, due)),
+                db.delete(removedHouseholds).where(inArray(removedHouseholds.weddingId, due)),
                 ...(toStore.size > 0 ? storeGiftSummaries(db, toStore, now) : []),
                 due,
               ]);

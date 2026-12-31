@@ -13,6 +13,7 @@ import { LOCAL_GUEST_LINK_SECRET } from "./lib/guest-comms-links";
 import { localAiBinding } from "./lib/local-ai";
 import { localBillingBinding } from "./lib/local-billing";
 import { createLocalBillingEvents } from "./lib/local-billing-events";
+import { localChangeLimiters } from "./lib/local-change-limits";
 import { localClientAddress } from "./lib/local-client-address";
 import { localStripeOrigins } from "./lib/local-stripe";
 import { oidcConfigFromEnv } from "./lib/oidc";
@@ -97,6 +98,7 @@ const ownerNoticeMarkSecret =
 const appOptions: Parameters<typeof createApp>[1] = {
   ...siteOriginOptions(origins),
   allowedOrigins: origins,
+  ...localChangeLimiters(process.env.CIRE_E2E_UNMETERED_CHANGES === "1"),
   r2,
   assets,
   deletionRecords: r2DeletionRecordStore(deletionRecordBucket),
@@ -104,6 +106,7 @@ const appOptions: Parameters<typeof createApp>[1] = {
   ownerNoticeMarkers: memoryOwnerNoticeMarkers(ownerNoticeMarkSecret),
   vendorInviteSecret: ownerNoticeMarkSecret,
   guestLinkSecret: process.env.CIRE_GUEST_LINK_SECRET || LOCAL_GUEST_LINK_SECRET,
+  apiOrigin: process.env.CIRE_API_ORIGIN,
   osnJwksUrl: process.env.OSN_JWKS_URL,
   osnIssuerUrl: process.env.OSN_ISSUER_URL,
   osnAudience: process.env.OSN_AUDIENCE,

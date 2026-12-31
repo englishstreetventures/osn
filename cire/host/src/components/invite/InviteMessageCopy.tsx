@@ -12,9 +12,12 @@ import {
   reconcile,
 } from "solid-js";
 
-import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../../lib/api";
+import { isAuthExpired, redirectToLogin } from "../../lib/api";
 import {
-  ensureHouseholdsLoaded,
+  areHouseholdsHeld,
+  canReceive,
+  ensureHouseholds,
+  hasCachedHouseholds,
   householdsAccessor,
   invalidateHouseholds,
   type OrganiserHouseholdRow,
@@ -39,11 +42,11 @@ interface InviteMessageCopyProps {
   /** The first line as typed — what the preview shows. */
   draftLine: string;
   /** Counts the owner's re-mints on this view: a change reads the households
-   *  again, since every code just changed. */
+   *  again, since their codes changed, or may have. */
   codesRevision?: number;
+  /** Told whether the line for a list that could not be read shows here. */
+  onUnread?: (isUnread: boolean) => void;
 }
-
-const canReceive = (row: OrganiserHouseholdRow) => row.guestCount > 0 && row.deactivatedAt === null;
 
 const asSent = (line: string | null) => line?.trim() || null;
 
@@ -61,15 +64,18 @@ const asSent = (line: string | null) => line?.trim() || null;
  * and waits while the two would differ — the copy is built on the client, and
  * a message a guest receives has to match what the builder has saved.
  *
- * The households are read fresh each time the builder mounts — households are
- * cut off in Guests — and again after each re-mint above it on Codes
- * (`codesRevision`): a cached list would offer a code that no longer opens
- * anything. The household chosen stays chosen.
+ * The households come from the portal's cached list, which a change in Guests
+ * marks stale, and are read again after each re-mint above it on Codes
+ * (`codesRevision`), since the codes changed, or may have. The picker follows that
+ * list, which `RemintPanel` reads again each time an owner opens Codes and
+ * counts from. The household chosen stays chosen. A read that fails here empties
+ * the picker, since the codes it held may be dead, until the list is read. So
+ * does a list that is held, while a re-mint nobody answered may still be running.
  */
 export default function InviteMessageCopy(props: InviteMessageCopyProps) {
   const { authFetch } = useAuth();
   const [households, setHouseholds] = createStore<OrganiserHouseholdRow[]>([]);
-  const [status, setStatus] = createSignal<"loading" | "ready" | "failed">("loading");
+  const [status, setStatus] = createSignal<"loading" | "ready" | "failed" | "checking">("loading");
   const [chosenId, setChosenId] = createSignal("");
   const [sentNow, setSentNow] = createSignal<ReadonlySet<string>>(new Set());
   const pickerId = createUniqueId();
@@ -78,29 +84,37 @@ export default function InviteMessageCopy(props: InviteMessageCopyProps) {
 
   let readSeq = 0;
 
-  async function loadHouseholds(retried = false): Promise<void> {
+  function offerNone(why: "failed" | "checking") {
+    setStatus(why);
+    setChosenId("");
+    setHouseholds(reconcile([], "familyId"));
+  }
+
+  async function loadHouseholds(): Promise<void> {
     const mine = ++readSeq;
     try {
-      const loaded = await ensureHouseholdsLoaded(props.weddingId, async () => {
-        const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/households")));
-        if (res.status === 401) {
-          redirectToLogin();
-          throw new Error("unauthenticated");
-        }
-        if (!res.ok) throw new Error(`Could not load households (${res.status})`);
-        return (await res.json()) as OrganiserHouseholdRow[];
-      });
+      const loaded = await ensureHouseholds(authFetch, props.weddingId);
       if (mine !== readSeq) return;
-      if (!loaded && !retried) return await loadHouseholds(true);
-      const rows = householdsAccessor(props.weddingId)();
-      if (!loaded || !rows) throw new Error("households unavailable");
-      setHouseholds(reconcile(structuredClone(rows.filter(canReceive)), "familyId"));
+      if (!loaded) throw new Error("households unavailable");
       setStatus("ready");
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
-      if (mine === readSeq) setStatus("failed");
+      if (mine !== readSeq) return;
+      offerNone("failed");
     }
   }
+  createEffect(
+    () => areHouseholdsHeld(props.weddingId),
+    (areHeld) => {
+      if (!areHeld) return;
+      readSeq += 1;
+      offerNone("checking");
+    },
+  );
+  createEffect(
+    () => status() === "failed",
+    (isUnread) => void props.onUnread?.(isUnread),
+  );
   createEffect(
     () => props.codesRevision,
     (_revision, before) => {
@@ -108,13 +122,27 @@ export default function InviteMessageCopy(props: InviteMessageCopyProps) {
       void loadHouseholds();
     },
   );
+  createEffect(
+    () => {
+      const rows = householdsAccessor(props.weddingId)();
+      const isRead = status() === "ready" || hasCachedHouseholds(props.weddingId);
+      return status() !== "loading" && isRead ? rows : null;
+    },
+    (rows) => {
+      if (rows === null) return;
+      setStatus("ready");
+      setHouseholds(reconcile(structuredClone(rows.filter(canReceive)), "familyId"));
+    },
+  );
 
   const pickerNote = () =>
     status() === "failed"
-      ? "Could not load the households. Refresh to try again."
-      : status() === "ready" && households.length === 0
-        ? "No households to choose yet."
-        : null;
+      ? "Couldn't load your households. Refresh to try again."
+      : status() === "checking"
+        ? "Checking the codes…"
+        : status() === "ready" && households.length === 0
+          ? "No households to choose yet."
+          : null;
   const chosen = () => households.find((row) => row.familyId === chosenId()) ?? null;
   const isSent = (row: OrganiserHouseholdRow) =>
     row.codeSharedAt !== null || sentNow().has(row.publicId);

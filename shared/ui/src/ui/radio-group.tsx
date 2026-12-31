@@ -3,6 +3,7 @@ import { clsx } from "clsx";
 import {
   children,
   createContext,
+  createMemo,
   createUniqueId,
   onSettled,
   Show,
@@ -106,12 +107,13 @@ const RadioGroup: Component<RadioGroupProps> = (props) => {
     "children",
   );
   const fallbackName = createUniqueId();
-  const name = () => props.name ?? fallbackName;
+  const name = createMemo(() => props.name ?? fallbackName);
+  const value = createMemo(() => props.value);
   let root: HTMLDivElement | undefined;
 
   const restore = () => {
     for (const radio of root?.querySelectorAll<HTMLInputElement>('input[type="radio"]') ?? []) {
-      if (radio.name === name()) radio.checked = radio.value === props.value;
+      if (radio.name === name()) radio.checked = radio.value === value();
     }
   };
 
@@ -129,7 +131,7 @@ const RadioGroup: Component<RadioGroupProps> = (props) => {
     <RadioContext
       value={{
         name,
-        value: () => props.value,
+        value,
         choose,
         disabled: () => props.disabled === true,
         box: () => props.box ?? "drawn",

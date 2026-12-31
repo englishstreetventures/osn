@@ -275,6 +275,14 @@ describe("renderTemplate", () => {
       hostAdded: true,
       confirmUrl: "https://api.example.test/api/guest-comms/confirm?t=def",
     },
+    "guest-address-saved": {
+      weddingName: "Ama & Jonah",
+      unsubscribeUrl: "https://api.example.test/api/guest-comms/unsubscribe?t=abc",
+      privacyNoticeUrl: "https://invite.example.test/privacy",
+      hostAdded: false,
+      invitationUrl: "https://invite.example.test/cire/invite?slug=ama-jonah",
+    },
+    "guest-mail-failing": { env: "dev", reason: "daily_quota" },
     "rsvp-change-digest": {
       weddingName: "Ama & Jonah",
       households: 2,
@@ -287,6 +295,21 @@ describe("renderTemplate", () => {
       contactEmail: "privacy@example.test",
     },
     "vendor-claim-review-pending": { pending: 2, oldestWaitingDays: 3, env: "production" },
+    "support-answer": {
+      productName: "Cire",
+      reference: "CS-7K4M2Q",
+      askedAt: 1_798_617_600,
+      answer: "It works again.",
+    },
+    "support-answer-waiting": { productName: "Cire", url: "https://host.example.test" },
+    "support-owner-tickets": { env: "dev", inboxUrl: "https://support.example.test" },
+    "support-owner-limit": {
+      env: "dev",
+      limitName: "Cire's emails for the day",
+      day: 1_798_588_800,
+      advice: "Buy a larger plan.",
+      inboxUrl: "https://support.example.test/limits/cire_mail/2026-12-30",
+    },
     "r2-reconcile-alert": {
       kind: "held",
       env: "production",
@@ -457,4 +480,63 @@ describe("account emails name the instance passed in", () => {
       expect(out.html).not.toContain(instanceName);
     });
   }
+});
+
+describe("the support emails", () => {
+  const INBOX = "https://support.example.test/";
+
+  it("sends a signed-out person the answer, its reference and the day they wrote, with its lines kept and its markup shown", () => {
+    const out = renderTemplate("support-answer", {
+      productName: "Cire",
+      reference: "CS-7K4M2Q",
+      askedAt: 1_798_617_600,
+      answer: "Open <b>Guests</b> & try again.\n\nIt's fixed.",
+    });
+    expect(out.subject).toBe("Answer from Cire support (CS-7K4M2Q)");
+    expect(out.text).toContain("Open <b>Guests</b> & try again.\n\nIt's fixed.");
+    expect(out.html).toContain(
+      "Open &lt;b&gt;Guests&lt;/b&gt; &amp; try again.<br><br>It&#39;s fixed.",
+    );
+    expect(out.html).not.toContain("<b>");
+    for (const part of [out.text, out.html]) {
+      expect(part).toContain("CS-7K4M2Q");
+      expect(part).toContain("30 December 2026 (UTC)");
+    }
+  });
+
+  it("tells a signed-in person that an answer waits, with a link, and gives no reference to look it up by", () => {
+    const url = "https://host.example.test/?a=1&b=2";
+    const out = renderTemplate("support-answer-waiting", { productName: "Cire", url });
+    expect(out.subject).toBe("Cire support has answered you");
+    expect(out.text).toContain(url);
+    expect(out.html).toContain('href="https://host.example.test/?a=1&amp;b=2"');
+    expect(`${out.subject}${out.text}${out.html}`).not.toContain("CS-");
+  });
+
+  it.each([
+    ["dev", "Support (dev): new tickets are waiting"],
+    ["production", "Support: new tickets are waiting"],
+  ])("names the tier to the owner unless it is production: %s", (env, subject) => {
+    const out = renderTemplate("support-owner-tickets", { env, inboxUrl: INBOX });
+    expect(out.subject).toBe(subject);
+    expect(out.text).toContain(INBOX);
+    expect(out.html).toContain(`href="${INBOX}"`);
+  });
+
+  it("tells the owner which limit was reached, on which UTC day and what to do", () => {
+    const out = renderTemplate("support-owner-limit", {
+      env: "dev",
+      limitName: "Cire's emails for the day",
+      day: 1_798_588_800,
+      advice: "Buy a larger plan, then raise the cap.",
+      inboxUrl: INBOX,
+    });
+    expect(out.subject).toBe("Support (dev): limit reached, Cire's emails for the day");
+    expect(out.html).toContain("Cire&#39;s emails for the day");
+    for (const part of [out.text, out.html]) {
+      expect(part).toContain("30 December 2026 (UTC)");
+      expect(part).toContain("Buy a larger plan, then raise the cap.");
+      expect(part).toContain(INBOX);
+    }
+  });
 });

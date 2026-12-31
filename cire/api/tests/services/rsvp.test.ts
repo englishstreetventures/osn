@@ -12,13 +12,9 @@ import {
 } from "@cire/db";
 import { events as eventsData } from "@cire/db/seed";
 import {
-  GUEST_DIETARY_CONSENT,
   GUEST_RSVP_CONSENT,
-  ORGANISER_DIETARY_ATTESTATION,
-  ORGANISER_PLUS_ONE_RSVP_ATTESTATION,
   ORGANISER_RSVP_ATTESTATION,
   PLUS_ONE_RSVP_ATTESTATION,
-  rsvpConsentVersionFor,
 } from "@cire/dietary";
 import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
@@ -38,6 +34,7 @@ import { pairKey } from "../../src/services/rsvp-changes";
 import { TestDbLayer } from "../db/test-layer";
 import { effWith, setTier } from "../test-helpers";
 import { counterValue } from "../test-helpers/metrics-harness";
+import { OLD_CONSENT } from "../test-helpers/old-consent";
 import { guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 
 const withDb = effWith(TestDbLayer);
@@ -159,7 +156,7 @@ describe("rsvpService.recordReply", () => {
               .all(),
           ),
         );
-        expect(row?.version).toBe(GUEST_DIETARY_CONSENT.version);
+        expect(row?.version).toBe(GUEST_RSVP_CONSENT.version);
         expect(row?.at).toBeInstanceOf(Temporal.Instant);
         expect(row!.at!.epochMilliseconds).toBeGreaterThanOrEqual(before);
       }),
@@ -205,7 +202,7 @@ describe("rsvpService.recordReply", () => {
           dietaryPresets: [],
           dietaryConsent: true,
         });
-        expect((yield* read())?.version).toBe(GUEST_DIETARY_CONSENT.version);
+        expect((yield* read())?.version).toBe(GUEST_RSVP_CONSENT.version);
 
         yield* rsvpService.recordReply({
           guestId: priya.id,
@@ -234,7 +231,6 @@ describe("rsvpService.recordReply", () => {
           dietary: "",
           dietaryPresets: ["halal"],
           dietaryConsent: true,
-          consentVersion: GUEST_RSVP_CONSENT.version,
         });
 
         const current = yield* rsvpService.getRsvpsForFamily(priya.familyId);
@@ -244,7 +240,7 @@ describe("rsvpService.recordReply", () => {
           Promise.resolve(
             db
               .update(rsvpsTable)
-              .set({ dietaryConsentVersion: GUEST_DIETARY_CONSENT.version })
+              .set({ dietaryConsentVersion: OLD_CONSENT.guest })
               .where(and(eq(rsvpsTable.guestId, priya.id), eq(rsvpsTable.eventId, RECEPTION_ID)))
               .run(),
           ),
@@ -403,7 +399,7 @@ describe("rsvpService.submitRsvpsAndList", () => {
             ).then((rows) => rows[0]),
           );
 
-        expect((yield* consentFor(HINDU_ID))?.version).toBe(GUEST_DIETARY_CONSENT.version);
+        expect((yield* consentFor(HINDU_ID))?.version).toBe(GUEST_RSVP_CONSENT.version);
         expect((yield* consentFor(HINDU_ID))?.at).toBeInstanceOf(Temporal.Instant);
         expect((yield* consentFor(RECEPTION_ID))?.at).toBeNull();
         expect((yield* consentFor(RECEPTION_ID))?.version).toBeNull();
@@ -445,7 +441,6 @@ describe("rsvpService.getRsvpsForFamily", () => {
           dietaryPresets: ["nuts"],
           dietaryConsent: true,
           consentSource,
-          consentVersion: rsvpConsentVersionFor(consentSource, guestId === samId),
         }),
       );
 
@@ -548,15 +543,25 @@ describe("the consent record of a reply that holds answers", () => {
         .from(rsvpsTable)
         .where(and(eq(rsvpsTable.guestId, guestId), eq(rsvpsTable.eventId, RECEPTION_ID)))
         .get();
-    return { db, bo, reply, submit, hold, holdElsewhere, release, recordOf };
+    const storeOld = () =>
+      db
+        .insert(rsvpsTable)
+        .values({
+          id: "rsvp_old",
+          guestId: bo.id,
+          eventId: RECEPTION_ID,
+          status: "attending",
+          dietary: "Halal",
+          dietaryPresets: "other",
+          dietaryConsentAt: Temporal.Instant.from("2026-10-20T10:00:00Z"),
+          dietaryConsentVersion: OLD_CONSENT.guest,
+          createdAt: now,
+        })
+        .run();
+    return { db, bo, reply, submit, hold, holdElsewhere, release, recordOf, storeOld };
   };
 
-  const rsvpTick = { dietaryConsent: true, consentVersion: GUEST_RSVP_CONSENT.version };
-  const outcome = (saving: Promise<unknown>) =>
-    saving.then(
-      () => "saved",
-      (error: { _tag?: string }) => error._tag ?? String(error),
-    );
+  const rsvpTick = { dietaryConsent: true };
 
   for (const scope of ["person", "household"] as const) {
     it(`keeps the record behind a ${scope} answer when the box arrives unticked, and clears it once that event's answer is gone`, async () => {
@@ -573,64 +578,6 @@ describe("the consent record of a reply that holds answers", () => {
     });
   }
 
-  it("keeps the RSVP record when the same guest ticks the dietary-only copy", async () => {
-    const { db, bo, reply, submit, hold, recordOf } = setUp("person");
-    await submit(reply(bo.id, rsvpTick));
-    db.update(rsvpsTable)
-      .set({ dietaryConsentAt: Temporal.Instant.from("2026-01-02T03:04:05Z") })
-      .where(eq(rsvpsTable.guestId, bo.id))
-      .run();
-    const given = recordOf(bo.id);
-    hold();
-    await submit(reply(bo.id, { dietary: "Halal", dietaryConsent: true }));
-    expect(recordOf(bo.id)).toEqual(given);
-  });
-
-  it("refuses the dietary-only copy from another kind of writer while the record covers an answer, and takes it once the answer is gone", async () => {
-    for (const scope of ["person", "household"] as const) {
-      const { bo, reply, submit, hold, release, recordOf } = setUp(scope);
-      await submit(reply(bo.id, rsvpTick));
-      const given = recordOf(bo.id);
-      hold();
-      const organisers = reply(bo.id, {
-        dietary: "Halal",
-        dietaryConsent: true,
-        consentSource: "organiser_attested",
-      });
-      expect(await outcome(submit(organisers))).toBe("ConsentOutdated");
-      expect(recordOf(bo.id)).toEqual(given);
-      release();
-      expect(await outcome(submit(organisers))).toBe("saved");
-      expect(recordOf(bo.id)).toEqual({
-        ...given!,
-        hostVersion: ORGANISER_DIETARY_ATTESTATION.version,
-        hostAt: expect.any(Temporal.Instant),
-      });
-    }
-  });
-
-  it("takes the dietary-only copy from another kind of writer over an answer no record covers", async () => {
-    const version = ORGANISER_DIETARY_ATTESTATION.version;
-    for (const [given, left] of [
-      [{}, { source: "organiser_attested", version, hostVersion: null }],
-      [
-        { dietary: "Halal", dietaryConsent: true },
-        { source: "guest", version: GUEST_DIETARY_CONSENT.version, hostVersion: version },
-      ],
-    ] as const) {
-      const { bo, reply, submit, hold, recordOf } = setUp("person");
-      await submit(reply(bo.id, given));
-      hold();
-      const organisers = {
-        dietary: "Vegan",
-        dietaryConsent: true,
-        consentSource: "organiser_attested",
-      } as const;
-      expect(await outcome(submit(reply(bo.id, organisers)))).toBe("saved");
-      expect(recordOf(bo.id)).toMatchObject(left);
-    }
-  });
-
   it("lets another kind of writer save a status, or empty the dietary needs, over a record that covers an answer", async () => {
     const { bo, reply, submit, hold, recordOf } = setUp("person");
     await submit(reply(bo.id, rsvpTick));
@@ -644,7 +591,6 @@ describe("the consent record of a reply that holds answers", () => {
     dietary: "Vegan",
     dietaryConsent: true,
     consentSource: "organiser_attested",
-    consentVersion: ORGANISER_RSVP_ATTESTATION.version,
     recordedByOsnProfileId: "usr_host",
   } as const;
   const noHost = { hostVersion: null, hostAt: null, hostBy: null };
@@ -653,15 +599,15 @@ describe("the consent record of a reply that holds answers", () => {
     for (const tick of [
       rsvpTick,
       { ...rsvpTick, dietary: "Halal" },
-      { consentVersion: GUEST_RSVP_CONSENT.version, answersConsent: "stamp" },
+      { answersConsent: "stamp" },
     ] as const) {
-      const { bo, reply, submit, hold, recordOf } = setUp("person");
-      await submit(reply(bo.id, { dietary: "Halal", dietaryConsent: true }));
+      const { bo, reply, submit, hold, recordOf, storeOld } = setUp("person");
+      storeOld();
       hold();
       await submit(reply(bo.id, byHost));
       expect(recordOf(bo.id)).toMatchObject({
         source: "guest",
-        version: GUEST_DIETARY_CONSENT.version,
+        version: OLD_CONSENT.guest,
         hostVersion: ORGANISER_RSVP_ATTESTATION.version,
         hostBy: "usr_host",
       });
@@ -674,36 +620,9 @@ describe("the consent record of a reply that holds answers", () => {
     }
   });
 
-  it("takes a guest's dietary-only tick beside a host's record that covers an answer, and drops that record once none is held", async () => {
-    const { db, bo, reply, submit, hold, release, recordOf } = setUp("person");
-    const needs = reply(bo.id, { dietary: "Halal", dietaryConsent: true });
-    await submit(needs);
-    hold();
-    await submit(reply(bo.id, byHost));
-    const first = Temporal.Instant.from("2026-01-02T03:04:05Z");
-    db.update(rsvpsTable)
-      .set({ dietaryConsentAt: first })
-      .where(eq(rsvpsTable.guestId, bo.id))
-      .run();
-    const { hostVersion, hostAt, hostBy } = recordOf(bo.id)!;
-    expect(await outcome(submit(needs))).toBe("saved");
-    const ticked = recordOf(bo.id);
-    expect(ticked).toMatchObject({
-      source: "guest",
-      version: GUEST_DIETARY_CONSENT.version,
-      hostVersion,
-      hostBy,
-    });
-    expect(ticked?.hostAt).toEqual(hostAt);
-    expect(ticked?.at).not.toEqual(first);
-    release();
-    await submit(needs);
-    expect(recordOf(bo.id)).toMatchObject({ source: "guest", ...noHost });
-  });
-
   it("keeps both records when the guest's box arrives unticked over an answer, and drops both with it", async () => {
-    const { bo, reply, submit, hold, release, recordOf } = setUp("person");
-    await submit(reply(bo.id, { dietary: "Halal", dietaryConsent: true }));
+    const { bo, reply, submit, hold, release, recordOf, storeOld } = setUp("person");
+    storeOld();
     hold();
     await submit(reply(bo.id, byHost));
     const given = recordOf(bo.id);
@@ -714,17 +633,29 @@ describe("the consent record of a reply that holds answers", () => {
     expect(recordOf(bo.id)).toMatchObject({ version: null, at: null, ...noHost });
   });
 
+  it("drops a record on a yes or a maybe that empties the needs it covers, though the household's answer stays on another member's", async () => {
+    for (const status of ["attending", "maybe"] as const) {
+      const { db, bo, reply, submit, hold, recordOf, storeOld } = setUp("household");
+      const cleo = guestNamed(db, "Cleo");
+      storeOld();
+      await submit(reply(cleo.id, rsvpTick));
+      hold();
+      const cleos = recordOf(cleo.id);
+      const answers = db.select().from(rsvpHouseholdAnswers).all();
+      await submit(reply(bo.id, { status }));
+      expect(recordOf(bo.id)).toEqual({ version: null, at: null, source: "guest", ...noHost });
+      expect(recordOf(cleo.id)).toEqual(cleos);
+      expect(cleos?.version).toBe(GUEST_RSVP_CONSENT.version);
+      expect(db.select().from(rsvpHouseholdAnswers).all()).toEqual(answers);
+      expect(answers).toHaveLength(1);
+    }
+  });
+
   it("does not keep a plus-one's record for the household's answer", async () => {
     const { db, bo, reply, submit, hold, recordOf } = setUp("household");
     const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
     const sam = { consentSource: "inviter_attested", plusOne: true } as const;
-    await submit(
-      reply(samId, {
-        ...sam,
-        dietaryConsent: true,
-        consentVersion: PLUS_ONE_RSVP_ATTESTATION.version,
-      }),
-    );
+    await submit(reply(samId, { ...sam, dietaryConsent: true }));
     hold();
     await submit(reply(samId, sam));
     expect(recordOf(samId)).toMatchObject({ version: null, at: null });
@@ -806,7 +737,6 @@ describe("an answer whose checks fail inside the write", () => {
                 dietary: "",
                 dietaryPresets: [],
                 dietaryConsent: true,
-                consentVersion: GUEST_RSVP_CONSENT.version,
                 ...extra,
               },
             ],
@@ -827,7 +757,6 @@ describe("an answer whose checks fail inside the write", () => {
     return { db, bo, save, answers };
   };
 
-  const dietaryOnly = { consentVersion: GUEST_DIETARY_CONSENT.version };
   const cases: Array<{
     when: string;
     reply?: Partial<RsvpInput>;
@@ -835,17 +764,9 @@ describe("an answer whose checks fail inside the write", () => {
   }> = [
     { when: "the reply does not attend", reply: { status: "declined" } },
     { when: "the reply holds no consent", reply: { dietaryConsent: false } },
-    { when: "the consent is to the dietary-only copy", reply: dietaryOnly },
-    {
-      when: "the consent is another writer's",
-      reply: { consentSource: "organiser_attested" },
-    },
     {
       when: "the organiser's consent names a plus-one",
-      reply: {
-        consentSource: "organiser_attested",
-        consentVersion: ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version,
-      },
+      reply: { consentSource: "organiser_attested", plusOne: true },
     },
     {
       when: "the only consent is on the reply to another event",
@@ -903,13 +824,61 @@ describe("an answer whose checks fail inside the write", () => {
     }
   }
 
+  it("refuses an answer under a stored consent in an older wording or in another writer's, the guest's own or another member's", async () => {
+    for (const [scope, dietaryConsentVersion] of [
+      ["person", OLD_CONSENT.guest],
+      ["household", OLD_CONSENT.guest],
+      ["person", ORGANISER_RSVP_ATTESTATION.version],
+      ["household", ORGANISER_RSVP_ATTESTATION.version],
+    ] as const) {
+      const { db, bo, save, answers } = setUp();
+      const at = Temporal.Instant.from("2026-10-20T10:00:00Z");
+      const on = { eventId: RECEPTION_ID, updatedAt: at };
+      db.insert(rsvpsTable)
+        .values({
+          id: "rsvp_old",
+          guestId: scope === "household" ? guestNamed(db, "Cleo").id : bo.id,
+          eventId: RECEPTION_ID,
+          status: "attending",
+          dietaryConsentAt: at,
+          dietaryConsentVersion,
+          createdAt: at,
+        })
+        .run();
+      if (scope === "household") {
+        db.insert(rsvpAnswers)
+          .values({
+            ...on,
+            questionId: "rq_meal",
+            guestId: bo.id,
+            optionId: "rqo_beef",
+            answeredBy: "guest",
+          })
+          .run();
+      } else {
+        db.insert(rsvpHouseholdAnswers)
+          .values({
+            ...on,
+            questionId: "rq_bus",
+            familyId: bo.familyId,
+            boolValue: true,
+            answeredBy: "household",
+          })
+          .run();
+      }
+      const before = [db.select().from(rsvpsTable).all(), answers()];
+      expect(await save(scope, { dietaryConsent: false })).toBe("QuestionChanged");
+      expect([db.select().from(rsvpsTable).all(), answers()]).toEqual(before);
+    }
+  });
+
   it("takes a plus-one's answer on the organiser's consent for a plus-one, and refuses it on the one for a guest", async () => {
-    for (const [consentVersion, outcome] of [
-      [ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version, "saved"],
-      [ORGANISER_RSVP_ATTESTATION.version, "QuestionChanged"],
+    for (const [plusOne, outcome] of [
+      [true, "saved"],
+      [false, "QuestionChanged"],
     ] as const) {
       const { save, answers } = setUp();
-      const reply = { consentSource: "organiser_attested", consentVersion } as const;
+      const reply = { consentSource: "organiser_attested", plusOne } as const;
       expect(await save("person", reply, true)).toBe(outcome);
       expect(answers()).toHaveLength(outcome === "saved" ? 1 : 0);
     }

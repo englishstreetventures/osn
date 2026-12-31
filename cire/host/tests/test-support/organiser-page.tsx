@@ -92,7 +92,7 @@ export function routeFetch(authFetch: Mock, routes: PageRoutes): void {
     if (path.endsWith("/households")) return answer(routes.households ?? []);
     if (path.endsWith("/invite")) return answer(routes.invite ?? { inviteMessage: null });
     if (path.endsWith("/changes/head")) return json({ revision: routes.head ?? "rev_1" });
-    if (path.endsWith("/tasks")) return answer(routes.tasks ?? { tasks: [] });
+    if (path.endsWith("/tasks")) return answer(routes.tasks ?? { tasks: [], viewerHostId: null });
     if (path.endsWith("/vendors")) return answer(routes.vendors ?? { vendors: [] });
     if (path.endsWith("/budget")) return answer(routes.budget ?? NO_BUDGET);
     return json({});

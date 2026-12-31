@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # Guards with a threshold
@@ -250,8 +250,8 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | shared 243714 B; largest frame 14430 B | shared 243314 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
-| cire/host | static | 851157 B | 851157 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, editing a vendor or a task in its row, the late tasks at the top of the starter checklist, the details a couple sends with an enquiry, a budget line's vendor, an enquiry to a vendor being deleted, the agent tools, the Questions page with the form a host records a reply in, the import's preview, the Checklist by due date, text that follows the browser's own size, and the crop editor's text and the fit that follows its frame's size, then the Answers page, then 20 B for `SegmentedTabs`' scrolling strip, then setting a wedding up, then the portal filling the window, then My vendors by service, then the city on each event, then vendors on every plan, then a WithJoy file's preview, then an enquiry's messages drawn hollow, then the one Events page, then the reply circles' edge and envelopes, then the side column on RSVPs and Households two across, then the pages that are forms, then the people picker, then the designer's final marks, then the bar of a WithJoy file's preview at the foot of the window, then the plan in Settings — see below, and the budgets file for what came between)* |
-| cire/vendor | static | 225067 B | 225067 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability, quotes in the wedding's own currency, the sign-out request that outlives its page and the details a couple sends with an enquiry, then text that follows the browser's own size, then 74 B for the dense choice of `SegmentedTabs`, then 11 B for its scrolling strip, then an enquiry's messages drawn hollow, then the thin edge on `AvailabilityDisc`, then the portal's other waits drawn hollow, then the Card's `snug` step, then the designer's final marks — see below, and the budgets file for what came between)* |
+| cire/host | static | 851872 B | 851872 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, editing a vendor or a task in its row, the late tasks at the top of the starter checklist, the details a couple sends with an enquiry, a budget line's vendor, an enquiry to a vendor being deleted, the agent tools, the Questions page with the form a host records a reply in, the import's preview, the Checklist by due date, text that follows the browser's own size, and the crop editor's text and the fit that follows its frame's size, then the Answers page, then 20 B for `SegmentedTabs`' scrolling strip, then setting a wedding up, then the portal filling the window, then My vendors by service, then the city on each event, then vendors on every plan, then a WithJoy file's preview, then an enquiry's messages drawn hollow, then the one Events page, then the reply circles' edge and envelopes, then the side column on RSVPs and Households two across, then the pages that are forms, then the people picker, then the designer's final marks, then the bar of a WithJoy file's preview at the foot of the window, then the plan in Settings, then the re-mint on Codes — see below, and the budgets file for what came between)* |
+| cire/vendor | static | 225071 B | 225071 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability, quotes in the wedding's own currency, the sign-out request that outlives its page and the details a couple sends with an enquiry, then text that follows the browser's own size, then 74 B for the dense choice of `SegmentedTabs`, then 11 B for its scrolling strip, then an enquiry's messages drawn hollow, then the thin edge on `AvailabilityDisc`, then the portal's other waits drawn hollow, then the Card's `snug` step, then the designer's final marks — see below, and the budgets file for what came between)* |
 | cire/landing | static | 75408 B | 75408 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes, the brand's marks, `main`'s own changes since, the enquiry details' classes, text that follows the browser's own size and the Card's `snug` step — see below, and the budgets file for what came between)* |
 | musubi/landing | static | 34846 B | 34846 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
 | pulse/landing | static | 38277 B | 38277 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
@@ -2010,13 +2010,14 @@ guard reads; if the two disagree, it is right and this page is stale.
 
 | Chain | Schema writes now | Line | Priced at 27 | Replays a day (indicative) |
 |---|---:|---:|---:|---:|
-| `cire/db/migrations` | **210** | **250** | 5,670 rows | ~17 |
+| `cire/db/migrations` | **228** | **250** | 6,156 rows | ~16 |
 
-*Measured 2026-12-30 — `bun run scripts/guard-d1-migration-cost.ts --all`.*
+*Measured 2026-12-31 — `bun run scripts/guard-d1-migration-cost.ts --all`.*
 
 The chain is one baseline file, one `CREATE` per table, index and trigger
-(59 tables, 109 indexes, 42 triggers), squashed on 2026-12-30. The line is 250
-schema writes (6,750 rows), 40 above it. A squash cannot go below the schema's
+(59 tables, 109 indexes, 42 triggers), squashed on 2026-12-30, and the
+migrations added since. The line is 250 schema writes (6,750 rows), 22 above the
+chain. A squash cannot go below the schema's
 own object count, so that count is the floor, and it rises with the schema. The
 owner set the line at 250 over a floor of 182
 (englishstreetventures/osn#2915), and only the owner moves it.
@@ -2031,7 +2032,7 @@ scale, the chains the baseline stands for replay at more:
 
 *Measured 2026-12-30 — `bun -e 'import { measureChain } from "./scripts/guard-d1-migration-cost.ts"; console.log(measureChain("cire/db/migrations-archive/long-lived"), measureChain("cire/db/migrations-archive"))'`.*
 
-To see the guard fail, lower the row in the budgets file below 5,670 and run
+To see the guard fail, lower the row in the budgets file below 6,156 and run
 it. When the chain reaches the line, squash it into a fresh baseline again —
 `cire/db/README.md` has the method — and raise the line only when the schema's
 own object count has come near it.

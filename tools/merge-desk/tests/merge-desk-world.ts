@@ -62,6 +62,16 @@ if (args[1] === "graphql") {
     out({ data: { repository: states }, ...(errors.length > 0 ? { errors } : {}) });
     process.exit(errors.length > 0 ? 1 : 0);
   }
+  if (query.includes("pullRequests(states:OPEN")) {
+    appendFileSync(process.env.STUBS + "/looked.log", "open pulls\\n");
+    if (fix.githubDown) die("HTTP 502");
+    const from = Number(args.find((a) => a.startsWith("after="))?.slice(6) ?? 0);
+    const to = from + (fix.pageSize ?? 100);
+    const open = Object.values(fix.pulls).filter((p) => p.state === "OPEN").map(shown);
+    const pageInfo = { hasNextPage: to < open.length, endCursor: String(to) };
+    out({ data: { repository: { pullRequests: { pageInfo, nodes: open.slice(from, to) } } } });
+    process.exit(0);
+  }
   if (query.includes("mergeQueue(")) {
     if (fix.githubDown) die("HTTP 502");
     const nodes = fix.queue.map((n, position) => ({ position, pullRequest: { number: n, headRefOid: fix.pulls[n].headRefOid, baseRefName: fix.pulls[n].baseRefName } }));

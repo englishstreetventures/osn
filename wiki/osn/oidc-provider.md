@@ -9,7 +9,7 @@ related:
   - "[[rate-limiting]]"
   - "[[cire-auth]]"
   - "[[musubi-identity-migration]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-31
 ---
 
 # OIDC provider
@@ -106,7 +106,7 @@ Everything is `cache-control: no-store`. `GET /authorize` also sends `Referrer-P
 
 **Declining needs no session, and grants nothing.** Every Cancel on the consent screen declines, signed in or out, and so does the deletion screen's way back, for an account with no profile to decide with: `POST /authorize/decline` takes the request id and nothing else, checks the binding cookie, claims the request and answers with the refusal redirect, built on the server from the redirect URI and `state` that `/authorize` validated and parked. Its service function cannot reach the database, so it cannot record consent or mint a code, and it makes no freshness demand, since refusing grants nothing. It is a POST only, because the binding cookie is `SameSite=Lax` and browsers send that on a cross-site top-level GET; it stays behind the origin guard like every cookie-bearing POST. Approval still needs a session: the binding cookie alone gets `401` from `/authorize/decision`. A refusal posted there (`approved: false`) must pass the request's freshness demand first, which is why the screen sends none.
 
-**`auth_time` is the session's truth, and freshness demands are enforced.** Codes carry the session row's `created_at` — the moment the user actually authenticated on that device — never the code-mint time. `max_age` is parsed (digits only, ≤10-year ceiling) and an exceeded value behaves exactly like `prompt=login`: the request parks with `requireAuthAfter = now`, and the decision refuses (`400 login_required`, request left alive) any session created before that instant. `max_age` is also re-checked outright at decision time, because a user can sit on the consent screen while their session ages past it.
+**`auth_time` is the session's truth, and freshness demands are enforced.** Codes carry the session row's `authenticated_at` (its `created_at` where that is null) — the moment the user actually authenticated on that device, copied forward across every refresh rotation — never the code-mint time. `max_age` is parsed (digits only, ≤10-year ceiling) and an exceeded value behaves exactly like `prompt=login`: the request parks with `requireAuthAfter = now`, and the decision refuses (`400 login_required`, request left alive) any session authenticated before that instant. `max_age` is also re-checked outright at decision time, because a user can sit on the consent screen while their session ages past it. Every cire sign-in sends `max_age=43200` ([[cire-auth]]). `osn/api/tests/routes/oidc-sign-in-age.test.ts` runs the shared relying party against these routes with it.
 
 **The exchange re-checks that the app is on.** `POST /oidc/token` reads the `profile_apps` row of the profile the code names after PKCE passes and refuses `invalid_grant` when it is absent, off, or does not cover the code's scope, even while another profile of the account has the app on. One read answers that and the claims. The revoke route already deletes in-flight codes, but a code inserted concurrently with the revoke can slip past that delete — the exchange-time re-read closes the race by construction, so withdrawal means *now* under every interleaving.
 

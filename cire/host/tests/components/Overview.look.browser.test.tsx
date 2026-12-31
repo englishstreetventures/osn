@@ -133,7 +133,7 @@ function route(payments: readonly (typeof BALANCE)[] = [BALANCE]) {
         },
       ]);
     }
-    if (path.endsWith("/tasks")) return json({ tasks: [] });
+    if (path.endsWith("/tasks")) return json({ tasks: [], viewerHostId: null });
     if (path.endsWith("/vendors")) return json({ vendors: [] });
     if (path.endsWith("/budget")) {
       return json({

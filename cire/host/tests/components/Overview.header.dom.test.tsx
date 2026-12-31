@@ -72,7 +72,7 @@ function routeEmpty() {
     if (url.endsWith("/settings")) return Promise.resolve(json({ wedding: {} }));
     if (url.endsWith("/rsvps")) return Promise.resolve(json({ events: [] }));
     if (url.endsWith("/budget")) return Promise.resolve(json(NO_BUDGET));
-    if (url.endsWith("/tasks")) return Promise.resolve(json({ tasks: [] }));
+    if (url.endsWith("/tasks")) return Promise.resolve(json({ tasks: [], viewerHostId: null }));
     if (url.endsWith("/vendors")) return Promise.resolve(json({ vendors: [] }));
     return Promise.resolve(json([]));
   });

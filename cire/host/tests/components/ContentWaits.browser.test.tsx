@@ -132,6 +132,7 @@ const tasks = (open: number, done: number) => ({
     id: `task_${i}`,
     status: i < open ? "open" : "done",
   })),
+  viewerHostId: null,
 });
 const OVERVIEW_READS = {
   "/settings": {

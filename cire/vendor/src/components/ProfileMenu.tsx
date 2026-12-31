@@ -162,7 +162,7 @@ export default function ProfileMenu(props: {
           <span aria-hidden="true" class="text-text-muted text-ui-xs ml-auto">
             ↗
           </span>
-          <span class="sr-only">(opens musubi in a new tab)</span>
+          <span class="sr-only">(opens Musubi in a new tab)</span>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => props.onSignOut()}>Sign out</DropdownMenuItem>
         <DropdownMenuSeparator />

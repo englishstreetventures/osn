@@ -260,11 +260,11 @@ describe("a filter search's clear button", () => {
 });
 
 describe("Security", () => {
-  it("heads its section in the display face, light, and leads to musubi as an outline", async () => {
+  it("heads its section in the display face, light, and leads to Musubi as an outline", async () => {
     render(() => <SecurityPanel />);
     const heading = screen.getByRole("heading", { name: /devices & passkeys/i });
     expect(getComputedStyle(heading).fontWeight).toBe("300");
-    const link = screen.getByRole("link", { name: /manage on musubi/i });
+    const link = screen.getByRole("link", { name: /manage on Musubi/i });
     expect(getComputedStyle(link).color).toBe(paint("color", "var(--gold-ink)"));
     expect(getComputedStyle(link).borderTopColor).not.toBe(paint("color", "var(--border)"));
     const rest = getComputedStyle(link).backgroundColor;

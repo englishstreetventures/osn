@@ -34,6 +34,72 @@ export const GUEST_FRAME_FIELDS = [
 /** `text` with every line break turned into a space. */
 export const oneLine = (text: string): string => text.replaceAll(/[\r\n]+/g, " ");
 
+const SHOWN_NAME_MAX = 60;
+const SHOWN_DIGITS_MAX = 4;
+const SHOWN_HAN_NUMERALS_MAX = 4;
+
+const NEVER_SHOWN =
+  /[\p{C}\p{Default_Ignorable_Code_Point}\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Emoji_Modifier}⃣]/gu;
+const PLAIN_NAME = /^(?:[\p{L}\p{M}\p{Nd} &+'’\-–,()]|\.(?= |$))+$/u;
+const STOP_LETTER =
+  /[\u{1d16d}\u{302e}\u{302f}\u{887}\u{971}\u{119e}\u{11a2}\u{1427}\u{18df}\u{4e36}\u{a4f8}-\u{a4fd}\u{a78f}\u{1bc84}\u{1bc94}]/u;
+const WORD = /[\p{L}\p{M}\p{N}]+/gu;
+const LATIN_WORD =
+  /^(?:\p{Script=Latin}|\p{Script=Han}|\p{Script_Extensions=Hiragana}|\p{Script_Extensions=Katakana}|[가-힣ʻʼʾʿ0-9]|\p{Mn})+$/u;
+const HAN_NUMERAL = "[零一二三四五六七八九壹贰貳叁參参肆伍陆陸柒捌玖]";
+const HAN_NUMERALS = new RegExp(HAN_NUMERAL, "gu");
+const NAME_LETTER = String.raw`(?:(?!${HAN_NUMERAL})\p{Script=Han}|(?=\p{Lo})[\p{Script=Hiragana}\p{Script=Katakana}])`;
+const DIGITS = new RegExp(
+  String.raw`(?:\p{Nd}|${HAN_NUMERAL}){2,}|\p{Nd}|(?<!${NAME_LETTER})${HAN_NUMERAL}(?!${NAME_LETTER})`,
+  "gu",
+);
+const OTHER_DIGIT = /[^\P{Nd}0-9]/u;
+const digitsIn = (name: string): number => [...(name.match(DIGITS) ?? []).join("")].length;
+const mixesScripts = (word: string): boolean =>
+  (/\p{Script=Latin}/u.test(word) && !LATIN_WORD.test(word)) ||
+  (OTHER_DIGIT.test(word) && !/^\p{Nd}+$/u.test(word));
+
+/**
+ * The wedding's name as an email may show it to someone who may not know the
+ * wedding, or null when it is not a plain one.
+ *
+ * Emoji and characters nobody sees are taken out of the name first, and what is
+ * left is both what is judged and what is shown. It is plain when it holds only
+ * letters of any script, digits, spaces and `& + ' ’ - – , . ( )`, with a full
+ * stop only at the end of a word and no letter or mark shaped as one, at most 4
+ * digits, 4 Han numerals and 60 characters, and at least one letter. A Han numeral
+ * counts as a digit too, unless it is a letter of a name, as in 一郎 or 三ツ矢: next
+ * to a Han character that is no numeral or to a kana letter, and to no digit or
+ * numeral. The length mark ー is no kana letter. A word with a Latin letter holds
+ * otherwise only ASCII digits, accents, Han, kana, Hangul syllables, and four
+ * modifier letters: the ʻokina, the modifier apostrophe, and ʾ and ʿ. A digit
+ * outside 0-9 stands only in a word made wholly of digits, since some are drawn as
+ * a full stop. That is to keep an address to follow, write to or ring out of it.
+ */
+export function plainName(weddingName: string): string | null {
+  const name = weddingName
+    .normalize("NFKC")
+    .replaceAll(/\s+/gu, " ")
+    .replaceAll(NEVER_SHOWN, "")
+    .replaceAll(/ {2,}/g, " ")
+    .trim();
+  const plain =
+    PLAIN_NAME.test(name) &&
+    !STOP_LETTER.test(name) &&
+    /\p{L}/u.test(name) &&
+    [...name].length <= SHOWN_NAME_MAX &&
+    digitsIn(name) <= SHOWN_DIGITS_MAX &&
+    (name.match(HAN_NUMERALS) ?? []).length <= SHOWN_HAN_NUMERALS_MAX &&
+    !(name.match(WORD) ?? []).some(mixesScripts);
+  return plain ? name : null;
+}
+
+/** Why a {@link guestFooter} says the email came, for a wedding whose {@link plainName} is `name`. */
+export const plainFooterReason = (name: string | null): string =>
+  name === null
+    ? "This email is for a guest of a wedding on Cire."
+    : `This email is for a guest of ${name}, which sends its news through Cire Weddings.`;
+
 const MUTED = "color:#666;font-size:14px";
 
 /** The footer every guest email ends with, and its unsubscribe headers. */

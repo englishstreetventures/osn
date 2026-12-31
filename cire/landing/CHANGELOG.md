@@ -1,5 +1,49 @@
 # @cire/landing
 
+## 0.8.8
+
+### Patch Changes
+
+- Updated dependencies [e4a2fc0]
+  - @cire/dietary@0.3.2
+  - @cire/ui@0.21.7
+
+## 0.8.7
+
+### Patch Changes
+
+- ea2e5d3: Cire spells the sign-in account "Musubi" throughout. The organiser and vendor portals, the invitation, the hosts' privacy notice, the email stop pages and cire-api's error messages no longer say "OSN" or "musubi". The account-email notice on the invitation keeps its words.
+- Updated dependencies [ea2e5d3]
+  - @cire/ui@0.21.6
+
+## 0.8.6
+
+### Patch Changes
+
+- @cire/ui@0.21.5
+
+## 0.8.5
+
+### Patch Changes
+
+- Updated dependencies [803c518]
+  - @shared/ui@0.31.9
+  - @cire/ui@0.21.4
+
+## 0.8.4
+
+### Patch Changes
+
+- Updated dependencies [29f3a9b]
+  - @cire/ui@0.21.3
+
+## 0.8.3
+
+### Patch Changes
+
+- Updated dependencies [278fa4e]
+  - @cire/ui@0.21.2
+
 ## 0.8.2
 
 ### Patch Changes

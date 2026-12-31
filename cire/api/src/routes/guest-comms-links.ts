@@ -75,7 +75,7 @@ type Link = "unsubscribe" | "confirm";
 
 const PRIVACY_EMAIL = `<a href="mailto:${LEGAL_ENTITY.privacyEmail}">${LEGAL_ENTITY.privacyEmail}</a>`;
 
-const OTHER_WAYS = `remove your email address on your invitation. If your invitation is linked to your musubi account, unlink it there as well. Or write to ${PRIVACY_EMAIL} and we will stop them.`;
+const OTHER_WAYS = `remove your email address on your invitation. If your invitation is linked to your Musubi account, unlink it there as well. Or write to ${PRIVACY_EMAIL} and we will stop them.`;
 
 const NOT_CONFIRMED = "Until you confirm, we send no other wedding emails to this address.";
 
@@ -87,7 +87,7 @@ const STOP_BUTTON = `<form method="post"><button type="submit">Stop these emails
 
 const ACCOUNT_ASK = linkPage(
   "Stop emails about this wedding",
-  `<h1>Stop emails about this wedding?</h1><p>We delete the address we keep from your musubi account for this wedding, and you get no more of its emails.</p>${STOP_BUTTON}`,
+  `<h1>Stop emails about this wedding?</h1><p>We delete the address we keep from your Musubi account for this wedding, and you get no more of its emails.</p>${STOP_BUTTON}`,
 );
 
 const PAGES = {
@@ -144,7 +144,7 @@ const DONE = {
   ),
   accountStopped: linkPage(
     "Emails stopped",
-    `<h1>Emails stopped</h1><p>We have deleted the address we kept from your musubi account for this wedding. You get no more of its emails there, or at the address on your invitation if it has one, unless you ask for them.</p><p>If you change your mind, unlink your musubi account on your invitation, then link it again. ${START_AGAIN}</p>`,
+    `<h1>Emails stopped</h1><p>We have deleted the address we kept from your Musubi account for this wedding. You get no more of its emails there, or at the address on your invitation if it has one, unless you ask for them.</p><p>If you change your mind, unlink your Musubi account on your invitation, then link it again. ${START_AGAIN}</p>`,
   ),
   confirmed: linkPage(
     "Email confirmed",

@@ -168,6 +168,8 @@ export const PORTS = {
   cireApiKeyOnly: 4594,
   /** Cire's billing Worker, run locally (`tools/local-billing`): cire-api's and osn-api's `BILLING` calls go to it. */
   billing: 8790,
+  /** Musubi's support Worker, run locally (`tools/local-support`): the owner's inbox, and the calls `src/support.ts` makes. */
+  support: 8792,
   /** The zap-api stand-in cire-api's vendor chat calls go to (`src/zap.ts`). Not a dev app. */
   zap: 4596,
 } as const;

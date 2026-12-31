@@ -18,7 +18,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-seating]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 # Plan tiers — what a wedding has paid for
 
@@ -623,7 +623,7 @@ beside the profile:
 The counts and the tier are one statement, so they are of one moment. Without
 the parameter the answer is the profile alone. When `plan.tier` is not the tier
 the portal locks by, `SettingsPanel` calls `onTierOutdated` and `OrganiserApp`
-reads the wedding list again. An answer with any part of `plan` missing leaves
+reads the wedding list again (`rereadTier`). An answer with any part of `plan` missing leaves
 the numbers out and keeps the rest of the card.
 
 Below Crimson an owner is offered each higher plan, with its limits, what it
@@ -633,10 +633,12 @@ opens `UnlockCodeDialog` (`cire/host/src/components/UnlockCodeDialog.tsx`).
 Anyone else reads "An owner can upgrade this wedding." Nothing in the portal
 lowers a plan.
 
-Once a code is taken the tier is patched into the wedding list at once, so the locked
-modules open, and the list is fetched again for the guest cap
-(`handleTierRaised` in `OrganiserApp.tsx`). The dialog stands on its own so the
-onboarding tier step can place it under the tier cards.
+Once a code is taken the tier is written into the wedding list at once, so the
+locked modules open, with `premium_templates` among the wedding's entitlement
+keys when the tier is Crimson (`raisedTo` in `lib/wedding-summary.ts`). The list
+is not read again for that. The dialog stands on its own: setup's plan page
+places it under the tier cards, and a code used there is written into the list
+the same way.
 
 The E2E flow `cire-checklist-holders` redeems seeded codes on a Gold wedding of
 its own: one that names nothing (404), a Gold code (409 `tier_already_held`,

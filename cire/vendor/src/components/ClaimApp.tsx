@@ -204,7 +204,7 @@ function ClaimContent() {
           fallback={
             <div class="flex flex-col gap-4">
               <p class="font-body text-text-muted text-ui-base leading-ui-normal">
-                Sign in with your musubi account to continue. We'll bring you straight back here.
+                Sign in with your Musubi account to continue. We'll bring you straight back here.
               </p>
               <Button variant="primary" onClick={() => press.press()} class="self-start">
                 {press.label()}

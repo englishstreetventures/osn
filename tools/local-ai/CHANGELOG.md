@@ -1,5 +1,25 @@
 # @tools/local-ai
 
+## 0.2.5
+
+### Patch Changes
+
+- Updated dependencies [2abc668]
+  - @musubi/infra@0.13.5
+  - @musubi/ai@0.2.3
+
+## 0.2.4
+
+### Patch Changes
+
+- @musubi/infra@0.13.4
+
+## 0.2.3
+
+### Patch Changes
+
+- @musubi/infra@0.13.3
+
 ## 0.2.2
 
 ### Patch Changes

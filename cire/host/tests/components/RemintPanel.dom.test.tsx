@@ -32,6 +32,7 @@ import {
 import { ensureRsvpsLoaded, hasTableRsvps } from "../../src/lib/rsvps-store";
 import {
   authFetchMock,
+  redirectSpy,
   resetOrganiserMocks,
   toastError,
   toastSuccess,
@@ -44,40 +45,35 @@ function json(body: unknown, status = 200) {
   });
 }
 
-const GUESTS = [
-  {
-    familyId: "fam_a",
-    publicId: "SHARMA-WIDGET-AB3K9-X7QPM",
-    codeSharedAt: null,
-    firstOpenedAt: null,
-  },
-  {
-    familyId: "fam_a",
-    publicId: "SHARMA-WIDGET-AB3K9-X7QPM",
-    codeSharedAt: null,
-    firstOpenedAt: null,
-  },
-  {
+const household = (over: Partial<OrganiserHouseholdRow>): OrganiserHouseholdRow => ({
+  familyId: "fam_a",
+  publicId: "SHARMA-WIDGET-AB3K9-X7QPM",
+  familyName: "Sharma",
+  guestCount: 2,
+  codeSharedAt: null,
+  firstOpenedAt: null,
+  deactivatedAt: null,
+  ...over,
+});
+
+const HOUSEHOLDS = [
+  household({}),
+  household({
     familyId: "fam_b",
     publicId: "JONES-KITE-77Q2",
+    guestCount: 1,
     codeSharedAt: 1_700_000_000_000,
-    firstOpenedAt: null,
-  },
+  }),
 ];
 
-const OPENED_ONLY_GUESTS = [
-  {
-    familyId: "fam_a",
-    publicId: "SHARMA-WIDGET-AB3K9-X7QPM",
-    codeSharedAt: null,
-    firstOpenedAt: null,
-  },
-  {
+const OPENED_ONLY_HOUSEHOLDS = [
+  household({}),
+  household({
     familyId: "fam_b",
     publicId: "JONES-KITE-77Q2",
-    codeSharedAt: null,
+    guestCount: 1,
     firstOpenedAt: 1_700_000_500_000,
-  },
+  }),
 ];
 
 describe("RemintPanel", () => {
@@ -89,12 +85,18 @@ describe("RemintPanel", () => {
   });
 
   async function warmRosters() {
-    await ensureGuestsLoaded("wed_a", async () => GUESTS as unknown as OrganiserGuestRow[]);
-    await ensureHouseholdsLoaded("wed_a", async () => [] as OrganiserHouseholdRow[]);
+    await ensureGuestsLoaded("wed_a", async () => [] as OrganiserGuestRow[]);
+    await ensureHouseholdsLoaded("wed_a", async () => HOUSEHOLDS);
+  }
+
+  function serve(households: OrganiserHouseholdRow[], remint?: Response) {
+    authFetchMock.mockImplementation(async (url: string) =>
+      url.endsWith("/remint") ? (remint ?? json({}, 500)) : json(households),
+    );
   }
 
   async function remintWith(answer: Response) {
-    authFetchMock.mockResolvedValueOnce(json(GUESTS));
+    serve(HOUSEHOLDS, answer);
     render(() => <RemintPanel weddingId="wed_a" />);
     const remintBtn = await waitFor(() => {
       const btn = screen.getByRole("button", { name: /Re-mint all codes/i });
@@ -102,12 +104,12 @@ describe("RemintPanel", () => {
       return btn;
     });
     fireEvent.click(remintBtn);
-    authFetchMock.mockResolvedValueOnce(answer);
+    await waitFor(() => expect(hasCachedHouseholds("wed_a")).toBe(true));
     fireEvent.click(await waitFor(() => screen.getByRole("button", { name: /Yes, re-mint/i })));
   }
 
   it("recommends the secure style and not the simple one", async () => {
-    authFetchMock.mockResolvedValueOnce(json(GUESTS));
+    serve(HOUSEHOLDS);
     render(() => <RemintPanel weddingId="wed_a" />);
     const words = async (style: RegExp) =>
       (await screen.findByRole("radio", { name: style })).closest("label")?.textContent;
@@ -130,15 +132,38 @@ describe("RemintPanel", () => {
   it("keeps the cached rosters when the re-mint is refused", async () => {
     await warmRosters();
 
-    await remintWith(json({ error: "Could not re-mint codes" }, 500));
+    await remintWith(json({ error: "forbidden" }, 403));
 
     await waitFor(() => expect(toastError).toHaveBeenCalled());
     expect(hasCachedGuests("wed_a")).toBe(true);
     expect(hasCachedHouseholds("wed_a")).toBe(true);
   });
 
-  it("counts an OPENED (but never-copied) family toward the already-sent warning", async () => {
-    authFetchMock.mockResolvedValueOnce(json(OPENED_ONLY_GUESTS));
+  it("says some codes may have changed when the refusal is a page and not an answer", async () => {
+    await remintWith(new Response("<h1>Bad gateway</h1>", { status: 502 }));
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        "Some codes may have changed. Check them under “Invite message”, or re-mint again.",
+      ),
+    );
+  });
+
+  it("says another change is being saved, and keeps the cached rosters, when that is why the re-mint was refused", async () => {
+    await warmRosters();
+
+    await remintWith(json({ error: "Busy", reason: "change_in_progress" }, 409));
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        "Another change is being saved. Try again in a moment.",
+      ),
+    );
+    expect(hasCachedGuests("wed_a")).toBe(true);
+    expect(hasCachedHouseholds("wed_a")).toBe(true);
+  });
+
+  it("counts an OPENED (but never-copied) household toward the already-sent warning", async () => {
+    serve(OPENED_ONLY_HOUSEHOLDS);
     render(() => <RemintPanel weddingId="wed_a" />);
 
     const remintBtn = await waitFor(() => {
@@ -149,12 +174,12 @@ describe("RemintPanel", () => {
     fireEvent.click(remintBtn);
 
     await waitFor(() =>
-      expect(screen.getByText(/1 family has already been sent their code/i)).toBeTruthy(),
+      expect(screen.getByText(/1 household has already been sent its code/i)).toBeTruthy(),
     );
   });
 
   it("does not POST until the organiser confirms", async () => {
-    authFetchMock.mockResolvedValueOnce(json(GUESTS));
+    serve(HOUSEHOLDS);
     render(() => <RemintPanel weddingId="wed_a" />);
 
     const remintBtn = await waitFor(() => {
@@ -173,7 +198,7 @@ describe("RemintPanel", () => {
   });
 
   it("sends the chosen 'secure' style when selected", async () => {
-    authFetchMock.mockResolvedValueOnce(json(GUESTS));
+    serve(HOUSEHOLDS, json({ codeStyle: "secure", reminted: 2 }));
     render(() => <RemintPanel weddingId="wed_a" />);
     await waitFor(() => {
       const btn = screen.getByRole("button", { name: /Re-mint all codes/i });
@@ -182,7 +207,6 @@ describe("RemintPanel", () => {
 
     fireEvent.click(screen.getByRole("radio", { name: /Secure/i }));
     fireEvent.click(screen.getByRole("button", { name: /Re-mint all codes/i }));
-    authFetchMock.mockResolvedValueOnce(json({ codeStyle: "secure", reminted: 2 }));
     fireEvent.click(screen.getByRole("button", { name: /Yes, re-mint/i }));
 
     await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
@@ -190,5 +214,14 @@ describe("RemintPanel", () => {
       (c) => String(c[0]) === "https://api.test/api/organiser/weddings/wed_a/remint",
     );
     expect(JSON.parse(String((remintCall![1] as RequestInit).body)).codeStyle).toBe("secure");
+  });
+
+  it.each([
+    ["throws that the session expired", () => Promise.reject(new Error("AuthExpiredError"))],
+    ["answers 401", async () => json({ error: "unauthorized" }, 401)],
+  ])("sends them to sign in when its own read %s", async (_how, read) => {
+    authFetchMock.mockImplementation(read);
+    render(() => <RemintPanel weddingId="wed_a" />);
+    await waitFor(() => expect(redirectSpy).toHaveBeenCalledTimes(1));
   });
 });

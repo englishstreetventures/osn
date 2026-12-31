@@ -111,7 +111,6 @@ export default function LightPicker(props: LightPickerProps) {
                   class={TILE}
                   data-chosen={isChosen(one.value) ? "" : undefined}
                   data-gone={gone() ? "" : undefined}
-                  title={gone() ? `${formatMonth(at(one.value))} has passed` : undefined}
                   style={lightVars(lightsOf(yearOf(props.country))[i()]!, theme())}
                   onPointerMove={(event) =>
                     point(event, gone() || isChosen(one.value) ? null : i())

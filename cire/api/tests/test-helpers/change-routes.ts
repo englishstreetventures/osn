@@ -1,8 +1,10 @@
 import { expect } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID } from "@cire/db";
+import { createRateLimiter } from "@shared/rate-limit";
 
 import { createApp } from "../../src/app";
+import type { AppOptions } from "../../src/app";
 import { createDb, seedBootstrapWedding } from "../../src/db/setup";
 import { setExecutionCtx } from "../../src/lib/execution-ctx";
 import { createR2Stub } from "../../src/services/r2-imports";
@@ -23,6 +25,20 @@ export interface HistoryRow {
   summary: { events?: { name: string; change: string }[] };
 }
 
+/** Limits on the change routes that no suite reaches, for one that makes more
+ *  than ten changes: the app allows an organiser ten a minute. */
+export function roomyChangeLimiters(): Pick<
+  AppOptions,
+  "changePreviewLimiter" | "changeApplyLimiter" | "changeRevertLimiter"
+> {
+  const roomy = () => createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 });
+  return {
+    changePreviewLimiter: roomy(),
+    changeApplyLimiter: roomy(),
+    changeRevertLimiter: roomy(),
+  };
+}
+
 /**
  * The bootstrap wedding behind the real app, with the change routes to hand.
  * `waitUntil`, when given, is the execution context each request is served
@@ -36,7 +52,7 @@ export function changeRoutes(auth: OsnTestAuth, waitUntil?: (promise: Promise<un
   const db = createDb(":memory:");
   seedBootstrapWedding(db);
   const r2 = createR2Stub();
-  const app = createApp(db, { r2, osnTestKey: auth.key });
+  const app = createApp(db, { r2, osnTestKey: auth.key, ...roomyChangeLimiters() });
 
   const send = async (path: string, init: RequestInit = {}, profile = OWNER) => {
     const request = new Request(

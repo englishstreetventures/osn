@@ -13,6 +13,7 @@
 "@musubi/infra": patch
 "@musubi/landing": patch
 "@musubi/social": patch
+"@musubi/support": patch
 "@osn/api": patch
 "@osn/auth-ui": patch
 "@osn/client": patch
@@ -39,6 +40,7 @@
 "@tools/local-ai": patch
 "@tools/local-billing": patch
 "@tools/local-stripe": patch
+"@tools/local-support": patch
 "@tools/merge-desk": patch
 "@tools/metrics": patch
 "@tools/oxlint-house": patch

@@ -1,6 +1,13 @@
 import { afterEach, beforeAll, describe, expect, it, setSystemTime } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID, families, sessions, weddingHosts, weddings } from "@cire/db";
+import {
+  BOOTSTRAP_WEDDING_ID,
+  families,
+  removedHouseholds,
+  sessions,
+  weddingHosts,
+  weddings,
+} from "@cire/db";
 import {
   type DeletionRecordStore,
   memoryDeletionRecordStore,
@@ -195,6 +202,53 @@ describe("the record a household's new code leaves outside the database", () => 
     expect(db.select().from(families).all()).toEqual(before);
   });
 
+  it("L3: a re-mint refused while a change is being saved leaves none, and changes no code", async () => {
+    const records = memoryDeletionRecordStore();
+    const { db, app } = build(records);
+    db.update(weddings)
+      .set({
+        changeClaim: "another-change",
+        changeClaimedAt: Temporal.Now.instant().epochMilliseconds,
+      })
+      .where(eq(weddings.id, W))
+      .run();
+    const before = households(db);
+
+    const res = await remint(app, "simple");
+
+    expect({ status: res.status, body: await jsonBody(res) }).toEqual({
+      status: 409,
+      body: {
+        error: "Another change is being saved — try again in a moment",
+        reason: "change_in_progress",
+      },
+    });
+    expect(records.records()).toEqual([]);
+    expect(households(db)).toEqual(before);
+  });
+
+  it("a code is turned off, turned on or replaced while a change is being saved", async () => {
+    const { db, app } = build();
+    db.update(weddings)
+      .set({
+        changeClaim: "another-change",
+        changeClaimedAt: Temporal.Now.instant().epochMilliseconds,
+      })
+      .where(eq(weddings.id, W))
+      .run();
+    const { id } = theFamily(db);
+    for (const [action, off] of [
+      ["deactivate", true],
+      ["reactivate", false],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other is the case
+      expect((await app.fetch(await ownerRequest(`/families/${id}/${action}`))).status).toBe(200);
+      expect(household(db, id).deactivatedAt !== null).toBe(off);
+    }
+    expect((await regenerate(app, id)).status).toBe(200);
+    expect(household(db, id).publicId).not.toBe(FAMILY_CODE);
+  });
+
   it("L3: a call that names no household, or no style, tries to write none", async () => {
     const { app } = build();
     const statuses: number[] = [];
@@ -251,6 +305,50 @@ describe("the record a household's new code leaves outside the database", () => 
     const left = await keys();
     expect(left).toHaveLength(1);
     expect(left[0]! > first!).toBe(true);
+  });
+
+  it.each(["the host's preview household", "no household"])(
+    "L3: a new code asked for %s answers 404 and leaves none, though no write would land",
+    async (which) => {
+      const records = memoryDeletionRecordStore();
+      const { db, app } = build(records);
+      const now = Temporal.Now.instant();
+      db.insert(families)
+        .values({
+          id: "fam_preview",
+          weddingId: W,
+          publicId: "HOST-PREVIEWCODE0000",
+          familyName: "Host Preview",
+          kind: "host",
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      const id = which === "no household" ? "fam_nobody" : "fam_preview";
+      failStatements(db, (sql) => /^(update|delete from) "removed_households"/i.test(sql));
+      const res = await regenerate(app, id);
+      expect({ status: res.status, body: await jsonBody(res) }).toEqual({
+        status: 404,
+        body: { error: "family_not_found" },
+      });
+      expect(records.records()).toEqual([]);
+    },
+  );
+
+  it("L3: a re-mint that could not move the style is logged, and leaves none", async () => {
+    const records = memoryDeletionRecordStore();
+    const { db, app } = build(records);
+    const before = households(db);
+    failStatements(db, (sql) => /^update "weddings" set "code_style"/i.test(sql));
+    let answer: unknown;
+    const logs = await captureLogs(async () => {
+      const res = await remint(app, "simple");
+      answer = { status: res.status, body: await jsonBody(res) };
+    });
+    expect(answer).toEqual({ status: 500, body: { error: "Could not re-mint codes" } });
+    expect(logs).toContain("wedding-code remint failed");
+    expect(households(db)).toEqual(before);
+    expect(records.records()).toEqual([]);
   });
 
   it("L3: a re-mint that failed part-way leaves one that names no style", async () => {
@@ -552,11 +650,13 @@ describe("a household's new code beside what else changes the household", () => 
     },
   );
 
-  it("L15: a re-mint that finds every code changed meanwhile answers 409, and leaves no record", async () => {
+  it("L15: a re-mint that finds every code changed meanwhile moves the style, keeps those codes and leaves a record", async () => {
     const records = memoryDeletionRecordStore();
     const { db, app } = build(records);
     const style = () => db.select().from(weddings).where(eq(weddings.id, W)).get()!.codeStyle;
-    const before = style();
+    const to = style() === "simple" ? "secure" : "simple";
+    const codes = () => households(db).map((f) => f.publicId);
+    const before = codes();
     beforeStatement(db, /^update "families"/i, () => {
       db.update(families)
         .set({
@@ -567,13 +667,49 @@ describe("a household's new code beside what else changes the household", () => 
         .where(eq(families.weddingId, W))
         .run();
     });
-    const res = await remint(app, before === "simple" ? "secure" : "simple");
+    const res = await remint(app, to);
     expect({ status: res.status, body: await jsonBody(res) }).toEqual({
-      status: 409,
-      body: { error: "code_changed" },
+      status: 200,
+      body: { codeStyle: to, reminted: 0 },
     });
-    expect(style()).toBe(before);
-    expect(records.records()).toEqual([]);
+    expect({ style: style(), codes: codes() }).toEqual({ style: to, codes: before });
+    expect(records.records()).toMatchObject([{ kind: "household_codes_reminted", codeStyle: to }]);
+  });
+
+  it("L16: a new code for a household a change has just deleted answers 404, and leaves a record when it ends a kept code", async () => {
+    const records = memoryDeletionRecordStore();
+    const { db, app } = build(records);
+    const { id, publicId, createdAt } = theFamily(db);
+    const ahead = Temporal.Instant.fromEpochMilliseconds(
+      Math.floor(Temporal.Now.instant().epochMilliseconds / 1_000) * 1_000 + 60_000,
+    );
+    db.insert(removedHouseholds)
+      .values({
+        weddingId: W,
+        publicId,
+        householdId: id,
+        nameKey: "testtwo",
+        codeChangedAt: ahead,
+        createdAt,
+        removedAt: createdAt,
+      })
+      .run();
+    db.delete(families).where(eq(families.id, id)).run();
+    const res = await regenerate(app, id);
+    expect({ status: res.status, body: await jsonBody(res) }).toEqual({
+      status: 404,
+      body: { error: "family_not_found" },
+    });
+    expect(records.records()).toMatchObject([
+      {
+        kind: "household_code_replaced",
+        weddingId: W,
+        familyId: id,
+        at: ahead.epochMilliseconds + 1_000,
+      },
+    ]);
+    expect((await regenerate(app, id)).status).toBe(404);
+    expect(records.records()).toHaveLength(1);
   });
 
   it("L11: is refused for the host's preview household", async () => {

@@ -27,7 +27,7 @@ packages:
   - "@shared/ui"
   - "@musubi/social"
   - "@osn/auth-ui"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # Frontend Patterns
@@ -128,9 +128,13 @@ An effect's apply gets its values from the compute. A load that asks once whethe
 
 To find where a report comes from, run the browser test file with `--reporter=verbose --printConsoleTrace`: the first `src/` line of the trace is the read, and the report's own `at` line is only the nearest component or control-flow tag above it.
 
+### A prop read inside `onSettled` goes through a memo
+
+The compiler turns a conditional prop into a getter, and gives it a memo when the test and a branch are both dynamic, each holding a call or a property read: `checked={open() && mine()}` gets one, `checked={open() && mine}` none. The getter makes that memo each time the prop is read, wherever the reader has an owner. `onSettled` has one and forbids new memos, so in Solid's development build, which the dev server and the tests run, the read throws `[PRIMITIVE_IN_FORBIDDEN_SCOPE]` and the page stops updating. The production build has no such check. A component cannot tell how a caller wrote a prop. So a component makes one `createMemo` of each value prop its `onSettled` needs, in its body, and reads that memo there: `@shared/ui`'s `Checkbox` does. A ref callback refuses a new memo too (`[PRIMITIVE_IN_EFFECT_CALLBACK]`), again in the development build. An effect's apply, and a handler that a person's click sets off, have no owner, so a read there makes no memo and is safe. A handler that `onSettled` itself sets off with `focus()`, `click()` or `dispatchEvent` runs under that owner, and a read there throws too. [value-prop-conditions.browser.test.tsx](../../shared/ui/tests/value-prop-conditions.browser.test.tsx) renders each `@shared/ui` part that does this with such a condition.
+
 ### A press that shows a pending state flushes before it hands off
 
-A handler that sets a pending label and then starts something that takes the page away draws nothing unless it flushes first: the page leaves before the next flush. `@cire/ui`'s `createSignInPress` sets "Connecting to musubi…" on the button and its status line, calls `flush()`, and only then calls `start()`, which sends the page to the sign-in leg (`cire/ui/src/sign-in-press.ts`).
+A handler that sets a pending label and then starts something that takes the page away draws nothing unless it flushes first: the page leaves before the next flush. `@cire/ui`'s `createSignInPress` sets "Connecting to Musubi…" on the button and its status line, calls `flush()`, and only then calls `start()`, which sends the page to the sign-in leg (`cire/ui/src/sign-in-press.ts`).
 
 ### `refresh()` holds the writes made in its frame
 

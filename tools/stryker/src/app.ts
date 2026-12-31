@@ -30,7 +30,7 @@ interface Flags {
 }
 
 const MARKUP_HINT =
-  'If the initial test run failed on a component whose tests pass on their own, name the lines outside its markup with --mutate: see wiki/conventions/testing-patterns.md, "A Solid component\'s markup can fail the dry run".\n';
+  "If the initial test run failed on a component whose tests pass on their own, check that the package's stryker/vitest.config.ts puts solidMutants() before Solid's plugin, and that no component is given its ref as an arrow in the markup: see wiki/conventions/testing-patterns.md, \"A Solid component's markup can fail the dry run\".\n";
 
 async function runMutation(
   this: MutationContext,

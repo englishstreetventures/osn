@@ -26,6 +26,7 @@ import { hostCodeService } from "../../src/services/host-code";
 import { buildCreatePlusOne, plusOneService } from "../../src/services/plus-one";
 import { BASE_GUEST_CAP } from "../../src/services/tiers";
 import { beforeStatement, recordStatements, setTier } from "../test-helpers";
+import { OLD_CONSENT } from "../test-helpers/old-consent";
 import {
   allowPlusOne,
   eventIdsOf,
@@ -251,7 +252,7 @@ describe("plusOneService.save — a household rename", () => {
         dietary: "No sesame",
         dietaryPresets: "nuts,other",
         dietaryConsentAt: Temporal.Now.instant(),
-        dietaryConsentVersion: "inviter-2026-09-27",
+        dietaryConsentVersion: OLD_CONSENT.plusOne,
         consentSource: "inviter_attested",
         createdAt: Temporal.Now.instant(),
       })
@@ -388,7 +389,7 @@ describe("plusOneService.save — a household rename", () => {
         status: "attending",
         dietary: "No sesame",
         dietaryConsentAt: Temporal.Now.instant(),
-        dietaryConsentVersion: "organiser-plus-one-2026-10-01",
+        dietaryConsentVersion: OLD_CONSENT.organiserPlusOne,
         consentSource: "organiser_attested",
         recordedByOsnProfileId: "usr_cohost",
         dietaryAttestedByOsnProfileId: "usr_cohost",
@@ -587,7 +588,7 @@ describe("plusOneService.save — a household rename", () => {
       }),
     );
 
-    expect(replyOf(samId)?.dietaryConsentVersion).toBe("inviter-2026-09-27");
+    expect(replyOf(samId)?.dietaryConsentVersion).toBe(OLD_CONSENT.plusOne);
     expect(replyOf(samId)?.dietary).toBe("No sesame");
   });
 });
