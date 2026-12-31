@@ -3,9 +3,8 @@
   "extends": ["//"],
   "tasks": {
     // src/runner.ts, tests/d1/bridge.test.ts and tests/d1/help-rules.test.ts
-    // import these files from
-    // packages this one does not depend on, so its type check reruns when they
-    // change.
+    // import these files from packages this one does not depend on, so its type
+    // check reruns when they change.
     "typecheck": {
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -30,9 +29,9 @@
     // for the build options, the migrations and what applies them. Two
     // measurements also load the entry into the test's own process, and the
     // bridge test imports the two APIs' local bindings to it, and the help rules
-    // test the rules cire/ui's Help form copies. It writes
-    // its results outside this package, to the repository's e2e-artifacts/;
-    // declared here, a cached run restores them.
+    // test the rules cire/ui's Help form copies. It writes its results outside
+    // this package, to the repository's e2e-artifacts/; declared here, a cached
+    // run restores them.
     "test:d1": {
       "inputs": [
         "$TURBO_DEFAULT$",

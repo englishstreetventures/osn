@@ -164,7 +164,7 @@ describe("a send that goes through", () => {
     type(addressField(), ADDRESS);
     fireEvent.click(sendButton());
     const reference = await screen.findByText(REFERENCE);
-    const said = reference.closest("[role=group]");
+    const said = reference.closest("section");
     expect(said?.textContent).toContain(words);
     expect(said?.textContent?.includes("account menu")).toBe(address === "optional");
   });
@@ -239,9 +239,9 @@ describe("the room left", () => {
 
   it.each([
     [3599, null, ""],
-    [3600, "400 characters left.", "Fewer than 400 characters left"],
-    [3999, "1 character left.", "Fewer than 100 characters left"],
-    [4000, "0 characters left.", "Fewer than 100 characters left"],
+    [3600, "400 characters left.", "400 characters or fewer left"],
+    [3999, "1 character left.", "100 characters or fewer left"],
+    [4000, "0 characters left.", "100 characters or fewer left"],
     [4001, "1 character too many.", "Your message is too long"],
   ])("at %i characters", (length, shown, said) => {
     form();

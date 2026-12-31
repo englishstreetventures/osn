@@ -1,5 +1,18 @@
-import type { HelpAbout } from "./about";
+import { Field } from "@shared/ui/ui/field";
+import { Input } from "@shared/ui/ui/input";
+import { Notice } from "@shared/ui/ui/notice";
+import type { JSX } from "@solidjs/web";
+import { createSignal, createUniqueId, flush, Show } from "solid-js";
 
+import Button from "../button";
+import { cardBoxClass } from "../card";
+import Eyebrow from "../eyebrow";
+import { aboutLead, AboutRest, type HelpAbout } from "./about";
+import { attempt, FailureLine, LINE_RING, type SendFailure, WriteToUs } from "./failure";
+import MessageField, { messageError } from "./message-field";
+import { isReplyAddress } from "./rules";
+
+/** What the caller answers once a request has been sent, or has not. */
 export type SendOutcome =
   | { readonly ok: true; readonly reference: string }
   | {
@@ -8,10 +21,14 @@ export type SendOutcome =
     };
 
 export interface HelpFormProps {
+  /** Shown, and sent unless the person removes it. */
   about: HelpAbout;
   onRemoveAbout: () => void;
+  /** `required` for someone signed out, whose answer goes to the address alone. */
   address: "optional" | "required";
+  /** Where to write when Help itself fails. */
   supportEmail: string;
+  /** `text` and `replyTo` come trimmed. A rejected promise reads as `failed`. */
   onSend: (message: {
     text: string;
     replyTo: string | undefined;
@@ -19,6 +36,271 @@ export interface HelpFormProps {
   }) => Promise<SendOutcome>;
 }
 
-export default function HelpForm(_props: HelpFormProps) {
-  return <form />;
+const MISSING_ADDRESS = "Enter your email address, so we can answer you.";
+const BAD_ADDRESS = "We can't write to this address. Check it for a typing mistake.";
+
+const PROSE = "base:font-ui-body base:text-ui-sm base:leading-ui-normal base:text-ui-ink-secondary";
+
+function Sent(props: {
+  reference: string;
+  replyTo: string | undefined;
+  address: HelpFormProps["address"];
+  ref: (line: HTMLElement) => void;
+}): JSX.Element {
+  const id = createUniqueId();
+  return (
+    <section
+      ref={props.ref}
+      tabindex="-1"
+      aria-labelledby={id}
+      class={`base:relative base:rounded-ui-sm ${LINE_RING}`}
+    >
+      <Notice tone="success" class="wrap-anywhere">
+        <p id={id}>
+          Your message is sent. Your reference is{" "}
+          <span translate="no" class="base:font-ui-mono base:select-all">
+            {props.reference}
+          </span>
+        </p>
+        <p class={`${PROSE} base:mt-1`}>
+          <Show
+            when={props.address === "optional"}
+            fallback={
+              <>
+                We'll email the answer to <bdi>{props.replyTo}</bdi>.
+              </>
+            }
+          >
+            You'll find the answer under Help in your account menu.
+            <Show when={props.replyTo}>
+              {" "}
+              We'll email <bdi>{props.replyTo}</bdi> when there's an answer.
+            </Show>
+          </Show>
+        </p>
+      </Notice>
+    </section>
+  );
+}
+
+/**
+ * The form a person asks for help with: what it is about, their message, and an
+ * address for the answer. It draws no card and no page heading; the caller sets
+ * it in one.
+ *
+ * What it is about is shown before it is sent, and one press leaves it out. The
+ * address always starts empty and is never filled in, since a guess there would
+ * send a person's answer to someone else.
+ *
+ * A failure of any kind keeps every word: it takes focus, says why, and gives
+ * the support address. A mistyped address is marked on its own field. Once sent,
+ * the reference takes the form's place, and focus.
+ */
+export default function HelpForm(props: HelpFormProps): JSX.Element {
+  const aboutId = createUniqueId();
+  const [text, setText] = createSignal("");
+  const [address, setAddress] = createSignal("");
+  const [withAbout, setWithAbout] = createSignal(true);
+  const [textError, setTextError] = createSignal<string>();
+  const [addressError, setAddressError] = createSignal<string>();
+  const [failure, setFailure] = createSignal<{ readonly reason: SendFailure }>();
+  const [sending, setSending] = createSignal(false);
+  const [sent, setSent] = createSignal<{ reference: string; replyTo: string | undefined }>();
+
+  let busy = false;
+  let box: HTMLTextAreaElement | undefined;
+  let addressBox: HTMLInputElement | undefined;
+  let failureLine: HTMLDivElement | undefined;
+  let sentLine: HTMLElement | undefined;
+
+  function removeAbout() {
+    if (busy) return;
+    setWithAbout(false);
+    props.onRemoveAbout();
+    flush();
+    box?.focus();
+  }
+
+  function wrongAddress(replyTo: string): string | undefined {
+    if (replyTo === "") return props.address === "required" ? MISSING_ADDRESS : undefined;
+    return isReplyAddress(replyTo) ? undefined : BAD_ADDRESS;
+  }
+
+  async function send() {
+    if (busy) return;
+    const message = {
+      text: text().trim(),
+      replyTo: address().trim() || undefined,
+      withAbout: withAbout(),
+    };
+    const wrongText = messageError(message.text);
+    const wrongReply = wrongAddress(message.replyTo ?? "");
+    setTextError(wrongText);
+    setAddressError(wrongReply);
+    if (wrongText || wrongReply) {
+      setFailure(undefined);
+      flush();
+      (wrongText ? box : addressBox)?.focus();
+      return;
+    }
+
+    busy = true;
+    setSending(true);
+    flush();
+    const outcome = await attempt(() => props.onSend(message));
+    busy = false;
+    setSending(false);
+    if (outcome.ok) {
+      setSent({ reference: outcome.reference, replyTo: message.replyTo });
+      flush();
+      sentLine?.focus();
+      return;
+    }
+    if (outcome.reason === "bad_address") {
+      setFailure(undefined);
+      setAddressError(BAD_ADDRESS);
+      flush();
+      addressBox?.focus();
+      return;
+    }
+    setFailure({ reason: outcome.reason });
+    flush();
+    failureLine?.focus();
+  }
+
+  return (
+    <Show
+      when={sent()}
+      fallback={
+        <form
+          novalidate
+          class="base:relative base:flex base:flex-col base:gap-5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void send();
+          }}
+        >
+          <Show when={withAbout()}>
+            <div
+              class={`${cardBoxClass({ fill: "well", nested: true })} base:flex base:flex-wrap base:items-start base:gap-3 base:px-3 base:py-2.5`}
+            >
+              <div
+                id={aboutId}
+                class="base:flex base:min-w-0 base:flex-1 base:basis-40 base:flex-col base:gap-1"
+              >
+                <Eyebrow tone="muted">What this is about</Eyebrow>
+                <span
+                  dir="auto"
+                  class="base:font-ui-body base:text-ui-base base:leading-ui-snug base:text-ui-ink base:wrap-anywhere"
+                >
+                  {aboutLead(props.about)}
+                </span>
+                <AboutRest about={props.about} />
+              </div>
+              <Button
+                variant="quiet"
+                size="sm"
+                class="shrink-0"
+                aria-describedby={aboutId}
+                aria-disabled={sending() ? "true" : undefined}
+                onClick={removeAbout}
+              >
+                Remove
+              </Button>
+            </div>
+          </Show>
+
+          <MessageField
+            label="How can we help?"
+            value={text()}
+            error={textError()}
+            readOnly={sending()}
+            ref={(el) => {
+              box = el;
+            }}
+            onInput={(value) => {
+              setText(value);
+              setTextError(undefined);
+            }}
+          />
+
+          <Field
+            label={
+              <>
+                Your email address
+                <Show when={props.address === "optional"}>
+                  {" "}
+                  <span class="base:tracking-ui-normal base:normal-case">(optional)</span>
+                </Show>
+              </>
+            }
+            errors={addressError() ? [addressError()!] : []}
+            hint={
+              props.address === "optional"
+                ? "We'll email you when there's an answer. Check the address before you send."
+                : "We'll email the answer here. Check the address before you send: it's the only way we can reach you."
+            }
+          >
+            {(field) => (
+              <Input
+                {...field}
+                ref={(el) => {
+                  addressBox = el;
+                }}
+                size="form"
+                type="email"
+                autocomplete="email"
+                aria-required={props.address === "required" ? "true" : undefined}
+                value={address()}
+                readonly={sending()}
+                onInput={(event) => {
+                  setAddress(event.currentTarget.value);
+                  setAddressError(undefined);
+                }}
+                class="w-full"
+              />
+            )}
+          </Field>
+
+          <Show when={failure()} keyed>
+            {(shown) => (
+              <FailureLine
+                sending={shown.reason}
+                supportEmail={props.supportEmail}
+                ref={(el) => {
+                  failureLine = el;
+                }}
+              />
+            )}
+          </Show>
+          <Show when={addressError()}>
+            <p class={PROSE}>
+              <WriteToUs supportEmail={props.supportEmail} />
+            </p>
+          </Show>
+
+          <div class="base:flex base:flex-col base:items-start base:gap-2">
+            <Button variant="primary" type="submit" aria-busy={sending() ? "true" : undefined}>
+              {sending() ? "Sending…" : "Send"}
+            </Button>
+            <p class={PROSE}>
+              A person reads every request.
+              <Show when={props.address === "optional"}> Only you can see this one.</Show>
+            </p>
+          </div>
+        </form>
+      }
+    >
+      {(done) => (
+        <Sent
+          reference={done().reference}
+          replyTo={done().replyTo}
+          address={props.address}
+          ref={(el) => {
+            sentLine = el;
+          }}
+        />
+      )}
+    </Show>
+  );
 }
