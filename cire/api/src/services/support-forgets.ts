@@ -1,17 +1,25 @@
 import { supportForgets, weddings } from "@cire/db";
 import { Temporal } from "@shared/temporal";
 import { and, eq, isNull, lte, or, sql, type SQL } from "drizzle-orm";
-import { type Cause, Effect } from "effect";
+import { type Cause, Duration, Effect } from "effect";
 
 import { bound, commitBatch, type Db, dbQuery, DbService } from "../db";
 import { databaseNowMs } from "../db/clock";
 import {
+  type SupportAsker,
   type SupportBinding,
   SupportDoneAnswer,
   type SupportForgetPeopleInput,
 } from "../lib/support-worker";
 import type { SupportOperation } from "../metrics";
-import { askSupport, type SupportFailure, SupportRefused } from "./support";
+import {
+  askSupport,
+  countdown,
+  createSupportClient,
+  type SupportFailure,
+  SupportRefused,
+  UNREAD_TIMEOUT_MS,
+} from "./support";
 
 /** The Worker's two calls that forget, as cire-api makes them over the binding. */
 export type SupportForgetBinding = Pick<SupportBinding, "forgetPeople" | "forgetSubjects">;
@@ -153,7 +161,7 @@ const askWeddings = (
 
 const logForget =
   (operation: SupportOperation) =>
-  ({ failure }: Outcome): Effect.Effect<void> =>
+  ({ failure }: Pick<Outcome, "failure">): Effect.Effect<void> =>
     failure === null
       ? Effect.void
       : Effect.logError("Musubi support forget failed", { operation, reason: failure });
@@ -196,31 +204,52 @@ export const forgetAtOnce = (
  * a removal of theirs, answered or not, the Worker is asked again to delete the
  * tickets it took. So a person who has signed in again is shown none of those,
  * and can write on none. The row is left to the queue. Fails `unavailable`
- * where that ask comes to nothing, so nothing is served, and logs one error
- * with no id. Reads nothing where no support Worker is expected.
+ * where the read or that ask runs out of time or the ask comes to nothing, so
+ * nothing is served, and logs one error with no id. Each of the two may take
+ * `timeLeft`, read as it starts: 10 seconds, or what a caller's own limit has
+ * left. Reads nothing where no support Worker is expected.
  */
 export const forgetQueuedTickets = (
   { binding, expected }: SupportForgetting,
   profile: string,
-  timeoutMs: number = FORGET_TIMEOUT_MS,
+  timeLeft: Effect.Effect<number> = Effect.succeed(FORGET_TIMEOUT_MS),
 ): Effect.Effect<void, SupportRefused, DbService> =>
   Effect.gen(function* () {
     if (!expected) return;
     const db = yield* DbService;
+    const unavailable = new SupportRefused({ reason: "unavailable" });
+    const log = logForget("forget_people");
     const [row] = yield* dbQuery(() =>
       db
         .select({ before: supportForgets.askedAt })
         .from(supportForgets)
         .where(and(eq(supportForgets.kind, "person"), eq(supportForgets.id, profile)))
         .all(),
+    ).pipe(
+      Effect.timeoutOrElse({
+        duration: Duration.millis(yield* timeLeft),
+        orElse: () => Effect.andThen(log({ failure: "timed_out" }), Effect.fail(unavailable)),
+      }),
     );
     if (row === undefined) return;
-    const { failure } = yield* askPeople(
-      binding,
-      [{ profile, before: row.before }],
-      timeoutMs,
-    ).pipe(Effect.tap(logForget("forget_people")));
-    if (failure !== null) return yield* new SupportRefused({ reason: "unavailable" });
+    const people = [{ profile, before: row.before }];
+    const { failure } = yield* askPeople(binding, people, yield* timeLeft).pipe(Effect.tap(log));
+    if (failure !== null) return yield* unavailable;
+  });
+
+/**
+ * How many answers wait unread for a person, for the summary a page is drawn
+ * on. {@link forgetQueuedTickets} and the count share {@link UNREAD_TIMEOUT_MS}
+ * between them, however many calls they come to.
+ */
+export const unreadAnswers = (
+  support: { readonly binding: SupportBinding | null; readonly expected: boolean },
+  asker: SupportAsker,
+) =>
+  Effect.gen(function* () {
+    const timeLeft = yield* countdown(UNREAD_TIMEOUT_MS);
+    yield* forgetQueuedTickets(support, asker.profile, timeLeft);
+    return yield* createSupportClient(support.binding).unread(asker, yield* timeLeft);
   });
 
 interface Queued {

@@ -7,8 +7,9 @@ export const SupportPortal = Schema.Struct({ as: Schema.Literals(SUPPORT_SENDERS
 
 /**
  * The body of `POST /api/support/tickets/:id/messages`. `sendKey` is the
- * browser's own random key, of 1 to 256 characters: sent again, it adds
- * nothing. The support Worker holds the rule on how long the text may be.
+ * browser's own random key, of 1 to 256 characters, and reaches the support
+ * Worker as it is: sent again on the same ticket, it adds nothing. The Worker
+ * holds the rule on how long the text may be.
  */
 export const SupportMessageBody = Schema.Struct({
   sendKey: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
@@ -25,8 +26,9 @@ const OPENING = {
 /**
  * The body of `POST /api/support/tickets`. A host may name a wedding and a
  * vendor an organisation, and neither the other's. A key it does not list, such
- * as a name for either, is dropped. The support Worker holds the rules on the
- * text, the page's key and the address.
+ * as a name for either, is dropped. `sendKey` is the browser's own again, and
+ * the support Worker gets `openingKey` in its place. The Worker holds the rules
+ * on the text, the page's key and the address.
  */
 export const OpenTicketBody = Schema.Union([
   Schema.Struct({

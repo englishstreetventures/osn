@@ -40,6 +40,7 @@ import {
   FORGETS_PER_PASS,
   queuePeopleForgets,
   queueWeddingForget,
+  unreadAnswers,
 } from "../../src/services/support-forgets";
 import { beforeStatement, failStatements, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
@@ -1029,16 +1030,13 @@ const givesUpAt = (
   );
 
 describe("forgetQueuedTickets", () => {
-  it.each([
-    [10_000, undefined],
-    [2_000, 2_000],
-  ])("waits %d ms for the Worker, and leaves the row as it was", async (limitMs, timeoutMs) => {
+  it("waits 10 seconds for the Worker, and leaves the row as it was", async () => {
     const db = createDb(":memory:");
     queue(db, "person", P);
     const before = rowsOf(db);
     let refused: unknown;
-    await givesUpAt(limitMs, db, (binding) =>
-      forgetQueuedTickets({ binding, expected: true }, P, timeoutMs).pipe(
+    await givesUpAt(10_000, db, (binding) =>
+      forgetQueuedTickets({ binding, expected: true }, P).pipe(
         Effect.flip,
         Effect.map((error) => (refused = error.reason)),
         Effect.orDie,
@@ -1047,6 +1045,73 @@ describe("forgetQueuedTickets", () => {
     expect(refused).toBe("unavailable");
     expect(rowsOf(db)).toEqual(before);
   });
+});
+
+describe("unreadAnswers", () => {
+  const STAGES = [
+    ["read", "Musubi support forget failed", "forget_people"],
+    ["forgetPeople", "Musubi support forget failed", "forget_people"],
+    ["unread", "Musubi support call failed", "unread"],
+  ] as const;
+
+  it.each(STAGES.map((stage, index) => [...stage, index] as const))(
+    "gives the queue's read, the deletes and the count 2 seconds between them, and gives up in the %s",
+    async (stuck, line, operation, index) => {
+      const asked: string[] = [];
+      const out = {
+        read: Promise.withResolvers<unknown>(),
+        forgetPeople: Promise.withResolvers<unknown>(),
+        unread: Promise.withResolvers<unknown>(),
+      };
+      const answers = { read: [{ before: 1 }], forgetPeople: { ok: true }, unread: null };
+      const asks = (stage: keyof typeof out) => () => {
+        asked.push(stage);
+        return out[stage].promise;
+      };
+      const db = {
+        select: () => ({ from: () => ({ where: () => ({ all: asks("read") }) }) }),
+      } as unknown as TestDb;
+      const binding = {
+        forgetPeople: asks("forgetPeople"),
+        unread: asks("unread"),
+      } as unknown as SupportBinding;
+      let refused: unknown;
+      const logs = await captureLogs(() =>
+        Effect.runPromise(
+          Effect.gen(function* () {
+            const flushed = Effect.promise(
+              () => new Promise<void>((resolve) => setImmediate(resolve)),
+            );
+            const working = yield* Effect.forkChild(
+              Effect.flip(
+                unreadAnswers({ binding, expected: true }, { profile: P, sender: "host" }),
+              ),
+            );
+            yield* flushed;
+            for (const [stage] of STAGES.slice(0, index)) {
+              yield* TestClock.adjust("600 millis");
+              out[stage].resolve(answers[stage]);
+              yield* flushed;
+            }
+            yield* TestClock.adjust(`${2_000 - 600 * index - 1} millis`);
+            yield* flushed;
+            expect(working.pollUnsafe()).toBeUndefined();
+            yield* TestClock.adjust("1 millis");
+            yield* flushed;
+            expect(working.pollUnsafe()).toBeDefined();
+            refused = yield* Fiber.join(working);
+          }).pipe(Effect.provide(TestClock.layer()), Effect.provideService(DbService, db)),
+        ),
+      );
+      expect(refused).toMatchObject({ reason: "unavailable" });
+      expect(asked).toEqual(STAGES.slice(0, index + 1).map(([stage]) => stage));
+      expect(asked.at(-1)).toBe(stuck);
+      expect(logs.match(/ERROR/g)).toHaveLength(1);
+      expect(logs).toContain(line);
+      expect(logs).toContain(`{"operation":"${operation}","reason":"timed_out"}`);
+      expect(logs).not.toContain(P);
+    },
+  );
 });
 
 describe("queueWeddingForget", () => {

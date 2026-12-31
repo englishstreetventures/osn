@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { directoryVendors, organiserSessions, weddingHosts, weddings } from "@cire/db";
 import { singleLine } from "@shared/email";
 import { and, eq } from "drizzle-orm";
-import { Data, Effect, type Schema } from "effect";
+import { Clock, Data, Effect, type Schema } from "effect";
 
 import { DbService, dbQuery } from "../db";
 import { databaseNowMs } from "../db/clock";
@@ -27,8 +27,14 @@ import { metricSupportCall, type SupportOperation } from "../metrics";
 
 const CALL_TIMEOUT_MS = 10_000;
 
-/** How long each call behind the summary may take, since a page is drawn on it. */
+/** How long the summary may take in all, since a page is drawn on it. */
 export const UNREAD_TIMEOUT_MS = 2_000;
+
+/** Starts a limit that several steps share, and answers how many of its milliseconds are left each time it is asked. */
+export const countdown = (limitMs: number): Effect.Effect<Effect.Effect<number>> =>
+  Effect.map(Clock.currentTimeMillis, (start) =>
+    Effect.map(Clock.currentTimeMillis, (now) => Math.max(0, start + limitMs - now)),
+  );
 
 /**
  * A call that came to nothing. `unavailable` is also a Worker that is not
@@ -101,17 +107,12 @@ const calling = <Ok extends { readonly ok: true }, Raw>(
  * has checked: the Worker takes the profile it is given. Each fails with a
  * {@link SupportRefused}. A call that got no answer it could read also logs one
  * error with a fixed reason, and never the text of an error, which may name a
- * person. `unread` waits 2 seconds, since a page is drawn on it, and every
+ * person. `unread` waits 2 seconds or what its caller has left, and every
  * other call 10.
  */
 export const createSupportClient = (binding: SupportBinding | null) => ({
-  unread: (input: SupportAsker) =>
-    calling(
-      "unread",
-      binding && (() => binding.unread(input)),
-      SupportUnreadAnswer,
-      UNREAD_TIMEOUT_MS,
-    ),
+  unread: (input: SupportAsker, timeoutMs: number = UNREAD_TIMEOUT_MS) =>
+    calling("unread", binding && (() => binding.unread(input)), SupportUnreadAnswer, timeoutMs),
   list: (input: SupportAsker) =>
     calling("list", binding && (() => binding.list(input)), SupportListAnswer),
   open: (input: SupportOpenInput) =>

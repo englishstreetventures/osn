@@ -25,9 +25,8 @@ import {
   openingKey,
   type SupportNotAllowed,
   type SupportRefused,
-  UNREAD_TIMEOUT_MS,
 } from "../services/support";
-import { forgetQueuedTickets } from "../services/support-forgets";
+import { forgetQueuedTickets, unreadAnswers } from "../services/support-forgets";
 
 const manualParse = { parse: () => ({}) };
 
@@ -147,7 +146,8 @@ export interface SupportDeps {
  *
  * Every other route first has the Worker delete the tickets a removal took and
  * the queue still holds ({@link forgetQueuedTickets}), and answers as if the
- * Worker had failed where that ask fails. A ticket opened now is begun later
+ * Worker had failed where that ask fails. The summary gives all of it 2
+ * seconds together. A ticket opened now is begun later
  * than any removal, so opening one asks nothing.
  */
 export function createSupportRoutes(
@@ -162,9 +162,8 @@ export function createSupportRoutes(
   const served = <A>(
     profile: string,
     asked: Effect.Effect<A, SupportRefused>,
-    timeoutMs?: number,
   ): Effect.Effect<A, SupportRefused> =>
-    forgetQueuedTickets(support, profile, timeoutMs).pipe(
+    forgetQueuedTickets(support, profile).pipe(
       Effect.andThen(asked),
       Effect.provideService(DbService, db),
     );
@@ -188,7 +187,8 @@ export function createSupportRoutes(
         set,
         Schema.decodeUnknownEffect(SupportPortal)(query).pipe(
           Effect.flatMap(({ as }) =>
-            served(profile, client.unread({ profile, sender: as }), UNREAD_TIMEOUT_MS).pipe(
+            unreadAnswers(support, { profile, sender: as }).pipe(
+              Effect.provideService(DbService, db),
               Effect.map(({ count }) => ({ on: true, unread: count })),
               Effect.catch(() => Effect.succeed(OFF)),
             ),
