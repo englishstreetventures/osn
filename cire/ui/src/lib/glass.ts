@@ -9,7 +9,7 @@
  * 0.5px in dark and readable gold at 80% and 1px in light, where it is what
  * sets the glass 3:1 apart from its track; the hairline at 0.5px where an app
  * sets none), the app's first lift and a 12px frosted backdrop. A contrast
- * theme drops the fill, so a lone pill draws its own outline there.
+ * theme drops the fill, so what wears it draws an edge of its own there.
  *
  * Its own module, not `segmented-tabs.tsx`'s, so a part other than the strip
  * can wear it without importing the strip: `Button`'s `glass`
@@ -35,9 +35,10 @@ export const GLASS_FILL =
  * {@link GLASS_FILL} in the readable accent ink at medium weight, its hairline
  * cleared for the glass's own edge; at rest its word is at normal weight, so
  * the chosen pill differs by more than colour, as a strip's chosen word does
- * ({@link GLASS_WORD} holds each word's width at the wider weight). A contrast theme
- * drops the glass, so `Button` outlines the chosen pill there. `tests/glass.test.ts` holds the chosen and the
- * halfway looks to the strip's, declaration for declaration.
+ * ({@link GLASS_WORD} holds each word's width at the wider weight). A contrast
+ * theme drops the glass, so `Button` outlines the chosen pill there.
+ * `tests/glass.test.ts` holds the chosen and the halfway looks to the strip's,
+ * declaration for declaration.
  */
 export const GLASS_CHOICE =
   "base:border-ui-hairline base:bg-[color:var(--pill-ground,transparent)] base:text-ui-ink-secondary " +

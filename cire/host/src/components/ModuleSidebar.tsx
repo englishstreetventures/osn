@@ -98,7 +98,7 @@ const tabActive = "text-gold-ink font-semibold";
 const tabMark =
   "grid h-7 w-full max-w-12 place-items-center rounded-full transition-ui-colors duration-(--dur-fast) ease-(--ease-out)";
 
-const tabMarkOn = "bg-gold/10 forced-colors:border";
+const tabMarkActive = "bg-gold/10 forced-colors:border";
 
 const tabWord =
   "max-w-full truncate max-[20rem]:overflow-visible max-[20rem]:text-[min(var(--text-ui-xs),5vw)]";
@@ -1490,7 +1490,7 @@ export default function ModuleSidebar(props: {
                         onClick={() => select(id)}
                         class={`${tabBase} ${isActive() ? tabActive : tabIdle}`}
                       >
-                        <span class={`${tabMark} ${isActive() ? tabMarkOn : ""}`}>
+                        <span class={`${tabMark} ${isActive() ? tabMarkActive : ""}`}>
                           <ModuleIcon icon={mod.icon} />
                         </span>
                         <span class={tabWord}>{mod.label}</span>
@@ -1510,7 +1510,7 @@ export default function ModuleSidebar(props: {
                     aria-label={`${moreWord()}, open wedding navigation`}
                     class={`${tabBase} ${inMenu() ? tabActive : sheetOpen() ? "text-gold-ink" : tabIdle}`}
                   >
-                    <span class={`${tabMark} ${inMenu() ? tabMarkOn : ""}`}>
+                    <span class={`${tabMark} ${inMenu() ? tabMarkActive : ""}`}>
                       <ModuleIcon icon={inMenu() ? current().icon : LayoutGrid} />
                     </span>
                     <span aria-hidden="true" class={tabWord}>

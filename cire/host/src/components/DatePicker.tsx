@@ -241,7 +241,7 @@ export default function DatePicker(props: {
               {(words) => <span>{words()}</span>}
             </Show>
             <svg
-              class="text-gold-dim h-4 w-4 shrink-0"
+              class="text-gold-dim h-4 w-4 shrink-0 forced-colors:text-current"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"

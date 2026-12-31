@@ -27,6 +27,7 @@ import {
   setCachedRegistry,
 } from "../../src/lib/registry-store";
 import { PanelShell } from "../test-support/panel-shell";
+import { drawnContrast, shot } from "../test-support/screenshot";
 
 const contrast = (forcedColors: "active" | "none") => commands.emulateMedia({ forcedColors });
 
@@ -40,7 +41,7 @@ afterEach(async () => {
   cleanup();
   __resetRegistryCache();
   localStorage.removeItem(RAIL_PREFERENCE_KEY);
-  await contrast("none");
+  await commands.emulateMedia({ forcedColors: "none", colorScheme: "light" });
   await page.viewport(1280, 900);
 });
 
@@ -52,20 +53,11 @@ function outline(el: Element): string {
 const line = (el: Element) => getComputedStyle(el).textDecorationLine;
 
 async function inkAt(el: Element, x: number, rows = 3): Promise<boolean> {
-  const shot: unknown = await page.screenshot({ element: el, save: false, base64: true });
-  const image = new Image();
-  image.src = `data:image/png;base64,${typeof shot === "string" ? shot : (shot as { base64: string }).base64}`;
-  await image.decode();
-  const canvas = document.createElement("canvas");
-  canvas.width = image.width;
-  canvas.height = image.height;
-  const pen = canvas.getContext("2d")!;
-  pen.drawImage(image, 0, 0);
-  const scale = image.width / el.getBoundingClientRect().width;
-  const { data } = pen.getImageData(Math.floor(x * scale), 0, 1, Math.ceil(rows * scale));
-  return Array.from({ length: data.length / 4 }, (_, at) => data.slice(at * 4, at * 4 + 3)).some(
-    ([r = 0, g = 0, b = 0]) => r + g + b < 384,
-  );
+  const img = await shot(el);
+  const scale = img.width / el.getBoundingClientRect().width;
+  return Array.from({ length: Math.ceil(rows * scale) }, (_, y) =>
+    img.at(Math.floor(x * scale), y),
+  ).some(([r, g, b]) => r + g + b < 384);
 }
 
 describe("the enquiry on screen beside the list", () => {
@@ -208,7 +200,7 @@ describe("today in the date picker", () => {
 });
 
 describe("where the host is in the portal", () => {
-  function mountAt(width: number, active: "guests" | "events" = "guests") {
+  function mountAt(width: number, active: "guests" | "events" | "budget" = "guests") {
     return render(() => (
       <div class="bg-bg @container/shell" style={{ width: `${width}px` }}>
         <ModuleSidebar
@@ -269,6 +261,19 @@ describe("where the host is in the portal", () => {
     expect(icon("Guests")).toEqual(icon("Events"));
   });
 
+  it("has an edge round More's icon where the page is behind it", async () => {
+    await page.viewport(390, 844);
+    mountAt(390, "budget");
+    const bar = await waitFor(() => screen.getByRole("navigation", { name: "Main modules" }));
+    const mark = (name: string | RegExp) =>
+      within(bar).getByRole("button", { name }).querySelector("span")!;
+    const more = mark(/open wedding navigation$/);
+    expect(getComputedStyle(more).borderTopWidth).toBe("1px");
+    expect(getComputedStyle(mark("Guests")).borderTopWidth).toBe("0px");
+    expect(await inkAt(more, 24)).toBe(true);
+    expect(await inkAt(mark("Guests"), 24)).toBe(false);
+  });
+
   it("has its word underlined in the phone's menu", async () => {
     await page.viewport(390, 844);
     mountAt(390);
@@ -310,4 +315,38 @@ describe("how a gift's picture is added", () => {
     await userEvent.click(link);
     expect([link, upload].map(outline)).toEqual(["1px solid 0px", "none"]);
   });
+});
+
+describe("an icon with a tint of its own", () => {
+  const ICON_MIN = 3;
+
+  for (const colorScheme of ["light", "dark"] as const) {
+    it(`is drawn in the text's colour on a ${colorScheme} contrast theme`, async () => {
+      await page.viewport(390, 844);
+      await commands.emulateMedia({ forcedColors: "active", colorScheme });
+      render(() => (
+        <div class="bg-bg p-6">
+          <DatePicker label="Wedding date" value="2027-02-14" onChange={() => {}} />
+          <div class="@container/shell" style={{ width: "390px" }}>
+            <ModuleSidebar
+              weddingId="wed_test"
+              weddingSlug="test-wedding"
+              canManage={false}
+              active="guests"
+              tier="crimson"
+              onSelect={() => {}}
+            />
+          </div>
+        </div>
+      ));
+      const field = screen.getByRole("button", { name: /Wedding date/ });
+      expect(await drawnContrast(field.querySelector("svg")!)).toBeGreaterThanOrEqual(ICON_MIN);
+      await userEvent.click(screen.getByRole("button", { name: /open wedding navigation$/ }));
+      const menu = await waitFor(() =>
+        screen.getByRole("navigation", { name: "All wedding modules" }),
+      );
+      const tile = within(menu).getByRole("button", { name: "Events" }).querySelector("svg")!;
+      await waitFor(async () => expect(await drawnContrast(tile)).toBeGreaterThanOrEqual(ICON_MIN));
+    });
+  }
 });

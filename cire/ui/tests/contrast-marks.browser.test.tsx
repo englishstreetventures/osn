@@ -111,6 +111,9 @@ describe("a chosen Button in a contrast theme", () => {
     await userEvent.click(named("Off"));
     expect(named("Off").getAttribute("aria-pressed")).toBe("true");
     expect(boxes()).toEqual(before);
+    expect(await rim(named("On"))).toBe("....#.");
+    await focus(named("On"));
+    expect(await rim(named("Off"))).toBe("...##.");
   });
 
   it("has no outline of its own in the app's colours, and the one focus ring", async () => {

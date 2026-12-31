@@ -57,6 +57,13 @@ import { GLASS_CHOICE, GLASS_WORD } from "./lib/glass";
  * weight of `base:hover:`; one already gated on a state adds the lock to that
  * gate, ahead of `hover:base:`, at no weight.
  *
+ * ## Chosen, in a contrast theme
+ *
+ * A contrast theme drops every fill, tint and ring, so a button passed
+ * `aria-pressed` or `aria-checked` carries an outline drawn there alone, while
+ * it is chosen. Only those buttons carry the classes: they are long, and the
+ * guest site's first page of HTML pays for each class of each button.
+ *
  * ## No haptic here
  *
  * Tempting, and wrong. The vocabulary in `lib/haptics.ts` is deliberately five
@@ -114,7 +121,6 @@ const BASE =
   "base:focus-visible:outline-2 base:focus-visible:outline-offset-2 base:focus-visible:outline-ui-focus " +
   "base:disabled:pointer-events-none base:disabled:opacity-40 " +
   "base:aria-disabled:cursor-not-allowed " +
-  `${CHOSEN_IN_CONTRAST} ` +
   PRESS;
 
 const MOTION =
@@ -283,7 +289,8 @@ export function buttonLook(options: { variant: ButtonVariant; size: ButtonSize }
  * The classes on their own, for a call site that needs a different element — an
  * `<a>` that looks like a button, or the `<button>` a menu's trigger draws.
  * Reaching for this instead of `<button role="link">` is the right trade every
- * time.
+ * time. It has no mark for a chosen state in a contrast theme: a control with
+ * `aria-pressed` or `aria-checked` is a `Button`.
  */
 export function buttonClass(options: { variant?: ButtonVariant; size?: ButtonSize } = {}): string {
   const variant = options.variant ?? "quiet";
@@ -397,6 +404,8 @@ export default function Button<
     setEnterHeld(true);
   }
 
+  const canBeChosen = () => "aria-pressed" in props || "aria-checked" in props;
+
   const inert = () => props["aria-disabled"] === "true";
 
   return (
@@ -409,8 +418,8 @@ export default function Button<
       }
       {...rest}
       class={`${buttonClass({ variant: props.variant, size: props.size })}${
-        props.class ? ` ${props.class}` : ""
-      }`}
+        canBeChosen() ? ` ${CHOSEN_IN_CONTRAST}` : ""
+      }${props.class ? ` ${props.class}` : ""}`}
       onClick={(event) => {
         if (inert()) {
           event.preventDefault();

@@ -24,7 +24,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 
 # Component Library (Zaidan)
@@ -2917,9 +2917,13 @@ both with the portals' values and without.
 so a `Button` that is `aria-pressed` or `aria-checked`, whatever its variant,
 has a 1px outline on its edge in the theme's text colour. With keyboard focus
 the outline is a 5px double at -1px: the inner line is the chosen edge, the
-outer one stands where the focus ring does on any other button. The rule is in
-the base, so a new variant takes it with no classes of its own, and an outline
+outer one stands where the focus ring does on any other button. An outline
 takes no room, so nothing moves (`cire/ui/tests/contrast-marks.browser.test.tsx`).
+`Button` adds the classes when a call site passes `aria-pressed` or
+`aria-checked`, whatever its value, and to no other button: they are long, and
+each button on a guest page is in the HTML of its first paint, which has a limit
+(`scripts/first-load-budgets.txt`). `buttonClass` alone never adds them, so a
+control that can be chosen is a `Button`, not a `<button>` wearing the classes.
 
 Five sizing tables, picked by the variant. The borderless ones take the type
 step and none of the box padding or weight, because `px-5 py-2` around a text

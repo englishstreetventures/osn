@@ -30,10 +30,25 @@ function draw(source: string, markup: string): void {
   document.body.append(style);
 }
 
-const radios = (name: string, ids: readonly string[], kind: string, wrap: string) =>
+interface Choice {
+  id: string;
+  word: string;
+}
+
+function choicesOf(source: string, list: string): readonly Choice[] {
+  const rows = new RegExp(`const ${list}\\b[^=]*= \\[([\\s\\S]*?)\\n\\]`).exec(source)?.[1];
+  const prefix = /id=\{`(\w+-)\$\{/.exec(source)?.[1];
+  if (!rows || !prefix) throw new Error(`the component has no ${list}`);
+  return [...rows.matchAll(/\bid: '([^']+)',\s*label: '([^']+)'/g)].map(([, id, word]) => ({
+    id: `${prefix}${id}`,
+    word: word!,
+  }));
+}
+
+const radios = (choices: readonly Choice[], kind: string, wrap: string) =>
   `<fieldset style="position: relative; padding: 24px">
-    ${ids.map((id, i) => `<input type="radio" name="${name}" id="${id}" ${i === 0 ? "checked" : ""}>`).join("")}
-    <div class="${wrap}">${ids.map((id) => `<label for="${id}" class="${kind}">${id}</label>`).join("")}</div>
+    ${choices.map(({ id }, i) => `<input type="radio" name="choice" id="${id}" ${i === 0 ? "checked" : ""}>`).join("")}
+    <div class="${wrap}">${choices.map(({ id, word }) => `<label for="${id}" class="${kind}">${word}</label>`).join("")}</div>
   </fieldset>`;
 
 const label = (id: string) => document.querySelector<HTMLElement>(`[for="${id}"]`)!;
@@ -78,45 +93,78 @@ const sizes = (els: readonly Element[]) =>
   });
 
 describe("the hero's chips in a contrast theme", () => {
-  const ids = ["hs-sealed", "hs-opened"] as const;
+  const chips = choicesOf(hero, "STATES");
+  const outlines = () => chips.map(({ id }) => outline(label(id)));
+  const only = (at: number, look: string) => chips.map((_, i) => (i === at ? look : "none"));
 
-  it("outline the screen shown, and keep that inside the focus ring", async () => {
-    draw(hero, radios("hero", ids, "chip", "chips"));
-    expect(ids.map((id) => outline(label(id)))).toEqual(["1px solid 0px", "none"]);
+  it("are the four the hero has", () => {
+    expect(chips.map(({ word }) => word)).toEqual(["Sealed", "Opened", "RSVP", "On the day"]);
+  });
+
+  it("outline the screen shown, whichever it is, and move nothing", async () => {
+    draw(hero, radios(chips, "chip", "chips"));
+    const before = sizes(chips.map(({ id }) => label(id)));
+    for (const [at, { id }] of chips.entries()) {
+      await userEvent.click(label(id));
+      expect(outlines()).toEqual(only(at, "1px solid 0px"));
+      expect(sizes(chips.map((chip) => label(chip.id)))).toEqual(before);
+    }
+  });
+
+  it("keep that outline inside the focus ring, whichever has focus", async () => {
+    draw(hero, radios(chips, "chip", "chips"));
     await userEvent.tab();
-    expect(ids.map((id) => outline(label(id)))).toEqual(["5px double -1px", "none"]);
-    await userEvent.keyboard("{ArrowRight}");
-    expect(ids.map((id) => outline(label(id)))).toEqual(["none", "5px double -1px"]);
+    for (const at of chips.keys()) {
+      expect(outlines()).toEqual(only(at, "5px double -1px"));
+      await userEvent.keyboard("{ArrowRight}");
+    }
   });
 
   it("have no outline in the site's own colours, and the one focus ring", async () => {
     await contrast("none");
-    draw(hero, radios("hero", ids, "chip", "chips"));
-    expect(outline(label("hs-sealed"))).toBe("none");
+    draw(hero, radios(chips, "chip", "chips"));
+    expect(outlines()).toEqual(chips.map(() => "none"));
     await userEvent.tab();
-    expect(outline(label("hs-sealed"))).toBe("2px solid 4px");
+    for (const at of chips.keys()) {
+      expect(outlines()).toEqual(only(at, "2px solid 4px"));
+      await userEvent.keyboard("{ArrowRight}");
+    }
   });
 });
 
 describe("the journey's tabs in a contrast theme", () => {
-  const ids = ["js-invite", "js-rsvp"] as const;
+  const tabs = choicesOf(journey, "STEPS");
+  const labels = () => tabs.map(({ id }) => label(id));
 
-  it("underline the step shown alone, over the row's hairline", async () => {
-    draw(journey, radios("journey", ids, "tab", "tabs"));
-    expect(await linesAtFoot(label("js-invite"))).toBe(2);
-    expect(await linesAtFoot(label("js-rsvp"))).toBe(1);
-    const before = sizes(ids.map(label));
-    await userEvent.click(label("js-rsvp"));
-    expect(await linesAtFoot(label("js-invite"))).toBe(1);
-    expect(await linesAtFoot(label("js-rsvp"))).toBe(2);
-    expect(sizes(ids.map(label))).toEqual(before);
+  beforeEach(() => page.viewport(1280, 800));
+
+  it("are the five the journey has", () => {
+    expect(tabs.map(({ word }) => word)).toEqual([
+      "Invite",
+      "RSVP",
+      "Seating",
+      "On the day",
+      "Gifts",
+    ]);
+  });
+
+  it("underline the step shown alone, whichever it is, over the row's hairline", async () => {
+    draw(journey, radios(tabs, "tab", "tabs"));
+    const before = sizes(labels());
+    for (const [at, { id }] of tabs.entries()) {
+      await userEvent.click(label(id));
+      const lines: number[] = [];
+      for (const el of labels()) lines.push(await linesAtFoot(el));
+      expect(lines).toEqual(tabs.map((_, i) => (i === at ? 2 : 1)));
+      expect(sizes(labels())).toEqual(before);
+    }
   });
 
   it("take the room they take in the site's own colours", async () => {
-    draw(journey, radios("journey", ids, "tab", "tabs"));
-    const there = sizes(ids.map(label));
+    draw(journey, radios(tabs, "tab", "tabs"));
+    const there = sizes(labels());
     await contrast("none");
-    expect(sizes(ids.map(label))).toEqual(there);
+    expect(sizes(labels())).toEqual(there);
   });
 });
 

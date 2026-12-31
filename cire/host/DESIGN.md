@@ -1355,10 +1355,15 @@ wears the 2px ring in the focus colour while the panel itself holds keyboard
 focus, as after a press on a blank part of it and a key, never while a control
 inside holds it. The date picker's ring is the popover's own; the colour picker
 and the card, which move focus to a control as they open, set it
-(`lib/panel-ring.ts`). In a contrast theme the date picker's today is
-underlined, as the availability calendar's is; the chosen day has its own edge.
-A co-host's card has no control, so it takes the focus itself: opened by the
-keyboard it wears the ring at once, by a pointer not until a key.
+(`lib/panel-ring.ts`). A co-host's card has no control, so it takes the focus
+itself: opened by the keyboard it wears the ring at once, by a pointer not until
+a key.
+
+In a contrast theme the date picker's today is underlined, as the availability
+calendar's is, and the chosen day has an edge. An icon with a tint of its own (a
+module's, through `ModuleIcon`, and the date field's calendar) takes the colour
+of the text around it there: the theme leaves an SVG the tint set on it, and
+`--gold-dim` is under 2:1 on the theme's black and white.
 
 **Every other menu and picker pops.** Every portal menu — the account menu,
 the wedding switcher, the seat menu, the household menu, the invite builder's
@@ -2308,7 +2313,7 @@ against:
   top-right corner, 2px outside it, and its tooltip's last line is the count's
   words. Not gold, for the same reason as the pill. The dot is
   `aria-hidden`; the name already says the count. A contrast theme paints it in
-  its text colour.
+  the theme's text colour.
 - **The rail never waits for a count**, and a count follows its data live
   (`wiki/cire/cire-host-portal-layout.md` §Layout switches worth knowing,
   Module rail).
@@ -3723,13 +3728,15 @@ Clear. `ColorPicker`: `required`, which leaves out "Use default", and
 `labelHidden`.
 
 `EventsView.in-view.browser.test.tsx` holds what is on the screen after a
-reload, a delete, a save and a Tab, the foot on a short window, a card's height as
-its replies arrive, and the open card in forced colours; `open-mark.browser.test.tsx`
-holds the other lists'. `EventsView.bench.browser.test.tsx` holds the page at 320, 390, 768, 1024, 1280
+reload, a delete, a save and a Tab, the foot on a short window, a card's height
+as its replies arrive, and the open card in forced colours;
+`open-mark.browser.test.tsx` holds the other lists', and
+`contrast-marks.browser.test.tsx` Enquiries' and the Registry's.
+`EventsView.bench.browser.test.tsx` holds the page at 320, 390, 768, 1024, 1280
 and 1800px with the longest names and links, the move of a half-filled form
-between the column and the card, right to left, forced colours and enlarged text.
-`EventsView.pictures.browser.test.tsx` draws it in both ramps; its pictures go to
-`e2e-artifacts/cire-host/events/`.
+between the column and the card, right to left, forced colours and enlarged
+text. `EventsView.pictures.browser.test.tsx` draws it in both ramps; its
+pictures go to `e2e-artifacts/cire-host/events/`.
 
 ### A vendor's invite
 
