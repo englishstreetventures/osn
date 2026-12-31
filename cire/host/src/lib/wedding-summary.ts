@@ -10,11 +10,10 @@ export interface WeddingSummary {
    *  is `surfacesFor()` in `lib/wedding-roles` — the only place the portal
    *  decides anything from this field. */
   role: WeddingRole;
-  // DEFER: optional for APIs that predate tiers until englishstreetventures/osn#1315 lands.
-  tier?: Tier;
-  /** Entitlement keys on this wedding, from the same list: the legacy keys its
-   *  tier implies, plus `premium_templates` where that is held. The invite
-   *  builder reads `premium_templates` from them. */
+  /** The wedding's plan tier. Read it through `tierOf` in `lib/tiers`. */
+  tier: Tier;
+  /** `premium_templates` where the wedding may use them: on Crimson, or held as
+   *  a one-off below it. The invite builder unlocks premium designs by it. */
   entitlements: string[];
   /** The tier's guest ceiling as the list last gave it. Defaults to 100. */
   guestCap: number;
@@ -28,9 +27,10 @@ export interface WeddingSummary {
 }
 
 /**
- * `wedding` on a tier it has just been raised to. Crimson includes the premium
- * templates, which the list endpoint names among the entitlement keys
- * (`legacyEntitlementKeys` in `cire/api/src/services/tiers.ts`).
+ * `wedding` on a tier it has just been raised to, with the `entitlements` the
+ * list endpoint answers for that tier: Crimson includes the premium templates,
+ * and Gold keeps them only where the wedding held them (`listedEntitlements` in
+ * `cire/api/src/services/tiers.ts`).
  */
 export function raisedTo(wedding: WeddingSummary, tier: PaidTier): WeddingSummary {
   const held = wedding.entitlements ?? [];

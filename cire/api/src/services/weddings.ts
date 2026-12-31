@@ -30,8 +30,8 @@ type WeddingSummary = {
   role: WeddingRole;
   /** The wedding's plan tier — what the portal locks modules by. */
   tier: Tier;
-  /** Entitlement keys for a portal build that locks by key rather than by
-   *  `tier`. Merged in by the route — see `legacyEntitlementKeys`. */
+  /** `premium_templates` where the wedding may use them, which the invite
+   *  builder reads. Merged in by the route — see `listedEntitlements`. */
   entitlements: string[];
   /** The guest ceiling the tier gives the wedding. */
   guestCap: number;

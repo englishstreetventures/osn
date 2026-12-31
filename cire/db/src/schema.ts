@@ -788,16 +788,13 @@ export const vendorClaims = sqliteTable(
   (t) => [index("vendor_claims_vendor_idx").on(t.directoryVendorId)],
 );
 
-// DEFER: the legacy entitlement keys and their rows stay until englishstreetventures/osn#1315 lands.
 export const weddingEntitlements = sqliteTable(
   "wedding_entitlements",
   {
     weddingId: text("wedding_id")
       .notNull()
       .references(() => weddings.id, { onDelete: "cascade" }),
-    entitlement: text("entitlement", {
-      enum: ["premium_templates", "vendors", "ai", "capacity_500", "capacity_1000", "registry"],
-    }).notNull(),
+    entitlement: text("entitlement", { enum: ["premium_templates"] }).notNull(),
     source: text("source", { enum: ["purchase", "comp"] }).notNull(),
     grantedAt: instant("granted_at").notNull(),
     grantedBy: text("granted_by").notNull(),
