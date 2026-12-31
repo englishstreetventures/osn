@@ -11,7 +11,6 @@ import {
   createSignal,
   flush,
   For,
-  lazy,
   Loading,
   onCleanup,
   onSettled,
@@ -43,10 +42,11 @@ import EventForm from "./EventForm";
 import EventLoss from "./EventLoss";
 import type { ShownPhoto } from "./EventPhotoField";
 import EventsToFinish from "./EventsToFinish";
+import lazyPart from "./lazy-part";
 import PanelLoading from "./PanelLoading";
 import { createAtLeast } from "./ViewBar";
 
-const ImportPanel = lazy(() => import("./ImportPanel"));
+const ImportPanel = lazyPart(() => import("./ImportPanel"), { what: "The spreadsheet import" });
 
 const NEW_EVENT = "new";
 

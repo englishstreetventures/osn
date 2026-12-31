@@ -912,6 +912,28 @@ code. A fetch that fails there says nothing and is asked for again on opening.
 The form is in the same chunk: splitting it would add a load that can fail in
 view.
 
+**A chunk that does not load offers another try.** Every part with a chunk of its
+own goes through [`lazy-part.tsx`](../../cire/host/src/components/lazy-part.tsx),
+never Solid's `lazy`: `lazyPart` for a view, `lazyDialog` for a dialog. Two parts
+draw their own failure and keep `lazy`: Settings' country and currency fields, and
+setup. `tests/lib/lazy-parts.node.test.ts` holds the list. Three facts shape it:
+
+- **Only the import is caught.** It becomes a value, not an error, so there is no
+  `Errored` to take an error the loaded view throws for a failed load.
+- **A second `import()` of the same address may not ask the network.** Chromium
+  asks again. WebKit asks again for the chunk itself, but not for a chunk it
+  imports or one whose `modulepreload` failed
+  ([bug 327747](https://bugs.webkit.org/show_bug.cgi?id=327747)). Firefox asks
+  again from 155 ([bug 2055211](https://bugzilla.mozilla.org/show_bug.cgi?id=2055211)).
+  After a deploy the old file is gone for all of them. So a retry that fails
+  offers a reload, which each form's `beforeunload` still guards.
+- **An early load (`warm`) stays quiet**, and the part asks again when it is drawn.
+
+*Measured 2026-12-31 — a page on a local server importing one module twice, its first request aborted or answered 404, in Playwright's Chromium 156 and WebKit 27.2, counting requests; Firefox read from its bug and `ModuleLoaderBase.cpp`, not run*
+
+The words and the focus are in `cire/host/DESIGN.md` §4. The `cire-host-lazy-retry`
+flow blocks the Events page, the run sheet and the phone menu.
+
 **`guestListChanged`** (`guest-list-changed.ts`, beside `schedule-changed.ts`)
 drops the RSVP replies after any committed change to what they hold: an editor
 save, a spreadsheet import, a revert, a re-mint (the replies carry each

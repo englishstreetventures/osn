@@ -1,11 +1,12 @@
 import SegmentedTabs from "@cire/ui/segmented-tabs";
 import type { JSX } from "@solidjs/web";
 import type { Component } from "solid-js";
-import { createSignal, createUniqueId, For, lazy, Loading, Show } from "solid-js";
+import { createSignal, createUniqueId, For, Loading, Show } from "solid-js";
 
 import { haptic } from "../lib/touch-feedback";
 import { confirmNavigation } from "../lib/unsaved-guard";
 import { FileSpreadsheet, TableProperties } from "./icons";
+import lazyPart from "./lazy-part";
 import PanelLoading from "./PanelLoading";
 import {
   createCompact,
@@ -15,12 +16,7 @@ import {
   type ViewBarContextValue,
 } from "./ViewBar";
 
-const loadImportPanel = () => import("./ImportPanel");
-const ImportPanel = lazy(loadImportPanel);
-
-function warmImportPanel(): void {
-  void loadImportPanel().catch(() => {});
-}
+const ImportPanel = lazyPart(() => import("./ImportPanel"), { what: "The spreadsheet import" });
 
 type EditMode = "editor" | "import";
 
@@ -123,7 +119,7 @@ export default function EditWorkspace(props: {
           iconOnly={compact()}
           tipAttribute="data-tip"
           onIntent={(id) => {
-            if (id === "import") warmImportPanel();
+            if (id === "import") ImportPanel.warm();
           }}
           class="shrink-0"
         />

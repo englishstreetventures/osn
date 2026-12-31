@@ -547,6 +547,20 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   and beside it, never around it, the box of blocks carries `aria-busy` and
   holds 20rem, so the panel does not fall and rise again. Seating's chart draws a bar for the count line and card
   blocks in the chart's own two columns.
+- **Code that does not load says so in its own place.** A view, or a part of one,
+  whose chunk fails draws a `danger` `Notice` with `alert` where it would stand:
+  "This page didn't load." with "Try again" (`lazyPart`). A part names itself:
+  "The floor plan", "This vendor's calendar". A dialog whose chunk fails opens a
+  small `Modal` in its stead, "The menu didn't load", with Close and "Try again"
+  (`lazyDialog`), and Close leaves the button as it was, so a second press asks
+  again. "Try again" reads "Trying…" while it is out. After a retry fails the
+  line reads "This page still didn't load. Check your connection." and "Reload
+  the page" joins it: after a deploy only a reload finds the new file. The page
+  never reloads by itself, a form with unsaved edits asks first, and no reload is
+  offered while the browser is offline. Focus stays on "Try again" until the view
+  lands, then goes to the panel or its heading; a dialog takes it, and gives it
+  back to the button that opened it. A chunk fetched early that fails says
+  nothing. An error thrown by a view that did load is never worded this way.
 - **No wait for content shows words** (the owner's choice, 2026-12-24: "yes it
   should replace all the loading lines"). A part of a view still on its way is
   `HollowWait`: the part's own markup, filled from a sample and drawn hollow,
@@ -2464,7 +2478,8 @@ was weighed against:
     its hairline.
 - **Its code is a chunk of its own.** `MenuSheet` is a dynamic import the bar
   renders only once its probe has reported, so a phone fetches it as the bar
-  mounts and a desk never does.
+  mounts and a desk never does. If that fetch fails, More asks again, and says
+  "The menu didn't load" if it fails too (§4).
 - **The bar is portalled to `<body>`.** A `fixed` element inside a
   `container-type` box pins to that box, not the screen. A 1px probe that the
   shell's container query hides tells the sidebar which side of the breakpoint
