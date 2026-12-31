@@ -7,7 +7,7 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/musubi/ai/src/**",
         "$TURBO_ROOT$/musubi/support/src/**",
-        "$TURBO_ROOT$/cire/api/src/lib/**",
+        "$TURBO_ROOT$/cire/api/src/lib/support-worker.ts",
         "$TURBO_ROOT$/musubi/infra/src/**",
         "$TURBO_ROOT$/musubi/infra/tests/**",
         "$TURBO_ROOT$/shared/infra/tests/support/**",

@@ -187,7 +187,7 @@ export const drainSupportForgets = (
           profileId: q.profileId,
           queuedAt: q.queuedAt,
           answeredAt: q.answeredAt,
-          waiting: sql`count(*) OVER ()`.mapWith(Number),
+          due: sql`count(*) OVER ()`.mapWith(Number),
         })
         .from(q)
         .where(
@@ -204,12 +204,12 @@ export const drainSupportForgets = (
         .orderBy(sql`COALESCE(${q.failedAt}, ${q.answeredAt}, ${q.queuedAt})`, sql`random()`)
         .limit(FORGETS_PER_PASS),
     );
-    const waiting = rows[0]?.waiting;
-    if (waiting === undefined) return NOTHING;
+    const due = rows[0]?.due;
+    if (due === undefined) return NOTHING;
 
     if (support === null) {
       metricSupportForgets(NOT_BOUND.outcome, rows.length);
-      yield* logFailure(NOT_BOUND, rows, waiting, at);
+      yield* logFailure(NOT_BOUND, rows, due, at);
       return { called: 0, answered: 0, kept: rows.length };
     }
 
@@ -220,7 +220,7 @@ export const drainSupportForgets = (
     const answered = sent.flatMap((part) => (part.failure === null ? part.rows : []));
     const kept = sent.flatMap((part) => (part.failure === null ? [] : part.rows));
     const failure = sent.find((part) => part.failure !== null)?.failure;
-    if (failure) yield* logFailure(failure, kept, waiting - answered.length, at);
+    if (failure) yield* logFailure(failure, kept, due - answered.length, at);
 
     const first = answered.filter(({ answeredAt }) => answeredAt === null);
     const second = answered.filter(({ answeredAt }) => answeredAt !== null);
