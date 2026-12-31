@@ -68,7 +68,7 @@ const ROWS = [
   ],
   [
     weddingEntitlements,
-    { weddingId: WEDDING, entitlement: "vendors", source: "comp", grantedBy: "ops" },
+    { weddingId: WEDDING, entitlement: "premium_templates", source: "comp", grantedBy: "ops" },
   ],
   [
     unlockCodes,

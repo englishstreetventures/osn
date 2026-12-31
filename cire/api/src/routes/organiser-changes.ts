@@ -181,8 +181,6 @@ function paymentRequired(set: { status?: number | string }, e: CapacityExceeded)
   set.status = 402;
   return {
     error: "payment_required",
-    // DEFER: the legacy entitlement field stays until englishstreetventures/osn#1315 lands.
-    entitlement: "capacity",
     tier: e.requiredTier,
     limit: e.limit,
     current: e.current,

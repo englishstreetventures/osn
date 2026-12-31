@@ -9,6 +9,7 @@ const wedding = (id: string, displayName: string, slug: string): WeddingSummary 
   slug,
   displayName,
   role: "owner",
+  tier: "ivory",
   entitlements: [],
   guestCap: 100,
 });

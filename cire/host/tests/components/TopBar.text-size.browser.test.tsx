@@ -27,6 +27,7 @@ const wedding = (displayName: string): WeddingSummary => ({
   slug: "a-wedding",
   displayName,
   role: "owner",
+  tier: "ivory",
   entitlements: [],
   guestCap: 100,
 });

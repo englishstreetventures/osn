@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  isPaidTier,
-  isTier,
-  legacyTierFromEntitlements,
-  TIERS,
-  tierAtLeast,
-  tierOf,
-} from "../../src/lib/tiers";
+import { isPaidTier, isTier, TIERS, tierAtLeast, tierOf } from "../../src/lib/tiers";
 
 describe("tierAtLeast", () => {
   it("holds for the same tier and every tier below it", () => {
@@ -41,36 +34,19 @@ describe("isTier / isPaidTier", () => {
   });
 });
 
-describe("legacyTierFromEntitlements", () => {
-  it("maps the legacy keys the way the tier migration did", () => {
-    expect(legacyTierFromEntitlements([])).toBe("ivory");
-    expect(legacyTierFromEntitlements(["premium_templates"])).toBe("ivory");
-    expect(legacyTierFromEntitlements(["registry"])).toBe("gold");
-    expect(legacyTierFromEntitlements(["capacity_500"])).toBe("gold");
-    expect(legacyTierFromEntitlements(["vendors"])).toBe("crimson");
-    expect(legacyTierFromEntitlements(["capacity_1000"])).toBe("crimson");
-  });
-
-  it("takes the higher tier when the keys name both", () => {
-    expect(legacyTierFromEntitlements(["registry", "vendors"])).toBe("crimson");
-    expect(legacyTierFromEntitlements(["capacity_500", "capacity_1000"])).toBe("crimson");
-  });
-});
-
 describe("tierOf", () => {
-  it("reads the list's tier when it sent one", () => {
-    expect(tierOf({ tier: "gold", entitlements: [] })).toBe("gold");
-    expect(tierOf({ tier: "ivory", entitlements: ["vendors"] })).toBe("ivory");
+  it("reads the list's tier", () => {
+    for (const tier of TIERS) expect(tierOf({ tier })).toBe(tier);
   });
 
-  it("falls back to the legacy keys when the API sent no tier", () => {
-    expect(tierOf({ entitlements: ["registry"] })).toBe("gold");
-    expect(tierOf({ entitlements: ["vendors", "registry"] })).toBe("crimson");
-    expect(tierOf({})).toBe("ivory");
-  });
-
-  it("reads a tier it does not know as Ivory, so it can never open a module", () => {
-    expect(tierOf({ tier: "platinum", entitlements: ["vendors"] })).toBe("ivory");
-    expect(tierOf({ tier: null, entitlements: ["vendors"] })).toBe("ivory");
+  it("reads a missing or unknown tier as Ivory, whatever keys come with it", () => {
+    const keys = ["vendors", "registry", "capacity_500", "capacity_1000", "premium_templates"];
+    const weddings = [
+      {},
+      { entitlements: keys },
+      { tier: "platinum", entitlements: keys },
+      { tier: null, entitlements: keys },
+    ];
+    expect(weddings.map((wedding) => tierOf(wedding))).toEqual(weddings.map(() => "ivory"));
   });
 });

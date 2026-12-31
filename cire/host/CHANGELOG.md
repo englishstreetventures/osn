@@ -1,5 +1,17 @@
 # @cire/host
 
+## 0.106.22
+
+### Patch Changes
+
+- a473580: A page, part or menu of the host portal whose code did not load says so and offers another try, then a reload, instead of staying blank.
+
+## 0.106.21
+
+### Patch Changes
+
+- 1862878: A migration deletes the entitlement rows the plan tiers replaced (`vendors`, `registry`, `capacity_500`, `capacity_1000`, `ai`). The wedding list's `entitlements` names `premium_templates` alone, the guest limit's 402 drops its `entitlement` field, and the portal reads a wedding listed with no tier as Ivory.
+
 ## 0.106.20
 
 ### Patch Changes

@@ -547,6 +547,28 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   and beside it, never around it, the box of blocks carries `aria-busy` and
   holds 20rem, so the panel does not fall and rise again. Seating's chart draws a bar for the count line and card
   blocks in the chart's own two columns.
+- **Code that does not load says so in its own place.** A view, or a part of one,
+  whose chunk fails draws a `danger` `Notice` with `alert` where it would stand:
+  "This page didn't load." with "Try again" (`lazyPart`). A part names itself:
+  "The floor plan", "This vendor's calendar". A dialog whose chunk fails opens a
+  small `Modal` in its stead, "The menu didn't load", with Close and "Try again"
+  (`lazyDialog`), and Close leaves the button as it was, so a second press asks
+  again. "Try again" reads "Trying…" while it is out. After a retry fails the
+  line reads "This page still didn't load. Check your connection. Try again or
+  reload the page", its last words a second action: after a deploy only a reload
+  finds the new file. The dialog says the same in a `sm` `Notice` over its two
+  buttons, never as a third button, which would leave "Try again" alone on a row
+  at 360px: "It failed again. Check your connection. Reloading the page may help,
+  but loses anything not saved. Reload the page". The page never reloads by
+  itself, and the offer to reload comes and goes with the connection, since a
+  reload offline loses the page. Only the guests editor, the invite builder and
+  the Events form ask before a reload drops their edits, so a dialog, which can
+  stand over any other form, says what is lost, and so does a part drawn beside a
+  form (`besideForm`: the floor plan, beside a plan's Rename). A view's notice does
+  not: it stands where the view would, and holds nothing typed. Focus stays on
+  "Try again" until the view lands, then goes to the panel or its heading; a
+  dialog takes it, and gives it back to the button that opened it. A chunk
+  fetched early that fails says nothing. An error thrown by a view that did load is never worded this way.
 - **No wait for content shows words** (the owner's choice, 2026-12-24: "yes it
   should replace all the loading lines"). A part of a view still on its way is
   `HollowWait`: the part's own markup, filled from a sample and drawn hollow,
@@ -2464,7 +2486,8 @@ was weighed against:
     its hairline.
 - **Its code is a chunk of its own.** `MenuSheet` is a dynamic import the bar
   renders only once its probe has reported, so a phone fetches it as the bar
-  mounts and a desk never does.
+  mounts and a desk never does. If that fetch fails, More asks again, and says
+  "The menu didn't load" if it fails too (§4).
 - **The bar is portalled to `<body>`.** A `fixed` element inside a
   `container-type` box pins to that box, not the screen. A 1px probe that the
   shell's container query hides tells the sidebar which side of the breakpoint
@@ -3967,7 +3990,7 @@ two steps and a trip to Musubi between them; the decisions:
 - **The code Musubi sends back** is kept in the tab and taken out of the
   address before the portal checks the session, so a sign-in bounce carries
   `#/remove-data` and never the code (`lib/removal-code.ts`).
-- **A chunk of its own.** The screen is a `lazy()` view behind `PanelLoading`,
+- **A chunk of its own.** The screen is a `lazyPart` view behind `PanelLoading`,
   as the portal's other occasional screens are; the done page is a small module
   of its own (`RemovalDone.tsx`).
 - **No motion of its own.** Every state arrives at once, as every `Notice`
