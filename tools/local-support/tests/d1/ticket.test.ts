@@ -37,6 +37,14 @@ const HOST = { profile: "usr_host" };
 const IN_PORTAL = { ...HOST, sender: "host" } as const;
 const MINE = { ...HOST, ticket: TICKET };
 
+const begun = (sendKey: string, begunAt: number) => ({
+  ...IN_PORTAL,
+  sendKey,
+  text: "The page will not open.",
+  about: { page: "guests" },
+  begunAt,
+});
+
 const APPS = devUrls("@tools/local-support", {});
 const linkTo = (url: string) => `href="${url}"`;
 
@@ -686,14 +694,6 @@ describe("S8: deleting a ticket", () => {
 });
 
 describe("S1: when a ticket was begun", () => {
-  const begun = (sendKey: string, begunAt: number) => ({
-    ...IN_PORTAL,
-    sendKey,
-    text: "The page will not open.",
-    about: { page: "guests" },
-    begunAt,
-  });
-
   test("S1: a ticket with no such time, or one 6 minutes back or 2 minutes ahead, is refused and stores nothing, and a key already used still answers with the first ticket", () =>
     scenario("S1 begun at no good time", async (s) => {
       const first = await s.open({ sendKey: "key_one" });
@@ -739,21 +739,21 @@ describe("S1: when a ticket was begun", () => {
       ]);
     }));
 
-  test("S1: a ticket keeps the time it was begun and never one after the Worker's own, which all its other times are", () =>
+  test("S1: a ticket keeps the time it was begun, behind the Worker's own or ahead of it, and all its other times are the Worker's", () =>
     scenario("S1 begun and written", async (s) => {
       const here = await inProcess(s.support);
       const at = now();
       setSystemTime(at);
       try {
-        for (const [sendKey, begunAt, kept] of [
-          ["key_back", at - 2 * MINUTE, at - 2 * MINUTE],
-          ["key_ahead", at + MINUTE / 2, at],
+        for (const [sendKey, begunAt] of [
+          ["key_back", at - 2 * MINUTE],
+          ["key_ahead", at + MINUTE / 2],
         ] as const) {
           const { answer: opened } = await here.cire("open", begun(sendKey, begunAt));
           expect(opened).toMatchObject(OK);
           const id = opened.ok ? opened.id : "";
           expect(await s.ticket(id)).toMatchObject({
-            created_at: kept,
+            created_at: begunAt,
             last_message_at: at,
             waiting_since: at,
           });
@@ -824,6 +824,28 @@ describe("S13: forgetting people, each up to a time of their own", () => {
       expect(await left(s)).toEqual([later, late]);
       expect(await forget()).toEqual(OK);
       expect(await left(s)).toEqual([later]);
+    }));
+
+  test("S13: where the caller's clock runs ahead of the Worker's, a ticket begun at the removal goes and one begun a millisecond later stays", () =>
+    scenario("S13 a caller whose clock is ahead", async (s) => {
+      const here = await inProcess(s.support);
+      const at = now();
+      const removed = at + MINUTE / 2;
+      const opened = async (sendKey: string, begunAt: number) => {
+        const { answer } = await here.cire("open", begun(sendKey, begunAt));
+        expect(answer).toMatchObject(OK);
+        return answer.ok ? answer.id : "";
+      };
+      setSystemTime(at);
+      try {
+        await opened("key_before", removed);
+        const later = await opened("key_after", removed + 1);
+        const people = [{ ...HOST, before: removed }];
+        expect(await s.cire.call("forgetPeople", { people })).toEqual(OK);
+        expect(await left(s)).toEqual([later]);
+      } finally {
+        setSystemTime();
+      }
     }));
 
   test("S13: what was written later on a ticket begun before the time goes with it", () =>
