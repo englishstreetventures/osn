@@ -161,6 +161,7 @@ export function startStripeServer(port: number, options: StripeServerOptions): S
   const server = Bun.serve({
     port,
     hostname: "127.0.0.1",
+    idleTimeout: 255,
     async fetch(request) {
       const url = new URL(request.url);
       const { pathname } = url;

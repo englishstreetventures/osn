@@ -251,6 +251,8 @@ const hostname = process.env.CIRE_LOCAL_HOSTNAME || undefined;
 const server = Bun.serve({
   port,
   hostname,
+  // WARNING: Bun closes a connection idle for ten seconds by default, and a client that reuses one as it closes gets ECONNRESET; 255 is the longest it allows.
+  idleTimeout: 255,
   async fetch(request, srv) {
     const peer = srv.requestIP(request)?.address ?? null;
     const change = billingEvents
