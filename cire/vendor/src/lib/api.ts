@@ -30,6 +30,17 @@ export function redirectToLogin(): void {
 let signingOut = false;
 
 /**
+ * Throws away what this tab keeps of the person who was signed in, for the
+ * next one to use it: a claim link's token, and the address they were at,
+ * which {@link redirectToLogin} carries no more. For a sign-out, here or in
+ * another tab, and for a session that is someone else's by now.
+ */
+export function forgetPerson(): void {
+  signingOut = true;
+  forgetClaimToken();
+}
+
+/**
  * Sign out, then the login page with nothing to resume, so the next person to
  * sign in on this device does not land on the last one's page. Signing out
  * clears the session before the request returns, which sets off the app's
@@ -38,8 +49,7 @@ let signingOut = false;
  * who opened it.
  */
 export async function signOutToLogin(logout: () => Promise<void>): Promise<void> {
-  signingOut = true;
-  forgetClaimToken();
+  forgetPerson();
   try {
     await logout();
   } finally {

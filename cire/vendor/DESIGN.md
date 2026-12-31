@@ -120,7 +120,8 @@ prefix: `cire.vendor.claim-token` (`lib/claim-token.ts`) and
 `cire.vendor.claimed-listing` across the claim's redirects, and `cire.vendor.billing-trip`, the organisation a tab sent
 to Stripe (`tests/lib/billing-trip.dom.test.ts` pins that one). The claim token
 stays through a sign-in and a claim the page cannot finish, and goes when a
-claim works, when the API says the link is dead and when the person signs out.
+claim works, when the API says the link is dead and when the person signs out,
+in this tab or another.
 
 ### Navigation: a two-tab strip, no command palette
 
@@ -494,11 +495,11 @@ and nothing drawn unless cire-api says support is on. Four things differ.
   short, so "Help with this page" at the foot of a view opens a `Card` where the
   button stood: `max-w-xl`, or the full width of the Help page's column. It
   arrives by `panel-in`, takes focus on its heading and scrolls into view, 80px
-  clear of the top bar. "Close" puts it away and gives focus back to the button. The
-  words stay, through a close and a change of view, until they are sent, and the
-  request stays about the view it was opened on. A form closed while its message
-  is going shows the reference when it opens again, or the failure with the
-  words.
+  clear of the top bar. "Close" puts it away and gives focus back to the button.
+  The words stay, through a close and a change of view, until they are sent, and
+  the request stays about the view it was opened on. A form closed while its
+  message is going shows the reference when it opens again, or the failure with
+  the words.
 - **"Close" is a word, not ✕.** The form is a card in the page with nothing
   behind it to return to, so its way out is a `quiet` `sm` `Button` like the
   portal's others. The host's stands over a page, where ✕ is the known sign.
@@ -506,7 +507,8 @@ and nothing drawn unless cire-api says support is on. Four things differ.
   organisation owns, by its listing's name. With no listing, or a claim still
   waiting for an operator, the ticket stores no name, so the form shows the view
   alone. The name comes with the listing's own page, or is read as the pointer or
-  focus reaches Help.
+  focus reaches Help. Until it is read the form shows the view alone, and a
+  request sent then still goes with the listing.
 - **Neither tab is lit on Help.** `ViewTabs` takes `null`, and its frosted
   highlight goes: Help is the person's, and neither tab holds it.
 

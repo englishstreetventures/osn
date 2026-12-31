@@ -7,10 +7,10 @@ import { sticks } from "./scroll-to-results";
  * stuck to the foot of the window: the phone's tab bar the save bar stands on
  * (`--foot-h`), the save bar's measured height (`--save-bar-h`, written by
  * `saveBarHeight`) and half a rem. Outside the box that names, a bar fixed over
- * the page still counts (`--fixed-bar-h`). A browser counts a control behind the bar as
- * in view and scrolls nowhere for it; the margin makes it scroll (WCAG 2.4.11).
- * Goes on the box that holds the rows, never on the bar, whose own buttons must
- * not move the page.
+ * the page still counts (`--fixed-bar-h`). A browser counts a control behind the
+ * bar as in view and scrolls nowhere for it; the margin makes it scroll (WCAG
+ * 2.4.11). Goes on the box that holds the rows, never on the bar, whose own
+ * buttons must not move the page.
  */
 export const CLEAR_OF_SAVE_BAR =
   "[&_:is(button,input,select,textarea,a,summary,[tabindex])]:scroll-mb-[calc(var(--foot-h,0px)+var(--save-bar-h,var(--fixed-bar-h,0px))+0.5rem)]";
@@ -37,9 +37,10 @@ export const FIXED_BAR =
 
 /**
  * The room a {@link FIXED_BAR} takes, kept after whatever ends the page, so the
- * last of it scrolls clear of the bar. Nothing while no such bar shows, but for
- * a view marked `data-bar-room`: its bar comes and goes under someone reading,
- * so the room stands as long as the view does and the page never changes length.
+ * last of it scrolls clear of the bar. A view marked `data-bar-room`, as both
+ * views with such a bar are, has a bar that comes and goes under someone
+ * reading, so the room stands as long as the view does and the page never
+ * changes length for it.
  */
 export const ROOM_FOR_FIXED_BAR =
   "pb-(--fixed-bar-h,0px) has-data-bar-room:pb-[max(9rem,var(--fixed-bar-h,0px))] md:has-data-bar-room:pb-[max(6rem,var(--fixed-bar-h,0px))] max-[20rem]:has-data-bar-room:pb-[40svh]";

@@ -73,21 +73,23 @@ describe.each(SIZES)("Help at the foot of a page, at %i by %i", (width, height) 
     expect(rect(way()).height).toBeGreaterThanOrEqual(24);
   });
 
-  it("scrolls clear of the unsaved-changes bar, and keeps no room without one", async () => {
+  it("scrolls clear of the unsaved-changes bar, whose coming and going moves nothing", async () => {
     await open("guests", "edit");
     const add = (await screen.findAllByRole("button", { name: "Add household" }))[0]!;
     const panel = way().closest("footer")!.parentElement!;
-    const rest = Number.parseFloat(getComputedStyle(panel).paddingBottom);
+    const room = () => Number.parseFloat(getComputedStyle(panel).paddingBottom);
+    const rest = room();
     for (let i = 0; i < 4; i++) add.click();
     const discard = await screen.findByRole("button", { name: "Discard changes" });
     await settled();
     const bar = discard.closest(".fixed")!;
+    expect(room()).toBe(rest);
     window.scrollTo(0, document.documentElement.scrollHeight);
     await nextFrame();
     expect(rect(way()).bottom).toBeLessThanOrEqual(rect(bar).top);
     discard.click();
     await nextFrame();
-    expect(Number.parseFloat(getComputedStyle(panel).paddingBottom)).toBe(rest);
+    expect(room()).toBe(rest);
   });
 
   it("is on the screen, clear of the bar, when focus reaches it", async () => {

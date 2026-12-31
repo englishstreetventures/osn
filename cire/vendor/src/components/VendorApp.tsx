@@ -20,7 +20,7 @@ import {
   untrack,
 } from "solid-js";
 
-import { redirectToLogin, signOutToLogin } from "../lib/api";
+import { forgetPerson, redirectToLogin, signOutToLogin } from "../lib/api";
 import { reloadOnRestore } from "../lib/bfcache";
 import { takeBillingTrip } from "../lib/billing-trip";
 import { listEnquiries, type VendorEnquiryListItem } from "../lib/enquiries-store";
@@ -209,7 +209,10 @@ function Dashboard() {
     apiBase: CIRE_API_URL,
     authFetch,
     profile: untrack(session)?.osnProfileId ?? "",
-    onOtherPerson: dropSession,
+    onOtherPerson: () => {
+      forgetPerson();
+      dropSession();
+    },
   });
   onSettled(() => support.watch({ now: initialView() === "help" }));
   if (initialView() === "help") HelpView.warm();
@@ -543,7 +546,7 @@ export default function VendorApp() {
   });
 
   return (
-    <AuthProvider config={{ apiBase: CIRE_API_URL }}>
+    <AuthProvider config={{ apiBase: CIRE_API_URL }} onSignedOutElsewhere={forgetPerson}>
       <RequireAuth frame={GateFrame} onSignedOut={redirectToLogin}>
         <Dashboard />
       </RequireAuth>

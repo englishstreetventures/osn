@@ -28,7 +28,7 @@ import {
 } from "solid-js";
 
 import { createAgentTools } from "../lib/agent-tools";
-import { apiUrl, isAuthExpired, redirectToLogin, signOutToLogin } from "../lib/api";
+import { apiUrl, forgetPerson, isAuthExpired, redirectToLogin, signOutToLogin } from "../lib/api";
 import { reloadOnRestore } from "../lib/bfcache";
 import { noteBrowserSwipe } from "../lib/browser-swipe";
 import { createCommandShortcut } from "../lib/command-shortcut";
@@ -338,8 +338,11 @@ function Dashboard(props: {
     return writeWeddings(value);
   }) as Setter<WeddingSummary[] | null>;
 
+  const holdsUnsentWords = () =>
+    support.signedOut() && untrack(() => helpOpen() || view() === "help");
+
   function recheckWeddings(changedAt?: number, retry = true): Promise<void> {
-    if (untrack(weddings) === null || support.signedOut()) return Promise.resolve();
+    if (untrack(weddings) === null || holdsUnsentWords()) return Promise.resolve();
     if (
       recheck &&
       epochMilliseconds() - recheck.startedAt < RECHECK_ABANDONED_AFTER_MS &&
@@ -438,9 +441,13 @@ function Dashboard(props: {
     return onEventTimesChanged(() => void recheckWeddings(epochMilliseconds()));
   });
 
-  const watchedAuth = {
+  const watched = watchForbidden(authFetch, (sentAt) => void recheckWeddings(sentAt));
+  const watchedAuth: typeof auth = {
     ...auth,
-    authFetch: watchForbidden(authFetch, (sentAt) => void recheckWeddings(sentAt)),
+    authFetch: async (input, init) => {
+      if (holdsUnsentWords()) throw new Error("Signed out, with a message still on the page");
+      return watched(input, init);
+    },
   };
 
   function summaryFor(weddingId: string): () => WeddingSummary {
@@ -542,7 +549,10 @@ function Dashboard(props: {
       }
     },
     profile: untrack(session)?.osnProfileId ?? "",
-    onOtherPerson: dropSession,
+    onOtherPerson: () => {
+      forgetPerson();
+      dropSession();
+    },
   });
   onSettled(() => support.watch({ now: untrack(view) === "help" }));
 
@@ -1206,7 +1216,7 @@ export default function OrganiserApp() {
   const removalCode = takeRemovalCode();
 
   return (
-    <AuthProvider config={{ apiBase: CIRE_API_URL }}>
+    <AuthProvider config={{ apiBase: CIRE_API_URL }} onSignedOutElsewhere={forgetPerson}>
       <Show when={!removed()} fallback={<RemovalDone />}>
         <Portal removalCode={removalCode} onRemoved={() => setRemoved(true)} />
       </Show>

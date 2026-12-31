@@ -21,6 +21,7 @@ vi.mock("@shared/rp-auth/solid", async () => {
 });
 
 import VendorApp from "../../src/components/VendorApp";
+import { keepClaimToken, keptClaimToken } from "../../src/lib/claim-token";
 import { dashboardFetch, LISTING, ORGS, SESSION } from "../test-support/dashboard";
 import { deferred } from "../test-support/deferred";
 
@@ -233,6 +234,7 @@ describe("Help in the vendor portal", () => {
 
   it("ends the page's session when another person's has taken its place", async () => {
     api(open);
+    keepClaimToken("tok");
     const written = vi.fn(async () => json({ error: "other_profile" }, 401));
     vi.stubGlobal("fetch", written);
     start("");
@@ -242,6 +244,7 @@ describe("Help in the vendor portal", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(dropSession).toHaveBeenCalledTimes(1));
+    expect(keptClaimToken()).toBe("");
     const [, init] = written.mock.calls[0]! as unknown as [string, RequestInit];
     expect(JSON.parse(String(init.body)).expectedProfile).toBe(SESSION.osnProfileId);
   });

@@ -55,6 +55,7 @@ vi.mock("../../src/components/RunSheetView", () => ({
 }));
 
 import OrganiserApp from "../../src/components/OrganiserApp";
+import { keepCode, keptCode } from "../../src/lib/removal-storage";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -306,8 +307,10 @@ describe("Help in the host portal", () => {
     }
 
     it("ends the page's session when it is another person's", async () => {
+      keepCode("Zx9_confirmed_code");
       const [, init] = await sendMeets("other_profile");
       await waitFor(() => expect(dropSession).toHaveBeenCalledTimes(1));
+      expect(keptCode()).toBeNull();
       expect(JSON.parse(String(init.body)).expectedProfile).toBe("usr_owner");
     });
 

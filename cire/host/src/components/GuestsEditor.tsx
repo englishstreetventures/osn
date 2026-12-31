@@ -804,7 +804,7 @@ export default function GuestsEditor(props: {
   }
 
   return (
-    <div class="flex flex-col gap-8">
+    <div class="flex flex-col gap-8" data-bar-room>
       <SectionIntro title="Edit households & guests" />
 
       <Show when={store.loaded()}>
