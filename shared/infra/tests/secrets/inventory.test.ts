@@ -209,6 +209,12 @@ describe("secret inventory", () => {
     }
   });
 
+  test("neither tier may point cire-api at a local Musubi support Worker", () => {
+    for (const tier of TIERS) {
+      expect(tierSecrets("cire-api", tier).forbidden).toContain("SUPPORT_HTTP_URL");
+    }
+  });
+
   test("dev forbids the local mail emulator's address, which a deployed Worker refuses", () => {
     for (const worker of ["osn-api", "cire-api"] as const) {
       expect(tierSecrets(worker, "dev").forbidden).toContain("RESEND_API_URL");
