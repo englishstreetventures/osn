@@ -39,9 +39,7 @@ const GROUPS = ["Go to", "Weddings", "Account"] as const;
 const MOVES_HIGHLIGHT = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"]);
 
 const ROW =
-  "font-body transition-ui-colors text-text-muted data-highlighted:bg-gold/10 data-highlighted:text-gold-ink flex cursor-pointer items-center gap-3 rounded-sm px-3 py-2 duration-(--dur-fast) ease-(--ease-out)";
-const KEYED_ROW =
-  "data-highlighted:outline-ui-focus data-highlighted:outline-2 data-highlighted:-outline-offset-2 data-highlighted:outline-solid";
+  "font-body transition-ui-colors text-text-muted data-highlighted:bg-gold/10 data-highlighted:text-gold-ink forced-colors:data-highlighted:outline-2 forced-colors:data-highlighted:-outline-offset-2 forced-colors:data-highlighted:outline-solid flex cursor-pointer items-center gap-3 rounded-sm px-3 py-2 duration-(--dur-fast) ease-(--ease-out) not-in-data-pointer-active:data-highlighted:outline-ui-focus not-in-data-pointer-active:data-highlighted:outline-2 not-in-data-pointer-active:data-highlighted:-outline-offset-2 not-in-data-pointer-active:data-highlighted:outline-solid";
 
 function matches(command: Command, query: string): boolean {
   if (!query) return true;
@@ -84,7 +82,7 @@ export default function CommandPalette(props: {
 }) {
   const [query, setQuery] = createSignal("");
   const highlight = createCommandController();
-  const [pointed, setPointed] = createSignal(false);
+  const [pointerActive, setPointerActive] = createSignal(false);
 
   const commands = createMemo((): Command[] => {
     const list: Command[] = [];
@@ -178,7 +176,8 @@ export default function CommandPalette(props: {
   }
 
   function onKeyDown(event: KeyboardEvent) {
-    if (MOVES_HIGHLIGHT.has(event.key)) setPointed(false);
+    const emacs = event.ctrlKey && (event.key === "n" || event.key === "p");
+    if (emacs || MOVES_HIGHLIGHT.has(event.key)) setPointerActive(false);
     if (event.key !== "Home" && event.key !== "End") return;
     const rows = results();
     const row = event.key === "Home" ? rows[0] : rows.at(-1);
@@ -191,7 +190,7 @@ export default function CommandPalette(props: {
     () => props.open,
     (open) => {
       setQuery("");
-      setPointed(false);
+      setPointerActive(false);
       if (open) warmSetupIn(untrack(() => props.weddings));
     },
   );
@@ -213,7 +212,7 @@ export default function CommandPalette(props: {
           onQueryChange={(next, details) => {
             if (details.reason === "escape-key") close();
             else {
-              setPointed(false);
+              setPointerActive(false);
               setQuery(next);
             }
           }}
@@ -245,7 +244,8 @@ export default function CommandPalette(props: {
 
           <CommandList
             aria-label="Commands"
-            onMouseLeave={() => setPointed(false)}
+            data-pointer-active={pointerActive() ? "" : undefined}
+            onMouseLeave={() => setPointerActive(false)}
             class="flex max-h-[min(22rem,52vh)] min-h-0 flex-col overflow-y-auto p-1.5"
           >
             <For each={groups()}>
@@ -262,9 +262,9 @@ export default function CommandPalette(props: {
                         value={command.id}
                         label={command.label}
                         onPointerMove={(event: PointerEvent) => {
-                          if (event.pointerType !== "touch") setPointed(true);
+                          if (event.pointerType !== "touch") setPointerActive(true);
                         }}
-                        class={pointed() ? ROW : `${ROW} ${KEYED_ROW}`}
+                        class={ROW}
                       >
                         <ModuleIcon icon={command.icon} />
                         <span class="text-ui-sm min-w-0 flex-1 truncate max-[20rem]:whitespace-normal">

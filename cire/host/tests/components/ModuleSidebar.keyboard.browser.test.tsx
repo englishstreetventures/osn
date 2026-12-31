@@ -16,6 +16,7 @@ import ModuleSidebar, { BESIDE_RAIL } from "../../src/components/ModuleSidebar";
 import { __resetModuleRowsStore } from "../../src/lib/module-rows-store";
 import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
 import { __resetUpgradeStore } from "../../src/lib/upgrade-store";
+import { focusInk } from "../test-support/focus-ink";
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
@@ -587,14 +588,7 @@ describe("on the rail", () => {
     }
   });
 
-  const ringShadow = () => {
-    const probe = document.createElement("span");
-    probe.style.color = "var(--focus)";
-    document.body.append(probe);
-    const ink = getComputedStyle(probe).color;
-    probe.remove();
-    return `${ink} 0px 0px 0px 2px`;
-  };
+  const ringShadow = () => `${focusInk()} 0px 0px 0px 2px`;
 
   const openByPointer = async (canManage: boolean) => {
     await page.viewport(1280, 900);
@@ -626,6 +620,18 @@ describe("on the rail", () => {
 
     await userEvent.keyboard("x");
     expect(card.matches(":focus-visible")).toBe(true);
+    expect(getComputedStyle(card).boxShadow).toContain(ringShadow());
+  });
+
+  it("rings a co-host's card at once when the keyboard opens it", async () => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200, { canManage: false });
+    await tabTo(lockedRow(container, "Checklist"));
+    await userEvent.keyboard("{Enter}");
+    const title = await screen.findByText("Planning checklist");
+    const card = title.closest<HTMLElement>("[role='dialog']")!;
+    await expect.poll(focused).toBe(card);
+    await Promise.all(card.getAnimations().map((a) => a.finished));
     expect(getComputedStyle(card).boxShadow).toContain(ringShadow());
   });
 

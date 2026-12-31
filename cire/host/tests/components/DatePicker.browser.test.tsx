@@ -8,6 +8,7 @@ import { commands, page, userEvent } from "vitest/browser";
 import "../../src/styles/global.css";
 
 import DatePicker from "../../src/components/DatePicker";
+import { focusInk } from "../test-support/focus-ink";
 import { backdrop, expectReadable, over } from "../test-support/painted";
 import { settle } from "../test-support/picture-each";
 
@@ -17,15 +18,6 @@ afterEach(async () => {
 });
 
 const SHOTS = "__screenshots__/DatePicker.browser.test.tsx";
-
-function focusInk(): string {
-  const probe = document.createElement("span");
-  probe.style.color = "var(--focus)";
-  document.body.append(probe);
-  const ink = getComputedStyle(probe).color;
-  probe.remove();
-  return ink;
-}
 
 async function openOnTheTwentieth() {
   render(() => <DatePicker label="Wedding date" value="2027-03-20" onChange={() => {}} />);

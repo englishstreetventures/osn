@@ -451,7 +451,8 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   bands and rows, whose coming-up wash is a table highlight;
 - a menu row's or a nav row's highlight — the command palette (whose highlighted
   row, the one Enter runs, wears the menus' 2px inset ring in the focus colour
-  unless the pointer lit it, since focus stays in its search field), every portal
+  unless the pointer lit it, since focus stays in its search field; a contrast
+  theme outlines the row the pointer lit too), every portal
   menu's rows (the shared menu's accent look, `@shared/ui` `menu-classes.ts`,
   through `rounded-ui-menu-row`, which cire leaves to `sm`), the co-host
   suggestion list's rows (the palette's 10% gold wash, fading only under the

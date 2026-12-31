@@ -14,6 +14,7 @@ vi.mock("../../src/lib/touch-feedback", () => ({
 
 import CommandPalette from "../../src/components/CommandPalette";
 import type { WeddingSummary } from "../../src/lib/wedding-summary";
+import { focusInk } from "../test-support/focus-ink";
 import { backdrop, over } from "../test-support/painted";
 
 const RUTH: WeddingSummary = {
@@ -305,15 +306,6 @@ const rows = () => screen.getAllByRole("option");
 const ringed = () =>
   rows().flatMap((row, i) => (getComputedStyle(row).outlineStyle === "none" ? [] : [i]));
 
-function focusInk() {
-  const probe = document.createElement("span");
-  probe.style.color = "var(--focus)";
-  document.body.append(probe);
-  const ink = getComputedStyle(probe).color;
-  probe.remove();
-  return ink;
-}
-
 async function openSettled() {
   mount();
   const { panel } = await parts();
@@ -376,6 +368,80 @@ describe("the command palette's keyboard row", () => {
     await userEvent.hover(field);
     expect(rows()[1]!.hasAttribute("data-highlighted")).toBe(true);
     expect(ringed()).toEqual([1]);
+  });
+});
+
+const highlighted = () => rows().findIndex((row) => row.hasAttribute("data-highlighted"));
+
+describe("the command palette's row after the pointer", () => {
+  it("takes the ring back on every key that steps the highlight", async () => {
+    const steps = new Map(
+      /Mac/.test(navigator.platform)
+        ? [
+            ["{Control>}n{/Control}", 3],
+            ["{Control>}p{/Control}", 1],
+          ]
+        : [],
+    );
+    const { field } = await openSettled();
+    for (const key of [
+      "{ArrowDown}",
+      "{ArrowUp}",
+      "{PageDown}",
+      "{PageUp}",
+      "{Home}",
+      "{End}",
+      "{Control>}n{/Control}",
+      "{Control>}p{/Control}",
+    ]) {
+      await userEvent.hover(field);
+      await userEvent.hover(rows()[2]!);
+      expect(ringed(), `under the pointer, before ${key}`).toEqual([]);
+      await userEvent.keyboard(key);
+      expect(ringed(), `after ${key}`).toEqual([highlighted()]);
+      expect(highlighted(), `the row ${key} reaches`).toBe(steps.get(key) ?? highlighted());
+    }
+  });
+
+  it("rings the first row once a letter is typed", async () => {
+    await openSettled();
+    await userEvent.hover(rows()[2]!);
+    expect(ringed()).toEqual([]);
+    await userEvent.keyboard("e");
+    expect(ringed()).toEqual([0]);
+  });
+
+  it("rings the first row on opening again", async () => {
+    const { setOpen } = mount();
+    await focusedField();
+    await userEvent.hover(rows()[2]!);
+    expect(ringed()).toEqual([]);
+    setOpen(false);
+    await vi.waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    setOpen(true);
+    await focusedField();
+    expect(ringed()).toEqual([0]);
+  });
+
+  it("keeps the ring where it was as a finger moves over another row", async () => {
+    await openSettled();
+    const move = new PointerEvent("pointermove", { pointerType: "touch", bubbles: true });
+    rows()[2]!.dispatchEvent(move);
+    flush();
+    expect(ringed()).toEqual([0]);
+  });
+
+  it("outlines the row the pointer lit under a contrast theme", async () => {
+    await commands.emulateMedia({ forcedColors: "active" });
+    await openSettled();
+    await userEvent.hover(rows()[2]!);
+    const style = getComputedStyle(rows()[2]!);
+    expect([style.outlineStyle, style.outlineWidth, style.outlineOffset]).toEqual([
+      "solid",
+      "2px",
+      "-2px",
+    ]);
+    expect(ringed()).toEqual([2]);
   });
 });
 
