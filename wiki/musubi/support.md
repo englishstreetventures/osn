@@ -35,7 +35,7 @@ last-reviewed: 2027-01-01
 
 One Worker holds the support tickets of Cire and Musubi, in one database, and serves the private inbox where the owner answers them. Products reach it over service bindings. It emails answers to customers and alerts to the owner through Cloudflare.
 
-It runs on dev with support on. **Support is closed to customers everywhere that is deployed:** cire-api answers its support routes only where `SUPPORT_OPEN` is `"true"`, and no deployed tier sets it ([[#Opening it to customers]]). On dev, cire-api binds `CireSupport` and osn-api binds `MusubiSupport`, and the two tell the Worker what an account or wedding deletion takes ([[#The two queues]]). Production declares no Worker, database, secret or binding for it: nothing there is queued for the Worker, and an account export there has no line about support.
+It runs on dev with support on. **Hosts and vendors can ask for help on dev alone:** cire-api answers its support routes only where `SUPPORT_OPEN` is `"true"`, which the cire stack sets on dev ([[#Opening it to customers]]), and the two portals show Help only while it does ([[#What people see]]). On dev, cire-api binds `CireSupport` and osn-api binds `MusubiSupport`, and the two tell the Worker what an account or wedding deletion takes ([[#The two queues]]). Production declares no Worker, database, secret or binding for it: nothing there is queued for the Worker, and an account export there has no line about support.
 
 | | |
 |---|---|
@@ -102,6 +102,26 @@ While support is off, `open`, `openSignedOut`, `list`, `read`, `writeAgain`, `cl
 
 `exportRows` answers the tickets of up to 200 profiles, every product, in the order of their ids. A page holds at most 200 tickets, and ends earlier rather than hold more than 8 MiB of message text, though it always holds one ticket. Send `next` back as `after` until it is `null`.
 
+## What people see
+
+The host and vendor portals of Cire draw Help from the same parts ([[component-library#cire's Help parts — a request for help, and its answers]]). The Musubi account pages and the guest site have none.
+
+| Where | Host portal | Vendor portal |
+|---|---|---|
+| The foot of a page | "Help with this page" opens the form in a dialog over the page | The same words open the form in place |
+| A notice that says a plan is full: people on a wedding, guests in the editor or an import, and the plan card in Settings | "Ask for help", which sends the reason `plan_full` | — |
+| The account menu | "Help", with a dot on the row and on the avatar while an answer is unread | The same |
+| The command palette | "Help" | — |
+| `#/help` | The person's own requests, and "Ask for help" about no page | The same |
+| `#/help/<ticket id>` | One request: write again, or close it with "That fixed it" | The same |
+
+- **Nothing shows until support says it is on.** A portal asks `GET /api/support` once the page is idle, or at once on the Help page, and again when the window is come back to a minute or more after the last ask. Any answer but a 200 with `on: true` hides every row, foot and dot, and turns an address under `#/help` into the weddings or listings page. A Help page or a form that is already open stays, so typed words are not lost.
+- **What a request is about.** The form names the page, and the wedding or organisation open on it, and "Remove" takes them off. A removed page goes as `host/help` or `vendor/help`, with no wedding or organisation. Pages are the keys `host/<module>/<sub>` and `vendor/<view>`; a key the portal does not know reads "Cire".
+- **The address is empty for everyone**, and a request goes without it. With no address, the dot is the only sign of an answer.
+- **A failed send keeps the text and the address**, says why, and gives the support address (`supportEmail` in [`shared/legal/src/index.ts`](../../shared/legal/src/index.ts)). Sending the same words again uses the same `sendKey`, so a lost answer makes no second ticket. A change to the text, the address or what it is about makes a new key.
+- **A co-host's Help page holds their own requests alone.** Someone else's address reads "We can't find this request".
+- **An address under `#/help` survives sign-in**, so the link in an answer's email opens Help. Words typed before a sign-in do not: they are kept in the page's memory alone.
+
 ## Who calls it
 
 | Caller | Method | When |
@@ -123,7 +143,7 @@ Each caller decodes what comes back, and treats a throw, no answer in time and a
 
 | Variable on cire-api | Decides | Set on |
 |---|---|---|
-| `SUPPORT_OPEN` | Whether a person may ask: the routes below, and nothing else. Only the exact text `true` opens them | No deployed tier. `dev-env` sets it for a local cire-api ([[#Running it locally]]) |
+| `SUPPORT_OPEN` | Whether a person may ask: the routes below, and with them Help in both portals. Only the exact text `true` opens them | Dev, by the cire stack. `dev-env` sets it for a local cire-api ([[#Running it locally]]) |
 | `SUPPORT_EXPECTED` | Whether a deletion is queued for the Worker, open or closed | Dev, by the cire stack |
 
 While support is closed, `GET /api/support` answers `{ "on": false, "unread": 0 }` and every other route 404 `support_off`.
@@ -350,7 +370,7 @@ The dev deploy brings up the Worker and its database with support on. The inbox 
 
 5. Dispatch **Deploy** for the musubi stack. A new secret alone deploys nothing.
 
-Then open `https://support.musubi.<DEV_DOMAIN>/`. It shows no ticket, and no email is written, while support is closed on cire-api ([[#Opening it to customers]]).
+Then open `https://support.musubi.<DEV_DOMAIN>/`. It shows what hosts and vendors on dev have sent ([[#What people see]]).
 
 To turn the Worker off, set `SUPPORT_ENABLED` to `"false"` in `musubiDeclaration` ([`musubi/infra/src/declaration.ts`](../../musubi/infra/src/declaration.ts)) and deploy. It is `"true"` on the `dev` stage alone, and an investigation stage has `"false"`.
 
@@ -431,7 +451,7 @@ curl -X POST http://127.0.0.1:8792/cire/open -H 'content-type: application/json'
   -d '[{"sendKey":"k1","profile":"usr_local","sender":"host","text":"The ceremony time is wrong.","about":{"page":"invite/schedule"},"begunAt":'"$(date +%s)000"'}]'
 ```
 
-`bun run --cwd tools/local-support dev` serves it through portless on `https://support.musubi.localhost` ([[devloop-urls]]). `bun run dev`, `dev:cire` and `dev:osn` start it with the rest.
+`bun run --cwd tools/local-support dev` serves it through portless on `https://support.musubi.localhost` ([[devloop-urls]]). `bun run dev`, `dev:cire` and `dev:osn` start it with the rest, and `dev:cire` starts both portals.
 
 Under portless with TLS, `dev-env` gives cire-api and osn-api its origin as `SUPPORT_HTTP_URL`, and cire-api `SUPPORT_OPEN=true` ([`app-env.ts`](../../shared/dev-urls/src/app-env.ts)). The two then reach the Worker over HTTP in place of a binding, and support is open. With `PORTLESS=0` neither is set: cire-api's support is closed, and nothing is queued. No deployed tier may hold `SUPPORT_HTTP_URL`: both stacks' secret inventories refuse it.
 
@@ -445,3 +465,6 @@ Under portless with TLS, `dev-env` gives cire-api and osn-api its origin as `SUP
 | [`cire/infra/tests/workerd/support-binding.test.ts`](../../cire/infra/tests/workerd/support-binding.test.ts) | cire-api's real bundle joined to the Worker's: a ticket from opening to closing, a co-host refused, a removal and a purge that reach the tickets, and logs that hold no person. It writes `e2e-artifacts/support-connect/cire.json`, in the same upload |
 | [`cire/api/tests/db/support-forgets.test.ts`](../../cire/api/tests/db/support-forgets.test.ts), [`osn/api/tests/d1`](../../osn/api/tests/d1) | The two queues on Miniflare's D1, and what their runs cost |
 | [`support-inbox.flow.ts`](../../tools/e2e/tests/flows/support-inbox.flow.ts) | The inbox in a real browser, with screenshots at two widths, light and dark |
+| [`cire-checklist-holders.flow.ts`](../../tools/e2e/tests/flows/cire-checklist-holders.flow.ts), [`cire-vendor-every-plan.flow.ts`](../../tools/e2e/tests/flows/cire-vendor-every-plan.flow.ts) | Help in the two portals, through [`cire-help.ts`](../../tools/e2e/tests/support/cire-help.ts): a host asks, the owner answers in the inbox, the host reads it, writes again and closes it; a co-host finds nothing; a vendor asks and sees it listed; a failed send; and both portals with support off and with no answer. The screenshots are under `help/`, at two widths, light and dark |
+| [`musubi-step-up-email.flow.ts`](../../tools/e2e/tests/flows/musubi-step-up-email.flow.ts) | An account export that holds the person's ticket, read by osn-api from the local Worker |
+| [`cire/ui/tests/help`](../../cire/ui/tests/help), [`support-requests.dom.test.ts`](../../cire/ui/tests/lib/support-requests.dom.test.ts) | The parts, the Help page, and what the portals make of each refusal, key and unread count |

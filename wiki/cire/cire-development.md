@@ -24,7 +24,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 
 # Cire development guide

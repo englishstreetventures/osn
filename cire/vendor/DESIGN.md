@@ -484,6 +484,30 @@ Both house rules from the host portal apply unchanged: anything spread onto an
 element takes `SafeProps` (so `innerHTML` cannot reach a primitive), and colour
 never carries a meaning on its own.
 
+### Help: in the page, not over it
+
+The parts, the words and the marks are the host portal's (host §7, Help): the
+row in the account menu, the dot on the avatar, the Help page and its requests,
+and nothing drawn unless cire-api says support is on. Two things differ.
+
+- **The form opens in place.** This portal draws no `Modal`, and its views are
+  short, so "Help with this page" at the foot of a view opens a `Card` where the
+  button stood: `max-w-xl`, or the full width of the Help page's column. It
+  arrives by `panel-in`, takes focus on its heading and scrolls into view, 80px
+  clear of the top bar. "Close" puts it away and gives focus back to the button. The
+  words stay, through a close and a change of view, until they are sent, and the
+  request stays about the view it was opened on.
+- **Neither tab is lit on Help.** `ViewTabs` takes `null`, and its frosted
+  highlight goes: Help is the person's, and neither tab holds it.
+
+The foot stands outside the `createAutoSize` frame, so an open form keeps its
+place while the view above it changes. No motion is added.
+
+The end-to-end flow `cire-vendor-every-plan` draws the form, a failed send, the
+list and a request at a laptop's and a phone's width, light and dark, under
+`help/` in its screenshots. `tests/components/VendorApp.help.dom.test.tsx` and
+`HelpAsk.dom.test.tsx` hold where Help shows and what the form keeps.
+
 ---
 
 ## The one design law, here

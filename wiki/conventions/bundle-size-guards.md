@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 
 # Guards with a threshold
@@ -250,8 +250,8 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | shared 243714 B; largest frame 14430 B | shared 243314 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
-| cire/host | static | 855776 B | 855776 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, editing a vendor or a task in its row, the late tasks at the top of the starter checklist, the details a couple sends with an enquiry, a budget line's vendor, an enquiry to a vendor being deleted, the agent tools, the Questions page with the form a host records a reply in, the import's preview, the Checklist by due date, text that follows the browser's own size, and the crop editor's text and the fit that follows its frame's size, then the Answers page, then 20 B for `SegmentedTabs`' scrolling strip, then setting a wedding up, then the portal filling the window, then My vendors by service, then the city on each event, then vendors on every plan, then a WithJoy file's preview, then an enquiry's messages drawn hollow, then the one Events page, then the reply circles' edge and envelopes, then the side column on RSVPs and Households two across, then the pages that are forms, then the people picker, then the designer's final marks, then the bar of a WithJoy file's preview at the foot of the window, then the plan in Settings, then the re-mint on Codes — see below, and the budgets file for what came between)* |
-| cire/vendor | static | 226010 B | 226010 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability, quotes in the wedding's own currency, the sign-out request that outlives its page and the details a couple sends with an enquiry, then text that follows the browser's own size, then 74 B for the dense choice of `SegmentedTabs`, then 11 B for its scrolling strip, then an enquiry's messages drawn hollow, then the thin edge on `AvailabilityDisc`, then the portal's other waits drawn hollow, then the Card's `snug` step, then the designer's final marks — see below, and the budgets file for what came between)* |
+| cire/host | static | 868174 B | 868174 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, editing a vendor or a task in its row, the late tasks at the top of the starter checklist, the details a couple sends with an enquiry, a budget line's vendor, an enquiry to a vendor being deleted, the agent tools, the Questions page with the form a host records a reply in, the import's preview, the Checklist by due date, text that follows the browser's own size, and the crop editor's text and the fit that follows its frame's size, then the Answers page, then 20 B for `SegmentedTabs`' scrolling strip, then setting a wedding up, then the portal filling the window, then My vendors by service, then the city on each event, then vendors on every plan, then a WithJoy file's preview, then an enquiry's messages drawn hollow, then the one Events page, then the reply circles' edge and envelopes, then the side column on RSVPs and Households two across, then the pages that are forms, then the people picker, then the designer's final marks, then the bar of a WithJoy file's preview at the foot of the window, then the plan in Settings, then the re-mint on Codes, then Help — see below, and the budgets file for what came between)* |
+| cire/vendor | static | 242143 B | 242143 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability, quotes in the wedding's own currency, the sign-out request that outlives its page and the details a couple sends with an enquiry, then text that follows the browser's own size, then 74 B for the dense choice of `SegmentedTabs`, then 11 B for its scrolling strip, then an enquiry's messages drawn hollow, then the thin edge on `AvailabilityDisc`, then the portal's other waits drawn hollow, then the Card's `snug` step, then the designer's final marks, then a currency's decimals, then Help — see below, and the budgets file for what came between)* |
 | cire/landing | static | 75636 B | 75636 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes, the brand's marks, `main`'s own changes since, the enquiry details' classes, text that follows the browser's own size and the Card's `snug` step — see below, and the budgets file for what came between)* |
 | musubi/landing | static | 35328 B | 35328 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
 | pulse/landing | static | 38452 B | 38452 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
@@ -1469,6 +1469,26 @@ dependency comes with them. The guard on `main` holds 850630 B, so the threshold
 build`, which ends with the guard's own total line, on `feat/cire-settings-plan` with
 `main` at `c46adc2b0` merged in, macOS; the same build with `cire/host/src` as `main` has
 it.*
+
+### `cire/host` and `cire/vendor` raised for Help
+
+Each portal fetches its Help page and its form as a chunk of its own
+([[support#What people see]], englishstreetventures/osn#3363). What the first load gains is
+the ways in and the store that asks whether support is on.
+
+| App | Static total | Raised by | First load of `/` | Help page, lazy | Form, lazy |
+|---|---:|---:|---:|---:|---:|
+| cire/host | **868174 B** | 12398 B | 427267 B (+2760) | 7402 B | 5018 B |
+| cire/vendor | **242143 B** | 16021 B | 129639 B (+6832) | 7417 B | 4176 B |
+
+The vendor portal gains more because its form opens in place, so the code around it is in
+the first load, and because the text fields Billing and Listing draw become chunks the form
+shares. No dependency comes with either.
+
+*Measured 2027-01-01 — `bun run --cwd cire/host build` and `bun run --cwd cire/vendor
+build`, then `bun run scripts/guard-first-load.ts <app>`, on macOS; the first loads they
+are held against are the same two builds at `bab9d95c15`. "Raised by" is against the
+threshold before.*
 
 ### Setting a wedding up
 

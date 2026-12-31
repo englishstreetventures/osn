@@ -441,8 +441,8 @@ The Musubi support Worker's D1 database, `musubi-support-db-dev`, on dev alone
 ([[support]]), and two queues of what it has still to forget, one in osn-api's
 database and one in cire's. Production has no such Worker, and its queues stay
 empty. cire-api takes tickets from the two portals only where `SUPPORT_OPEN` is
-`"true"`, and no deployed tier sets it, so no row comes from a person who uses
-either product. A message is free text, and can hold anything its writer types,
+`"true"`, which the cire stack sets on dev alone, so every row is a dev host's or
+a dev vendor's. A message is free text, and can hold anything its writer types,
 health details included. Before support opens, the owner chooses the Art. 9(2)
 basis for those details, and the table below names it.
 
@@ -500,7 +500,7 @@ keeps its rows.
 | `zap-db-dev` (D1, `zap-api-dev`) | Chats, members and messages under profile ids, and the ids of erased accounts. Zap has no client, so rows come from calls to the API | — | No period set |
 | `billing-db-dev` (D1, `billing-api-cire-dev`) | The tables of the Billing section: an organisation's customer reference (personal data for a sole trader), plans, wedding upgrade purchases and Stripe ids | Stripe, in test mode | No period set |
 | `musubi-ai-db-dev` (D1, `musubi-ai-dev`) | Wallets, funds, permissions and calls under profile and group ids; no prompt or answer | Anthropic receives what a call sends the model, none of which the database keeps | No period set |
-| `musubi-support-db-dev` (D1, `musubi-support-dev`) | The Worker's own tables of the Musubi support section. No customer can open a ticket: `SUPPORT_OPEN` is not set | Cloudflare Email: the address and content of each answer sent | A ticket, 12 months after its last message |
+| `musubi-support-db-dev` (D1, `musubi-support-dev`) | The Worker's own tables of the Musubi support section. Hosts and vendors on dev open the tickets, from Help in their portals | Cloudflare Email: the address and content of each answer sent | A ticket, 12 months after its last message |
 | `cire-assets-dev` (R2) | Invite images a tester uploads, which can be photographs of people | — | No period set |
 | `cire-sheets-dev` (R2) | Guest lists a tester uploads or edits: names, email addresses and claim codes | — | No period set |
 

@@ -3843,6 +3843,55 @@ person's Cire data), so the decisions below start from someone arriving on it:
   only they own, with "add another owner" a prose link to Co-hosts in the
   sentence: the two things an owner on the way out can do, on one page.
 
+### Help
+
+Help is `@cire/ui`'s parts (`wiki/shared/component-library.md` §cire's Help
+parts) and four ways in. It shows where cire-api says support is on. While that
+is not known, or is no, nothing of it is drawn: no row, no foot, no hairline.
+
+- **The foot of every page.** "Help with this page", a `quiet` `sm` `Button`
+  under a hairline, 40px below the page's last block. It ends the page and is
+  not fixed over it, so it covers no control, and on a phone it scrolls clear of
+  the bar at the foot (§5).
+- **A notice that says a plan is full.** "Ask for help" ends the notice: a
+  `NoticeAction` where the notice is a line, a `quiet` `Button` beside the
+  button a notice already holds. The request then says "Our plan is full".
+- **The account menu and the palette.** "Help" is a row above the account's
+  own, and it opens the Help page. An unread answer puts `UnreadDot` at the end
+  of the row and `AvatarDot` on the avatar's edge, cut out of `--ui-ground`. The
+  dot is 8px at any count. The button's name says the number, "Account menu, 2
+  unread answers", so colour never carries it alone.
+- **The Help page's own "Ask for help"**, `primary`, `sm`, beside the heading.
+
+**The form is a `Modal`** at `max-w-lg`, 7.5vh from the top, over the page the
+host is on, so the thing they are describing stays behind it. A press outside
+does not close it, since it holds typed words; Escape and ✕ do, and the words
+and the address are there when it opens again, until they are sent. It is
+fetched when the pointer or focus reaches a way in.
+
+**The Help page** is `max-w-3xl`, one column. Its list and one request share
+the place: a request opens where the list stood, with "← All requests" above
+it, and leaving it puts focus back on its row. A request is an entry in one
+card, split by hairlines, never chat bubbles, and nothing says who is present
+or when an answer will come. "Only you can see them" stands under the heading,
+because a co-host shares everything else here. A request that is not the
+person's own reads "We can't find this request", as one that does not exist
+does. No row of the rail is lit on this page: it belongs to the person, not to
+the wedding.
+
+**A failure keeps the words** and ends on the support address, in the form, the
+list and a request alike.
+
+**No motion of its own.** The form has `Modal`'s rise and exit (§4), a reply box
+opens by `Reveal`, and the dot and the rows are drawn at once: an answer is
+something to read, and a mark that moved each time the portal is opened would
+nag.
+
+The end-to-end flow `cire-checklist-holders` draws each state at a laptop's and
+a phone's width, light and dark, under `help/` in its screenshots.
+`tests/components/OrganiserApp.help.dom.test.tsx` and `HelpDialog.dom.test.tsx`
+beside it hold where Help shows and what the form keeps.
+
 ### Leaving Cire: Remove my Cire data
 
 `RemoveCireData.tsx`, at `#/remove-data`, is how a host leaves Cire and keeps
