@@ -1,4 +1,7 @@
 import { avatarTriggerClass } from "@cire/ui/avatar-trigger-class";
+import AvatarDot from "@cire/ui/help/avatar-dot";
+import UnreadDot from "@cire/ui/help/unread-dot";
+import { accountMenuName } from "@cire/ui/lib/support-requests";
 import PersonAvatar from "@cire/ui/person-avatar";
 import type { RpSession } from "@shared/rp-auth";
 import {
@@ -36,7 +39,7 @@ const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
 ];
 
 function AvatarButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button type="button" {...props} class={avatarTriggerClass} />;
+  return <button type="button" {...props} class={`${avatarTriggerClass} relative`} />;
 }
 
 function buildVersion(): string {
@@ -47,7 +50,7 @@ function buildVersion(): string {
 /**
  * The top bar's account affordance: an avatar button opening a menu with
  * everything scoped to the person rather than to an organisation — appearance,
- * haptics, account, sign out.
+ * haptics, help, account, sign out.
  *
  * Sign out lives here, not as a button in the bar beside "Listings" and
  * "Enquiries": there it would put "who am I" housekeeping on the same axis as
@@ -70,6 +73,10 @@ function buildVersion(): string {
  */
 export default function ProfileMenu(props: {
   session: RpSession | null | undefined;
+  /** Opens Help. Absent while Help is closed, and the row and the dot with it. */
+  onHelp?: (() => void) | undefined;
+  /** How many answers to the vendor's requests wait unread. */
+  unreadAnswers?: number;
   onSignOut: () => void;
   /**
    * Open as soon as this mounts, with focus on the panel, as a press on the
@@ -92,6 +99,7 @@ export default function ProfileMenu(props: {
     requestAnimationFrame(() => menu.open(true));
   });
 
+  const unread = () => (props.onHelp ? (props.unreadAnswers ?? 0) : 0);
   const name = () => accountName(props.session);
   const detail = () => {
     const s = props.session;
@@ -105,7 +113,7 @@ export default function ProfileMenu(props: {
       <DropdownMenuHandle ref={keepMenu} />
       <DropdownMenuTrigger
         render={(attrs) => <AvatarButton {...attrs} />}
-        aria-label="Account menu"
+        aria-label={accountMenuName(unread())}
       >
         <PersonAvatar
           fallback="initial"
@@ -113,6 +121,7 @@ export default function ProfileMenu(props: {
           url={props.session?.avatarUrl}
           class="size-full"
         />
+        <AvatarDot count={unread()} />
       </DropdownMenuTrigger>
 
       <DropdownMenuContent
@@ -157,6 +166,11 @@ export default function ProfileMenu(props: {
         </Show>
 
         <DropdownMenuSeparator />
+        <Show when={props.onHelp}>
+          <DropdownMenuItem class="justify-between" onSelect={() => props.onHelp?.()}>
+            Help <UnreadDot count={unread()} />
+          </DropdownMenuItem>
+        </Show>
         <DropdownMenuItem as="a" href={`${OSN_ACCOUNT_URL}/settings`} target="_blank">
           Account &amp; passkeys
           <span aria-hidden="true" class="text-text-muted text-ui-xs ml-auto">

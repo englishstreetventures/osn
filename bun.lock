@@ -346,6 +346,7 @@
         "@cire/theme": "workspace:*",
         "@cire/ui": "workspace:*",
         "@shared/design-tokens": "workspace:*",
+        "@shared/legal": "workspace:*",
         "@shared/rp-auth": "workspace:*",
         "@shared/temporal": "workspace:*",
         "@shared/toast": "workspace:*",
