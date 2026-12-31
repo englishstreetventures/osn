@@ -142,6 +142,8 @@ interface InviteBuilderProps {
   /** Counts the owner's re-mints on Codes, so the message's copy reads the new
    *  codes. */
   codesRevision?: number;
+  /** Told whether Codes' message says the households could not be read. */
+  onHouseholdsUnread?: (isUnread: boolean) => void;
 }
 
 const WIDE_BUILDER_REM = 56;
@@ -1475,6 +1477,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                     savedLine={d().inviteMessage ?? null}
                     draftLine={draft.inviteMessage}
                     codesRevision={props.codesRevision}
+                    onUnread={props.onHouseholdsUnread}
                   />
                 </Show>
                 {props.inviteMessageLinks}

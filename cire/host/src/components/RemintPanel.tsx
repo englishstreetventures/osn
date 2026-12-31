@@ -1,10 +1,20 @@
 import Button from "@cire/ui/button";
-import { cardClass } from "@cire/ui/card";
+import { cardBoxClass, cardClass } from "@cire/ui/card";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Fieldset } from "@shared/ui/ui/field";
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, For, onSettled, Show } from "solid-js";
+import {
+  createEffect,
+  createSignal,
+  createUniqueId,
+  flush,
+  For,
+  onCleanup,
+  onSettled,
+  Show,
+  untrack,
+} from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { isChangeInProgress } from "../lib/change-revision";
@@ -12,65 +22,146 @@ import { BLOCK_CHOSEN, BLOCK_IDLE } from "../lib/chosen-block";
 import { CODE_STYLES } from "../lib/code-styles";
 import { guestListChanged } from "../lib/guest-list-changed";
 import { invalidateGuests } from "../lib/guests-store";
-import { invalidateHouseholds } from "../lib/households-store";
+import {
+  holdHouseholds,
+  householdsAccessor,
+  invalidateHouseholds,
+  releaseHouseholds,
+  rereadHouseholds,
+} from "../lib/households-store";
+import { keepFocusThrough } from "../lib/panel-focus";
 import { haptic } from "../lib/touch-feedback";
 import type { CodeStyle } from "../lib/wedding-summary";
 import SectionIntro from "./SectionIntro";
 
 const PANEL_CLASS = `${cardClass({ padding: "lg" })} gap-5`;
+const CONFIRM_CLASS = `${cardBoxClass({ fill: "none", tone: "danger", nested: true })} bg-error/5 flex min-w-0 flex-col gap-3 p-4`;
+const NOT_REMINTED = "Could not re-mint the codes. Please try again.";
+const CHANGE_IN_PROGRESS = "Another change is being saved. Try again in a moment.";
+const MAY_HAVE_REMINTED =
+  "Some codes may have changed. Check them under “Invite message”, or re-mint again.";
+const UNANSWERED_WAIT_MS = 5_000;
+
+const codes = (count: number) => `${count} household ${count === 1 ? "code" : "codes"}`;
 
 interface RemintPanelProps {
   weddingId: string;
-  /** Every code changed: the message beside the panel reads them again. */
+  /** The codes changed, or may have: the message beside the panel reads them again. */
   onReminted?: () => void;
-}
-
-interface GuestRow {
-  familyId: string;
-  publicId: string;
-  codeSharedAt: number | null;
-  firstOpenedAt: number | null;
+  /** Whether the message beside the panel says the households could not be read. */
+  isUnreadBelow?: boolean;
 }
 
 /**
- * Owner-only control to re-mint every family's claim code onto a different
+ * Owner-only control to re-mint every household's claim code onto a different
  * style. Reminting is destructive: it rotates every code and breaks any link a
- * guest was already given, so the panel warns when families have already been
+ * guest was already given, so the panel warns when households have already been
  * sent their codes and requires an explicit confirm before firing.
+ *
+ * It counts every household `GET /households` lists, which are the ones the API
+ * rotates, a deactivated one and one with no guests among them. It reads them
+ * as it is drawn and again as the confirmation opens, which shows the counts it
+ * has until that read answers. The message beside it draws from the same list.
+ *
+ * A re-mint refused because another change is being saved (`change_in_progress`)
+ * has replaced no code: the panel says so and leaves the lists as they are. One
+ * refused with any other 409, or that breaks (5xx), may have replaced some, so
+ * the lists are marked stale and `onReminted` called as after one that worked.
+ * One that is never answered may still be running: the
+ * households are held for `UNANSWERED_WAIT_MS` before that, and read once more
+ * as the confirmation closes after it.
  */
 export default function RemintPanel(props: RemintPanelProps) {
   const { authFetch } = useAuth();
   const [targetStyle, setTargetStyle] = createSignal<CodeStyle>("simple");
   const [sharedCount, setSharedCount] = createSignal(0);
-  const [familyCount, setFamilyCount] = createSignal(0);
+  const [householdCount, setHouseholdCount] = createSignal(0);
   const [loading, setLoading] = createSignal(true);
   const [confirming, setConfirming] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
+  const warningId = createUniqueId();
+  const questionId = createUniqueId();
+  let remintButton: HTMLButtonElement | undefined;
+  let confirmation: HTMLFieldSetElement | undefined;
+  const weddingId = untrack(() => props.weddingId);
+  let recheck: ReturnType<typeof setTimeout> | undefined;
+  let wasUnanswered = false;
+  let isGone = false;
+  const isUnread = () =>
+    !loading() && !props.isUnreadBelow && householdsAccessor(props.weddingId)() === null;
 
-  async function loadSharedCount() {
+  keepFocusThrough(
+    confirming,
+    () => confirmation,
+    () => remintButton,
+  );
+
+  async function readHouseholds() {
     try {
-      const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/guests")));
-      if (res.status === 401) return redirectToLogin();
-      if (!res.ok) return;
-      const rows = (await res.json()) as GuestRow[];
-      const byFamily = new Map<string, boolean>();
-      for (const r of rows) {
-        byFamily.set(
-          r.familyId,
-          byFamily.get(r.familyId) || r.codeSharedAt !== null || r.firstOpenedAt !== null,
-        );
-      }
-      setFamilyCount(byFamily.size);
-      setSharedCount(Array.from(byFamily.values()).filter(Boolean).length);
+      await rereadHouseholds(authFetch, props.weddingId);
     } catch (err) {
-      if (isAuthExpired(err)) return redirectToLogin();
+      if (isAuthExpired(err)) redirectToLogin();
     } finally {
       setLoading(false);
     }
   }
 
   onSettled(() => {
-    void loadSharedCount();
+    void readHouseholds();
+  });
+
+  createEffect(
+    () => (loading() ? null : householdsAccessor(props.weddingId)()),
+    (rows) => {
+      if (rows === null) return;
+      setHouseholdCount(rows.length);
+      setSharedCount(
+        rows.filter((row) => row.codeSharedAt !== null || row.firstOpenedAt !== null).length,
+      );
+    },
+  );
+
+  function openConfirmation() {
+    setConfirming(true);
+    flush();
+    confirmation?.focus();
+    if (recheck === undefined) void readHouseholds();
+  }
+
+  function codesMayHaveChanged() {
+    stopWaiting();
+    invalidateGuests(props.weddingId);
+    invalidateHouseholds(props.weddingId);
+    guestListChanged(props.weddingId);
+    props.onReminted?.();
+  }
+
+  function stopWaiting() {
+    clearTimeout(recheck);
+    recheck = undefined;
+    releaseHouseholds(weddingId);
+  }
+
+  function goneUnanswered() {
+    invalidateGuests(weddingId);
+    guestListChanged(weddingId);
+    if (isGone) return invalidateHouseholds(weddingId);
+    holdHouseholds(weddingId);
+    wasUnanswered = true;
+    clearTimeout(recheck);
+    recheck = setTimeout(codesMayHaveChanged, UNANSWERED_WAIT_MS);
+  }
+
+  function cancel() {
+    haptic("dismiss");
+    setConfirming(false);
+    if (wasUnanswered && recheck === undefined) codesMayHaveChanged();
+    wasUnanswered = false;
+  }
+
+  onCleanup(() => {
+    isGone = true;
+    stopWaiting();
   });
 
   async function remint() {
@@ -85,27 +176,27 @@ export default function RemintPanel(props: RemintPanelProps) {
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) {
         const refused = (await res.json().catch(() => null)) as { reason?: unknown } | null;
+        const isBusyElsewhere = res.status === 409 && isChangeInProgress(refused);
+        const mayHave = !isBusyElsewhere && (res.status === 409 || res.status >= 500);
+        if (mayHave && recheck === undefined) codesMayHaveChanged();
         haptic("reject");
         toast.error(
-          isChangeInProgress(refused)
-            ? "Another change is being saved. Try again in a moment."
-            : "Could not re-mint the codes. Please try again.",
+          isBusyElsewhere ? CHANGE_IN_PROGRESS : mayHave ? MAY_HAVE_REMINTED : NOT_REMINTED,
         );
         return;
       }
-      invalidateGuests(props.weddingId);
-      invalidateHouseholds(props.weddingId);
-      guestListChanged(props.weddingId);
       const body = (await res.json()) as { reminted: number };
       haptic("commit");
-      toast.success(`Re-minted ${body.reminted} family codes`);
+      toast.success(`Re-minted ${codes(body.reminted)}`);
       setConfirming(false);
       setSharedCount(0);
-      props.onReminted?.();
+      wasUnanswered = false;
+      codesMayHaveChanged();
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
+      goneUnanswered();
       haptic("reject");
-      toast.error("Could not re-mint the codes. Is the API running?");
+      toast.error(MAY_HAVE_REMINTED);
     } finally {
       setBusy(false);
     }
@@ -149,47 +240,65 @@ export default function RemintPanel(props: RemintPanelProps) {
 
       <Show when={!confirming()}>
         <Button
+          ref={(el) => (remintButton = el)}
           variant="primary"
           class="self-start"
-          onClick={() => setConfirming(true)}
-          disabled={loading() || familyCount() === 0}
+          onClick={openConfirmation}
+          disabled={loading() || householdCount() === 0}
         >
           Re-mint all codes
         </Button>
       </Show>
 
       <Show when={confirming()}>
-        <div class="flex flex-col gap-3">
-          <Show when={sharedCount() > 0}>
-            <Notice tone="danger">
-              {sharedCount() === 1
-                ? "1 family has already been sent their code."
-                : `${sharedCount()} families have already been sent their codes.`}{" "}
-              Re-minting will invalidate those codes — anyone who already has a link will need the
-              new one.
-            </Notice>
-          </Show>
-          <p class="font-body text-text text-ui-base">
-            Re-mint all {familyCount()} family codes in the{" "}
-            <span class="text-gold-ink">{targetStyle()}</span> style? This can&apos;t be undone.
-          </p>
+        <fieldset
+          ref={(el) => (confirmation = el)}
+          tabindex="-1"
+          aria-labelledby={questionId}
+          aria-describedby={warningId}
+          class={CONFIRM_CLASS}
+        >
+          <div aria-live="polite" aria-atomic="true" class="contents">
+            <div id={warningId} class="contents">
+              <Show when={sharedCount() > 0}>
+                <Notice tone="danger">
+                  {sharedCount() === 1
+                    ? "1 household has already been sent its code. Re-minting will invalidate that code"
+                    : `${sharedCount()} households have already been sent their codes. Re-minting will invalidate those codes`}{" "}
+                  — anyone who already has a link will need the new one.
+                </Notice>
+              </Show>
+            </div>
+            <p id={questionId} class="font-body text-text text-ui-base">
+              Re-mint {householdCount() === 1 ? "" : "all "}
+              {codes(householdCount())} in the <span class="text-gold-ink">{targetStyle()}</span>{" "}
+              style? This can&apos;t be undone.
+            </p>
+          </div>
           <div class="flex flex-wrap items-center gap-3">
-            <Button variant="danger" onClick={() => void remint()} disabled={busy()}>
+            <Button
+              variant="danger"
+              onClick={() => void remint()}
+              aria-disabled={busy() ? "true" : undefined}
+            >
               {busy() ? "Re-minting…" : "Yes, re-mint"}
             </Button>
             <Button
               variant="subtle"
               type="button"
-              onClick={() => {
-                haptic("dismiss");
-                setConfirming(false);
-              }}
-              disabled={busy()}
+              onClick={cancel}
+              aria-disabled={busy() ? "true" : undefined}
             >
               Cancel
             </Button>
           </div>
-        </div>
+        </fieldset>
+      </Show>
+
+      <Show when={isUnread()}>
+        <Notice size="inline" tone="danger" alert>
+          Couldn&apos;t load your households. Refresh to try again.
+        </Notice>
       </Show>
     </div>
   );

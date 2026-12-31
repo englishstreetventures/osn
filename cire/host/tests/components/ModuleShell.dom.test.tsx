@@ -258,6 +258,7 @@ vi.mock("../../src/components/InviteBuilder", async () => {
       canEdit: boolean;
       view: string;
       codesRevision?: number;
+      onHouseholdsUnread?: (isUnread: boolean) => void;
       inviteMessageLinks?: JSX.Element;
     }) => {
       builderMounts += 1;
@@ -282,6 +283,9 @@ vi.mock("../../src/components/InviteBuilder", async () => {
         >
           {p.weddingId}
           {p.inviteMessageLinks}
+          <button type="button" onClick={() => p.onHouseholdsUnread?.(true)}>
+            stub-unread
+          </button>
         </div>
       );
     },
@@ -291,9 +295,10 @@ vi.mock("../../src/components/RemintPanel", () => ({
   default: (p: {
     weddingId: string;
     onReminted?: () => void;
+    isUnreadBelow?: boolean;
     inviteMessageLinks?: JSX.Element;
   }) => (
-    <div data-testid="codes">
+    <div data-testid="codes" data-unread-below={String(p.isUnreadBelow)}>
       <button type="button" onClick={() => p.onReminted?.()}>
         stub-remint
       </button>
@@ -1112,6 +1117,9 @@ describe("ModuleShell", () => {
     expect(builder.getAttribute("data-codes-revision")).toBe("0");
     fireEvent.click(screen.getByRole("button", { name: "stub-remint" }));
     expect(builder.getAttribute("data-codes-revision")).toBe("1");
+    expect(codes.getAttribute("data-unread-below")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "stub-unread" }));
+    expect(codes.getAttribute("data-unread-below")).toBe("true");
   });
 
   it("gives an editor co-host Codes for the message, without the owner's re-mint", async () => {

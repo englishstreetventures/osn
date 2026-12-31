@@ -215,6 +215,7 @@ export default function RegistryEditForm(props: {
             {...control}
             size="sm"
             rows={2}
+            resize="none"
             value={fields().description}
             onInput={(e) => set({ description: e.currentTarget.value })}
           />

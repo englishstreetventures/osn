@@ -177,6 +177,7 @@ export default function RegistryAddForm(props: {
         <Textarea
           {...control}
           rows={2}
+          resize="none"
           value={fields().description}
           onInput={(e) => set({ description: e.currentTarget.value })}
         />

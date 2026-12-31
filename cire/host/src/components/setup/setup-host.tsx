@@ -60,7 +60,8 @@ interface SetupHost {
   deleted: () => readonly DeletedWeddingSummary[];
   /** Whether the list of weddings could not be read. */
   failed: () => boolean;
-  raiseTier: (weddingId: string, tier: PaidTier | null) => Promise<void>;
+  setTier: (weddingId: string, tier: PaidTier) => void;
+  refreshTier: (weddingId: string, tier: PaidTier | null) => Promise<void>;
   /** Says in a toast how a payment ended, once Stripe has, then calls `done`. */
   sayOutcome: (weddingId: string, purchaseId: string, done: () => void) => void;
   /** Reads the list of weddings again. */
@@ -350,7 +351,8 @@ export function createSetupHost(host: SetupHost) {
                     ])
                   }
                   patch={patch}
-                  raiseTier={host.raiseTier}
+                  setTier={host.setTier}
+                  refreshTier={host.refreshTier}
                   recheck={host.recheck}
                   onSaid={(over) => {
                     setupSaidIt = true;

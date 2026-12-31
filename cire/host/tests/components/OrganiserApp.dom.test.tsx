@@ -93,6 +93,7 @@ vi.mock("../../src/components/ModuleShell", async () => {
       module: string;
       sub: string;
       tier: string;
+      entitlements: string[];
       hostName?: string;
       onModule: (m: string, sub?: string) => void;
       onSub: (s: string) => void;
@@ -118,6 +119,7 @@ vi.mock("../../src/components/ModuleShell", async () => {
           data-module={props.module}
           data-sub={props.sub}
           data-tier={props.tier}
+          data-entitlements={props.entitlements.join(" ")}
           data-host-name={props.hostName ?? ""}
           data-mount={String(mount)}
           data-members-changed={String(membersChanged())}
@@ -150,6 +152,7 @@ vi.mock("../../src/components/ModuleShell", async () => {
             delete-wedding
           </button>
           <button onClick={() => props.onTierRaised?.("gold")}>redeem-code</button>
+          <button onClick={() => props.onTierRaised?.("crimson")}>redeem-crimson-code</button>
           <button onClick={() => props.onTierOutdated?.()}>tier-outdated</button>
           <button onClick={() => props.onLeftWedding?.()}>leave</button>
           <button onClick={() => props.onOwnRoleChanged?.("editor")}>step-down</button>
@@ -1552,25 +1555,30 @@ describe("OrganiserApp Dashboard", () => {
     expect(authFetchMock.mock.calls.length).toBe(reads);
   });
 
-  it("raises the open wedding's tier the moment a code is redeemed, then asks for the list again", async () => {
-    history.replaceState(null, "", "#/w/wed_a");
-    let tier = "ivory";
-    authFetchMock.mockImplementation(async () =>
-      listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob", tier }]),
-    );
-    render(() => <OrganiserApp />);
-    await waitFor(() => expect(shell().getAttribute("data-tier")).toBe("ivory"));
-    const mount = shell().getAttribute("data-mount");
-    tier = "gold";
+  it.each([
+    ["Gold", "gold", "redeem-code", ["premium_templates"]],
+    ["Crimson", "crimson", "redeem-crimson-code", []],
+  ])(
+    "puts the open wedding on %s the moment a code is redeemed, with no request",
+    async (name, tier, press, entitlements) => {
+      history.replaceState(null, "", "#/w/wed_a");
+      authFetchMock.mockImplementation(async () =>
+        listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob", entitlements }]),
+      );
+      render(() => <OrganiserApp />);
+      await waitFor(() => expect(shell().getAttribute("data-tier")).toBe("ivory"));
+      const mount = shell().getAttribute("data-mount");
+      const requests = authFetchMock.mock.calls.length;
 
-    fireEvent.click(screen.getByText("redeem-code"));
+      fireEvent.click(screen.getByText(press));
 
-    expect(shell().getAttribute("data-tier")).toBe("gold");
-    await waitFor(() => expect(listCalls()).toBe(2));
-    expect(shell().getAttribute("data-tier")).toBe("gold");
-    expect(shell().getAttribute("data-mount")).toBe(mount);
-    expect(toastSuccess).toHaveBeenCalledWith("Code accepted. This wedding is now on Gold.");
-  });
+      expect(shell().getAttribute("data-tier")).toBe(tier);
+      expect(shell().getAttribute("data-entitlements")).toBe("premium_templates");
+      expect(shell().getAttribute("data-mount")).toBe(mount);
+      expect(toastSuccess).toHaveBeenCalledWith(`Code accepted. This wedding is now on ${name}.`);
+      expect(authFetchMock).toHaveBeenCalledTimes(requests);
+    },
+  );
 
   it("drops the upgrade prices quoted from the old tier when a code is redeemed", async () => {
     history.replaceState(null, "", "#/w/wed_a");
@@ -1623,7 +1631,7 @@ describe("OrganiserApp Dashboard", () => {
     },
   );
 
-  it("keeps the raised tier when the list cannot be read again", async () => {
+  it("keeps the tier it has when the list cannot be read again", async () => {
     history.replaceState(null, "", "#/w/wed_a");
     let fail = false;
     authFetchMock.mockImplementation(async () =>
@@ -1636,10 +1644,11 @@ describe("OrganiserApp Dashboard", () => {
     const mount = shell().getAttribute("data-mount");
     fail = true;
 
-    fireEvent.click(screen.getByText("redeem-code"));
+    fireEvent.click(screen.getByText("tier-outdated"));
 
     await waitFor(() => expect(listCalls()).toBe(2));
-    expect(shell().getAttribute("data-tier")).toBe("gold");
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(shell().getAttribute("data-tier")).toBe("ivory");
     expect(shell().getAttribute("data-mount")).toBe(mount);
   });
 
@@ -1652,12 +1661,13 @@ describe("OrganiserApp Dashboard", () => {
     });
     render(() => <OrganiserApp />);
     await waitFor(() => expect(shell().getAttribute("data-tier")).toBe("ivory"));
+    expect(redirectSpy).not.toHaveBeenCalled();
     expired = true;
 
-    fireEvent.click(screen.getByText("redeem-code"));
+    fireEvent.click(screen.getByText("tier-outdated"));
 
     await waitFor(() => expect(redirectSpy).toHaveBeenCalled());
-    expect(shell().getAttribute("data-tier")).toBe("gold");
+    expect(shell().getAttribute("data-tier")).toBe("ivory");
   });
 
   it("keeps the same dashboard when the open wedding is renamed", async () => {
@@ -1961,16 +1971,21 @@ describe("OrganiserApp Dashboard", () => {
     expect(announced()!.textContent).toContain("Cire is deleting this wedding's guest list.");
   });
 
-  it("keeps a schedule save's newer list over an older one a redeemed code read", async () => {
-    history.replaceState(null, "", "#/w/wed_a");
+  it("keeps a schedule save's newer list over an older one a paid upgrade read", async () => {
+    history.replaceState(null, "", "/?w=wed_a&m=registry&upgrade=upg_1#/w/wed_a");
     const wedding = { id: "wed_a", slug: "a", displayName: "Alice & Bob" };
-    let releaseCodeRead: (res: Response) => void = () => {};
+    let releaseUpgradeRead: (res: Response) => void = () => {};
     let listReads = 0;
     authFetchMock.mockImplementation((url: string) => {
+      if (url.includes("/upgrade/purchases/")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ purchase: { status: "succeeded", tier: "gold" } })),
+        );
+      }
       if (url !== LIST_URL) return Promise.resolve(new Response("{}", { status: 404 }));
       listReads += 1;
       if (listReads === 2) {
-        return new Promise<Response>((resolve) => (releaseCodeRead = resolve));
+        return new Promise<Response>((resolve) => (releaseUpgradeRead = resolve));
       }
       return Promise.resolve(
         listResponse([listReads === 1 ? wedding : { ...wedding, guestDataBound: BOUND }]),
@@ -1978,15 +1993,13 @@ describe("OrganiserApp Dashboard", () => {
     });
     render(() => <OrganiserApp />);
     await waitFor(() => expect(shell().textContent).toContain("wed_a"));
-
-    fireEvent.click(screen.getByText("redeem-code"));
     await waitFor(() => expect(listReads).toBe(2));
     eventTimesChanged("wed_a");
     await waitFor(() => expect(banner()).not.toBeNull());
 
-    releaseCodeRead(listResponse([wedding]));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(banner()).not.toBeNull();
+    releaseUpgradeRead(listResponse([wedding]));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    expect(banner()!.closest("[hidden]")).toBeNull();
   });
 
   it("throws away a recheck answer the list was written over, and asks again", async () => {
