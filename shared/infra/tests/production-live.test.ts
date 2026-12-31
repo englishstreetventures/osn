@@ -615,6 +615,15 @@ const emptyLedger = (objects: number | null = 0, present: readonly string[] = []
     files: migrationFiles({ source: migrationSources().source }),
   });
 
+const BOTH_LEDGERS_FROZEN = ["d1_migrations", "__alchemy_migrations", "d1_migrations_frozen"];
+
+const moved = (names: readonly string[] = WRANGLER_LEDGER) =>
+  counted({
+    alchemy: converted([...names, FREEZE_MIGRATION.name]),
+    wrangler: names,
+    present: BOTH_LEDGERS_FROZEN,
+  });
+
 const converted = (names: readonly string[]) => {
   const files = migrationFiles(migrationSources());
   return names.map((name) => ({
@@ -637,6 +646,7 @@ describe("LL: the live read of a database's migration ledger", () => {
       pending: 2,
       skipped: 0,
       late: 0,
+      freezeBehind: true,
       wranglerRows: 5,
       frozenMissing: 0,
       thawed: false,
@@ -678,6 +688,10 @@ describe("LL: the live read of a database's migration ledger", () => {
       wranglerRows: 5,
       frozenMissing: 0,
       rewritten: 0,
+      freezeBehind: false,
+    });
+    expect(counted({ wrangler: ["0001_initial.sql", "0002_two.sql"] })).toMatchObject({
+      freezeBehind: false,
     });
     expect(counted({ alchemy: clean.filter((row) => row.name !== "0010_ten.sql") })).toMatchObject({
       frozenMissing: 1,
@@ -962,11 +976,25 @@ describe("LJ: the guard's judgement of a migrated database's ledger", () => {
     judgeLive({ adopted, live: withLedger(ledger), adopting });
 
   test("LJ9: a consistent ledger passes, and its counts are listed with no name", () => {
-    const { refusals, notices } = judged(counted({}));
+    const { refusals, notices } = judged(moved());
     expect(refusals).toEqual([]);
     expect(notices).toEqual([
-      "cire-db migration ledger (d1_migrations): 5 rows, 5 match a migration file, 0 match none; 2 to apply, 0 of them older than the newest applied; Wrangler's ledger not frozen",
+      "cire-db migration ledger (__alchemy_migrations): 6 rows, 6 match a migration file, 0 match none; 1 to apply, 0 of them older than the newest applied; Wrangler's ledger frozen",
     ]);
+  });
+
+  test("LJ26: the freeze still to apply behind a newer applied migration is refused, and never with advice to rename it", () => {
+    const refusal =
+      "cire-db's ledger lacks 1000_freeze_wrangler_ledger.sql behind migrations applied after it, and Alchemy from 2.0.0-beta.86 refuses to apply it there; record the freeze by hand, and never rename its file (wiki/shared/production-deploy.md §4.2)";
+    expect(judged(counted({})).refusals).toEqual([refusal]);
+    expect(
+      judged(
+        counted({
+          alchemy: converted(WRANGLER_LEDGER),
+          present: ["d1_migrations", "__alchemy_migrations"],
+        }),
+      ).refusals,
+    ).toEqual([refusal]);
   });
 
   test("LJ10 (J1, J2): a ledger not read, absent, or empty is refused", () => {
@@ -1097,24 +1125,19 @@ describe("LJ: the guard's judgement of a migrated database's ledger", () => {
     ]);
   });
 
-  test("LJ19 (J10): a trigger dropped after Alchemy recorded the freeze is refused; one still to apply is not", () => {
+  test("LJ19 (J10): a trigger dropped after Alchemy recorded the freeze is refused", () => {
     const clean = converted([...WRANGLER_LEDGER, FREEZE_MIGRATION.name]);
     const both = ["d1_migrations", "__alchemy_migrations"];
     expect(judged(counted({ alchemy: clean, present: both })).refusals).toEqual([
       "cire-db's d1_migrations_frozen trigger is gone, and Alchemy's ledger records the freeze as applied, so no release puts it back (wiki/shared/production-deploy.md §4.2)",
     ]);
-    expect(
-      judged(counted({ alchemy: converted(WRANGLER_LEDGER), present: both })).refusals,
-    ).toEqual([]);
   });
 
   test("LJ20 (J11): a timestamped migration merged behind a newer applied one is refused", () => {
-    const late = counted({
-      wrangler: [
-        ...WRANGLER_LEDGER.filter((name) => name !== "20261021132850_late.sql"),
-        "20261101000000_new.sql",
-      ],
-    });
+    const late = moved([
+      ...WRANGLER_LEDGER.filter((name) => name !== "20261021132850_late.sql"),
+      "20261101000000_new.sql",
+    ]);
     expect(judged(late).refusals).toEqual([
       "1 migration file of cire-db sorts before one its ledger already records, which Alchemy from 2.0.0-beta.86 refuses to apply; rename it after the newest migration on main and release again (wiki/shared/production-deploy.md §4.2)",
     ]);
@@ -1137,16 +1160,14 @@ describe("LJ: the guard's judgement of a migrated database's ledger", () => {
     expect(twice).toContain("2 rows of cire-db's d1_migrations name no migration file");
     expect(twice).toContain("2 migration files of cire-db are missing from its ledger");
     const late = judged(
-      counted({
-        wrangler: [
-          ...WRANGLER_LEDGER.filter((name) => name !== "20261021132850_late.sql"),
-          "20261101000000_new.sql",
-        ],
-      }),
+      moved([
+        ...WRANGLER_LEDGER.filter((name) => name !== "20261021132850_late.sql"),
+        "20261101000000_new.sql",
+      ]),
     );
     expect(late.refusals).toHaveLength(1);
     expect(late.notices).toEqual([
-      "cire-db migration ledger (d1_migrations): 5 rows, 5 match a migration file, 0 match none; 2 to apply, 1 of them older than the newest applied; Wrangler's ledger not frozen",
+      "cire-db migration ledger (__alchemy_migrations): 6 rows, 6 match a migration file, 0 match none; 1 to apply, 1 of them older than the newest applied; Wrangler's ledger frozen",
     ]);
   });
 });

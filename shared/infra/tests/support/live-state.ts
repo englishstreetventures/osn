@@ -14,6 +14,7 @@ export const CONVERTED_LEDGER: LedgerCounts = {
   pending: 0,
   skipped: 0,
   late: 0,
+  freezeBehind: false,
   wranglerRows: 11,
   frozenMissing: 0,
   thawed: false,
