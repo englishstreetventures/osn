@@ -9,11 +9,12 @@ import {
   createSignal,
   createUniqueId,
   flush,
+  onSettled,
   Show,
   untrack,
 } from "solid-js";
 
-import { focusAround } from "../lib/panel-focus";
+import { focusAround, keepFocusThrough } from "../lib/panel-focus";
 
 type Load<P extends object> = () => Promise<{ readonly default: Component<P> }>;
 
@@ -31,36 +32,48 @@ function createChunk<P extends object>(load: Load<P>) {
   const preload = async () => {
     part ??= (await load()).default;
   };
-  return {
-    part: () => part,
-    early: { preload, warm: () => void preload().catch(() => {}) },
-  };
+  return { part: () => part, preload, warm: () => void preload().catch(() => {}) };
+}
+
+function createOnline() {
+  const [online, setOnline] = createSignal(navigator.onLine);
+  onSettled(() => {
+    const read = () => setOnline(navigator.onLine);
+    window.addEventListener("online", read);
+    window.addEventListener("offline", read);
+    return () => {
+      window.removeEventListener("online", read);
+      window.removeEventListener("offline", read);
+    };
+  });
+  return online;
 }
 
 function createTries(options: {
-  read: () => Promise<void>;
+  load: () => Promise<void>;
   failed: number;
   counts?: () => boolean;
-  onRead: () => void;
+  onLoad: () => void;
 }) {
   const [failures, setFailures] = createSignal(untrack(() => options.failed));
   const [trying, setTrying] = createSignal(false);
+  const online = createOnline();
   let busy = false;
   return {
     failures,
-    word: () => (trying() ? "Trying…" : "Try again"),
-    canReload: () => failures() > 1 && navigator.onLine,
+    label: () => (trying() ? "Trying…" : "Try again"),
+    canReload: () => failures() > 1 && online(),
     attempt: async () => {
       if (busy) return;
       busy = true;
       setTrying(true);
-      const came = await options.read().then(
+      const loaded = await options.load().then(
         () => true,
         () => false,
       );
       busy = false;
       setTrying(false);
-      if (came) options.onRead();
+      if (loaded) options.onLoad();
       else if (options.counts?.() ?? true) setFailures((n) => n + 1);
     },
   };
@@ -73,20 +86,26 @@ const reload = () => window.location.reload();
 function NotLoaded(props: {
   what: string;
   size?: "sm";
-  read: () => Promise<void>;
-  onRead: () => void;
+  besideForm?: boolean;
+  load: () => Promise<void>;
+  onLoad: () => void;
 }) {
   let box: HTMLDivElement | undefined;
   const tries = createTries({
-    read: () => props.read(),
+    load: () => props.load(),
     failed: 1,
-    onRead: () => {
+    onLoad: () => {
       const around = box?.contains(document.activeElement) ? box.parentElement : null;
-      props.onRead();
+      props.onLoad();
       flush();
       focusAround(around);
     },
   });
+  keepFocusThrough(
+    tries.canReload,
+    () => box,
+    () => box?.querySelector("button") ?? undefined,
+  );
   return (
     <div ref={box}>
       <Notice
@@ -95,7 +114,7 @@ function NotLoaded(props: {
         alert
         action={
           <>
-            <NoticeAction onClick={() => void tries.attempt()}>{tries.word()}</NoticeAction>
+            <NoticeAction onClick={() => void tries.attempt()}>{tries.label()}</NoticeAction>
             <Show when={tries.canReload()}>
               {" or "}
               <NoticeAction onClick={reload}>reload the page</NoticeAction>
@@ -109,6 +128,9 @@ function NotLoaded(props: {
               {count > 1
                 ? `${props.what} still didn't load. Check your connection.`
                 : `${props.what} didn't load.`}
+              <Show when={props.besideForm && tries.canReload()}>
+                {" Reloading loses anything not saved."}
+              </Show>
             </span>
           )}
         </Show>
@@ -124,8 +146,14 @@ function NotLoadedDialog(props: {
   onClosed: () => void;
 }) {
   const titleId = createUniqueId();
+  let body: HTMLDivElement | undefined;
   const [leaving, setLeaving] = createSignal(false);
   const leave = () => setLeaving(true);
+  keepFocusThrough(
+    () => props.tries.canReload(),
+    () => body,
+    () => body?.querySelector<HTMLElement>("[autofocus]") ?? undefined,
+  );
   return (
     <Modal
       open={props.open && !leaving()}
@@ -134,13 +162,13 @@ function NotLoadedDialog(props: {
       labelledBy={titleId}
       class="w-full max-w-md"
     >
-      <div class="flex flex-col gap-4">
-        <h3
+      <div ref={body} class="flex flex-col gap-4">
+        <h2
           id={titleId}
           class="font-display text-text text-ui-md leading-ui-tight font-light wrap-anywhere"
         >
           {props.what} didn't load
-        </h3>
+        </h2>
         <Show
           when={props.tries.failures() > 1 && props.tries.failures()}
           keyed
@@ -151,8 +179,20 @@ function NotLoadedDialog(props: {
           }
         >
           {(_failures) => (
-            <Notice tone="danger" size="sm" alert>
-              {props.what} still didn't load. Check your connection.
+            <Notice
+              tone="danger"
+              size="sm"
+              alert
+              action={
+                <Show when={props.tries.canReload()}>
+                  <NoticeAction onClick={reload}>Reload the page</NoticeAction>
+                </Show>
+              }
+            >
+              It failed again. Check your connection.
+              <Show when={props.tries.canReload()}>
+                {" Reloading the page may help, but loses anything not saved."}
+              </Show>
             </Notice>
           )}
         </Show>
@@ -160,18 +200,13 @@ function NotLoadedDialog(props: {
           <Button variant="quiet" type="button" onClick={leave}>
             Close
           </Button>
-          <Show when={props.tries.canReload()}>
-            <Button variant="quiet" type="button" onClick={reload}>
-              Reload the page
-            </Button>
-          </Show>
           <Button
             variant="primary"
             type="button"
             autofocus
             onClick={() => void props.tries.attempt()}
           >
-            {props.tries.word()}
+            {props.tries.label()}
           </Button>
         </div>
       </div>
@@ -190,18 +225,20 @@ function NotLoadedDialog(props: {
  * Only the load is caught. An error the loaded view throws goes where it went
  * before. Put it under a `Loading`, as a `lazy` view.
  *
- * `what` starts the notice's sentence: "This page", "The floor plan".
+ * `what` starts the notice's sentence: "This page", "The floor plan". Set
+ * `besideForm` for a part drawn next to a form it does not replace: the offer
+ * to reload then says what a reload loses.
  */
 export default function lazyPart<P extends object>(
   load: Load<P>,
-  words: { what?: string; size?: "sm" } = {},
+  words: { what?: string; size?: "sm"; besideForm?: boolean } = {},
 ): LazyPart<P> {
   const chunk = createChunk(load);
   const Part = (props: P) => {
-    const came = chunk.part()
+    const loaded = chunk.part()
       ? () => true
       : createMemo(() =>
-          chunk.early.preload().then(
+          chunk.preload().then(
             () => true,
             () => false,
           ),
@@ -209,13 +246,14 @@ export default function lazyPart<P extends object>(
     const [retried, setRetried] = createSignal(false);
     return (
       <Show
-        when={came() || retried()}
+        when={loaded() || retried()}
         fallback={
           <NotLoaded
             what={words.what ?? "This page"}
             size={words.size}
-            read={chunk.early.preload}
-            onRead={() => setRetried(true)}
+            besideForm={words.besideForm}
+            load={chunk.preload}
+            onLoad={() => setRetried(true)}
           />
         }
       >
@@ -223,7 +261,7 @@ export default function lazyPart<P extends object>(
       </Show>
     );
   };
-  return Object.assign(Part, chunk.early);
+  return Object.assign(Part, { preload: chunk.preload, warm: chunk.warm });
 }
 
 /**
@@ -250,14 +288,14 @@ export function lazyDialog<P extends object>(
     const [said, setSaid] = createSignal(false);
     const asked = () => dialog.isOpen(props);
     const tries = createTries({
-      read: chunk.early.preload,
+      load: chunk.preload,
       failed: 0,
       counts: () => {
         const isAsked = untrack(asked);
         if (isAsked) setSaid(true);
         return isAsked;
       },
-      onRead: () => {
+      onLoad: () => {
         setSaid(false);
         flush();
         setReady(true);
@@ -275,7 +313,7 @@ export function lazyDialog<P extends object>(
             tries={tries}
             onClosed={() => {
               setSaid(false);
-              dialog.close(props);
+              if (untrack(asked)) dialog.close(props);
             }}
           />
         </Show>
@@ -283,5 +321,5 @@ export function lazyDialog<P extends object>(
       </>
     );
   };
-  return Object.assign(Part, chunk.early);
+  return Object.assign(Part, { preload: chunk.preload, warm: chunk.warm });
 }

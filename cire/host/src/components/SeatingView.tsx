@@ -104,7 +104,10 @@ import { createSeatFloor } from "./seating/seat-floor";
 
 import "./seating/seating-swap.css";
 
-const FloorView = lazyPart(() => import("./seating/FloorView"), { what: "The floor plan" });
+const FloorView = lazyPart(() => import("./seating/FloorView"), {
+  what: "The floor plan",
+  besideForm: true,
+});
 
 type SeatingViewName = "list" | "floor";
 

@@ -7,16 +7,7 @@ import { userEvent } from "vitest/browser";
 import "../../src/styles/global.css";
 
 import { lazyDialog } from "../../src/components/lazy-part";
-
-function loader<P>(part: (props: P) => unknown) {
-  const state = { fails: true, calls: 0 };
-  const load = async () => {
-    state.calls += 1;
-    if (state.fails) throw new TypeError("Failed to fetch dynamically imported module: /part.js");
-    return { default: part as never };
-  };
-  return { state, load };
-}
+import { chunkLoader } from "../test-support/chunk-loader";
 
 const button = (name: string) => screen.getByRole("button", { name });
 const tryAgain = () => userEvent.click(button("Try again"));
@@ -27,7 +18,7 @@ afterEach(() => {
 
 describe("a dialog mounted by the press that opens it", () => {
   it("opens after a retry, and gives focus back to the button that opened it", async () => {
-    const { state, load } = loader((props: { onClose: () => void }) => {
+    const { state, load } = chunkLoader((props: { onClose: () => void }) => {
       const [open, setOpen] = createSignal(true);
       return (
         <Modal

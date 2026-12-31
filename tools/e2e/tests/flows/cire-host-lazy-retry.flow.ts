@@ -3,8 +3,9 @@ import { resolve } from "node:path";
 
 import type { Page } from "@playwright/test";
 
-import { ORIGINS, SCREENSHOT_DIR } from "../../src/config";
-import { expect, test } from "../support/fixtures";
+import { DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { eventForm, openEvent } from "../support/cire-events";
+import { expect, test, writeRow } from "../support/fixtures";
 import { holdOrganiserSession, writeWedding } from "../support/organiser-session";
 
 const WEDDING = {
@@ -18,6 +19,9 @@ const OVERVIEW = `${ORIGINS.cireHost}/#/w/${WEDDING.id}`;
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-host-lazy-retry");
 const DESK = { width: 1280, height: 800 } as const;
 const PHONE = { width: 360, height: 740 } as const;
+const CEREMONY = "Ceremony on the terrace";
+const PICTURE =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="#8a9a7b"/><circle cx="800" cy="450" r="260" fill="#e8dcc0"/></svg>';
 
 async function blockable(page: Page, file: string) {
   let isBlocked = true;
@@ -31,10 +35,27 @@ async function blockable(page: Page, file: string) {
   );
   return {
     asked: () => asked,
+    block: () => {
+      isBlocked = true;
+    },
     unblock: () => {
       isBlocked = false;
     },
   };
+}
+
+function writePictures(): void {
+  writeRow(
+    DB_FILES.cire,
+    "INSERT INTO events (id, wedding_id, slug, name, start_at, end_at, timezone, event_image_key) VALUES ('evt_e2e_lazy_retry', ?, 'ceremony', ?, '2099-06-20T16:00:00+00:00', '2099-06-20T22:00:00+00:00', 'UTC', 'e2e/lazy-retry/event')",
+    WEDDING.id,
+    CEREMONY,
+  );
+  writeRow(
+    DB_FILES.cire,
+    "INSERT INTO wedding_invite_customisations (wedding_id, hero_image_key, updated_at) VALUES (?, 'e2e/lazy-retry/hero', 0)",
+    WEDDING.id,
+  );
 }
 
 async function shoot(page: Page, name: string) {
@@ -44,6 +65,7 @@ async function shoot(page: Page, name: string) {
     await page.screenshot({
       path: resolve(SHOTS, `${name}-${colorScheme}.png`),
       animations: "disabled",
+      style: "astro-dev-toolbar { display: none; }",
     });
   }
   await page.emulateMedia({ colorScheme: "light" });
@@ -61,6 +83,8 @@ test("cire-host-lazy-retry", async ({ page, context, flow }) => {
   const alert = page.getByRole("main").getByRole("alert");
   const tryAgain = page.getByRole("button", { name: "Try again" });
   const reload = page.getByRole("button", { name: "Reload the page" });
+  const failedDialog = (what: string) =>
+    page.getByRole("dialog", { name: `${what} didn't load`, exact: true });
   const rail = page.getByRole("navigation", { name: "Wedding modules" });
   const mark = () => page.evaluate(() => void Object.assign(window, { stillHere: true }));
   const isSamePage = () => page.evaluate(() => "stillHere" in window);
@@ -68,6 +92,8 @@ test("cire-host-lazy-retry", async ({ page, context, flow }) => {
   const events = await blockable(page, "EventsView.tsx");
   const runSheet = await blockable(page, "RunSheetView.tsx");
   const menu = await blockable(page, "MenuSheet.tsx");
+  const search = await blockable(page, "CommandPalette.tsx");
+  const crop = await blockable(page, "ImageCropModal.tsx");
 
   await flow.step("open a wedding with Events, the run sheet and the menu blocked", async () => {
     await holdOrganiserSession(context, "lazy_retry");
@@ -129,7 +155,7 @@ test("cire-host-lazy-retry", async ({ page, context, flow }) => {
   });
 
   const more = page.getByRole("button", { name: /open wedding navigation$/ });
-  const failed = page.getByRole("dialog", { name: "The menu didn't load" });
+  const failed = failedDialog("The menu");
   const sheet = page.getByRole("dialog", { name: "Wedding modules" });
 
   await flow.step("a phone: the menu's early load fails without a word", async () => {
@@ -171,4 +197,89 @@ test("cire-host-lazy-retry", async ({ page, context, flow }) => {
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });
   flow.check("focus is back on More", "More, open wedding navigation", await focused(page));
+
+  const LOST =
+    "Error: It failed again. Check your connection. Reloading the page may help, but loses anything not saved.";
+  const searchButton = page.getByRole("button", { name: "Search and jump to" });
+  const noSearch = failedDialog("Search");
+  await flow.step("Search says it didn't load; close it, and Search asks again", async () => {
+    await searchButton.click();
+    await expect(noSearch).toBeVisible();
+    await expect(tryAgain).toBeFocused();
+    await expect(reload).toHaveCount(0);
+    await shoot(page, "search-first-360");
+    await noSearch.getByRole("button", { name: "Close" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(searchButton).toBeFocused();
+    await searchButton.click();
+    await expect(noSearch.getByRole("alert")).toHaveText(LOST);
+    await expect(reload).toBeVisible();
+    await shoot(page, "search-again-360");
+    await page.setViewportSize(DESK);
+    await expect(rail).toBeVisible();
+    await shoot(page, "search-again-1280");
+    await page.setViewportSize(PHONE);
+  });
+  await flow.step("unblocked, try again: Search opens", async () => {
+    search.unblock();
+    await tryAgain.click();
+    await expect(page.getByRole("combobox", { name: "Search commands" })).toBeFocused();
+    await expect(noSearch).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+
+  const noCrop = failedDialog("The crop tool");
+  const cropTool = page.getByRole("dialog", { name: "Frame the image" });
+  const cropFrom = async (name: string, shots?: string) => {
+    const opener = page.getByRole("button", { name, exact: true }).first();
+    await opener.click();
+    await expect(noCrop).toBeVisible();
+    await expect(tryAgain).toBeFocused();
+    if (shots) await shoot(page, `${shots}-first-360`);
+    await noCrop.getByRole("button", { name: "Close" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(opener).toBeFocused();
+    await opener.click();
+    await expect(noCrop).toBeVisible();
+    await tryAgain.click();
+    await expect(noCrop.getByRole("alert")).toHaveText(LOST);
+    if (shots) await shoot(page, `${shots}-again-360`);
+    crop.unblock();
+    await tryAgain.click();
+    await expect(cropTool).toBeVisible();
+    await expect(noCrop).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(opener).toBeFocused();
+  };
+
+  await flow.step("an event's photo: Crop photo says so, asks again, then opens", async () => {
+    writePictures();
+    await page.route(
+      (url) => url.origin === ORIGINS.cireApi && url.pathname.includes("/image"),
+      (route) =>
+        route.request().method() === "GET" && route.request().resourceType() === "image"
+          ? route.fulfill({
+              contentType: "image/svg+xml",
+              headers: { "access-control-allow-origin": ORIGINS.cireHost },
+              body: PICTURE,
+            })
+          : route.fallback(),
+    );
+    await page.goto(`${OVERVIEW}/events`);
+    await page.reload();
+    await openEvent(page, CEREMONY);
+    await expect(eventForm(page)).toBeVisible();
+    await cropFrom("Crop photo", "crop");
+  });
+
+  await flow.step("the invite's hero picture: Crop does the same", async () => {
+    crop.block();
+    await page.goto(`${OVERVIEW}/invite`);
+    await page.reload();
+    await page.getByRole("button", { name: /^Invite: Template/ }).click();
+    await page.getByRole("menuitemradio", { name: "Hero", exact: true }).click();
+    await cropFrom("Crop");
+  });
 });

@@ -555,13 +555,20 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   (`lazyDialog`), and Close leaves the button as it was, so a second press asks
   again. "Try again" reads "Trying…" while it is out. After a retry fails the
   line reads "This page still didn't load. Check your connection. Try again or
-  reload the page", its last words a second action, and the dialog gets a
-  "Reload the page" button: after a deploy only a reload finds the new file. The
-  page never reloads by itself, a form with unsaved edits asks first, and no reload
-  is offered while the browser is offline. Focus stays on "Try again" until the view
-  lands, then goes to the panel or its heading; a dialog takes it, and gives it
-  back to the button that opened it. A chunk fetched early that fails says
-  nothing. An error thrown by a view that did load is never worded this way.
+  reload the page", its last words a second action: after a deploy only a reload
+  finds the new file. The dialog says the same in a `sm` `Notice` over its two
+  buttons, never as a third button, which would leave "Try again" alone on a row
+  at 360px: "It failed again. Check your connection. Reloading the page may help,
+  but loses anything not saved. Reload the page". The page never reloads by
+  itself, and the offer to reload comes and goes with the connection, since a
+  reload offline loses the page. Only the guests editor, the invite builder and
+  the Events form ask before a reload drops their edits, so a dialog, which can
+  stand over any other form, says what is lost, and so does a part drawn beside a
+  form (`besideForm`: the floor plan, beside a plan's Rename). A view's notice does
+  not: it stands where the view would, and holds nothing typed. Focus stays on
+  "Try again" until the view lands, then goes to the panel or its heading; a
+  dialog takes it, and gives it back to the button that opened it. A chunk
+  fetched early that fails says nothing. An error thrown by a view that did load is never worded this way.
 - **No wait for content shows words** (the owner's choice, 2026-12-24: "yes it
   should replace all the loading lines"). A part of a view still on its way is
   `HollowWait`: the part's own markup, filled from a sample and drawn hollow,
@@ -3983,7 +3990,7 @@ two steps and a trip to Musubi between them; the decisions:
 - **The code Musubi sends back** is kept in the tab and taken out of the
   address before the portal checks the session, so a sign-in bounce carries
   `#/remove-data` and never the code (`lib/removal-code.ts`).
-- **A chunk of its own.** The screen is a `lazy()` view behind `PanelLoading`,
+- **A chunk of its own.** The screen is a `lazyPart` view behind `PanelLoading`,
   as the portal's other occasional screens are; the done page is a small module
   of its own (`RemovalDone.tsx`).
 - **No motion of its own.** Every state arrives at once, as every `Notice`
