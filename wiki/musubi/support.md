@@ -157,6 +157,8 @@ A refusal comes in this order: 401 with no sign-in, 404 `support_off`, 429 past 
 
 To open a ticket, cire-api asks its own database once, on the primary: that this session still stands, that the wedding is live, that the person holds a seat on it, what it is called, and what time it is there. That time is `begunAt`. So the wedding's name in a ticket comes from cire's database, never from the browser, and a session a removal has ended opens nothing.
 
+The `sendKey` cire-api sends with it is a SHA-256 over the session's id and the browser's own key. A send repeated in one session gets its first ticket. One repeated after a removal and a new sign-in opens a new ticket: under the browser's key alone, the Worker would answer with the ticket the removal is about to delete. A message is sent under the browser's key, which the Worker holds to one ticket.
+
 ### The two queues
 
 The Worker learns that someone or something is gone from a queue in the caller's own database. Both tables are called `support_forgets`.

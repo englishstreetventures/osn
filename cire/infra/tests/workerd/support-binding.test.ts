@@ -53,7 +53,7 @@ async function signedIn(profile: string): Promise<string> {
       "INSERT INTO organiser_sessions (id, token, osn_profile_id, osn_sub, profile_checked_at, expires_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?5)",
     )
     .bind(
-      `oss_${profile}`,
+      `oss_${randomBytes(16).toString("hex")}`,
       createHash("sha256").update(token).digest("hex"),
       profile,
       `pw_${profile}`,
@@ -319,18 +319,44 @@ const runCron = async (cron: string) => {
   await worker.scheduled({ cron });
 };
 
-const open = async (profile: string, page: string, weddingId: string) => {
+const openUnder = async (profile: string, page: string, sendKey: string, weddingId?: string) => {
   const opened = await told(profile, "POST", "/tickets", {
     as: "host",
-    sendKey: `key_support_${page}`,
+    sendKey,
     text: WORDS,
     page,
     weddingId,
   });
   const { id, reference } = opened.body as { readonly id: string; readonly reference: string };
-  Object.assign(names, { [id]: `ticket of ${page}`, [reference]: `reference of ${page}` });
-  return opened.status;
+  const support = await supportDb();
+  const held = await support
+    .prepare("SELECT send_key AS key FROM tickets WHERE id = ?1")
+    .bind(id)
+    .first<{ readonly key: string }>();
+  Object.assign(names, {
+    [id]: `ticket of ${page}`,
+    [reference]: `reference of ${page}`,
+    [String(held?.key)]: `key of ${page}`,
+  });
+  return { status: opened.status, id };
 };
+
+const open = async (profile: string, page: string, weddingId: string) =>
+  (await openUnder(profile, page, `key_support_${page}`, weddingId)).status;
+
+async function whileTheWorkerFails<A>(work: () => Promise<A>): Promise<A> {
+  const support = await supportDb();
+  const failures = () => booted.logs.join("").split("Musubi support forget failed").length;
+  const before = failures();
+  await support.prepare("ALTER TABLE tickets RENAME TO tickets_away").run();
+  try {
+    const done = await work();
+    await expect.poll(failures, { timeout: 15_000 }).toBeGreaterThan(before);
+    return done;
+  } finally {
+    await support.prepare("ALTER TABLE tickets_away RENAME TO tickets").run();
+  }
+}
 
 async function removeCireData(profile: string): Promise<number> {
   const headers = {
@@ -451,15 +477,47 @@ test("a purged wedding is taken off each ticket that names it, which stays", asy
     .toBe(true);
 });
 
-test("what cire-api and the Musubi support Worker logged holds no words, address, name, reference, ticket or person, and no entry about support holds a wedding", () => {
+test("a ticket sent again under one key after a removal and a new sign-in is a new ticket, and stays when the removal's are deleted", async () => {
+  const KEY = "key_support_kept_by_the_tab";
+  const first = await openUnder(HOST, "before-removal", KEY);
+  expect((await openUnder(HOST, "before-removal", KEY)).id).toBe(first.id);
+  expect(await whileTheWorkerFails(() => removeCireData(HOST))).toBe(200);
+  const kept = await tickets();
+  expect(kept.map(({ page }) => page)).toContain("before-removal");
+
+  cookies[HOST] = await signedIn(HOST);
+  const second = await openUnder(HOST, "after-removal", KEY);
+  expect([first.status, second.status]).toEqual([201, 201]);
+  expect(second.id).not.toBe(first.id);
+
+  await runCron(HAND_BACK_CRON);
+  const pages = async () =>
+    (await tickets()).filter(({ profile }) => profile === HOST).map(({ page }) => page);
+  await expect.poll(pages, { timeout: 15_000 }).toEqual(["after-removal"]);
+  Object.assign(proof, {
+    "one key, before a removal and after a new sign-in": { kept, after: await tickets() },
+  });
+});
+
+test("what cire-api and the Musubi support Worker logged holds no words, address, name, reference, key, ticket or person, and no entry about support holds a wedding", () => {
   const logs = stripVTControlCharacters(booted.logs.join(""));
   const entries = logs.match(/^\{$[\s\S]*?^\}$/gm) ?? [];
   expect(entries).toHaveLength(logs.match(/^ {2}message:/gm)?.length ?? 0);
   const aboutSupport = entries.filter((entry) => /\bsupport\b|musubi_support/i.test(entry));
   expect(aboutSupport.join("\n")).toContain("musubi_support: call refused");
 
-  const kept = [...Object.keys(names), WED_NAME, PAST_NAME, WORDS, MORE, ADDRESS, HOST, COHOST];
-  expect(kept.length).toBeGreaterThan(11);
+  const kept = [
+    ...Object.keys(names),
+    "key_support_",
+    WED_NAME,
+    PAST_NAME,
+    WORDS,
+    MORE,
+    ADDRESS,
+    HOST,
+    COHOST,
+  ];
+  expect(kept.length).toBeGreaterThan(20);
   expect(kept.filter((value) => logs.includes(value))).toEqual([]);
   const ids = [WED, PAST_WED, NEW_WED];
   expect(aboutSupport.filter((entry) => ids.some((id) => entry.includes(id)))).toEqual([]);

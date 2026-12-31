@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { organiserSessions, weddingHosts, weddings } from "@cire/db";
 import { singleLine } from "@shared/email";
 import { and, eq, sql } from "drizzle-orm";
@@ -131,6 +133,18 @@ export const supportSubject = (id: string, stored: string): Pick<SupportAbout, "
   const name = singleLine(stored);
   return name === "" ? {} : { subject: { id, name } };
 };
+
+/**
+ * The key a ticket is opened under: a digest of the browser's own `sendKey` and
+ * the session it came in. A send repeated in one session is answered with the
+ * first ticket. One repeated after a removal and a new sign-in opens a ticket
+ * of its own, where the browser's key alone would be answered with the ticket
+ * the removal deletes.
+ */
+export const openingKey = (sessionId: string, sendKey: string): string =>
+  createHash("sha256")
+    .update(JSON.stringify([sessionId, sendKey]))
+    .digest("hex");
 
 /** Runs a read on the database's primary. */
 export type FromPrimary = <A>(read: () => Promise<A>) => Promise<A>;

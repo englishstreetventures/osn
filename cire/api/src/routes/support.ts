@@ -23,6 +23,7 @@ import {
   beginTicket,
   createSupportClient,
   type FromPrimary,
+  openingKey,
   type SupportNotAllowed,
   type SupportRefused,
   supportSubject,
@@ -140,7 +141,10 @@ export interface SupportDeps {
  *
  * Opening a ticket takes this browser's own session, not an access token: a
  * removal of the person's data ends the session, and `beginTicket` looks for it
- * last, after the organisation has been asked about.
+ * last, after the organisation has been asked about. The Worker is sent the
+ * {@link openingKey}, never the browser's own key. A message goes under the
+ * browser's: the Worker holds that key to one ticket, and the message goes when
+ * its ticket does.
  */
 export function createSupportRoutes(
   db: Db,
@@ -223,7 +227,7 @@ export function createSupportRoutes(
             const { id, reference } = yield* client.open({
               profile,
               sender: as,
-              sendKey,
+              sendKey: openingKey(session.id, sendKey),
               text,
               about: { page, ...listing, ...wedding, ...(reason && { reason }) },
               ...(replyTo !== undefined && { replyTo }),

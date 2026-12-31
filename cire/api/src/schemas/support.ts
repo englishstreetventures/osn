@@ -7,10 +7,13 @@ export const SupportPortal = Schema.Struct({ as: Schema.Literals(SUPPORT_SENDERS
 
 /**
  * The body of `POST /api/support/tickets/:id/messages`. `sendKey` is the
- * browser's own random key: sent again, it adds nothing. The support Worker
- * holds the rules on how long each may be.
+ * browser's own random key, of 1 to 256 characters: sent again, it adds
+ * nothing. The support Worker holds the rule on how long the text may be.
  */
-export const SupportMessageBody = Schema.Struct({ sendKey: Schema.String, text: Schema.String });
+export const SupportMessageBody = Schema.Struct({
+  sendKey: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+  text: Schema.String,
+});
 
 const OPENING = {
   ...SupportMessageBody.fields,

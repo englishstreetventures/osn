@@ -440,7 +440,7 @@ describe("POST /api/support/tickets", () => {
           input: {
             profile,
             sender: "host",
-            sendKey: "key_host",
+            sendKey: expect.stringMatching(/^[0-9a-f]{64}$/),
             text: WORDS,
             about: { page: "guests", subject: { id: WED, name: WED_NAME } },
             begunAt: expect.any(Number),
@@ -536,6 +536,8 @@ describe("POST /api/support/tickets", () => {
     ["a vendor with a wedding", { ...FROM_VENDOR, weddingId: WED }, 400, "bad_request"],
     ["no portal", { ...FROM_HOST, as: undefined }, 400, "bad_request"],
     ["no key", { ...FROM_HOST, sendKey: undefined }, 400, "bad_request"],
+    ["an empty key", { ...FROM_HOST, sendKey: "" }, 400, "bad_request"],
+    ["a key of 257 characters", { ...FROM_HOST, sendKey: "k".repeat(257) }, 400, "bad_request"],
     ["no text", { ...FROM_HOST, text: undefined }, 400, "bad_request"],
     ["no page", { ...FROM_HOST, page: undefined }, 400, "bad_request"],
     ["a reason nobody knows", { ...FROM_HOST, reason: "bored" }, 400, "bad_request"],
@@ -611,6 +613,22 @@ describe("POST /api/support/tickets", () => {
     expect(worker.calls).toEqual([]);
   });
 
+  it("sends the Worker a key of the session's own: one for each key of the browser's, another in another session, and never the browser's", async () => {
+    const { db, worker, as, send } = setUp();
+    const keysOf = () =>
+      (opened(worker.calls) as { readonly sendKey: string }[]).map(({ sendKey }) => sendKey);
+    for (const body of [FROM_HOST, FROM_HOST, { ...FROM_HOST, sendKey: "key_other" }]) {
+      // oxlint-disable-next-line no-await-in-loop -- one request at a time
+      expect((await as(ASKER, "POST", TICKETS, body)).status).toBe(201);
+    }
+    const cookie = `cire_org_session=${await seedOrganiserSession(db, ASKER)}`;
+    const elsewhere = await send("POST", TICKETS, { headers: { cookie }, body: FROM_HOST });
+    expect(elsewhere.status).toBe(201);
+    const [first, again, other, later] = keysOf();
+    expect(again).toBe(first!);
+    expect(new Set([first, other, later, "key_host", "key_other"]).size).toBe(5);
+  });
+
   it("asks the database for no wedding where none is named", async () => {
     const reads: unknown[] = [];
     const { db, as, cookieOf } = setUp({
@@ -625,6 +643,12 @@ describe("POST /api/support/tickets", () => {
     const [session] = db.select().from(organiserSessions).all();
     expect((await as(ASKER, "POST", TICKETS, FROM_HOST)).status).toBe(201);
     expect(reads).toEqual([[session!.id]]);
+  });
+
+  it("takes a key of 256 characters", async () => {
+    const { as } = setUp();
+    const body = { ...FROM_HOST, sendKey: "k".repeat(256) };
+    expect((await as(ASKER, "POST", TICKETS, body)).status).toBe(201);
   });
 
   it("takes a body of 32 KiB and refuses a longer one with 413, as a message does", async () => {

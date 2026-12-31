@@ -27,7 +27,7 @@ export interface SupportAbout {
   readonly reason?: "plan_full";
 }
 
-/** A new ticket, under a key that makes a second send answer with the first ticket. */
+/** A new ticket, under a key that makes a second send answer with the first ticket. The key is `openingKey` (`services/support.ts`), one session's own. */
 export interface SupportOpenInput extends SupportAsker {
   readonly sendKey: string;
   readonly text: string;

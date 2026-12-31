@@ -42,6 +42,7 @@ Cire holds no mark that says a deletion has begun, so the outline's check is mad
 4. D1 runs the two one after the other. So a check that passed before the removal carries a time at or before the removal's, and one that passed after it belongs to a new sign-in and carries a later time.
 5. The route sends that time as `begunAt`. The Worker refuses one more than 5 minutes old or 1 minute ahead of its own clock as `bad_request`, and stores any other as the ticket's `created_at`, unchanged. Step 6 then compares two readings of cire's database clock, and the Worker's clock takes no part.
 6. `forgetPeople` deletes the profile's Cire tickets with `created_at` at or before the queued time.
+7. The Worker answers a `sendKey` it holds with the ticket that key opened, whatever `begunAt` comes with it. So the route sends a SHA-256 over the session's id and the browser's key, never the browser's key alone. A send repeated in one session gets its first ticket. One repeated after the removal and a new sign-in opens a ticket with a time of its own, which stays. A message needs none of this: the Worker holds its key to one ticket, and the message goes when that ticket does.
 
 **An account's deletion.** The sign-out sent to cire when it is requested is best effort (`osn/api/src/routes/account-erasure.ts:605`), so nothing rests on it: a session it missed can still write in the days before the deletion. What holds is the order at the end. Cire's erasure call deletes the sessions, a pending account cannot sign in again, and the hard delete queues for `forget` only once every app is done (`allAppsDone()`, `osn/api/src/services/account-erasure.ts:1578`). So every ticket there will ever be is there before the first ask.
 
@@ -138,7 +139,7 @@ All under `/api/support`, after the origin guard, with `osnAuth` and a per-profi
 | `POST /api/support/tickets/:id/messages` | `{ ok: true }` |
 | `POST /api/support/tickets/:id/close` | `{ ok: true }` |
 
-`POST /tickets` takes `{ as, sendKey, text, page, reason?, replyTo?, weddingId? , orgId? }`, bounded to 32 KiB by `readBoundedJson`, decoded with Effect Schema. `as: "host"` may carry `weddingId`, `as: "vendor"` may carry `orgId`; the other is a 400. A browser never sends a name, a listing id, a limit or a profile.
+`POST /tickets` takes `{ as, sendKey, text, page, reason?, replyTo?, weddingId? , orgId? }`, bounded to 32 KiB by `readBoundedJson`, decoded with Effect Schema. `sendKey` is 1 to 256 characters. `as: "host"` may carry `weddingId`, `as: "vendor"` may carry `orgId`; the other is a 400. A browser never sends a name, a listing id, a limit or a profile.
 
 - **Wedding:** any live seat, `helper` included, on a wedding that is not deleted, read in the statement of §How a deletion and a late ticket meet. No seat answers 403 `forbidden`, and an unknown or deleted wedding 404 `wedding_not_found`, as `weddingMember` does.
 - **Listing:** `orgMembership(orgId, profile)` gives any role, as `GET /orgs/:orgId/listing` asks (`routes/vendor-portal.ts`), then `directoryService.getListingByOrg`. No role answers 403 `not_org_member`; an organisation with no listing sends the ticket with no subject. Both come **before** the clock is read.
