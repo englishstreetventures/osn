@@ -73,6 +73,12 @@ export const AuthContext = createContext<RpAuthContextValue | null>(null);
 
 interface AuthProviderProps extends ParentProps {
   config: RpAuthConfig;
+  /**
+   * Runs as another tab's sign-out reaches this one, before `session()` goes,
+   * to throw away what a sign-out here would. A session that ends in any other
+   * way does not run it.
+   */
+  onSignedOutElsewhere?: () => void;
 }
 
 interface ProbeState {
@@ -103,7 +109,9 @@ export function AuthProvider(props: AuthProviderProps) {
   onCleanup(onAuthExpired(config, dropSession));
   onSettled(() =>
     onSignedOutElsewhere(() => {
-      if (lastKnown !== null) dropSession();
+      if (lastKnown === null) return;
+      props.onSignedOutElsewhere?.();
+      dropSession();
     }),
   );
 

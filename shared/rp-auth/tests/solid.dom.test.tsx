@@ -482,7 +482,7 @@ describe("a sign-out in another tab", () => {
     clearAccountSelection();
   });
 
-  const flagged = (newValue: string | null, key = "rp-auth.select-account") =>
+  const flagged = (newValue: string | null, key = "rp-auth.signed-out-at") =>
     window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
 
   function open(session: () => Response | Promise<Response>) {
@@ -491,6 +491,7 @@ describe("a sign-out in another tab", () => {
       "/api/auth/signout": () => json({ ok: true }),
     });
     const seen: string[] = [];
+    const heard = vi.fn(() => void seen.push("heard"));
     let auth!: ReturnType<typeof useAuth>;
     function Reader() {
       auth = useAuth();
@@ -501,12 +502,12 @@ describe("a sign-out in another tab", () => {
       return <Probe />;
     }
     const view = render(() => (
-      <AuthProvider config={{ apiBase: API_BASE, fetch: stub.fetch }}>
+      <AuthProvider config={{ apiBase: API_BASE, fetch: stub.fetch }} onSignedOutElsewhere={heard}>
         <Reader />
       </AuthProvider>
     ));
     const state = () => view.getByTestId("state").textContent;
-    return { auth, seen, state, calls: stub.seen, unmount: view.unmount };
+    return { auth, seen, heard, state, calls: stub.seen, unmount: view.unmount };
   }
 
   it("drops the session here, and asks no server", async () => {
@@ -516,6 +517,20 @@ describe("a sign-out in another tab", () => {
     flush();
     expect(state()).toBe("out");
     expect(calls).toHaveLength(1);
+  });
+
+  it("says so before the session goes, and says nothing of one that ended by itself", async () => {
+    const { auth, heard, seen, state } = open(() => json(SIGNED_IN));
+    await waitFor(() => expect(state()).toBe("in"));
+    flagged("1");
+    flush();
+    expect(seen.slice(-2)).toEqual(["heard", "out none"]);
+    await auth.refresh();
+    await waitFor(() => expect(state()).toBe("in"));
+    auth.dropSession();
+    flush();
+    expect(state()).toBe("out");
+    expect(heard).toHaveBeenCalledTimes(1);
   });
 
   it("does not take the first probe's answer when that was asked before it", async () => {
@@ -532,7 +547,8 @@ describe("a sign-out in another tab", () => {
   });
 
   it.each([
-    ["a sign-in there, which clears the flag", null, undefined],
+    ["the key's removal", null, undefined],
+    ["a sign-out no server has confirmed", "1", "rp-auth.select-account"],
     ["another key", "1", "theme"],
   ])("keeps the session through %s", async (_what, value, key) => {
     const { state } = open(() => json(SIGNED_IN));

@@ -462,7 +462,19 @@ describe("account selection after signOut & onAuthExpired", () => {
   const openTab = (localStorage: ReturnType<typeof memoryStorage>) =>
     vi.stubGlobal("window", { localStorage, sessionStorage: memoryStorage() });
 
-  it("marks account selection on signOut, keeps it across signed_out and outages, and clears it once a live session is probed", async () => {
+  const ask = () => prompts.at(-1);
+  const prompts: (string | null)[] = [];
+  const signInHere = () => {
+    Object.assign(window, {
+      location: {
+        href: "https://host.test.invalid/login/",
+        assign: (to: string) => prompts.push(new URL(to).searchParams.get("prompt")),
+      },
+    });
+    startSignIn(config(), undefined, wantsAccountSelection() ? { prompt: "select_account" } : {});
+  };
+
+  it("marks account selection on signOut, keeps it across signed_out and outages, and clears it once a sign-in here is probed", async () => {
     openTab(memoryStorage());
     try {
       clearAccountSelection();
@@ -473,6 +485,8 @@ describe("account selection after signOut & onAuthExpired", () => {
       expect(wantsAccountSelection()).toBe(true);
       await probeSession(config({ fetch: stubFetch(json({ error: "down" }, 503)).fetch }));
       expect(wantsAccountSelection()).toBe(true);
+      signInHere();
+      expect(ask()).toBe("select_account");
       await probeSession(config({ fetch: stubFetch(json(SIGNED_IN)).fetch }));
       expect(wantsAccountSelection()).toBe(false);
     } finally {
@@ -480,17 +494,78 @@ describe("account selection after signOut & onAuthExpired", () => {
     }
   });
 
-  it("asks for the account in a new tab too, until any tab's probe finds a live session", async () => {
+  it("asks for the account in a new tab too, until a tab that signed in finds the session", async () => {
     const shared = memoryStorage();
     openTab(shared);
     try {
       await signOut(config({ fetch: stubFetch(json({ ok: true })).fetch }));
       openTab(shared);
       expect(wantsAccountSelection()).toBe(true);
+      signInHere();
       await probeSession(config({ fetch: stubFetch(json(SIGNED_IN)).fetch }));
       expect(wantsAccountSelection()).toBe(false);
       openTab(shared);
       expect(wantsAccountSelection()).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps the mark in a tab that did not sign in, which a sign-out on its way answers as live", async () => {
+    const shared = memoryStorage();
+    openTab(shared);
+    try {
+      let confirm!: (res: Response) => void;
+      const held = stubFetch(() => new Promise<Response>((resolve) => (confirm = resolve)));
+      const leaving = signOut(config({ fetch: held.fetch }));
+      openTab(shared);
+      await resumeSession(config({ fetch: stubFetch(json(SIGNED_IN)).fetch }), {
+        home: "https://host.test.invalid/",
+        navigate: () => {},
+      });
+      confirm(json({ ok: true }));
+      await leaving;
+      expect(wantsAccountSelection()).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("tells the other tabs of a sign-out once the server confirms it, each time anew", async () => {
+    const shared = memoryStorage();
+    openTab(shared);
+    const told = () => shared.getItem("rp-auth.signed-out-at");
+    vi.useFakeTimers({ now: 1_000, toFake: ["Date", "Temporal"] });
+    try {
+      let answer!: (res: Response) => void;
+      const slow = stubFetch(() => new Promise<Response>((resolve) => (answer = resolve)));
+      const leaving = signOut(config({ fetch: slow.fetch }));
+      await Promise.resolve();
+      expect(told()).toBeNull();
+      answer(json({ ok: true }));
+      await leaving;
+      const first = told();
+      expect(first).not.toBeNull();
+      vi.setSystemTime(2_000);
+      await signOut(config({ fetch: stubFetch(json({ ok: true })).fetch }));
+      expect(told()).not.toBe(first);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([
+    ["is refused", async () => json({ error: "slow" }, 429)],
+    ["fails", async () => json({ error: "down" }, 503)],
+    ["never arrives", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ])("tells no other tab of a sign-out that %s", async (_what, answer) => {
+    const shared = memoryStorage();
+    openTab(shared);
+    try {
+      expect(await signOut(config({ fetch: stubFetch(answer).fetch }))).toBe(false);
+      expect(shared.getItem("rp-auth.signed-out-at")).toBeNull();
+      expect(wantsAccountSelection()).toBe(true);
     } finally {
       vi.unstubAllGlobals();
     }
