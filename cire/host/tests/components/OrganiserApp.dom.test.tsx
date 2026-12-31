@@ -668,7 +668,7 @@ describe("OrganiserApp Dashboard", () => {
     expect(screen.getByTestId("module-shell").getAttribute("data-tier")).toBe("gold");
   });
 
-  it("reads the tier from the legacy keys of an API that sends none", async () => {
+  it("opens nothing paid for a wedding listed with no tier, whatever keys come with it", async () => {
     authFetchMock.mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -676,7 +676,7 @@ describe("OrganiserApp Dashboard", () => {
             {
               id: "wed_l",
               slug: "l",
-              displayName: "Legacy",
+              displayName: "No tier",
               role: "owner",
               entitlements: ["vendors"],
               guestCap: 1000,
@@ -690,7 +690,7 @@ describe("OrganiserApp Dashboard", () => {
     await waitFor(() => expect(screen.getByTestId("wedding-list")).toBeTruthy());
 
     fireEvent.click(screen.getByText("select-first"));
-    expect(screen.getByTestId("module-shell").getAttribute("data-tier")).toBe("crimson");
+    expect(screen.getByTestId("module-shell").getAttribute("data-tier")).toBe("ivory");
   });
 
   it("treats a tier it has never heard of as Ivory, which opens nothing paid", async () => {
@@ -1556,11 +1556,13 @@ describe("OrganiserApp Dashboard", () => {
   });
 
   it.each([
-    ["Gold", "gold", "redeem-code", ["premium_templates"]],
-    ["Crimson", "crimson", "redeem-crimson-code", []],
+    ["Gold", "gold", "redeem-code", [], ""],
+    ["Gold", "gold", "redeem-code", ["premium_templates"], "premium_templates"],
+    ["Crimson", "crimson", "redeem-crimson-code", [], "premium_templates"],
+    ["Crimson", "crimson", "redeem-crimson-code", ["premium_templates"], "premium_templates"],
   ])(
     "puts the open wedding on %s the moment a code is redeemed, with no request",
-    async (name, tier, press, entitlements) => {
+    async (name, tier, press, entitlements, listed) => {
       history.replaceState(null, "", "#/w/wed_a");
       authFetchMock.mockImplementation(async () =>
         listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob", entitlements }]),
@@ -1573,7 +1575,7 @@ describe("OrganiserApp Dashboard", () => {
       fireEvent.click(screen.getByText(press));
 
       expect(shell().getAttribute("data-tier")).toBe(tier);
-      expect(shell().getAttribute("data-entitlements")).toBe("premium_templates");
+      expect(shell().getAttribute("data-entitlements")).toBe(listed);
       expect(shell().getAttribute("data-mount")).toBe(mount);
       expect(toastSuccess).toHaveBeenCalledWith(`Code accepted. This wedding is now on ${name}.`);
       expect(authFetchMock).toHaveBeenCalledTimes(requests);

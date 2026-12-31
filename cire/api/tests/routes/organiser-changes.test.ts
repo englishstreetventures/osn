@@ -3784,7 +3784,6 @@ describe("POST /changes/revert — restores only the half the change saved", () 
     expect(res.status).toBe(402);
     expect(await jsonBody(res)).toEqual({
       error: "payment_required",
-      entitlement: "capacity",
       tier: "gold",
       limit: 100,
       current: 100,
@@ -4250,7 +4249,6 @@ describe("POST /changes/apply — 402 on capacity breach", () => {
     expect(body).toEqual({
       error: "payment_required",
       tier: "gold",
-      entitlement: "capacity",
       limit: 100,
       current: 0,
     });
@@ -4334,7 +4332,6 @@ describe("POST /changes/apply — 402 on capacity breach", () => {
     expect(res.status).toBe(402);
     expect(await jsonBody(res)).toEqual({
       error: "payment_required",
-      entitlement: "capacity",
       tier: "gold",
       limit: 100,
       current: 100,

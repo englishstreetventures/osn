@@ -24,6 +24,7 @@ const RUTH: WeddingSummary = {
   slug: "ruth-and-vik",
   displayName: "Ruth & Vik",
   role: "owner",
+  tier: "ivory",
   entitlements: [],
   guestCap: 100,
 };
