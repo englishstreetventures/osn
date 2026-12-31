@@ -81,6 +81,7 @@ const TITLE = "Host portal — Cire";
 const GO = "Open your dashboard";
 const CLOSE_MS = 540;
 const PRESS_MS = 300;
+const LONGER_THAN_IDLE_MS = 3_000;
 const SIZE = "/#/w/wed_a/setup/size";
 
 beforeAll(async () => {
@@ -124,6 +125,9 @@ const undecided = async () => {
   await press("Continue");
 };
 const poseIs = (one: string) => waitFor(() => expect(pose()).toBe(one), { timeout: 3_000 });
+
+const waveMade = () =>
+  waitFor(() => expect(code.waves).toHaveLength(1), { timeout: LONGER_THAN_IDLE_MS });
 
 const midWave = () =>
   waitFor(
@@ -228,7 +232,7 @@ describe("the last press", () => {
   it("has read the wave's code before it, and leans the wave to the side pressed", async () => {
     openPortal(SIZE, { weddings: [inSetup("size")] });
     const open = await screen.findByRole("button", { name: GO });
-    await waitFor(() => expect(code.waves).toHaveLength(1));
+    await waveMade();
     const box = open.getBoundingClientRect();
     void holdGilded(0.3);
     await userEvent.click(open, { position: { x: 6, y: box.height / 2 } });
@@ -578,7 +582,7 @@ describe("without the wave", () => {
       const reading = held();
       api.next("GET", new RegExp(`${path}$`), reading.response);
       const open = await screen.findByRole("button", { name: GO });
-      await waitFor(() => expect(code.waves).toHaveLength(1));
+      await waveMade();
       await waitFor(() => expect(api.count("GET", new RegExp(`${path}$`))).toBe(1));
       const saved = held();
       api.next("PUT", /onboarding/, saved.response);
