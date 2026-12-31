@@ -346,7 +346,7 @@ test("cire-guests-speed", async ({ page, flow }) => {
           () => reply.click(),
           () => status.waitFor(),
         );
-        await status.selectOption(run % 2 === 0 ? "declined" : "attending");
+        await status.selectOption(run % 2 === 0 ? "attending" : "maybe");
         await page.evaluate((who) => {
           (window as unknown as { __perfSaved?: string }).__perfSaved = who;
         }, guest);
