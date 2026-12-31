@@ -13,6 +13,7 @@ import { selectEmailLayer } from "./lib/email-layer";
 import { localAiBinding } from "./lib/local-ai";
 import { localBillingBinding } from "./lib/local-billing";
 import { keepSentClientAddress, type RequestAddress } from "./lib/local-client-address";
+import { localSupportBinding } from "./lib/local-support";
 import { DELETION_SWEEP_DEFAULT_MAX_JOBS, deletionSweepMaxJobs } from "./services/account-erasure";
 import { frontendOrigin } from "./services/auth/helpers";
 import { runLocalSweeps } from "./services/sweeps";
@@ -50,6 +51,7 @@ export async function buildAppDeps_Bun(): Promise<
     deletionRecordBucket: bucket,
     billing: localBillingBinding(env),
     ai: localAiBinding(env),
+    support: localSupportBinding(env),
     aiOperatorSecret: env.OSN_AI_OPERATOR_SECRET ?? null,
   });
   const noticesFile = env.OSN_CHANGE_NOTICES_FILE;
@@ -131,6 +133,7 @@ export function startBunServer(
           notices,
           built.deps.organisationBilling,
           { binding: built.deps.ai, expected: built.deps.aiExpected },
+          { binding: built.deps.support, expected: built.deps.supportExpected },
         ),
       )
       .catch(() => undefined)

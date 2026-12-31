@@ -34,6 +34,7 @@ import {
   runOrganisationInviteSweep,
   runSecurityEventSweep,
 } from "./services/retention";
+import { drainSupportForgets, supportExpected } from "./services/support-forgets";
 import { tidySupport } from "./services/support-tidy";
 import { buildAll, isNonLocal, type BuiltWorker, type Env } from "./worker-app";
 
@@ -296,7 +297,12 @@ export const handler: OsnWorkerHandler = {
           ? undefined
           : runOsn(
               accountErasure
-                .runHardDeleteSweep({ batchSize: maxJobs, notices, aiExpected: aiExpected(env) })
+                .runHardDeleteSweep({
+                  batchSize: maxJobs,
+                  notices,
+                  aiExpected: aiExpected(env),
+                  supportExpected: supportExpected(env),
+                })
                 .pipe(
                   Effect.catch((err) =>
                     Effect.logError("scheduled hard-delete sweep failed", { reason: String(err) }),
@@ -314,6 +320,7 @@ export const handler: OsnWorkerHandler = {
                     }),
                   ),
                   Effect.andThen(drainAiForgets(env.AI ?? null)),
+                  Effect.andThen(drainSupportForgets(env.SUPPORT ?? null)),
                   Effect.provide(hardDeleteLayer),
                 ),
             ),

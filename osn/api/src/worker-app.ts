@@ -34,6 +34,7 @@ export interface Env {
   AI?: AiAccountBinding;
   AI_EXPECTED?: string;
   SUPPORT?: SupportBinding;
+  SUPPORT_EXPECTED?: string;
   RL_AUTH_IP_5_60?: WorkersRateLimitBinding;
   RL_AUTH_IP_10_60?: WorkersRateLimitBinding;
   RL_AUTH_IP_20_60?: WorkersRateLimitBinding;

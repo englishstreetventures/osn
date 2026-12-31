@@ -478,6 +478,7 @@ export function musubiDeclaration(input: {
         CIRE_OIDC_CLIENT_ID: "cid_cire",
         ...deletionAppVars(hosts),
         AI_EXPECTED: "true",
+        SUPPORT_EXPECTED: "true",
       },
       bindings: {
         DB: { kind: "d1" },

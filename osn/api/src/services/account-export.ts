@@ -3,7 +3,7 @@ import type { DbService } from "@osn/db/service";
 import { jsonEachIn } from "@shared/db-utils";
 import { and, asc, eq, gt, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
-import { Effect } from "effect";
+import { Effect, type Schema } from "effect";
 
 import { askWorker, type WorkerCallFailure } from "../lib/ask-worker";
 import {
@@ -14,6 +14,12 @@ import {
   type AiExportPage,
 } from "./ai-account";
 import { appTarget, DELETION_APPS, type DeletionAppsConfig } from "./deletion-apps";
+import {
+  SupportExportAnswer,
+  type SupportBinding,
+  type SupportExportInput,
+  type SupportExportPage,
+} from "./support-tidy";
 
 const {
   accounts,
@@ -60,6 +66,7 @@ const EXPORT_SECTIONS = [
   "musubi_ai.permissions",
   "musubi_ai.free_use",
   "musubi_ai.calls",
+  "musubi_support.tickets",
   "pulse.rsvps",
   "pulse.events_hosted",
   "pulse.close_friends",
@@ -255,29 +262,54 @@ export interface AiExportConfig {
   readonly expected: boolean;
 }
 
-const AI_PAGE_TIMEOUT_MS = 10_000;
+/** The Worker's `exportRows`, as the export calls it over the binding. */
+export type SupportExportBinding = Pick<SupportBinding, "exportRows">;
 
+/** How this tier reaches the Musubi support Worker, and whether it should. */
+export interface SupportExportConfig {
+  readonly binding: SupportExportBinding | null;
+  /** `supportExpected` of `services/support-forgets.ts`: the export then says what it could not read. */
+  readonly expected: boolean;
+}
+
+const WORKER_PAGE_TIMEOUT_MS = 10_000;
+
+// WARNING: keep the two together at 31 or less; each page starts a Worker, and a request may start 32 with its own.
 const AI_PAGES_AT_MOST = 20;
+const SUPPORT_PAGES_AT_MOST = 10;
 
-type AiMissing = WorkerCallFailure | "refused" | "not_bound" | "truncated";
+const PAGE_FAILED = {
+  musubi_ai: "Musubi AI export page failed",
+  musubi_support: "Musubi support export page failed",
+} as const;
+
+type ExportedWorker = keyof typeof PAGE_FAILED;
+
+type PageMissing = WorkerCallFailure | "refused" | "not_bound" | "truncated";
 
 type RunEffect = <A>(effect: Effect.Effect<A>) => Promise<A>;
 
-const missingFrom = (page: number, reason: AiMissing): Effect.Effect<string> =>
-  Effect.logError("Musubi AI export page failed", { reason, page }).pipe(
-    Effect.as(jsonLine({ degraded: "musubi_ai", reason })),
+const missingFrom = (
+  worker: ExportedWorker,
+  page: number,
+  reason: PageMissing,
+): Effect.Effect<string> =>
+  Effect.logError(PAGE_FAILED[worker], { reason, page }).pipe(
+    Effect.as(jsonLine({ degraded: worker, reason })),
   );
 
-const readAiPage = (
+const readPage = <Page extends { readonly ok: true }>(
+  worker: ExportedWorker,
   page: number,
-  call: () => Promise<AiExportAnswer>,
+  call: () => Promise<Page | { readonly ok: false }>,
+  answers: Schema.Codec<Page | { readonly ok: false }>,
   timeoutMs: number,
-): Effect.Effect<AiExportPage | string> =>
-  askWorker(call, AiExportAnswer, timeoutMs).pipe(
+): Effect.Effect<Page | string> =>
+  askWorker(call, answers, timeoutMs).pipe(
     Effect.flatMap((answer) =>
       answer.ok ? Effect.succeed(answer) : Effect.fail("refused" as const),
     ),
-    Effect.catch((reason) => missingFrom(page, reason)),
+    Effect.catch((reason) => missingFrom(worker, page, reason)),
   );
 
 async function* aiLines(
@@ -289,7 +321,7 @@ async function* aiLines(
   timeoutMs: number,
 ): AsyncGenerator<string> {
   if (binding === null) {
-    if (expected) yield await run(missingFrom(1, "not_bound"));
+    if (expected) yield await run(missingFrom("musubi_ai", 1, "not_bound"));
     return;
   }
   const held = await db
@@ -302,7 +334,7 @@ async function* aiLines(
     const input: AiExportInput = { wallet, profiles, after };
     // eslint-disable-next-line no-await-in-loop -- each page starts after the one before it
     const rows: AiExportPage | string = await run(
-      readAiPage(page, () => binding.exportRows(input), timeoutMs),
+      readPage("musubi_ai", page, () => binding.exportRows(input), AiExportAnswer, timeoutMs),
     );
     if (typeof rows === "string") {
       yield rows;
@@ -322,7 +354,42 @@ async function* aiLines(
     if (next === null) return;
     after = next;
   }
-  yield await run(missingFrom(AI_PAGES_AT_MOST + 1, "truncated"));
+  yield await run(missingFrom("musubi_ai", AI_PAGES_AT_MOST + 1, "truncated"));
+}
+
+async function* supportLines(
+  { binding, expected }: SupportExportConfig,
+  run: RunEffect,
+  profiles: readonly string[],
+  timeoutMs: number,
+): AsyncGenerator<string> {
+  if (binding === null) {
+    if (expected) yield await run(missingFrom("musubi_support", 1, "not_bound"));
+    return;
+  }
+  let after: string | null = null;
+  for (let page = 1; page <= SUPPORT_PAGES_AT_MOST; page += 1) {
+    const input: SupportExportInput = after === null ? { profiles } : { profiles, after };
+    // eslint-disable-next-line no-await-in-loop -- each page starts after the one before it
+    const rows: SupportExportPage | string = await run(
+      readPage(
+        "musubi_support",
+        page,
+        () => binding.exportRows(input),
+        SupportExportAnswer,
+        timeoutMs,
+      ),
+    );
+    if (typeof rows === "string") {
+      yield rows;
+      return;
+    }
+    for (const record of rows.tickets)
+      yield jsonLine({ section: "musubi_support.tickets", record });
+    if (rows.next === null) return;
+    after = rows.next;
+  }
+  yield await run(missingFrom("musubi_support", SUPPORT_PAGES_AT_MOST + 1, "truncated"));
 }
 
 /**
@@ -337,10 +404,14 @@ export async function* exportLines(opts: {
   fetchStream: (ds: ExportDownstream, body: unknown) => Promise<Response>;
   /** The Musubi AI Worker; where the tier does not run it, nothing is written of it. */
   ai: AiExportConfig;
-  /** Runs an effect on the caller's own runtime, so a page of the Worker's that failed reaches its logs. */
+  /** The Musubi support Worker, the same. */
+  support: SupportExportConfig;
+  /** Runs an effect on the caller's own runtime, so a page of a Worker's that failed reaches its logs. */
   run: RunEffect;
-  /** How long one page of the Worker's may take. */
+  /** How long one page of the Musubi AI Worker's may take. */
   aiTimeoutMs?: number;
+  /** How long one page of the Musubi support Worker's may take. */
+  supportTimeoutMs?: number;
 }): AsyncGenerator<string> {
   const {
     db,
@@ -348,8 +419,10 @@ export async function* exportLines(opts: {
     downstreams,
     fetchStream,
     ai,
+    support,
     run,
-    aiTimeoutMs = AI_PAGE_TIMEOUT_MS,
+    aiTimeoutMs = WORKER_PAGE_TIMEOUT_MS,
+    supportTimeoutMs = WORKER_PAGE_TIMEOUT_MS,
   } = opts;
 
   yield jsonLine({ version: 1, sections: [...EXPORT_SECTIONS] });
@@ -698,6 +771,7 @@ export async function* exportLines(opts: {
   }
 
   yield* aiLines(db, ai, run, accountId, profileIds, aiTimeoutMs);
+  yield* supportLines(support, run, profileIds, supportTimeoutMs);
 
   for (const ds of downstreams) {
     yield* fanOutSection(ds, accountId, profileIds, fetchStream);

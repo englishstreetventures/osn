@@ -132,6 +132,7 @@ export const OSN_METRICS = {
   orgInviteEmailSkipped: "osn.org.invite.email_skipped",
   orgBillingForgets: "osn.org.billing.forgets",
   aiForgets: "osn.ai.forgets",
+  supportForgets: "osn.support.forgets",
   profileSwitchAttempts: "osn.auth.profile_switch.attempts",
   profileCrudOps: "osn.profile.crud.operations",
   profileCrudDuration: "osn.profile.crud.duration",
@@ -1391,6 +1392,15 @@ export type AiForgetKind = "wallet" | "profile";
  */
 export type AiForgetOutcome = "forgotten" | "refused" | "unavailable" | "failed";
 type AiForgetAttrs = { kind: AiForgetKind; outcome: AiForgetOutcome };
+
+/**
+ * How one ask to delete a deleted profile's tickets came out: the Worker
+ * answered it, refused it, was not there to (it answered `unavailable`, or
+ * none is bound), or the call failed (threw, timed out or answered outside the
+ * contract). A profile is asked for twice.
+ */
+export type SupportForgetOutcome = "answered" | "refused" | "unavailable" | "failed";
+type SupportForgetAttrs = { outcome: SupportForgetOutcome };
 type DeletionOrganisationAttrs = { outcome: DeletionOrganisationOutcome };
 type AppEnrollmentJoinedAttrs = { app: AppEnrollmentApp };
 type AppEnrollmentLeftAttrs = { app: AppEnrollmentApp; result: Result };
@@ -1482,6 +1492,12 @@ const orgBillingForgets = createCounter<OrgBillingForgetAttrs>({
 const aiForgets = createCounter<AiForgetAttrs>({
   name: OSN_METRICS.aiForgets,
   description: "Queued Musubi AI forgets of deleted wallets and profiles, by kind and outcome",
+  unit: "{forget}",
+});
+
+const supportForgets = createCounter<SupportForgetAttrs>({
+  name: OSN_METRICS.supportForgets,
+  description: "Asks to delete the support tickets of deleted profiles, by outcome",
   unit: "{forget}",
 });
 
@@ -1577,6 +1593,9 @@ export const metricAiForgets = (
   outcome: AiForgetOutcome,
   count: number,
 ): void => aiForgets.add(count, { kind, outcome });
+
+export const metricSupportForgets = (outcome: SupportForgetOutcome, count: number): void =>
+  supportForgets.add(count, { outcome });
 
 export const metricAppEnrollmentJoined = (app: AppEnrollmentApp): void =>
   appEnrollmentJoined.inc({ app });

@@ -12,6 +12,10 @@
         "$TURBO_ROOT$/cire/api/src/lib/local-support.ts",
         "$TURBO_ROOT$/cire/api/src/lib/loopback-origin.ts",
         "$TURBO_ROOT$/cire/api/src/lib/support-worker.ts",
+        "$TURBO_ROOT$/osn/api/src/lib/ask-worker.ts",
+        "$TURBO_ROOT$/osn/api/src/lib/local-support.ts",
+        "$TURBO_ROOT$/osn/api/src/lib/loopback-origin.ts",
+        "$TURBO_ROOT$/osn/api/src/services/support-tidy.ts",
         "$TURBO_ROOT$/scripts/migration-files.ts",
         "$TURBO_ROOT$/tools/local-billing/src/migrations.ts"
       ]
@@ -23,7 +27,7 @@
     // (tests/d1/inputs.test.ts fails when it reaches one more), @shared/infra
     // for the build options, the migrations and what applies them. Two
     // measurements also load the entry into the test's own process, and the
-    // bridge test imports cire-api's local binding to it. It writes
+    // bridge test imports the two APIs' local bindings to it. It writes
     // its results outside this package, to the repository's e2e-artifacts/;
     // declared here, a cached run restores them.
     "test:d1": {
@@ -50,6 +54,10 @@
         "$TURBO_ROOT$/cire/api/src/lib/local-support.ts",
         "$TURBO_ROOT$/cire/api/src/lib/loopback-origin.ts",
         "$TURBO_ROOT$/cire/api/src/lib/support-worker.ts",
+        "$TURBO_ROOT$/osn/api/src/lib/ask-worker.ts",
+        "$TURBO_ROOT$/osn/api/src/lib/local-support.ts",
+        "$TURBO_ROOT$/osn/api/src/lib/loopback-origin.ts",
+        "$TURBO_ROOT$/osn/api/src/services/support-tidy.ts",
         "$TURBO_ROOT$/tools/local-billing/src/migrations.ts",
         "$TURBO_ROOT$/scripts/migration-files.ts",
         "$TURBO_ROOT$/patches/**",
