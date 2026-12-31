@@ -35,8 +35,9 @@ export interface SupportOpenInput extends SupportAsker {
   /** Where to say that an answer is waiting. */
   readonly replyTo?: string;
   /**
-   * When cire-api checked that the person is signed in, in Unix milliseconds.
-   * `forgetPeople` compares it with the time their data went.
+   * When cire's database saw that the person is signed in, by its own clock, in
+   * Unix milliseconds. It is the ticket's `createdAt`, unchanged, and
+   * `forgetPeople` compares it with the time their data went by that same clock.
    */
   readonly begunAt: number;
 }

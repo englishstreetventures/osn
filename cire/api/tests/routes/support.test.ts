@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it, setSystemTime } from "bun:test";
 
 import { directoryVendors, organiserSessions, weddingHosts } from "@cire/db";
 import { createRateLimiter, type RateLimiterBackend } from "@shared/rate-limit";
@@ -385,6 +385,24 @@ describe("POST /api/support/tickets", () => {
       expect(Number.isInteger(begunAt)).toBe(true);
       expect(begunAt).toBeGreaterThanOrEqual(before);
       expect(begunAt).toBeLessThanOrEqual(after);
+    },
+  );
+
+  it.each([-30_000, 30_000])(
+    "is begun by the database's clock and not cire-api's own, %d ms away",
+    async (apart) => {
+      const { worker, as, cookieOf } = setUp();
+      await cookieOf(ASKER);
+      const before = Temporal.Now.instant().epochMilliseconds;
+      setSystemTime(before + apart);
+      try {
+        expect((await as(ASKER, "POST", TICKETS, FROM_HOST)).status).toBe(201);
+      } finally {
+        setSystemTime();
+      }
+      const [{ begunAt }] = opened(worker.calls) as [{ begunAt: number }];
+      expect(begunAt).toBeGreaterThanOrEqual(before);
+      expect(begunAt).toBeLessThanOrEqual(Temporal.Now.instant().epochMilliseconds);
     },
   );
 
