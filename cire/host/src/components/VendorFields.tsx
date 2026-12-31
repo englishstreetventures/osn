@@ -1,10 +1,10 @@
+import { optionalLabel } from "@cire/ui/lib/optional-label";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Select } from "@shared/ui/ui/select";
 import { Textarea } from "@shared/ui/ui/textarea";
 import { For } from "solid-js";
 
-import { optionalLabel } from "../lib/optional-label";
 import type { QuoteEntry } from "../lib/quote-entry";
 import { SERVICE_CATEGORIES } from "../lib/service-categories";
 import type { VendorWords } from "../lib/vendor-words";

@@ -3,8 +3,8 @@
 cire's own component layer: the chrome `@shared/ui` should not carry, because it is
 this product's house style rather than anything a second product would want.
 
-Twenty-four components: `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Combobox`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `LateIn`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`,
-`RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover` and `Reveal`. Everything a cire surface needs that is not house style —
+Twenty-eight components: `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Combobox`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `HelpForm`, `LateIn`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`,
+`RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `Skeleton`, `SkeletonOutline`, `TicketEntry`, `TicketList`, `UnreadDot`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover` and `Reveal`. Everything a cire surface needs that is not house style —
 `Field`, `Notice`, `EmptyState`, `Chip`, `Stat`, `Meter`, `Table`, `Modal`,
 `SafeProps` — is in `@shared/ui`, because none of it is cire-specific; it was
 only cire-_located_.
@@ -34,7 +34,8 @@ own storage keys), `createHaptics` (touch feedback by event name) and
 `createDraftKey` (the key a message is sent under, kept while its words are).
 `status-mark` holds the tick, the question mark and the thin edge that the host's
 reply circles and `AvailabilityMark` share; the host's seating chairs take the
-question mark. The guest and marketing sites import none of them. `setThemePreference(next,
+question mark. The guest and marketing sites import none of them. `optionalLabel` is a field's name with
+"(optional)" after it, for both portals' forms. `setThemePreference(next,
 { fade: true })` cross-fades the page through a view transition, which each
 portal's stylesheet times (`cire/host/DESIGN.md` §4); without `fade` the theme
 changes at once.

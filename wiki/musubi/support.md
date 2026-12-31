@@ -439,7 +439,7 @@ Under portless with TLS, `dev-env` gives cire-api and osn-api its origin as `SUP
 
 | Where | What |
 |---|---|
-| [`tools/local-support/tests/d1`](../../tools/local-support/tests/d1) | The bundled Worker on Miniflare's D1: tickets, limits, emails, the inbox and its guard, logs, and the HTTP way in that a local cire-api and osn-api use (`bridge.test.ts`). `test:d1` writes `e2e-artifacts/support/results.json`, the same on two runs. CI uploads it as `musubi-support-local` |
+| [`tools/local-support/tests/d1`](../../tools/local-support/tests/d1) | The bundled Worker on Miniflare's D1: tickets, limits, emails, the inbox and its guard, logs, and the HTTP way in that a local cire-api and osn-api use (`bridge.test.ts`), and the message and address limits cire's Help form copies (`help-rules.test.ts`). `test:d1` writes `e2e-artifacts/support/results.json`, the same on two runs. CI uploads it as `musubi-support-local` |
 | [`musubi/support/tests`](../../musubi/support/tests) | The Access check, and the migrations against the Drizzle schema |
 | [`musubi/infra/tests`](../../musubi/infra/tests) | The stack's declaration, the bundle, and the real bundles joined by the binding: `workerd/support-binding.ts`, which `workerd/bindings.test.ts` runs, for the export and the deletion of a profile. It writes `e2e-artifacts/support-connect/osn.json`, uploaded as `musubi-support-connect` |
 | [`cire/infra/tests/workerd/support-binding.test.ts`](../../cire/infra/tests/workerd/support-binding.test.ts) | cire-api's real bundle joined to the Worker's: a ticket from opening to closing, a co-host refused, a removal and a purge that reach the tickets, and logs that hold no person. It writes `e2e-artifacts/support-connect/cire.json`, in the same upload |

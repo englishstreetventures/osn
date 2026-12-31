@@ -1,3 +1,4 @@
+import { optionalLabel } from "@cire/ui/lib/optional-label";
 import { createEffect, createSignal, createUniqueId, Show } from "solid-js";
 
 import { splitIso } from "../lib/event-datetime";
@@ -9,7 +10,6 @@ import {
   putBackPatch,
 } from "../lib/event-place";
 import type { DraftEvent, EventPatch } from "../lib/guest-event-draft";
-import { optionalLabel } from "../lib/optional-label";
 import { STOPS_CLEAR_OF_SAVE_BAR } from "../lib/save-bar";
 import { haptic } from "../lib/touch-feedback";
 import { isSameZone, zoneWordsOn } from "../lib/zone-words";

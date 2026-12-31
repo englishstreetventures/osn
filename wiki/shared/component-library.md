@@ -45,7 +45,7 @@ product layer, and which one a component belongs in is decided by
 | -------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `@shared/ui`   | `shared/ui/src/ui/`, `shared/ui/src/lib/` | The primitives — `Button`, `Card`, `Modal`, `Field`, `Table`, `Input`, `Select`, the rest — plus `clsx()`                                                                       | `@ui-sdk/solid`, `@ui-sdk/core`, `clsx`, CVA                           |
 | `@osn/auth-ui` | `osn/auth-ui/src/`                        | The auth views — `SignIn`, `Register`, `AuthHeader` (the title row of the sign-in views and of every dialog, the host's own included), `DialogActions` (every dialog's footer), `PasskeysView`, `StepUpDialog`, `TotpView`, `SessionsView`, `RecoveryCodesView`, `ChangeEmailForm`, `CheckEmailView`, `ConfirmLinkPage`, the profile forms, `TurnstileWidget` | `@shared/ui`, `@osn/client`, `@shared/toast`, `@simplewebauthn/browser` |
-| `@cire/ui`     | `cire/ui/src/`                            | cire's house style — `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Combobox`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `LateIn`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `SignInCard`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover`, `Reveal` — and the guest-facing content both cire sites publish: the guest privacy notice (`guest-privacy-notice.astro`) and the consent registry it is built from, the footer (`site-footer.astro`) and the legal pages' document (`legal-layout.astro`) | `@cire/dietary`, `@shared/ui`, `@shared/design-tokens`, `@shared/legal`, `@ui-sdk/solid` |
+| `@cire/ui`     | `cire/ui/src/`                            | cire's house style — `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Combobox`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `HelpForm`, `LateIn`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `SignInCard`, `Skeleton`, `SkeletonOutline`, `TicketEntry`, `TicketList`, `UnreadDot`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover`, `Reveal` — and the guest-facing content both cire sites publish: the guest privacy notice (`guest-privacy-notice.astro`) and the consent registry it is built from, the footer (`site-footer.astro`) and the legal pages' document (`legal-layout.astro`) | `@cire/dietary`, `@shared/ui`, `@shared/design-tokens`, `@shared/legal`, `@ui-sdk/solid` |
 
 [[osn-and-musubi]] §Where the UI packages landed is the canonical statement of
 _why_ the line falls there, and is not re-argued here. The short version is that
@@ -170,9 +170,16 @@ cire/ui/src/
 ├── enquiry-details.tsx     ← EnquiryDetails, EnquiryDetailsBox: what a couple sent with an enquiry, as labelled rows
 ├── message-thread.tsx      ← MessageThread: an enquiry's messages in timed segments, and the reply box
 ├── message-bubble.tsx      message-composer.tsx  message-info-menu.tsx  ← its parts, not exported
+├── help/help-form.tsx      ← HelpForm: a request for help: what it is about, a message and an address
+├── help/ticket-list.tsx    ← TicketList: a person's requests, one press each, and the empty state
+├── help/ticket-entry.tsx   ← TicketEntry: one request as an entry, "Write again" and "That fixed it"
+├── help/unread-dot.tsx     ← UnreadDot: the mark beside "Help" while an answer is unread
+├── help/rules.ts           ← the message and address limits, copied from the support Worker (not exported)
+├── help/about.tsx  failure.tsx  focus.ts  message-field.tsx  status-chip.tsx  two-words.tsx  ← their parts, not exported
 ├── late-in.tsx  late-in.css  ← LateIn: keeps a placeholder unseen for the first 300ms of a wait; the app imports the CSS
 ├── lib/draft-key.ts        ← createDraftKey: the key a message is sent under, kept while its words are
 ├── lib/one-wait.ts         ← joinWait: placeholders that follow each other count as one wait
+├── lib/optional-label.tsx  ← optionalLabel: a field's name with "(optional)" after it, in lower case
 ├── lib/message-time.ts     ← the thread's order, segments and time words
 ├── person-avatar.tsx       ← PersonAvatar: a photo, the empty avatar or an initial
 ├── avatar-trigger-class.ts ← avatarTriggerClass: the round button an account menu opens from
@@ -1287,11 +1294,11 @@ RSVP table ([[cire-rsvp-table]]) and household tables, in page mode.
 
 Each layer has its own specifier shape, and they do not agree on default versus
 named. `@shared/ui` exports a **named** binding per component. `@osn/auth-ui`
-exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-four
+exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-eight
 components — `availability-calendar`, `availability-mark`, `button`, `card`, `combobox`, `dietary-presets`, `dietary-presets-popover`,
-`disclosure`, `enquiry-details`, `eyebrow`, `file-input`, `late-in`, `loading`, `message-thread`, `note`, `person-avatar`, `require-auth`, `reveal`, `segmented-tabs`, `session-outage`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
+`disclosure`, `enquiry-details`, `eyebrow`, `file-input`, `help/help-form`, `help/ticket-entry`, `help/ticket-list`, `help/unread-dot`, `late-in`, `loading`, `message-thread`, `note`, `person-avatar`, `require-auth`, `reveal`, `segmented-tabs`, `session-outage`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
 `card` carries named `cardClass` / `cardBoxClass` / `CardCta` / `CardCtaButton` beside its
-default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `combobox` the `ComboboxOption` type, `enquiry-details` a named `EnquiryDetailsBox`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `session-outage` a named `RetryAction`, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`, `lib/status-mark` named `TICK_PATH`, `QUESTION_PATH` and `MARK_EDGE`,
+default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `combobox` the `ComboboxOption` type, `enquiry-details` a named `EnquiryDetailsBox`, `help/help-form` the `HelpFormProps` and `SendOutcome` types, `help/ticket-list` the `HelpTicket` type, `help/ticket-entry` the `HelpMessage`, `TicketEntryProps`, `WriteAgainOutcome` and `CloseOutcome` types, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `session-outage` a named `RetryAction`, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`, `lib/optional-label` a named `optionalLabel`, `lib/status-mark` named `TICK_PATH`, `QUESTION_PATH` and `MARK_EDGE`,
 `sign-in-panel` the `SignInAuth` type, `skeleton` the `SkeletonStandIn` type, `skeleton-outline` the `SkeletonOutlineProps` type, `sign-in-press` `createSignInPress` and `SIGN_IN_PENDING_RESET_MS`, and
 `wordmark` a named `WordmarkPlaceholder`. `sign-in-card.astro`, `site-footer.astro` and `legal-layout.astro` are Astro components, imported by default. So a named `Button` import from `@cire/ui/button` resolves to nothing:
 
@@ -2638,6 +2645,58 @@ tone is `warn` for a rate limit and `danger` for the rest. It stays in place
 while the session is checked again, and its words are redrawn on each failure.
 `cire/ui/tests/session-outage.browser.test.tsx` holds the button's place
 across phone and desktop widths.
+
+### cire's Help parts — a request for help, and its answers
+
+Four parts in `cire/ui/src/help/` draw Help in the portals. They take props and
+call back: none fetches, routes, keeps a store or names a product. The caller
+turns the API's page keys into words, sets each part in its own card under its
+own page heading, and passes the support address.
+
+| Part | Draws | Asks its caller |
+|---|---|---|
+| `HelpForm` | What the request is about, with "Remove"; the message; the address for the answer, `optional` or `required`; then the reference in the form's place | `onSend`, `onRemoveAbout` |
+| `TicketList` | A row for each request, in the order given: its first line, status, date, and "New answer" beside a dot; or the empty state | `onOpen(id)` |
+| `TicketEntry` | One request: what it was about, its status and reference, and each message under its date, with "Answer from support" over the answers | `onWriteAgain`, `onClose` |
+| `UnreadDot` | An 8px dot, and "2 unread answers" for a screen reader; nothing at zero | nothing |
+
+- **An entry, not a chat.** Messages are split by hairlines, never drawn as
+  bubbles, and nothing says someone is typing, is present or will answer by a
+  time. `MessageThread` is for a couple and a vendor.
+- **Statuses.** `new` reads **Sent** in `pending`, `answered` **Answered** in
+  `success`, `closed` **Closed** in `neutral`. "Write again" shows in every
+  status, "That fixed it" on an answered request alone.
+- **The address starts empty, always.** A guess there would send a person's
+  answer to someone else.
+- **A failure keeps every word.** Its line takes focus, is read out each time,
+  and ends on the support address. `too_many` and `ticket_full` are `warn`, the
+  rest `danger`. A rejected promise reads as `failed`. A mistyped address is
+  marked on its own field instead, and focus goes there. An answer moves focus
+  only for someone still in the form; anyone who has gone on to another control
+  keeps their place, and hears the outcome.
+- **The caller owns the request.** `TicketEntry` holds no status or messages of
+  its own: `onWriteAgain` and `onClose` answer once the new props are in.
+- **One entry is one request.** `TicketEntry` keeps the draft, the open box and
+  the failures under its `reference`. Hand it another and it starts afresh, and
+  an answer still to come for the first shows nothing on the second, so a caller
+  needs no `keyed` of its own.
+- **A list read again keeps its place.** Rows and messages are matched by `id`,
+  so new objects for the same ones keep their elements, and focus.
+- **Nothing moves while it waits.** `TwoWords` holds the width of the word a
+  button is not showing, so "Sending…" leaves Cancel where it is. "Write again"
+  scrolls the box it opened into view once the box has grown.
+- **The limits are copies.** `rules.ts` repeats the support Worker's 4,000
+  characters, counted after trimming, and its address rule, so a browser loads
+  none of the Worker's code. `tools/local-support/tests/d1/help-rules.test.ts`
+  holds both to the Worker, and the address rule to `replyToProblem`
+  (`@shared/email`) for each character up to U+FFFF. The comparison is there and
+  not in `@cire/ui`, so an edit to an email template does not run cire's tests.
+
+`cire/ui/tests/help/help.browser.test.tsx` holds each state with no word outside
+its box at 320, 390 and 1440px, and at 200% text on both phones, its ink at 4.5:1 and the dot at
+3:1, on both ramps. The guest and marketing sites draw no Help part, so their
+stylesheets leave `cire/ui/src/help` out of the scan; a page there that draws one
+needs that line gone.
 
 ### cire's `PersonAvatar` — a face, or an account's circle
 

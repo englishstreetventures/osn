@@ -1,4 +1,5 @@
 import Button from "@cire/ui/button";
+import { optionalLabel } from "@cire/ui/lib/optional-label";
 import Reveal from "@cire/ui/reveal";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { Field } from "@shared/ui/ui/field";
@@ -19,7 +20,6 @@ import {
 import type { LinePatch } from "../lib/budget-writes";
 import { dueWords } from "../lib/due-dates";
 import { formatMinor, moneyField, readMoney } from "../lib/money";
-import { optionalLabel } from "../lib/optional-label";
 import { createRefusals } from "../lib/refusals";
 import { SERVICE_CATEGORIES } from "../lib/service-categories";
 import { type PerHeadChange, PerHeadPanel, PerHeadSummary } from "./BudgetPerHead";

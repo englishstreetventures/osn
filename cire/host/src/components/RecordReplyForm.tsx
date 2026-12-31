@@ -3,6 +3,7 @@ import Button, { proseLinkClass } from "@cire/ui/button";
 import DietaryPresetsInline from "@cire/ui/dietary-presets";
 import DietaryPresets from "@cire/ui/dietary-presets-popover";
 import Eyebrow from "@cire/ui/eyebrow";
+import { optionalLabel } from "@cire/ui/lib/optional-label";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { Field, Fieldset } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
@@ -12,7 +13,6 @@ import { Select } from "@shared/ui/ui/select";
 import { Textarea } from "@shared/ui/ui/textarea";
 import { createMemo, createUniqueId, flush, For, Show, untrack } from "solid-js";
 
-import { optionalLabel } from "../lib/optional-label";
 import { CIRE_MARKETING_URL } from "../lib/osn";
 import { HINT, TEXT_BUTTON, WORDS } from "../lib/question-look";
 import {
