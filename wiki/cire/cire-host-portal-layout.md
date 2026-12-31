@@ -991,8 +991,14 @@ keeps prices and has no stale mark.
 - **Open.** `WeddingCacheScope` in `OrganiserApp.tsx` wraps the module shell,
   and for a helper the run-sheet seat in its place. Its body calls
   `openWeddingCaches(id)` before any view below it runs.
-- **Drop.** The same scope's `onCleanup` calls `dropWeddingCaches(id)`
-  (`lib/wedding-caches.ts`). One hook covers every way out: another wedding,
+- **Change of seat.** When a role moves to or from `helper` with the wedding
+  open, the new seat's scope opens before the old one's cleanup runs.
+  `lib/wedding-scope.ts` counts the open scopes: the second to open releases
+  every row at once, and the first to end leaves the stores alone, so the new
+  seat loads its own rows into stores that take them.
+- **Drop.** The scope's `onCleanup` calls `dropWeddingCaches(id)`
+  (`lib/wedding-caches.ts`), and the last open scope's releases the rows. One
+  hook covers every way out: another wedding,
   back to the list, Security, a hash edit or Back/Forward, a role that loses
   the dashboard, the wedding leaving the organiser's list, and sign-out.
 - **What a drop does, per store** (`dropXxx`). It nulls the signal, so a view
@@ -1000,8 +1006,8 @@ keeps prices and has no stale mark.
   and the in-flight slot, and **bumps** the generation. The generation is never
   deleted: a deleted generation reads as 0, which is the value an old load
   captured, and that load would then cache what it fetched.
-- **Closed means closed.** Between a drop and the next open, the wedding is
-  closed (`lib/wedding-scope.ts`). `setCachedXxx`, `setCatalogue` and
+- **Closed means closed.** Between the last scope's end and the next open, the
+  wedding is closed (`lib/wedding-scope.ts`). `setCachedXxx`, `setCatalogue` and
   `upsertCachedVendor` ignore it, and `ensureXxxLoaded` returns `false`
   without fetching. A request a torn-down view started cannot put the rows
   back.
@@ -1030,42 +1036,43 @@ the dashboard offers.
 
 `Dashboard` in `OrganiserApp.tsx` re-reads `GET /api/organiser/weddings` and
 applies the answer. A wedding missing from the answer sends the route back to
-the list. A `helper` role swaps in its seat. Either way the scope unmounts and
-drops the rows. The re-read runs on:
+the list. A `helper` role swaps in its seat. Either way the rows go. The re-read runs on:
 
 - **a push signal for the open wedding.** `Dashboard` listens on
   `cire:wedding:<id>` with `useTopic` (`@shared/realtime/solid`) while a
   wedding is open, for every role — a helper's seat included
   (`surfacesFor().canListen`). The socket's first open, a `members-changed`
   signal, a dropped socket, a reconnect and a stop each re-read the list at
-  once, outside the once-a-minute limit, except a reconnect just after a
-  return to the tab (below). A socket that gives up with no open re-reads it
-  at once too, and again at the end of the minute if another wedding's gave up
-  meanwhile, so ten weddings opened in a row on a tier with no hub cost two
-  reads. A `tasks-changed` signal does not, since no task
+  once, outside the once-a-minute limit. A socket that gives up with no open
+  re-reads it at once too, and again at the end of the minute if another
+  wedding's gave up meanwhile, so ten weddings opened in a row on a tier with
+  no hub cost two reads. A `tasks-changed` signal does not, since no task
   changes who may open the wedding. A member removed or who left, and every
   member of a deleted wedding, gets the signal and then a 1008 close, so their
   tab re-reads and stops listening. A member narrowed to `helper` keeps the
   socket: the re-read swaps in the helper's seat, which goes on listening.
   Either kind of signal, and a reconnect, also marks the run sheet stale for
-  every listening seat, a helper's included. How much of the run sheet a
-  helper reads is not in the list, so in a helper's seat the first open and a
-  stop or give-up mark it stale as well, once the list read has been applied:
-  a run-sheet read that fails blanks the sheet, so none is sent on a
-  connection that has not just answered. If the read a first open, a stop or a
-  give-up sent is not applied, it goes again a minute later, until one is. See
-  [[realtime]].
+  every listening seat, a helper's included. In a helper's seat the first
+  open, a stop and a give-up mark the run sheet stale too, once the list read
+  has been applied. A first open, a stop or a give-up takes the answer of any
+  newer list read that overtakes its own. If none is applied, or none answers
+  in 30 s, a read goes again a minute later, until one is. That read, and the
+  one a give-up owes at the end of the minute, wait while the tab is hidden
+  (below). See [[realtime]].
 - **a 403 from a wedding route.** `Dashboard` provides its own `AuthContext`
   whose `authFetch` is wrapped by `watchForbidden` (`lib/forbidden-watch.ts`).
   Every request below it is watched.
 - **the tab coming back into view, or a move within the dashboard** (module,
   sub-view or wedding). Either one runs at most once a minute
-  (`RECHECK_AFTER_MS`). A move that opens a wedding waits up to a second for
-  its socket (`RESUME_REOPEN_MS`): the first open's read is then the only one,
-  and the move sends its own if no socket has opened. A module already loaded
-  answers from its cache and sends no request, so without the move trigger a tab in use could go from
-  module to module and never be refused. A 401 on the re-read signs the tab
-  out, and that full page load discards the heap.
+  (`RECHECK_AFTER_MS`). A move that opens a wedding, and a return to the tab
+  with one open, first wait a second for its socket (`SOCKET_WAIT_MS`): the
+  read of a socket that opens in that second is then the only one, and the
+  move or the return sends its own if none has opened. A move inside the
+  wedding, and a return with no wedding open, read at once. A module already
+  loaded answers from its cache and sends no request, so without the move
+  trigger a tab in use could go from module to module and never be refused. A
+  401 on the re-read signs the tab out, and that full page load discards the
+  heap.
 - **a change of the events' times this tab commits** — a save or a delete on the
   Events page that adds or removes an event, moves a start, an end or a zone, or
   renames an event whose times cannot be read
@@ -1082,9 +1089,9 @@ drops the rows. The re-read runs on:
 
 Concurrent triggers share one request. The exceptions are a 403 on a request
 sent after the shared request started, and a push signal, first open, reconnect,
-stop or schedule change that arrives after it started: the answer may predate the
-change they report, so a new request goes out. A dropped socket reports no change of its own, so
-it joins a request in flight. A request unanswered after 30 s is
+stop or schedule change that arrives after it started: the answer may predate
+the change they report, so a new request goes out. A dropped socket reports no
+change of its own, so it joins a request in flight. A request unanswered after 30 s is
 abandoned, and only the newest request's answer is applied. A failed answer,
 or one without a list, changes nothing. The list is also written locally: a
 created wedding, a rename, or the upgrade return's own refresh. An answer
@@ -1092,18 +1099,16 @@ that arrives after one of those local writes is thrown away and the list is
 asked for once more.
 
 A tab hidden for two ping intervals closes its socket, and shown again it
-reopens it, so a return can bring both the tab's own re-read and a
-reconnect. A reconnect within a second of the tab being shown
-(`RESUME_REOPEN_MS`, timed on the monotonic clock, which a wall-clock step
-cannot shorten) counts as the return's own: it sends no request while one
-started after the show has been applied, waits on one in flight (and on any
-newer one that overtakes it) until it is 30 s old, when any trigger
-abandons it, and sends its own only if none of them is applied. What
-it can miss is a change committed between that request's query and the hub
-admitting the socket, under a second. A later reconnect, or one
-after a return too soon to re-read, sends its own request as above. So a
-return reads the list once when the socket reopens within the second; how
-often a real return does is not measured.
+reopens it. Every reconnect reads the list at once. So a return reads the list
+once when the socket reopens within the second. A slower reopening costs a
+second read where the last one is a minute old, since the return has then sent
+its own. How often a real return reopens within the second is not measured.
+
+A read owed at the end of a minute is never sent while the tab is hidden. When
+the tab is shown and the minute is up, it takes the place of the return's own
+read, after the same wait, and a read sent since the tab was shown serves for
+it. It does what the return's own does not: it re-reads a helper's run sheet,
+and goes again a minute later if no answer is applied.
 
 Push stops in a tab when no hub is bound on the tier, when the socket is
 blocked, after six failed attempts, or when the hub closes the socket with
@@ -1118,12 +1123,12 @@ The views below read from the same socket, never one of their own.
 `Dashboard` sorts each signal by its kind and counts it in one of two
 contexts:
 
-| Event             | Caches marked stale       | Context bumped                                                                             | Read by                                                |
-| ----------------- | ------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
-| `members-changed` | the seats (`hosts-store`) | `MembersChangedContext` ([members-changed.ts](../../cire/host/src/lib/members-changed.ts)) | the co-host panel; the checklist, for its holder faces |
-| `tasks-changed`   | the tasks (`tasks-store`) | `TasksChangedContext` ([tasks-changed.ts](../../cire/host/src/lib/tasks-changed.ts))       | the checklist; Overview's checklist card               |
-| a reconnect       | both                      | both                                                                                       | all of the above                                       |
-| a first open, a stop or a give-up, in a helper's seat | the run sheet | `MembersChangedContext` | the run sheet |
+| Event                                                 | Caches marked stale                      | Context bumped                                                                             | Read by                                                               |
+| ----------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| `members-changed`                                     | the seats (`hosts-store`), the run sheet | `MembersChangedContext` ([members-changed.ts](../../cire/host/src/lib/members-changed.ts)) | the co-host panel; the checklist, for its holder faces; the run sheet |
+| `tasks-changed`                                       | the tasks (`tasks-store`), the run sheet | `TasksChangedContext` ([tasks-changed.ts](../../cire/host/src/lib/tasks-changed.ts))       | the checklist; Overview's checklist card; the run sheet               |
+| a reconnect                                           | all of the above                         | both                                                                                       | all of the above                                                      |
+| a first open, a stop or a give-up, in a helper's seat | the run sheet, by its mounted view       | `MembersChangedContext`                                                                    | the run sheet                                                         |
 
 Marking a cache stale sends nothing and leaves a read in flight alone: a view
 that is not on screen reads again when it next mounts. A view that is on
