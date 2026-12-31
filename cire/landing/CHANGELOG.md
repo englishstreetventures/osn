@@ -1,5 +1,20 @@
 # @cire/landing
 
+## 0.8.10
+
+### Patch Changes
+
+- Updated dependencies [a1a93f8]
+  - @cire/ui@0.21.9
+
+## 0.8.9
+
+### Patch Changes
+
+- ebf7bb2: Under a contrast theme the marketing site outlines the hero's chosen chip and underlines the journey's chosen tab and the privacy page being read. The package has a browser test tier, `test:browser`.
+- Updated dependencies [ebf7bb2]
+  - @cire/ui@0.21.8
+
 ## 0.8.8
 
 ### Patch Changes

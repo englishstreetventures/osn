@@ -3833,7 +3833,7 @@ describe("co-host removal at the Worker entry", () => {
     const token = await seedOrganiserSession(db, OWNER);
 
     const remove = async (profile: string, records: Record<string, unknown>) => {
-      await db.insert(weddingHosts).values({ ...ownerSeat("wed_remove", profile), role: "host" });
+      await db.insert(weddingHosts).values({ ...ownerSeat("wed_remove", profile), role: "editor" });
       const ended: string[] = [];
       const env = {
         ...BASE_ENV,

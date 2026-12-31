@@ -120,13 +120,17 @@ afterAll(async () => {
   await commands.stopRealtimeServer();
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
   authFetchMock.mockReset();
   reportFallback.mockReset();
   __resetWeddingScope();
   __resetVendorsCache();
   history.replaceState(null, "", window.location.pathname + window.location.search);
+  await vi.waitFor(async () => {
+    const open = await commands.realtimeSocketCount();
+    if (open > 0) throw new Error(`the closed page left ${open} socket(s) open`);
+  });
 });
 
 async function openRemovableWedding(

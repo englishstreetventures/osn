@@ -20,3 +20,21 @@ export function applyMigration(db: Database, file: string): void {
     db.exec(statement);
   }
 }
+
+/**
+ * The chain that runs `<timestamp>_<name>.sql` as its own file, as paths in order,
+ * and that file's path. It is the live chain until a squash moves the file to
+ * `migrations-archive/long-lived/`; then it is what dev and production run, the
+ * long-lived chain and the live migrations after the baseline.
+ */
+export function chainRunning(name: string): { chain: readonly string[]; path: string } {
+  const live = listMigrations(MIGRATIONS_DIR).map((file) => join(MIGRATIONS_DIR, file));
+  const runs = (path: string) => path.endsWith(`_${name}.sql`);
+  const longLived = join(MIGRATIONS_DIR, "..", "migrations-archive", "long-lived");
+  const chain = live.some(runs)
+    ? live
+    : [...listMigrations(longLived).map((file) => join(longLived, file)), ...live.slice(1)];
+  const path = chain.find(runs);
+  if (path === undefined) throw new Error(`no migration ${name}`);
+  return { chain, path };
+}

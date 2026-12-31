@@ -3,8 +3,8 @@ import { AUTO_SIZE_CAP, createAutoSize } from "@cire/ui/lib/auto-size";
 import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { createSignal, Show } from "solid-js";
-import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
-import { cdp, page, userEvent } from "vitest/browser";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -26,6 +26,7 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 }));
 
 import { __resetEventsCache } from "../../src/lib/events-store";
+import { expectMovement, holdOpening, readHeld } from "../test-support/movement";
 import { renderOrganiserPage } from "../test-support/organiser-page";
 import { NO_BUDGET } from "../test-support/vendor-budget-server";
 import { resetViewCaches } from "../test-support/view-caches";
@@ -88,8 +89,6 @@ interface Frame {
   inlineHeight: string;
 }
 
-const PARTS = [0, 0.1, 0.2, 0.4, 0.6];
-
 const readFrame = (frame: HTMLElement, content: HTMLElement, box: Element): Frame => ({
   over: content.getBoundingClientRect().bottom - frame.getBoundingClientRect().bottom,
   box: box.getBoundingClientRect().height,
@@ -111,75 +110,6 @@ function sampleFrames(frame: HTMLElement, content: HTMLElement, box: Element) {
       running = false;
     },
   };
-}
-
-async function twoFrames(): Promise<void> {
-  await nextFrame();
-  await nextFrame();
-}
-
-// WARNING: `getAnimations()` does not list a `::details-content` transition, so DevTools holds and seeks it.
-async function holdTimeline() {
-  const session = cdp();
-  const started: { id: string; name: string; source?: { delay: number; duration: number } }[] = [];
-  const note = (event: { animation: (typeof started)[number] }) => {
-    started.push(event.animation);
-  };
-  onTestFinished(async () => {
-    session.off("Animation.animationStarted", note);
-    await session.send("Animation.setPlaybackRate", { playbackRate: 1 });
-    await session.send("Animation.disable");
-  });
-  await session.send("Animation.enable");
-  session.on("Animation.animationStarted", note);
-  await session.send("Animation.setPlaybackRate", { playbackRate: 0 });
-  return {
-    started,
-    seek: async (currentTime: number) => {
-      await session.send("Animation.seekAnimations", {
-        animations: started.map((a) => a.id),
-        currentTime,
-      });
-      await twoFrames();
-    },
-    play: () => session.send("Animation.setPlaybackRate", { playbackRate: 1 }),
-  };
-}
-
-async function openByItsClock(summary: HTMLElement, read: () => Frame): Promise<Frame[]> {
-  const timeline = await holdTimeline();
-  timeline.started.length = 0;
-  await userEvent.click(summary);
-  await vi.waitFor(
-    () =>
-      expect(
-        timeline.started.map((a) => a.name),
-        "transitions started by the opening",
-      ).toContain("height"),
-    { timeout: 10_000 },
-  );
-  await twoFrames();
-  const end = Math.max(
-    ...timeline.started.map((a) => (a.source?.delay ?? 0) + (a.source?.duration ?? 0)),
-  );
-  const readings: Frame[] = [];
-  for (const part of PARTS) {
-    await timeline.seek(part * end);
-    readings.push(read());
-  }
-  await timeline.seek(end);
-  await timeline.play();
-  return readings;
-}
-
-function expectRising(heights: number[]): void {
-  const steps = heights.slice(1).map((h, i) => h - heights[i]!);
-  expect(Math.min(...steps), `heights ${heights.join(", ")}`).toBeGreaterThan(0.5);
-}
-
-function expectGrowth(from: number, passed: number[], to: number): void {
-  expect(passed[0], `at the start, of ${passed.join(", ")}`).toBeCloseTo(from, 0);
-  expectRising([...passed, to]);
 }
 
 async function settle(): Promise<void> {
@@ -240,20 +170,22 @@ describe("a disclosure growing inside the panel's auto-sized frame", () => {
     const closed = details.getBoundingClientRect().height;
 
     const sampler = sampleFrames(frame, content, details);
-    const partway = await openByItsClock(screen.getByText("Arrange tables"), () =>
-      readFrame(frame, content, details),
+    const { passed, finish } = await holdOpening(
+      () => userEvent.click(screen.getByText("Arrange tables")),
+      () => readFrame(frame, content, details),
     );
+    await finish();
     await settle();
     sampler.stop();
 
     const open = details.getBoundingClientRect().height;
     expect(content.getBoundingClientRect().height).toBeLessThan(AUTO_SIZE_CAP);
-    expectGrowth(
+    expectMovement(
       closed,
-      partway.map((f) => f.box),
+      passed.map((f) => f.box),
       open,
     );
-    const seen = [...partway, ...sampler.frames];
+    const seen = [...passed, ...sampler.frames];
     expect(seen.filter((f) => f.over > 1)).toEqual([]);
     expect(seen.filter((f) => f.inlineHeight !== "")).toEqual([]);
     expect(held(frame)).toEqual(["", "", ""]);
@@ -277,7 +209,7 @@ describe("a disclosure growing inside the panel's auto-sized frame", () => {
 
     async function moves(change: () => void): Promise<void> {
       const before = frame.getBoundingClientRect().height;
-      const passed: number[] = [];
+      let passed: number[] = [];
       // WARNING: the frame lets go of its height after 800ms of wall time, so hold and read its transition in the task that starts it.
       const observer = new MutationObserver(() => {
         if (frame.style.height === "") return;
@@ -286,12 +218,7 @@ describe("a disclosure growing inside the panel's auto-sized frame", () => {
           .find((a) => a instanceof CSSTransition && a.transitionProperty === "height");
         if (!run) return;
         observer.disconnect();
-        run.pause();
-        const lasts = Number(run.effect!.getComputedTiming().duration);
-        for (const part of PARTS) {
-          run.currentTime = part * lasts;
-          passed.push(frame.getBoundingClientRect().height);
-        }
+        passed = readHeld([run], () => frame.getBoundingClientRect().height);
         run.finish();
       });
       observer.observe(frame, { attributeFilter: ["style"] });
@@ -301,8 +228,7 @@ describe("a disclosure growing inside the panel's auto-sized frame", () => {
       const after = frame.getBoundingClientRect().height;
       expect(after - before).toBeGreaterThan(20);
       expect(after).toBeLessThan(AUTO_SIZE_CAP);
-      expect(passed, "heights the frame passed on its way").toHaveLength(PARTS.length);
-      expectGrowth(before, passed, after);
+      expectMovement(before, passed, after);
       expect(held(frame)).toEqual(["", "", ""]);
     }
 
@@ -347,7 +273,11 @@ describe("Arrange tables in the real module panel", () => {
       await settle();
 
       const sampler = sampleFrames(frame, content, details);
-      const partway = await openByItsClock(summary, () => readFrame(frame, content, details));
+      const { passed, finish } = await holdOpening(
+        () => userEvent.click(summary),
+        () => readFrame(frame, content, details),
+      );
+      await finish();
       await settle();
       sampler.stop();
       await page.screenshot({
@@ -357,12 +287,12 @@ describe("Arrange tables in the real module panel", () => {
       const open = details.getBoundingClientRect().height;
       expect(details.open).toBe(true);
       expect(open).toBeGreaterThan(closed + 40);
-      expectGrowth(
+      expectMovement(
         closed,
-        partway.map((f) => f.box),
+        passed.map((f) => f.box),
         open,
       );
-      expect([...partway, ...sampler.frames].filter((f) => f.over > 1)).toEqual([]);
+      expect([...passed, ...sampler.frames].filter((f) => f.over > 1)).toEqual([]);
       expect(held(frame)).toEqual(["", "", ""]);
     });
   }

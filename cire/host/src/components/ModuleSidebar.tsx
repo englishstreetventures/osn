@@ -98,6 +98,8 @@ const tabActive = "text-gold-ink font-semibold";
 const tabMark =
   "grid h-7 w-full max-w-12 place-items-center rounded-full transition-ui-colors duration-(--dur-fast) ease-(--ease-out)";
 
+const tabMarkActive = "bg-gold/10 forced-colors:border";
+
 const tabWord =
   "max-w-full truncate max-[20rem]:overflow-visible max-[20rem]:text-[min(var(--text-ui-xs),5vw)]";
 
@@ -111,7 +113,8 @@ const menuRow =
 
 const menuTileIdle = "border-border bg-surface-raised text-text hover:border-border-strong";
 
-const menuTileActive = "border-gold-dim bg-gold/10 text-gold-ink font-semibold";
+const menuTileActive =
+  "border-gold-dim bg-gold/10 text-gold-ink font-semibold forced-colors:underline forced-colors:underline-offset-4";
 
 const menuTileLocked = "border-border bg-transparent text-text-faint cursor-default";
 
@@ -352,7 +355,7 @@ function RailPill(props: { style: JSX.CSSProperties }) {
   return (
     <span
       aria-hidden="true"
-      class="bg-gold/10 pointer-events-none absolute top-0 left-0 rounded-sm"
+      class="bg-gold/10 pointer-events-none absolute top-0 left-0 rounded-sm forced-colors:border"
       style={props.style}
     >
       <span class="bg-gold-mark absolute inset-y-1 left-0 w-0.5 rounded-full" />
@@ -1135,7 +1138,7 @@ export default function ModuleSidebar(props: {
             <span
               aria-hidden="true"
               data-rail-dot=""
-              class="bg-text absolute -top-0.5 -right-0.5 size-1.5 rounded-full"
+              class="bg-text absolute -top-0.5 -right-0.5 size-1.5 rounded-full forced-colors:border-3"
             />
           </Show>
         </span>
@@ -1487,7 +1490,7 @@ export default function ModuleSidebar(props: {
                         onClick={() => select(id)}
                         class={`${tabBase} ${isActive() ? tabActive : tabIdle}`}
                       >
-                        <span class={`${tabMark} ${isActive() ? "bg-gold/10" : ""}`}>
+                        <span class={`${tabMark} ${isActive() ? tabMarkActive : ""}`}>
                           <ModuleIcon icon={mod.icon} />
                         </span>
                         <span class={tabWord}>{mod.label}</span>
@@ -1507,7 +1510,7 @@ export default function ModuleSidebar(props: {
                     aria-label={`${moreWord()}, open wedding navigation`}
                     class={`${tabBase} ${inMenu() ? tabActive : sheetOpen() ? "text-gold-ink" : tabIdle}`}
                   >
-                    <span class={`${tabMark} ${inMenu() ? "bg-gold/10" : ""}`}>
+                    <span class={`${tabMark} ${inMenu() ? tabMarkActive : ""}`}>
                       <ModuleIcon icon={inMenu() ? current().icon : LayoutGrid} />
                     </span>
                     <span aria-hidden="true" class={tabWord}>

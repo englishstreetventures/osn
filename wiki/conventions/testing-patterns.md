@@ -14,7 +14,7 @@ related:
   - "[[tracing]]"
   - "[[billing-worker]]"
   - "[[sessions]]"
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 
 # Testing Patterns
@@ -1061,10 +1061,9 @@ What the configs depend on, and what breaks without it:
 - **Each vitest package runs `stryker/vitest.config.ts`**, which is its
   `vitest.config.ts` with `root` pinned back to the package — Vitest otherwise
   takes the root from Stryker's working directory.
-- **`@cire/host`'s and `@cire/invites`' configs also drop the `browser`
-  project**, because the vitest runner starts every project and a Chromium per
-  mutant is not affordable. A
-  mutant only the browser tier can kill reports as a survivor.
+- **Every config but `@cire/waves`' that has a `browser` project drops it**,
+  because the vitest runner starts every project and a Chromium per mutant is
+  not affordable. A mutant only the browser tier can kill reports as a survivor.
 - **`@cire/waves`' config keeps the `browser` project**: its code runs only in
   Chromium, so dropping it leaves every mutant uncovered and Stryker stops with
   "No tests were executed". Set `VITEST_BROWSER_EXECUTABLE_PATH` for the run as

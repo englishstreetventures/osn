@@ -9,6 +9,7 @@ import { cdp, commands, page, userEvent } from "vitest/browser";
 
 import { IconButton, TipLayer, TipNote } from "../../src/components/ActionTip";
 import DatePicker from "../../src/components/DatePicker";
+import { distance, rgbOf, shot } from "../test-support/screenshot";
 
 const NOTE = "A guest opened this invite";
 
@@ -598,38 +599,8 @@ function handedOver(nodes: AXNode[], explanation: string) {
   return [texts.length, descriptions.length];
 }
 
-type Rgb = [number, number, number];
-
-function rgbOf(color: string): Rgb {
-  const ctx = document.createElement("canvas").getContext("2d")!;
-  ctx.fillStyle = color;
-  ctx.fillRect(0, 0, 1, 1);
-  const d = ctx.getImageData(0, 0, 1, 1).data;
-  return [d[0]!, d[1]!, d[2]!];
-}
-
-async function pixels(base64: string) {
-  const image = new Image();
-  image.src = `data:image/png;base64,${base64}`;
-  await image.decode();
-  const canvas = document.createElement("canvas");
-  canvas.width = image.width;
-  canvas.height = image.height;
-  const ctx = canvas.getContext("2d")!;
-  ctx.drawImage(image, 0, 0);
-  const data = ctx.getImageData(0, 0, image.width, image.height).data;
-  const at = (x: number, y: number): Rgb => {
-    const i = (y * image.width + x) * 4;
-    return [data[i]!, data[i + 1]!, data[i + 2]!];
-  };
-  return { width: image.width, height: image.height, at };
-}
-
-const distance = (a: Rgb, b: Rgb) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-
 async function ringSides(badge: HTMLElement, line: HTMLElement) {
-  const shot: unknown = await page.screenshot({ element: line, save: false, base64: true });
-  const img = await pixels(typeof shot === "string" ? shot : (shot as { base64: string }).base64);
+  const img = await shot(line);
   const clip = line.getBoundingClientRect();
   const own = badge.getBoundingClientRect();
   const scale = img.width / clip.width;

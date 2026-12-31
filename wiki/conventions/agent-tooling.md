@@ -8,7 +8,7 @@ related:
   - "[[contributing]]"
   - "[[wiki-search]]"
   - "[[review-findings]]"
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 
 # Agent tooling
@@ -109,6 +109,7 @@ The owner's Claude Code configs turn on Claude Code's OS sandbox for Bash: write
 - A `git merge` that brings in a change to one of those three fails there too. It moves neither `HEAD` nor a tracked file, but leaves the files `main` adds behind as untracked, and they block the next try. Before a turn to merge `main`, run `git diff --name-only HEAD...refs/remotes/origin/main -- .claude`. When it names one of the three, ask the owner first whether to run that one merge outside the sandbox. After a failed one, remove an untracked file only when `git hash-object <file>` equals `git rev-parse refs/remotes/origin/main:<file>`.
 - `bun scripts/stop-check.ts --check .` fails there with `lint: vendored plugin check failed` (`diff: /dev/fd/63: Operation not permitted`): `scripts/verify-vendored.sh` compares through process substitution, which reads `/dev/fd`. Run it outside the sandbox.
 - `bunx --bun vitest` runs on Node there, not Bun, and nothing says so. Suites that load `bun:sqlite`, or that need Bun's own `Temporal` ([[dates-and-times]]), then fail, and a pass says nothing about Bun. From the package's folder, `bun --bun node_modules/.bin/vitest run` keeps the workers on Bun inside the sandbox. A suite that writes to `~/.alchemy` or signs a git commit still fails there; run that one outside, on a branch you wrote or have read.
+- Chromium does not start there, so a browser test fails with `browserType.launch: Target page, context or browser has been closed` before any test runs. Run the browser tier outside the sandbox, on a branch you wrote or have read; a try inside spends a turn in [[#The heavy test queue]] for nothing.
 - A hook (the guard, the Stop check, the session hooks) runs outside the sandbox.
 
 *Measured 2026-12-24 — the unit suite of `shared/temporal` in the macOS sandbox, Bun 1.5.0: `bunx --bun vitest run` failed 12 of 40 tests; `bun --bun node_modules/.bin/vitest run` passed all 40.*

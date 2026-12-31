@@ -463,4 +463,23 @@ const STATES = [
     outline: 2px solid var(--color-gold);
     outline-offset: 4px;
   }
+
+  /* A contrast theme paints the chosen chip's fill and ring over, so there it
+     has an outline, and with focus on it the ring stands outside that one. */
+  @media (forced-colors: active) {
+    #hs-sealed:checked ~ .chips [for='hs-sealed'],
+    #hs-opened:checked ~ .chips [for='hs-opened'],
+    #hs-rsvp:checked ~ .chips [for='hs-rsvp'],
+    #hs-on-the-day:checked ~ .chips [for='hs-on-the-day'] {
+      outline: 1px solid;
+    }
+
+    #hs-sealed:focus-visible ~ .chips [for='hs-sealed'],
+    #hs-opened:focus-visible ~ .chips [for='hs-opened'],
+    #hs-rsvp:focus-visible ~ .chips [for='hs-rsvp'],
+    #hs-on-the-day:focus-visible ~ .chips [for='hs-on-the-day'] {
+      outline: 5px double;
+      outline-offset: -1px;
+    }
+  }
 </style>

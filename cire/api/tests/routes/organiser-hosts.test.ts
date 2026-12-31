@@ -30,6 +30,7 @@ import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
+import { storedBeforeGuard } from "../test-helpers/stored-before-guard";
 import { insertWedding } from "../test-helpers/wedding";
 
 const WEDDING_ID = "wed_hosts";
@@ -597,16 +598,20 @@ describe("POST /hosts — a block between the candidate and the owner adding the
     for (const role of ["editor", "owner", "host"] as const) {
       const { check } = blockStub([[COHOST, OWNER]]);
       const { db, app } = buildApp({ osnBlockCheck: check });
-      db.insert(weddingHosts)
-        .values({
-          id: `whost_${role}`,
-          weddingId: WEDDING_ID,
-          osnProfileId: COHOST,
-          addedByOsnProfileId: OWNER,
-          role,
-          createdAt: Temporal.Now.instant(),
-        })
-        .run();
+      const seat = () =>
+        db
+          .insert(weddingHosts)
+          .values({
+            id: `whost_${role}`,
+            weddingId: WEDDING_ID,
+            osnProfileId: COHOST,
+            addedByOsnProfileId: OWNER,
+            role,
+            createdAt: Temporal.Now.instant(),
+          })
+          .run();
+      if (role === "host") storedBeforeGuard(db.$client, "wedding_hosts_role_values", seat);
+      else seat();
 
       const before = await counterValue(CIRE_METRICS.hostAdded, {
         result: "already_host",
@@ -658,6 +663,7 @@ describe("GET /api/organiser/weddings/:weddingId/hosts (list)", () => {
         weddingId: WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: OWNER,
+        role: "editor",
         createdAt: Temporal.Now.instant(),
       })
       .run();
@@ -895,6 +901,7 @@ describe("GET /api/organiser/weddings/:weddingId/hosts (list)", () => {
         weddingId: WEDDING_ID,
         osnProfileId: "usr_ghost",
         addedByOsnProfileId: OWNER,
+        role: "editor",
         createdAt: Temporal.Instant.fromEpochMilliseconds(
           Temporal.Now.instant().epochMilliseconds + 1000,
         ),
@@ -1184,6 +1191,7 @@ describe("DELETE /api/organiser/weddings/:weddingId/hosts/:osnProfileId (remove)
         weddingId: WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: OWNER,
+        role: "editor",
         createdAt: Temporal.Now.instant(),
       })
       .run();
@@ -1473,14 +1481,14 @@ describe("DELETE /api/organiser/weddings/:weddingId/hosts/me (leave)", () => {
 });
 
 describe("PUT /api/organiser/weddings/:weddingId/hosts/:osnProfileId/role", () => {
-  function seedCohost(db: Db, role?: AssignableHostRole) {
+  function seedCohost(db: Db, role: AssignableHostRole = "editor") {
     db.insert(weddingHosts)
       .values({
         id: "whost_bob",
         weddingId: WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: OWNER,
-        ...(role ? { role } : {}),
+        role,
         createdAt: Temporal.Now.instant(),
       })
       .run();
@@ -1801,8 +1809,10 @@ describe("PUT /api/organiser/weddings/:weddingId/hosts/:osnProfileId/run-sheet-s
     seedHostSeat(db, "usr_second_owner", "owner");
     seedHostSeat(db, "usr_editor", "editor");
     seedHostSeat(db, "usr_viewer", "viewer");
-    db.$client.exec(
-      `INSERT INTO wedding_hosts (id, wedding_id, osn_profile_id, added_by_osn_profile_id, role, run_sheet_scope, created_at) VALUES ('whost_legacy', '${WEDDING_ID}', 'usr_legacy', '${OWNER}', 'host', 'own', 0)`,
+    storedBeforeGuard(db.$client, "wedding_hosts_role_values", () =>
+      db.$client.exec(
+        `INSERT INTO wedding_hosts (id, wedding_id, osn_profile_id, added_by_osn_profile_id, role, run_sheet_scope, created_at) VALUES ('whost_legacy', '${WEDDING_ID}', 'usr_legacy', '${OWNER}', 'host', 'own', 0)`,
+      ),
     );
     const before = await scopeChanged("not_a_helper", "full");
     const targets = [OWNER, "usr_second_owner", "usr_editor", "usr_viewer", "usr_legacy"];
@@ -1914,8 +1924,10 @@ describe("PUT /api/organiser/weddings/:weddingId/hosts/:osnProfileId/run-sheet-s
 
   it("writes a seat whose stored role is one the API does not know, as the helper it reads as", async () => {
     const { db, app } = buildApp();
-    db.$client.exec(
-      `INSERT INTO wedding_hosts (id, wedding_id, osn_profile_id, added_by_osn_profile_id, role, run_sheet_scope, created_at) VALUES ('whost_bob', '${WEDDING_ID}', '${COHOST}', '${OWNER}', 'planner', 'own', 0)`,
+    storedBeforeGuard(db.$client, "wedding_hosts_role_values", () =>
+      db.$client.exec(
+        `INSERT INTO wedding_hosts (id, wedding_id, osn_profile_id, added_by_osn_profile_id, role, run_sheet_scope, created_at) VALUES ('whost_bob', '${WEDDING_ID}', '${COHOST}', '${OWNER}', 'planner', 'own', 0)`,
+      ),
     );
     const res = await req(app, "PUT", scopePath(), OWNER, { scope: "full" });
     expect(res.status).toBe(200);
@@ -1964,6 +1976,7 @@ describe("co-host dashboard access (weddingMember)", () => {
         weddingId: WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: OWNER,
+        role: "editor",
         createdAt: now,
       })
       .run();
