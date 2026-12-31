@@ -293,11 +293,11 @@ churn even when the table is empty. Of the 200 heaviest queries on `cire-db-dev`
 
 *Measured 2026-09-10 — `bunx wrangler d1 insights cire-db-dev --time-period=7d --sort-by=writes`, and the same with `--sort-by=reads`.*
 
-With 281 schema objects, one `DROP COLUMN` on `tasks` or `guests` writes 216
+With 291 schema objects, one `DROP COLUMN` on `tasks` or `guests` writes 226
 rows, plus one per row of the table.
 
-*Measured 2026-12-31 — Miniflare D1 over the live chain: `rows_written` of the
-drop on each table at 0, 500 and 5,000 rows (216, 716 and 5,216).*
+*Measured 2027-01-01 — Miniflare D1 over the live chain: `rows_written` of the
+drop on each table at 0, 500 and 5,000 rows (226, 726 and 5,226).*
 
 No job rebuilds a database from zero. The dev stacks migrate each dev database
 forward, as production does, and import a seed only when its file changes. A
@@ -312,9 +312,9 @@ the amount of data, and that number only grows. Before adding one, work out its
 cost against 100K/day. `scripts/guard-d1-migration-cost.ts` works the cire chain
 out on every pull request — replaying it offline into an in-memory SQLite and
 failing when the estimate passes the budget in
-`scripts/d1-migration-cost-budgets.txt`. The chain is **229 schema writes**,
+`scripts/d1-migration-cost-budgets.txt`. The chain is **239 schema writes**,
 the baseline squashed on 2026-12-30 and the migrations since, against a line of
-250; priced at 27 rows each that is about 6,183 written and roughly 16 replays a
+250; priced at 27 rows each that is about 6,453 written and roughly 15 replays a
 day, but the price per schema write is only pinned to about 22–27, so read the
 row figure as indicative and the schema-write count as exact. When the chain reaches the
 line, a squash brings it back to its baseline, one write per table, index and
@@ -322,7 +322,7 @@ trigger (`cire/db/README.md`).
 Method, calibration and how to re-baseline: [[bundle-size-guards]], which also
 sets out why the "89% / 11%" split above cannot be read as a share of one
 rebuild.
-*Measured 2026-12-31 — `bun run scripts/guard-d1-migration-cost.ts --all`.*
+*Measured 2027-01-01 — `bun run scripts/guard-d1-migration-cost.ts --all`.*
 
 **Seating plan copies have a daily ceiling.** One copy of a seating plan writes
 the plan, up to 100 tables and a seat for every guest seated in it, and D1

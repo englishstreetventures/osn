@@ -24,7 +24,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 
 # Cire development guide
@@ -602,7 +602,10 @@ migration, then the seed.
 `db:generate` refuses a `__new_<table>` rebuild, which drops the table, and D1
 enforces foreign keys, so the drop cascades into every child table. Write such a
 change by hand with `--custom`. SQLite refuses to drop an indexed column, so `DROP INDEX` comes first,
-and each statement needs its own `--> statement-breakpoint`, because
+and so does `DROP TRIGGER` for a trigger that names the column: D1 refuses the
+drop while one does, but `bun:sqlite` lets it through and then fails every write
+that fires the trigger. Create a trigger that other columns share again without the
+dropped one. Each statement needs its own `--> statement-breakpoint`, because
 `d1-integration.test.ts` and D1's `prepare` take one statement at a time. A data
 step that has to run before the drop goes at the top of the same file.
 `0076_wedding_owners.sql` is the example, and `migration-0076.test.ts` is the

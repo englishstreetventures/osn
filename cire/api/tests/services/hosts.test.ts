@@ -27,6 +27,7 @@ import type {
 import { registryService } from "../../src/services/registry";
 import { TIER_PEOPLE_LIMIT, TIERS } from "../../src/services/tiers";
 import { failLikeD1, recordStatements, setTier } from "../test-helpers";
+import { storedBeforeGuard } from "../test-helpers/stored-before-guard";
 import { insertWedding } from "../test-helpers/wedding";
 
 const STORED_ROLES = Object.keys(STORED_HOST_ROLES) as StoredHostRole[];
@@ -1074,7 +1075,9 @@ describe("hostsService.authorize", () => {
 
   it("reads a stored tier it does not recognise as ivory", async () => {
     const db = buildDb();
-    db.$client.exec(`UPDATE weddings SET tier = 'platinum' WHERE id = '${WEDDING_ID}'`);
+    storedBeforeGuard(db.$client, "weddings_tier_values", () =>
+      db.$client.exec(`UPDATE weddings SET tier = 'platinum' WHERE id = '${WEDDING_ID}'`),
+    );
     expect((await run(db, hostsService.authorize(WEDDING_ID, OWNER)))?.weddingTier).toBe("ivory");
   });
 });

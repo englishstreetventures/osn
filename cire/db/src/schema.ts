@@ -457,7 +457,9 @@ export const tasks = sqliteTable(
     notes: text("notes"),
     timeframeBucket: text("timeframe_bucket").notNull(),
     dueAt: text("due_at"),
-    status: text("status").notNull().default("open"),
+    status: text("status", { enum: ["open", "done"] })
+      .notNull()
+      .default("open"),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: instant("created_at").notNull(),
     completedAt: instant("completed_at"),

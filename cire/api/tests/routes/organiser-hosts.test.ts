@@ -30,6 +30,7 @@ import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
+import { storedBeforeGuard } from "../test-helpers/stored-before-guard";
 import { insertWedding } from "../test-helpers/wedding";
 
 const WEDDING_ID = "wed_hosts";
@@ -1914,8 +1915,10 @@ describe("PUT /api/organiser/weddings/:weddingId/hosts/:osnProfileId/run-sheet-s
 
   it("writes a seat whose stored role is one the API does not know, as the helper it reads as", async () => {
     const { db, app } = buildApp();
-    db.$client.exec(
-      `INSERT INTO wedding_hosts (id, wedding_id, osn_profile_id, added_by_osn_profile_id, role, run_sheet_scope, created_at) VALUES ('whost_bob', '${WEDDING_ID}', '${COHOST}', '${OWNER}', 'planner', 'own', 0)`,
+    storedBeforeGuard(db.$client, "wedding_hosts_role_values", () =>
+      db.$client.exec(
+        `INSERT INTO wedding_hosts (id, wedding_id, osn_profile_id, added_by_osn_profile_id, role, run_sheet_scope, created_at) VALUES ('whost_bob', '${WEDDING_ID}', '${COHOST}', '${OWNER}', 'planner', 'own', 0)`,
+      ),
     );
     const res = await req(app, "PUT", scopePath(), OWNER, { scope: "full" });
     expect(res.status).toBe(200);
