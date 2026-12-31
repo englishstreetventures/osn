@@ -61,7 +61,7 @@ export interface RpAuthContextValue {
   logout: (options?: SignOutOptions) => Promise<void>;
   /**
    * Drop `session()` on this page alone, as a 401 does, for a page that has
-   * learnt it is no longer the person's it was opened for. It asks no server.
+   * learnt that the session is another person's. It asks no server.
    */
   dropSession: () => void;
   /** Re-read the session, e.g. after an action that may have ended it or after an outage. */
