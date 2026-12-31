@@ -662,7 +662,8 @@ holds on a Mac can fail there:
   the way, and the time grows with the load beside it. `bringHousehold` and
   `bringCard` in [`guests-stack.ts`](../../cire/host/tests/test-support/guests-stack.ts)
   work out where a numbered row is and scroll there, on a list that is whole
-  and in order. A test that asks which place a guest was filed at uses
+  and in order. A test that asks which place a guest was filed at, and
+  may have to scroll to them, uses
   `revealAt` in [`guests-stack-replies.ts`](../../cire/host/tests/test-support/guests-stack-replies.ts):
   it jumps to the place the guest should have, and pages only if the guest is
   not there, so a wrong place is still reported. `revealWhere` pages from the

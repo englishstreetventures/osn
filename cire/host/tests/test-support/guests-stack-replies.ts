@@ -82,7 +82,7 @@ export async function revealAt(key: string, want: number): Promise<HTMLElement> 
   if (want < 0) throw new Error(`${key} has no place to look for it at`);
   const isIt = (row: HTMLElement) => row.getAttribute("data-row-key") === key;
   await frames(2);
-  if (!replies().some(isIt)) await jumpTo(want, replies, placeIn);
+  if (!replies().some(isIt)) await jumpTo(want, replies, placeIn).catch(() => undefined);
   return replies().find(isIt) ?? revealWhere(isIt, ROW);
 }
 
