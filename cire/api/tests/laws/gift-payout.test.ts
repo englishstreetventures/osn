@@ -202,6 +202,7 @@ async function applyToCode(
           accountId: `acc_${accountOf(profiles[0] ?? 0)}`,
           profileIds: profiles.map(usr),
           aiExpected: false,
+          supportExpected: false,
         }),
       );
       expect(result).toMatchObject({ _tag: "Success", success: { status: "done" } });

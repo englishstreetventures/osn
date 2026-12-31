@@ -264,6 +264,7 @@ async function applyToCode(w: World, e: Event): Promise<string | null> {
         w,
         runHardDeleteSweep({
           aiExpected: false,
+          supportExpected: false,
           now: Temporal.Instant.fromEpochMilliseconds(e.now * 1_000),
         }),
       );

@@ -18,7 +18,14 @@ type RegistryLimiterOptions = Pick<
   "registryPreviewLimiter" | "registryImageLimiter" | "registryThumbLimiter"
 >;
 
-function unboundLimiter(binding: keyof RegistryLimiterBindings): RateLimiterBackend {
+/** The native binding behind the support routes, which reach another Worker and its database. */
+export interface SupportLimiterBindings {
+  SUPPORT_RATE_LIMITER?: WorkersRateLimitBinding | undefined;
+}
+
+function unboundLimiter(
+  binding: keyof RegistryLimiterBindings | keyof SupportLimiterBindings,
+): RateLimiterBackend {
   return {
     async check() {
       await runCire(
@@ -61,4 +68,17 @@ export function registryOutboundLimiters(
   if (image) out.registryImageLimiter = image;
   if (thumb) out.registryThumbLimiter = thumb;
   return out;
+}
+
+/**
+ * The limiter of `/api/support`: the native one, one that refuses in a deployed
+ * tier where the binding is missing, or nothing locally, as
+ * {@link registryOutboundLimiters} picks its own.
+ */
+export function supportLimiters(
+  { SUPPORT_RATE_LIMITER: binding }: SupportLimiterBindings,
+  deployed: boolean,
+): Pick<AppOptions, "supportLimiter"> {
+  if (binding) return { supportLimiter: createWorkersRateLimiter(binding) };
+  return deployed ? { supportLimiter: unboundLimiter("SUPPORT_RATE_LIMITER") } : {};
 }

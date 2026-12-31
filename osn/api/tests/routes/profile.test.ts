@@ -188,7 +188,7 @@ describe("profile routes", () => {
         auth.registerProfile(`${handle}@test.com`, handle).pipe(Effect.provide(layer)),
       );
       const other = await Effect.runPromise(
-        createProfileService(auth, { aiExpected: false })
+        createProfileService(auth, { aiExpected: false, supportExpected: false })
           .createProfile(main.accountId, `${handle}_alt`)
           .pipe(Effect.provide(layer)),
       );

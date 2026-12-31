@@ -210,7 +210,7 @@ async function throughCode({ members, events, kept }: Trace): Promise<Seen> {
             yield* hardDeleteAccount(
               { accountId: `acc_${GONE}`, purgeStartedAt: now, choices },
               fromEpochSeconds(now),
-              { aiExpected: false },
+              { aiExpected: false, supportExpected: false },
             );
             break;
           }

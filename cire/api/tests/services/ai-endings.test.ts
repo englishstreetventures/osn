@@ -17,6 +17,7 @@ import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { type AiBinding, aiExpected } from "../../src/lib/ai-worker";
 import { setExecutionCtx } from "../../src/lib/execution-ctx";
+import { NO_SUPPORT } from "../../src/lib/support-worker";
 import { CIRE_METRICS } from "../../src/metrics";
 import { runCire } from "../../src/observability";
 import {
@@ -226,6 +227,7 @@ const PLACES: readonly Place[] = [
           profileIds: [P, P2],
           now: NOW,
           aiExpected: expected,
+          supportExpected: false,
         }),
       );
       expect(result.status).toBe("done");
@@ -281,7 +283,15 @@ const PLACES: readonly Place[] = [
       wedding(db, "w_live", { [P]: "owner" });
     },
     act: (db, expected) =>
-      run(db, maintenanceSweeps.purgeDeletedWeddings(NOW, {}, {}, { aiExpected: expected })),
+      run(
+        db,
+        maintenanceSweeps.purgeDeletedWeddings(
+          NOW,
+          {},
+          {},
+          { aiExpected: expected, support: NO_SUPPORT },
+        ),
+      ),
     rows: [["w_past", ""]],
     left: [
       ["w_live", P],
@@ -326,6 +336,7 @@ describe("what a deletion queues", () => {
           profileIds: [P],
           now: NOW,
           aiExpected: true,
+          supportExpected: false,
         }),
       );
     expect((await erase()).status).toBe("not_finished");
@@ -380,6 +391,7 @@ describe("what a deletion queues", () => {
         now: NOW,
         scope: "host",
         aiExpected: true,
+        supportExpected: false,
       }),
     );
     expect(queued(db)).toEqual([["w_held", P2]]);
@@ -395,6 +407,7 @@ describe("what a deletion queues", () => {
         scope: "host",
         answeredDeletes: new Set(),
         aiExpected: true,
+        supportExpected: false,
       }),
     );
     expect(queued(unanswered)).toEqual([]);
@@ -419,7 +432,12 @@ describe("what a deletion queues", () => {
     });
     const result = await run(
       db,
-      maintenanceSweeps.purgeDeletedWeddings(NOW, {}, {}, { aiExpected: true }),
+      maintenanceSweeps.purgeDeletedWeddings(
+        NOW,
+        {},
+        {},
+        { aiExpected: true, support: NO_SUPPORT },
+      ),
     );
     expect(result).toMatchObject({ purged: 0, held: 1 });
     expect(queued(db)).toEqual([]);
@@ -545,6 +563,12 @@ describe("drainAiEndings", () => {
     [
       "answers an error in free text",
       () => ({ ok: false, error: `No such ${P}` }),
+      "failed",
+      "answer_outside_contract",
+    ],
+    [
+      "answers an error that starts as a code and goes on in free text",
+      () => ({ ok: false, error: `bad_request for ${P}` }),
       "failed",
       "answer_outside_contract",
     ],

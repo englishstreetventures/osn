@@ -1442,10 +1442,10 @@ Open and at rest nothing is cut — a focus ring at the body's edge, a row lifte
 by a drag in "Arrange tables" — the same rule as `createAutoSize`, which holds
 nothing at rest. The module panel's `createAutoSize` frame stands aside while a
 disclosure in it grows, so only the disclosure moves.
-`tests/components/ModuleShell.disclosure.browser.test.tsx` holds it: on no
-frame of an opening does the frame cut the panel, in a panel under the
-frame's 480px cap and in the seating screen's real panel, and the frame still
-moves between two views when one holds a disclosure open.
+`tests/components/ModuleShell.disclosure.browser.test.tsx` holds it: at none
+of the points it holds an opening at does the frame cut the panel, in a panel
+under the frame's 480px cap and in the seating screen's real panel, and the
+frame still moves between two views when one holds a disclosure open.
 
 It sits inside `prefers-reduced-motion: no-preference`: the global switch
 selects `*`, which reaches no pseudo-element, so under `reduce` a disclosure
@@ -1453,11 +1453,12 @@ opens at once. `Disclosure` (§7) carries it as a transition declared only on
 the open state, so closing has none to run and a disclosure that is open when
 it first paints runs nothing. Every `<details>` in the portal is `Disclosure`,
 so the stylesheet keeps no opening of its own.
-`tests/styles/disclosure.browser.test.tsx` reads every frame of an opening: the
-card between its two heights on several frames, the body's opacity within 0.05
-of the card's share of its growth on each, the clip while it grows and none at
-rest, a nested card and its parent growing by the same amount, and under
-emulated reduced motion the full height on the first frame.
+`tests/styles/disclosure.browser.test.tsx` holds an opening at set points of its
+clock, then reads every frame as it plays: the card between its two heights and
+clipped at the points, the body's opacity within 0.05 of the card's share of its
+growth at every reading, no clip at rest, a nested card and its parent growing
+by the same amount, and under emulated reduced motion the full height on the
+first frame.
 
 **A panel that opens inside a row grows through `Reveal`** (`@cire/ui/reveal`),
 the owner's choice (2026-11-10, englishstreetventures/osn#2164). Its height
@@ -1490,8 +1491,8 @@ event's name inside a panel wrap anywhere (`wrap-anywhere`): either can be one
 panel that closes it — Cancel, Save, "Use a fixed amount" — hands focus back to
 the toggle that opened it, and a payment's ✕ hands it to the next payment's
 box, or to the "Payment" field when none follows, so focus never falls to the page.
-`BudgetView.reveal.browser.test.tsx` samples the opening frame by frame and
-measures the room and the wrapping; `BudgetView.dom.test.tsx` holds
+`BudgetView.reveal.browser.test.tsx` reads the opening at set points of its
+clock and measures the room and the wrapping; `BudgetView.dom.test.tsx` holds
 the focus.
 
 **A toggled box that is not in the top layer fades out in CSS alone.**
@@ -1538,9 +1539,10 @@ at rest at once. Under reduced motion the global switch puts it straight at
 rest: it may show its start until the engine ends the switch's 0.01ms
 transition, a frame or two and more on a loaded machine, then rest, on no
 frame partway. `tests/components/unsaved-bar.browser.test.tsx` reads the
-editor's bar frame by frame, and `ImportPanel.withjoy.browser.test.tsx` the
-preview's: drawn first below its place by no more than its height, rising over
-several frames and never sinking, at rest at the end, gone on the frame Discard
+editor's bar at set points of its rise and on every frame, and
+`ImportPanel.withjoy.browser.test.tsx` the preview's: drawn first below its
+place by no more than its height, passing through the heights between and never
+sinking, at rest at the end, gone on the frame Discard
 runs or the pick is taken back, and under reduced motion on no frame partway, its
 transition under a millisecond with its delay, and at rest by the first frame
 after the engine ends it.
@@ -1622,7 +1624,8 @@ new row its box draws the lower line itself, and lets it go as it comes to rest.
   whole at once, and one Undo puts back fades.
 - Under reduced motion the row is whole on its first frame.
 
-`RowEnter.browser.test.tsx` reads it frame by frame on both pages.
+`RowEnter.browser.test.tsx` reads it at set points of the opening, and on every
+frame, on both pages.
 
 **A theme change cross-fades the page.** A theme chosen in the account menu
 (§6) is applied inside `document.startViewTransition` (`@cire/ui/lib/theme`),

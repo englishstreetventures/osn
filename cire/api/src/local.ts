@@ -16,6 +16,7 @@ import { createLocalBillingEvents } from "./lib/local-billing-events";
 import { localChangeLimiters } from "./lib/local-change-limits";
 import { localClientAddress } from "./lib/local-client-address";
 import { localStripeOrigins } from "./lib/local-stripe";
+import { localSupportBinding } from "./lib/local-support";
 import { oidcConfigFromEnv } from "./lib/oidc";
 import { DEFAULT_ORGANISER_ORIGIN } from "./lib/organiser-origin";
 import { createOwnerNotices } from "./lib/owner-notice-email";
@@ -24,6 +25,7 @@ import {
   memoryOwnerNoticeMarkers,
 } from "./lib/owner-notice-markers";
 import { localResendConfig } from "./lib/resend-email";
+import { supportOpen } from "./lib/support-worker";
 import { siteOriginOptions } from "./lib/web-origin";
 import { runCire, runCireSync } from "./observability";
 import { createPurchaseClient, sellsWeddingUpgrades, vendorBillingFlags } from "./services/billing";
@@ -199,6 +201,16 @@ if (aiBinding) {
   runCireSync(Effect.logInfo("dev: AI binding answered by a local Musubi AI Worker"));
 }
 
+const supportBinding = localSupportBinding({ SUPPORT_HTTP_URL: process.env.SUPPORT_HTTP_URL });
+if (supportBinding) {
+  appOptions.support = {
+    binding: supportBinding,
+    expected: true,
+    open: supportOpen({ SUPPORT_OPEN: process.env.SUPPORT_OPEN }),
+  };
+  runCireSync(Effect.logInfo("dev: support binding answered by a local Musubi support Worker"));
+}
+
 if (process.env.CIRE_LOCAL_VENDOR_CHAT === "true") {
   const zap = await createZapChatClientFromEnv({
     zapApiUrl: process.env.ZAP_API_URL,
@@ -251,6 +263,8 @@ const hostname = process.env.CIRE_LOCAL_HOSTNAME || undefined;
 const server = Bun.serve({
   port,
   hostname,
+  // WARNING: Bun closes a connection idle for ten seconds by default, and a client that reuses one as it closes gets ECONNRESET; 255 is the longest it allows.
+  idleTimeout: 255,
   async fetch(request, srv) {
     const peer = srv.requestIP(request)?.address ?? null;
     const change = billingEvents

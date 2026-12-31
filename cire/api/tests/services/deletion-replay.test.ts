@@ -399,6 +399,7 @@ async function liveErase(db: TestDb, kind: ErasureKind, atMs: number): Promise<D
         scope: SCOPE[kind],
         now: Temporal.Instant.fromEpochMilliseconds(atMs),
         aiExpected: false,
+        supportExpected: false,
       },
       progress,
     ),
@@ -505,6 +506,7 @@ const replayInput = (bucket: DeletionRecordBucket, call: Call = {}) => ({
   cursor: call.cursor ?? null,
   nowMs: NOW_MS,
   aiExpected: call.aiExpected ?? false,
+  supportExpected: false,
   ...(call.budget === undefined ? {} : { statementBudget: call.budget }),
 });
 

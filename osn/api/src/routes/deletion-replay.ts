@@ -36,6 +36,8 @@ export interface DeletionReplayRouteConfig {
   readonly cireOrganiserRevoke: CireOrganiserRevokeConfig;
   /** Whether the Musubi AI Worker is expected here (`aiExpected`), so a profile the replay deletes again is queued for it. */
   readonly aiExpected: boolean;
+  /** Whether the Musubi support Worker is expected here (`supportExpected`), so a profile the replay deletes again is queued for it. */
+  readonly supportExpected: boolean;
 }
 
 export interface DeletionReplayRouteOptions {
@@ -110,7 +112,10 @@ export function createDeletionReplayRoutes(
 ) {
   const { run } = makeAppRunner(runtime, Layer.merge(dbLayer, loggerLayer));
   const auth = createAuthService(config.authConfig);
-  const profiles = createProfileService(auth, { aiExpected: config.aiExpected });
+  const profiles = createProfileService(auth, {
+    aiExpected: config.aiExpected,
+    supportExpected: config.supportExpected,
+  });
   const now = options.now ?? clockNow;
 
   return new Elysia({ prefix: "/internal/deletion-records" }).post(

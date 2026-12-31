@@ -29,6 +29,7 @@ import { createOwnerNotices } from "./lib/owner-notice-email";
 import type { OwnerNoticeMarkerStore } from "./lib/owner-notice-markers";
 import { rsvpBasisKeyFor } from "./lib/rsvp-basis";
 import type { RunSecret } from "./lib/run-secret";
+import { NO_SUPPORT, type SupportConfig } from "./lib/support-worker";
 import { vendorInviteTagsFor } from "./lib/vendor-invite-tags";
 import { DEFAULT_VENDOR_PORTAL_ORIGIN } from "./lib/web-origin";
 import type { OsnAuthOptions } from "./middleware/osn-auth";
@@ -117,6 +118,7 @@ import { createRsvpQuestionRoutes } from "./routes/rsvp-questions";
 import { createRunSheetRoutes } from "./routes/run-sheet";
 import { createSeatingRoutes } from "./routes/seating";
 import { createStripeWebhookRoutes } from "./routes/stripe-webhook";
+import { createSupportRoutes } from "./routes/support";
 import { createTaskReadRoutes, createTaskWriteRoutes } from "./routes/tasks";
 import { createUnlockCodeRoutes } from "./routes/unlock-code";
 import { createUpgradeRoutes } from "./routes/upgrade";
@@ -203,6 +205,7 @@ const defaultStripeOAuthCallbackLimiter = createRateLimiter({ maxRequests: 20, w
 const defaultUpgradeLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultUpgradePollLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 const defaultUnlockCodeLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000 });
+const defaultSupportLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
 const defaultRegistryContributeLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultOidcStartLimiter = createRateLimiter({ maxRequests: 15, windowMs: 60_000 });
 const defaultOidcSessionLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
@@ -669,10 +672,11 @@ export interface AppOptions {
    * Runs a read in a fresh D1 session, so it sees every commit made before
    * it, as the first read of a `first-primary` session does. The settle a
    * person waits on reads through it, and so does the read after that settle.
-   * Called only while a request runs, never while the app is built. Absent
-   * where the database has no replicas.
+   * The last check before a support ticket is opened does too, on the
+   * primary's own clock. Called only while a request runs, never while the app
+   * is built. Absent where the database has no replicas.
    */
-  settleFromPrimary?: <A>(read: () => Promise<A>) => Promise<A>;
+  fromPrimary?: <A>(read: () => Promise<A>) => Promise<A>;
   /** Override the unlock-code redemption limiter (useful for testing). */
   unlockCodeLimiter?: RateLimiterBackend;
   /** Override the Stripe onboarding limiter (useful for testing). */
@@ -719,6 +723,16 @@ export interface AppOptions {
    * production, no seat or wedding that goes is queued for it.
    */
   ai?: AiConfig;
+  /**
+   * The `SUPPORT` service binding to the Musubi support Worker, whether this
+   * tier runs that Worker (`supportExpected` of `lib/support-worker.ts`), and
+   * whether a person may ask through it (`supportOpen` there). A deletion asks
+   * it to forget the person, open or not. Absent, as on production,
+   * `/api/support` says it is off and a deletion queues no one.
+   */
+  support?: SupportConfig;
+  /** Override the support routes' per-profile limiter (useful for testing). */
+  supportLimiter?: RateLimiterBackend;
   /**
    * A deployed tier (`isDeployedTier` of `worker-app.ts`). There a missing
    * `deletionRecordBucket` reads as a restore's stop that stands, so a removed
@@ -813,6 +827,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     vendorListingLimiter = defaultVendorListingLimiter,
     billingBinding,
     ai = NO_AI,
+    support = NO_SUPPORT,
+    supportLimiter = defaultSupportLimiter,
     deployedTier = false,
     vendorBillingCheckoutEnabled = false,
     vendorBillingEnforced = false,
@@ -881,7 +897,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     weddingUpgradesEnabled = false,
     upgradeLimiter = defaultUpgradeLimiter,
     upgradePollLimiter = defaultUpgradePollLimiter,
-    settleFromPrimary,
+    fromPrimary,
     unlockCodeLimiter = defaultUnlockCodeLimiter,
     registryLinkPreviewOptions,
     realtimeHub,
@@ -1063,6 +1079,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         deletionRecords,
         signals: weddingSignals,
         aiExpected: ai.expected,
+        support,
       }),
     )
     .use(
@@ -1071,6 +1088,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         bucket: deletionRecordBucket,
         limiter: deletionReplayLimiter,
         aiExpected: ai.expected,
+        supportExpected: support.expected,
       }),
     )
     .use(
@@ -1089,6 +1107,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         deletionRecords,
         ownerNoticeMarkers,
         aiExpected: ai.expected,
+        support,
       }),
     )
     .use(
@@ -1392,6 +1411,14 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         readLimiter: enquiryReadLimiter,
       }),
     )
+    .use(
+      createSupportRoutes(db, osnAuthOptions, {
+        support,
+        orgMembership: resolveOrgRole,
+        limiter: supportLimiter,
+        fromPrimary,
+      }),
+    )
     .use(createSeatingRoutes(db, osnAuthOptions, seatingPlanLimiter, seatingLayoutLimiter))
     .use(
       createRsvpQuestionRoutes(
@@ -1430,6 +1457,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         secureCookies,
         deletionRecords,
         aiExpected: ai.expected,
+        support,
       }),
     )
     .use(createUnlockCodeRoutes(db, osnAuthOptions, unlockCodeLimiter))
@@ -1442,7 +1470,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   const upgradeShop = billingBinding
     ? createBillingUpgradeShop(billingBinding, {
         notifyRefund: ownerNotices?.refundIssued,
-        fromPrimary: settleFromPrimary,
+        fromPrimary,
       })
     : null;
   return withStripeWebhook.use(

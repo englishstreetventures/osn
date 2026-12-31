@@ -324,6 +324,7 @@ export const replayInput = (
   cursor,
   nowMs: NOW_MS,
   aiExpected: call.aiExpected ?? false,
+  supportExpected: false,
   ...(call.budget === undefined ? {} : { statementBudget: call.budget }),
 });
 

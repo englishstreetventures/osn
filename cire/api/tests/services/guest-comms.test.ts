@@ -3026,6 +3026,7 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
           profileIds: ["usr_ada"],
           now: NOW,
           aiExpected: false,
+          supportExpected: false,
         }),
     ],
   ];

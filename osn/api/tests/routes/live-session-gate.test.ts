@@ -24,6 +24,7 @@ import { now, toEpochSeconds, duration } from "../../src/lib/clock";
 import type { LiveSessionGateEndpoint } from "../../src/metrics";
 import { NO_AI } from "../../src/services/ai-forgets";
 import { NO_DELETION_APPS } from "../../src/services/deletion-apps";
+import { NO_SUPPORT } from "../../src/services/support-forgets";
 import { settledHandle } from "../helpers/background";
 import { registerWithPasskey } from "../helpers/passkey-row";
 import { confirmLinkThroughRoutes, linkForRequest } from "../helpers/step-up-link";
@@ -126,6 +127,7 @@ function makeApp(overrides: Partial<AuthConfig> = {}) {
     merged,
     cookieConfig,
     NO_AI,
+    NO_SUPPORT,
     layer,
     undefined,
     undefined,

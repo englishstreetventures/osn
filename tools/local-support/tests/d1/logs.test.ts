@@ -7,7 +7,7 @@ import type { CapturedSpan } from "./support/capture-spans";
 import { inProcess } from "./support/in-process";
 import { ROUTES, TERM_FIELD, TEXT_FIELD, wordsOf } from "./support/inbox";
 import { OK, refused, scenario, type Scenario } from "./support/scenario";
-import { dayFromNow } from "./support/time";
+import { dayFromNow, now } from "./support/time";
 
 setDefaultTimeout(240_000);
 
@@ -18,14 +18,17 @@ const NAME = "MARKED-NAME Ana and Ben";
 const PROFILE = "usr_marked_profile";
 const SUBJECT = "wed_marked_subject";
 
-const TICKET = {
+const ABOUT = { page: "guests", subject: { id: SUBJECT, name: NAME } };
+
+const marked = () => ({
   sendKey: "key_marked",
   profile: PROFILE,
-  sender: "host",
+  sender: "host" as const,
   text: MESSAGE,
-  about: { page: "guests", subject: { id: SUBJECT, name: NAME } },
+  about: ABOUT,
   replyTo: ADDRESS,
-} as const;
+  begunAt: now(),
+});
 
 const markersOf = async (s: Scenario) => {
   const tickets = await s.rows("tickets");
@@ -59,12 +62,14 @@ describe("S16: what leaves the Worker beside its answers", () => {
         code: `E_${ADDRESS}`,
         message: `could not deliver to ${ADDRESS}: ${NAME}`,
       });
-      const id = await s.opened(TICKET);
+      const id = await s.opened(marked());
       const mine = { profile: PROFILE, ticket: id };
       expect(await s.cire.call("read", { ...mine, profile: `${PROFILE}_2` })).toEqual(
         refused("not_found"),
       );
-      expect(await s.open({ ...TICKET, profile: `${PROFILE}_2` })).toEqual(refused("bad_request"));
+      expect(await s.open({ ...marked(), profile: `${PROFILE}_2` })).toEqual(
+        refused("bad_request"),
+      );
       const page = await s.owner.open(ROUTES.ticket(id));
       const answered = await s.owner.press(page, ROUTES.answerTicket(id), {
         [TEXT_FIELD]: ANSWERED,
@@ -106,12 +111,13 @@ describe("S16: what leaves the Worker beside its answers", () => {
 
   test("S16: with its database gone every call answers unavailable and the inbox fails without a word of a ticket", () =>
     scenario("S16 no database", async (s) => {
-      const id = await s.opened(TICKET);
+      const id = await s.opened(marked());
       await s.rests();
       const mine = { profile: PROFILE, ticket: id };
       const people = { profiles: [PROFILE] };
+      const forgotten = { people: [{ profile: PROFILE, before: now() }] };
       const calls = [
-        ["cire", "open", { ...TICKET, sendKey: "key_other" }],
+        ["cire", "open", { ...marked(), sendKey: "key_other" }],
         [
           "cire",
           "openSignedOut",
@@ -119,7 +125,7 @@ describe("S16: what leaves the Worker beside its answers", () => {
             sendKey: "key_out",
             sender: "guest",
             text: MESSAGE,
-            about: TICKET.about,
+            about: ABOUT,
             replyTo: ADDRESS,
           },
         ],
@@ -130,7 +136,7 @@ describe("S16: what leaves the Worker beside its answers", () => {
         ["cire", "unread", { profile: PROFILE, sender: "host" }],
         ["cire", "raiseLimit", { kind: "cire_mail", day: dayFromNow(0), cap: 100 }],
         ["cire", "limit", { day: dayFromNow(0) }],
-        ["cire", "forgetPeople", people],
+        ["cire", "forgetPeople", forgotten],
         ["cire", "forgetSubjects", { ids: [SUBJECT] }],
         ["musubi", "exportRows", people],
         ["musubi", "forget", people],
@@ -179,7 +185,7 @@ describe("S16: what leaves the Worker beside its answers", () => {
         spans.push(...opened);
         return answer;
       };
-      const opened = await kept(here.cire("open", TICKET));
+      const opened = await kept(here.cire("open", marked()));
       expect(opened).toMatchObject({ ok: true, id: expect.any(String) });
       if (!opened.ok) return;
       const mine = { profile: PROFILE, ticket: opened.id };

@@ -54,7 +54,7 @@ export function createAuthRoutes(...args: Parameters<typeof createAuthRoutesRaw>
 
 type ProfileRoutesArgs = Parameters<typeof createProfileRoutesRaw>;
 
-/** `createProfileRoutes` where no Musubi AI Worker is expected, with XFF-trusting client-IP config + default-XFF patch. */
+/** `createProfileRoutes` where no Musubi Worker is expected, with XFF-trusting client-IP config + default-XFF patch. */
 export function createProfileRoutes(
   authConfig: ProfileRoutesArgs[0],
   dbLayer?: ProfileRoutesArgs[2],
@@ -66,7 +66,7 @@ export function createProfileRoutes(
   return withDefaultXff(
     createProfileRoutesRaw(
       authConfig,
-      { aiExpected: false },
+      { aiExpected: false, supportExpected: false },
       dbLayer,
       loggerLayer,
       rateLimiters,

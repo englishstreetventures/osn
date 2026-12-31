@@ -12,7 +12,7 @@ related:
   - "[[devloop-urls]]"
   - "[[ai-worker]]"
   - "[[support]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # Dev environment (cire + OSN identity)
@@ -61,7 +61,7 @@ its value. Each run's summary prints every host under **Dev hosts**.
 | OSN identity API | `id.musubi.<D>` | `osn-api-dev` (musubi) | `id.musubi.social` |
 | Cire's billing Worker, Stripe's webhook only ([[cire-billing]]) | `billing.cire.<D>` | `billing-api-cire-dev` (cire) | `billing.cireweddings.com` |
 | Musubi AI ([[ai-worker]]) | none: osn-api and cire-api bind it | `musubi-ai-dev` (musubi) | none |
-| Musubi support ([[support]]) | `support.musubi.<D>`, the owner's inbox; osn-api binds it | `musubi-support-dev` (musubi) | none |
+| Musubi support ([[support]]) | `support.musubi.<D>`, the owner's inbox; osn-api and cire-api bind it | `musubi-support-dev` (musubi) | none |
 | OSN social / consent | `musubi.<D>` | `osn-social-dev` (musubi) | `musubi.social` |
 | Musubi marketing | `www.musubi.<D>` | `musubi-landing-dev` (musubi) | `www.musubi.social` |
 | Zap API | `zap.cire.<D>` | `zap-api-dev` (zap) | `zap.cireweddings.com` |
@@ -83,7 +83,7 @@ Backing resources, all in the dev account:
 | D1 | `musubi-support-db-dev` | none |
 | R2 | `cire-sheets-dev`, `cire-assets-dev` | `cire-sheets`, `cire-assets` |
 | R2, deletion records ([[backup-dr#Deletion records outside the databases]]) | `osn-deletion-records-dev`, `cire-deletion-records-dev`, `zap-deletion-records-dev` | `osn-deletion-records`, `cire-deletion-records`, `zap-deletion-records` |
-| Rate-limit namespaces | cire `1101`–`1106`, osn `2101`–`2107`, Musubi AI `2108` | cire `1001`–`1006`, osn `2001`–`2007` |
+| Rate-limit namespaces | cire `1101`–`1107`, osn `2101`–`2107`, Musubi AI `2108` | cire `1001`–`1007`, osn `2001`–`2007` |
 | Durable Object namespace | cire-api-dev's own `TopicHub` namespace, which the cire stack declares | the production Worker's |
 | Durable Object namespace | osn-api-dev's own `CoordinationStore` namespace, which the musubi stack declares ([[coordination-store]]) | the production Worker's |
 
@@ -140,7 +140,10 @@ osn-api.
   refused as off ([[ai-worker#Turning it on]]).
 - **The Musubi support Worker.** `musubi-support-dev` and its database exist on dev
   alone, with support on (`SUPPORT_ENABLED` is `"true"`). Its inbox opens and its
-  emails go only after the owner's steps in [[support#Turning it on]].
+  emails go only after the owner's steps in [[support#Turning it on]]. No one can
+  send it a ticket on dev either: cire-api's support routes stay closed until
+  `SUPPORT_OPEN` is `"true"`, and the stack does not set it
+  ([[support#Opening it to customers]]).
 - **Passkey-less sign-in.** `DEV_LOGIN_SECRET` and `DEV_LOGIN_RETURN_ORIGINS`
   mount `GET /dev/login` on `osn-api-dev`; production refuses it
   ([[#Passkey-less sign-in on local and dev]]).

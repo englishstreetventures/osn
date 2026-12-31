@@ -88,7 +88,8 @@ if (nonLocal && trustedProxyCountUnconfigured) {
 
 const hostname = process.env.PULSE_LOCAL_HOSTNAME || undefined;
 
-app.listen({ hostname, port, reusePort: false });
+// WARNING: Bun closes a connection idle for ten seconds by default, and a client that reuses one as it closes gets ECONNRESET; 255 is the longest it allows.
+app.listen({ hostname, port, reusePort: false, idleTimeout: 255 });
 
 void startKeyRotation()
   .then((status) => {

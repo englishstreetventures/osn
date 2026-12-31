@@ -10,6 +10,9 @@ export const DAY_MS = 86_400_000;
 /** An hour in milliseconds. */
 export const HOUR_MS = 3_600_000;
 
+/** A minute in milliseconds. */
+export const MINUTE_MS = 60_000;
+
 const WRITTEN = /^\d{4}-\d{2}-\d{2}$/;
 
 const isDay = (text: string): boolean => {
@@ -34,6 +37,10 @@ export const dayStartOf = (at: EpochMilliseconds): EpochMilliseconds => at - (at
 /** Whether `day` is from 2 days before the one that holds `at` to 1 day after it, which covers every time zone and a late caller. */
 export const isNear = (day: UtcDay, at: EpochMilliseconds): boolean =>
   day >= dayOf(at - 2 * DAY_MS) && day <= dayOf(at + DAY_MS);
+
+/** Whether `begun` is from 5 minutes before `at` to 1 minute after it, which covers a slow caller and a clock that runs ahead. */
+export const isRecent = (begun: EpochMilliseconds, at: EpochMilliseconds): boolean =>
+  begun >= at - 5 * MINUTE_MS && begun <= at + MINUTE_MS;
 
 /** Noon of `day` in unix seconds, as an email's date takes it. */
 export const noonOf = (day: UtcDay): number =>

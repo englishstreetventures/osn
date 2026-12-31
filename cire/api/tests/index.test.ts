@@ -64,6 +64,7 @@ import { counterValue } from "./test-helpers/metrics-harness";
 import { Miniflare } from "./test-helpers/miniflare";
 import { seedOrganiserSession } from "./test-helpers/organiser-session";
 import { KID_SECRET, osnArc as osnArcStandIn } from "./test-helpers/osn-arc";
+import { fakeForgetWorker, fakeSupportWorker } from "./test-helpers/support-worker";
 import { ownerSeat } from "./test-helpers/wedding";
 
 let mf: Miniflare;
@@ -1585,6 +1586,113 @@ describe("D1 session routing at the entry points", () => {
     );
     expect(pending).toEqual([]);
   }, 30_000);
+
+  describe("the support Worker's forgets on the hand-back trigger", () => {
+    const EXPECTED = { SUPPORT_EXPECTED: "true" };
+
+    const waiting = async () =>
+      (
+        await DB.prepare(
+          "SELECT id, answered_at IS NOT NULL AS answered FROM support_forgets ORDER BY id",
+        ).all<{ id: string; answered: number }>()
+      ).results.map(({ id, answered }) => [id, answered]);
+
+    beforeEach(async () => {
+      await DB.exec(
+        "INSERT INTO support_forgets (kind, id, asked_at) VALUES ('person', 'usr_cron_gone', 1), ('wedding', 'wed_cron_gone', 1)",
+      );
+    });
+    afterEach(async () => {
+      await DB.exec("DELETE FROM support_forgets");
+    });
+
+    it.each([
+      ["on its own trigger", HAND_BACK_CRON],
+      ["at 04:30 on the hourly trigger", HOURLY_CRON],
+    ])("asks for them %s, on the mirrored runtime", async (_label, cron) => {
+      const support = fakeForgetWorker();
+      const { pending, opened } = await runCron({ SUPPORT: support.binding }, undefined, cron);
+      expect(pending).toHaveLength(1);
+      expect(opened).toContain("cire.support.forgets.drain");
+      expect(support.calls.toSorted((a, b) => a.method.localeCompare(b.method))).toEqual([
+        { method: "forgetPeople", input: { people: [{ profile: "usr_cron_gone", before: 1 }] } },
+        { method: "forgetSubjects", input: { ids: ["wed_cron_gone"] } },
+      ]);
+      expect(await waiting()).toEqual([
+        ["usr_cron_gone", 1],
+        ["wed_cron_gone", 1],
+      ]);
+    });
+
+    it("keeps them, and logs one error with no id, where the Worker is expected and not bound", async () => {
+      const logs = await captureLogs(() => runCron(EXPECTED, undefined, HAND_BACK_CRON));
+      expect(logs.match(/ERROR/g)).toHaveLength(1);
+      expect(logs).toContain("Musubi support forgets waiting");
+      expect(logs).toContain('"reason":"not_bound"');
+      expect(logs).not.toContain("cron_gone");
+      expect(await waiting()).toEqual([
+        ["usr_cron_gone", 0],
+        ["wed_cron_gone", 0],
+      ]);
+    });
+
+    it("neither calls nor reads the queue where the Worker is not expected, nor on the daily trigger or the hourly one at another hour", async () => {
+      const support = fakeForgetWorker();
+      const off = await runCron({}, undefined, HAND_BACK_CRON);
+      const daily = await runCron({ SUPPORT: support.binding });
+      const hourly = await runCron(
+        { SUPPORT: support.binding },
+        undefined,
+        HOURLY_CRON,
+        undefined,
+        "2026-12-15T05:30:00Z",
+      );
+      expect(off.pending).toEqual([]);
+      expect(off.probe.sessionQueries).toEqual([]);
+      for (const { opened } of [daily, hourly])
+        expect(opened).not.toContain("cire.support.forgets.drain");
+      expect(support.calls).toEqual([]);
+    });
+
+    it("waits while sweep/stop stands, or a deployed tier binds no bucket", async () => {
+      const support = fakeForgetWorker();
+      const stopped = memoryDeletionRecordBucket();
+      await stopped.put(SWEEP_STOP_KEY, "restore");
+      await captureLogs(async () => {
+        for (const DELETION_RECORDS of [stopped, undefined]) {
+          // oxlint-disable-next-line no-await-in-loop -- one run at a time
+          await runCron({ SUPPORT: support.binding, DELETION_RECORDS }, undefined, HAND_BACK_CRON);
+        }
+      });
+      expect(support.calls).toEqual([]);
+    });
+
+    it.each([
+      ["bound", true, "wed_cron_support_on", ["wed_cron_support_on"]],
+      ["not expected", false, "wed_cron_support_off", []],
+    ])(
+      "the daily purge with the Worker %s: a purged wedding is queued and asked for only where it is",
+      async (_, on, id, gone) => {
+        for (const statement of fullWeddingStatements(id, {
+          deletedAt: Temporal.Now.instant().subtract({ hours: 9 * 24 }),
+        })) {
+          // oxlint-disable-next-line no-await-in-loop -- in order
+          await drizzle(DB).run(statement);
+        }
+        const support = fakeForgetWorker();
+        await runCron(on ? { SUPPORT: support.binding } : {});
+        expect(
+          await DB.prepare("SELECT id FROM weddings WHERE id = ?").bind(id).first(),
+        ).toBeNull();
+        expect(support.calls).toEqual(
+          gone.length > 0 ? [{ method: "forgetSubjects", input: { ids: gone } }] : [],
+        );
+        expect((await waiting()).map(([name]) => name)).toEqual(
+          ["usr_cron_gone", "wed_cron_gone", ...gone].toSorted(),
+        );
+      },
+    );
+  });
 
   describe("the Musubi AI endings on the hand-back trigger", () => {
     const EXPECTED = { AI_EXPECTED: "true" };
@@ -3778,6 +3886,142 @@ describe("co-host removal at the Worker entry", () => {
       ended: [],
       waiting: ["usr_remove_unbound"],
     });
+  });
+});
+
+describe("support at the Worker entry", () => {
+  const PORTAL = "https://host.example.com";
+  const HOST = "usr_support_host";
+  const WED = "wed_support";
+
+  const at = async (support: Record<string, unknown>) => {
+    const db = createD1Db(DB_REALTIME);
+    const now = Temporal.Now.instant();
+    await db
+      .insert(weddings)
+      .values({ id: WED, slug: "support", displayName: "Support", createdAt: now, updatedAt: now })
+      .onConflictDoNothing();
+    await db.insert(weddingHosts).values(ownerSeat(WED, HOST)).onConflictDoNothing();
+    const cookie = `__Host-cire_org_session=${await seedOrganiserSession(db, HOST)}`;
+    const sessions: string[][] = [];
+    const d1 = new Proxy(DB_REALTIME, {
+      get(target, prop) {
+        if (prop === "withSession") {
+          return (constraint: string) => {
+            const session = target.withSession(constraint);
+            const queries = [constraint];
+            sessions.push(queries);
+            return {
+              prepare: (query: string) => {
+                queries.push(query);
+                return session.prepare(query);
+              },
+              batch: (statements: D1PreparedStatement[]) => session.batch(statements),
+            };
+          };
+        }
+        const value = Reflect.get(target, prop, target) as unknown;
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const env = {
+      ...BASE_ENV,
+      OSN_ENV: "dev",
+      DB: d1,
+      WEB_ORIGIN: PORTAL,
+      SUPPORT_RATE_LIMITER: fakeRateLimiter,
+      ...support,
+    } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1];
+    const send = (path: string, init: RequestInit = {}) =>
+      handler.fetch!(
+        new Request(`https://api.example.com${path}`, {
+          ...init,
+          headers: {
+            origin: PORTAL,
+            cookie,
+            "content-type": "application/json",
+            "cf-connecting-ip": "203.0.113.41",
+          },
+        }) as Parameters<NonNullable<typeof handler.fetch>>[0],
+        env,
+        ctx,
+      );
+    return { send, sessions };
+  };
+
+  const summaryAndList = async (support: Record<string, unknown>) => {
+    const { send } = await at(support);
+    let summary: unknown;
+    let list = 0;
+    const logs = await captureLogs(async () => {
+      summary = await jsonBody(await send("/api/support?as=host"));
+      list = (await send("/api/support/tickets?as=host")).status;
+    });
+    return { summary, list, logs };
+  };
+
+  it("opens support where SUPPORT_OPEN is true, and reads neither the binding nor SUPPORT_EXPECTED as that", async () => {
+    const OFF = { on: false, unread: 0 };
+    const worker = fakeSupportWorker();
+    const bound = { SUPPORT: worker.binding };
+    expect(await summaryAndList({ ...bound, SUPPORT_EXPECTED: "true" })).toMatchObject({
+      summary: OFF,
+      list: 404,
+    });
+    expect(worker.calls).toEqual([]);
+    expect(await summaryAndList({ ...bound, SUPPORT_OPEN: "true" })).toMatchObject({
+      summary: { on: true, unread: 0 },
+      list: 200,
+    });
+    expect(await summaryAndList({ SUPPORT_OPEN: "true" })).toMatchObject({
+      summary: OFF,
+      list: 404,
+    });
+    const dropped = await summaryAndList({ SUPPORT_OPEN: "true", SUPPORT_EXPECTED: "true" });
+    expect(dropped).toMatchObject({ summary: OFF, list: 503 });
+    expect(dropped.logs).toContain("not_bound");
+  });
+
+  it("asks SUPPORT_RATE_LIMITER, and refuses where a deployed tier has none", async () => {
+    const support = { SUPPORT: fakeSupportWorker().binding, SUPPORT_OPEN: "true" };
+    const refusing = { limit: async () => ({ success: false }) };
+    expect(await summaryAndList({ ...support, SUPPORT_RATE_LIMITER: refusing })).toMatchObject({
+      list: 429,
+    });
+    expect(await summaryAndList({ ...support, SUPPORT_RATE_LIMITER: undefined })).toMatchObject({
+      list: 503,
+    });
+  });
+
+  it("checks who asks for a ticket in a D1 session of its own, so a replica that has not heard of a removal never answers", async () => {
+    const worker = fakeSupportWorker();
+    const { send, sessions } = await at({ SUPPORT: worker.binding, SUPPORT_OPEN: "true" });
+    const res = await send("/api/support/tickets", {
+      method: "POST",
+      body: JSON.stringify({
+        as: "host",
+        sendKey: "key",
+        text: "Help",
+        page: "guests",
+        weddingId: WED,
+      }),
+    });
+    expect(res.status).toBe(201);
+    expect(sessions.map(([constraint]) => constraint)).toEqual([
+      D1_SESSION_CONSTRAINT,
+      D1_SESSION_CONSTRAINT,
+    ]);
+    expect(sessions[1]).toHaveLength(2);
+    expect(sessions[1]?.[1]).toContain('"organiser_sessions"');
+    expect(sessions[1]?.[1]).toContain('"weddings"');
+    expect(worker.calls).toEqual([
+      {
+        method: "open",
+        input: expect.objectContaining({
+          about: { page: "guests", subject: { id: WED, name: "Support" } },
+        }),
+      },
+    ]);
   });
 });
 

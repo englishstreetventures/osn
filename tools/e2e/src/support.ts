@@ -64,6 +64,7 @@ export async function sendTicket(ticket: HostTicket): Promise<SentTicket> {
       sender: "host",
       text: ticket.text,
       replyTo: ticket.replyTo,
+      begunAt: Date.now(),
       about: {
         page: ticket.page,
         subject: ticket.wedding && { id: `wed_${randomUUID()}`, name: ticket.wedding },
