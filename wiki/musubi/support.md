@@ -108,17 +108,20 @@ The host and vendor portals of Cire draw Help from the same parts ([[component-l
 
 | Where | Host portal | Vendor portal |
 |---|---|---|
-| The foot of a page | "Help with this page" opens the form in a dialog over the page | The same words open the form in place |
+| The foot of a page | "Help with this page", on each page of a wedding, opens the form in a dialog over the page. The weddings list, Security, Your Cire data and setup have no foot | The same words, on every page, open the form in place |
 | A notice that says a plan is full: people on a wedding, guests in the editor or an import, and the plan card in Settings | "Ask for help", which sends the reason `plan_full` | — |
 | The account menu | "Help", with a dot on the row and on the avatar while an answer is unread | The same |
 | The command palette | "Help" | — |
 | `#/help` | The person's own requests, and "Ask for help" about no page | The same |
 | `#/help/<ticket id>` | One request: write again, or close it with "That fixed it" | The same |
 
-- **Nothing shows until support says it is on.** A portal asks `GET /api/support` once the page is idle, or at once on the Help page, and again when the window is come back to a minute or more after the last ask. Any answer but a 200 with `on: true` hides every row, foot and dot, and turns an address under `#/help` into the weddings or listings page. A Help page or a form that is already open stays, so typed words are not lost.
-- **What a request is about.** The form names the page, and the wedding or organisation open on it, and "Remove" takes them off. Asked from the Help page itself, a request is about nothing in particular, so the form names nothing. A removed page, or none, goes as `host/help` or `vendor/help`, with no wedding or organisation. Pages are the keys `host/<module>/<sub>` and `vendor/<view>`; a key the portal does not know reads "Cire".
+- **Nothing shows until support says it is on.** A portal asks `GET /api/support` once the page is idle, or at once on the Help page, and again when the window is come back to a minute or more after the last ask, or 15 minutes after an answer of `on: false`. Any answer but a 200 with `on: true` hides every row, foot and dot, and turns an address under `#/help` into the weddings or listings page. A Help page or a form that is already open stays, so typed words are not lost.
+- **What a request is about.** The form names what the request will carry: the page, and the wedding, or the listing the organisation owns. Where the ticket would hold no listing's name, the form shows none. "Remove" takes them off for that ask, and the next ask, from any page or notice, starts with its own. Asked from the Help page itself, a request is about nothing in particular, so the form names nothing. A removed page, or none, goes as `host/help` or `vendor/help`, with no wedding or organisation. Pages are the keys `host/<module>/<sub>` and `vendor/<view>`; a key the portal does not know reads "Cire".
 - **The address is empty for everyone**, and a request goes without it. With no address, the dot is the only sign of an answer.
 - **A failed send keeps the text and the address**, says why, and gives the support address (`supportEmail` in [`shared/legal/src/index.ts`](../../shared/legal/src/index.ts)). Sending the same words again uses the same `sendKey`, so a lost answer makes no second ticket. A change to the text, the address or what it is about makes a new key.
+- **A form closed while its message is going** shows the reference, or the failure with the words, when it opens again.
+- **Where the code of Help does not load**, a notice says so with "Try again" and gives the support address.
+- **Words are shown to the person who typed them alone.** Each write names the profile the page was opened for. cire-api refuses one that comes under another session (`other_profile`), and the portal then drops its session, its list and the typed words, and goes to sign in. Signing out in one tab does the same in the origin's other tabs ([[cire-auth]]). Where the session has only ended, the form keeps its words and the page asks nothing more by itself until it is loaded again.
 - **A co-host's Help page holds their own requests alone.** Someone else's address reads "We can't find this request".
 - **An address under `#/help` survives sign-in**, so the link in an answer's email opens Help. Words typed before a sign-in do not: they are kept in the page's memory alone.
 
@@ -150,7 +153,7 @@ While support is closed, `GET /api/support` answers `{ "on": false, "unread": 0 
 
 ### cire-api's routes
 
-All are under `/api/support` ([`routes/support.ts`](../../cire/api/src/routes/support.ts)), and every answer is `no-store`. `as` is `host` or `vendor`, the portal the person asks from.
+All are under `/api/support` ([`routes/support.ts`](../../cire/api/src/routes/support.ts)), and every answer is `no-store`. `as` is `host` or `vendor`, the portal the person asks from. Each `POST` body carries `expectedProfile`, the profile the page was opened for. It only refuses: whose ticket it is comes from the session.
 
 | Route | Does | Answers |
 |---|---|---|
@@ -166,6 +169,7 @@ A refusal comes in this order: 401 with no sign-in, 404 `support_off`, 429 past 
 | Refusal | When |
 |---|---|
 | 400 `bad_request` | The body or `as` does not decode, or the Worker says so |
+| 401 `other_profile` | The session is not `expectedProfile`'s. The Worker is not called |
 | 401 `unauthorised` | Not signed in, or the session that asked ended before the ticket was opened |
 | 403 `session_required` | An access token asked to open a ticket. Opening one needs the portal's session cookie |
 | 403 `forbidden`, `not_org_member` | The person holds no seat on the wedding named, or is not in the organisation named. Any seat will do |

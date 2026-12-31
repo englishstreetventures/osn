@@ -10,7 +10,7 @@ related:
   - "[[cire-rsvp-table]]"
   - "[[cire-rsvp-questions]]"
   - "[[browser-tests]]"
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 
 # Host Portal Layout System
@@ -957,8 +957,10 @@ page, a later page of gifts, a download.
 ### A chunk that does not load
 
 It offers another try. Every part with a chunk of its own goes through
-[`lazy-part.tsx`](../../cire/host/src/components/lazy-part.tsx), never
-Solid's `lazy`: `lazyPart` for a view, `lazyDialog` for a dialog. Two parts draw
+[`lazy-part.tsx`](../../cire/ui/src/lazy-part.tsx) in `@cire/ui`, never
+Solid's `lazy`: `lazyPart` for a view, `lazyDialog` for a dialog. The vendor portal
+takes its Help page and form from it too. With `supportEmail` the notice also gives
+the support address, as Help's do. Two parts draw
 their own failure and keep `lazy`: Settings' country and currency fields, and
 setup. `tests/lib/lazy-parts.node.test.ts` holds the list. Three facts shape it:
 

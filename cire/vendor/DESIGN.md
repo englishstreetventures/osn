@@ -488,7 +488,7 @@ never carries a meaning on its own.
 
 The parts, the words and the marks are the host portal's (host §7, Help): the
 row in the account menu, the dot on the avatar, the Help page and its requests,
-and nothing drawn unless cire-api says support is on. Two things differ.
+and nothing drawn unless cire-api says support is on. Four things differ.
 
 - **The form opens in place.** This portal draws no `Modal`, and its views are
   short, so "Help with this page" at the foot of a view opens a `Card` where the
@@ -496,12 +496,27 @@ and nothing drawn unless cire-api says support is on. Two things differ.
   arrives by `panel-in`, takes focus on its heading and scrolls into view, 80px
   clear of the top bar. "Close" puts it away and gives focus back to the button. The
   words stay, through a close and a change of view, until they are sent, and the
-  request stays about the view it was opened on.
+  request stays about the view it was opened on. A form closed while its message
+  is going shows the reference when it opens again, or the failure with the
+  words.
+- **"Close" is a word, not ✕.** The form is a card in the page with nothing
+  behind it to return to, so its way out is a `quiet` `sm` `Button` like the
+  portal's others. The host's stands over a page, where ✕ is the known sign.
+- **The form names what the request will carry**: the view, and the listing the
+  organisation owns, by its listing's name. With no listing, or a claim still
+  waiting for an operator, the ticket stores no name, so the form shows the view
+  alone. The name comes with the listing's own page, or is read as the pointer or
+  focus reaches Help.
 - **Neither tab is lit on Help.** `ViewTabs` takes `null`, and its frosted
   highlight goes: Help is the person's, and neither tab holds it.
 
 The foot stands outside the `createAutoSize` frame, so an open form keeps its
-place while the view above it changes. No motion is added.
+place while the view above it changes. No motion is added. Neither the foot nor
+an open form is printed.
+
+Where the form's code does not load, "The Help form didn't load" stands in the
+card with "Try again" and the support address, and the Help page says the same in
+its place (host §4, `lazyPart`).
 
 The end-to-end flow `cire-vendor-every-plan` draws the form, a failed send, the
 list and a request at a laptop's and a phone's width, light and dark, under

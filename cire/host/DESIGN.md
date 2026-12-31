@@ -572,6 +572,11 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   "Try again" until the view lands, then goes to the panel or its heading; a
   dialog takes it, and gives it back to the button that opened it. A chunk
   fetched early that fails says nothing. An error thrown by a view that did load is never worded this way.
+  The Help page and the Help form also give the support address under the
+  notice, or over the dialog's buttons ("You can also write to
+  help@…", `supportEmail`): the part that would carry it is the part that did
+  not come. Both are `@cire/ui`'s (`lazy-part.tsx`), and the vendor portal
+  draws its Help from the same.
 - **No wait for content shows words** (the owner's choice, 2026-12-24: "yes it
   should replace all the loading lines"). A part of a view still on its way is
   `HollowWait`: the part's own markup, filled from a sample and drawn hollow,
@@ -3887,13 +3892,18 @@ Help is `@cire/ui`'s parts (`wiki/shared/component-library.md` §cire's Help
 parts) and four ways in. It shows where cire-api says support is on. While that
 is not known, or is no, nothing of it is drawn: no row, no foot, no hairline.
 
-- **The foot of every page.** "Help with this page", a `quiet` `sm` `Button`
-  under a hairline, 40px below the page's last block. It ends the page and is
-  not fixed over it, so it covers no control, and on a phone it scrolls clear of
-  the bar at the foot (§5).
+- **The foot of every page of a wedding.** "Help with this page", a `quiet`
+  `sm` `Button` under a hairline, 40px below the page's last block. It ends the
+  page and is not fixed over it, so it covers no control. The page's room for a
+  bar fixed over it stands after the foot (§5), so it scrolls clear of the
+  guests editor's bar and a WithJoy preview's, and of the phone's tab bar.
+  Weddings, Security, Your Cire data and setup have no foot: "Help" in the
+  account menu stands over each of them. It is not printed.
 - **A notice that says a plan is full.** "Ask for help" ends the notice: a
-  `NoticeAction` where the notice is a line, a `quiet` `Button` beside the
-  button a notice already holds. The request then says "Our plan is full".
+  `NoticeAction` on the line of a notice that is words alone, and a `quiet`
+  `sm` `Button` in a notice or a bar that holds buttons. In the guests editor it
+  is on the bar's line, or beside "Reload and keep my edits" where that shows.
+  The request then says "Our plan is full".
 - **The account menu and the palette.** "Help" is a row above the account's
   own, and it opens the Help page. An unread answer puts `UnreadDot` at the end
   of the row and `AvatarDot` on the avatar's edge, cut out of `--ui-ground`. The
@@ -3903,11 +3913,18 @@ is not known, or is no, nothing of it is drawn: no row, no foot, no hairline.
   Nobody chose a subject there, so its form has no "What this is about" box.
 
 **The form is a `Modal`** at `max-w-lg`, 7.5vh from the top, over the page the
-host is on, so the thing they are describing stays behind it. A press outside
-does not close it, since it holds typed words; Escape and ✕ do, and the words
-and the address are there when it opens again, until they are sent. It is
-fetched when the pointer or focus reaches a way in, and where its code does not
-load, "The Help form didn't load" says so in its stead (§4).
+host is on, so the thing they are describing stays behind it. Its title, in the
+display face, and ✕ are a `ModalHeader`: they stay at the top while the form
+scrolls under them, over the header's 16px fade. ✕ is a 40px target. The box
+takes `ModalHeader`'s 16px inset all round. Focus goes to the title each time
+it opens. A press outside does not close it, since it holds typed words; Escape
+and ✕ do, and the words and the address are there when it opens again, until
+they are sent. "Remove" holds for one ask: the next one, from any page or
+notice, starts with its own subject. A form closed while its message is going
+shows the reference when it opens again, or the failure with the words. It is
+fetched when the pointer or focus reaches a way in, or the search's highlight
+does, and where its code does not load, "The Help form didn't load" says so in
+its stead, with the support address (§4).
 
 **The Help page** is `max-w-3xl`, one column. Its list and one request share
 the place: a request opens where the list stood, with "← All requests" above
@@ -3917,7 +3934,14 @@ or when an answer will come. "Only you can see them" stands under the heading,
 because a co-host shares everything else here. A request that is not the
 person's own reads "We can't find this request", as one that does not exist
 does. No row of the rail is lit on this page: it belongs to the person, not to
-the wedding.
+the wedding. While the list or a request is read it stands as an outline of
+itself (`HelpWait`), and `HelpOutline` draws the whole page while its code is
+fetched. A general request sent from the page joins the list at once.
+
+**A session that has ended** leaves the form and its words where they are, and
+the page reads nothing by itself until it is loaded again. A session that is
+another person's clears both, and goes to sign in: words are shown to nobody but
+the person who typed them.
 
 **A failure keeps the words** and ends on the support address, in the form, the
 list and a request alike.
@@ -3930,7 +3954,9 @@ nag.
 The end-to-end flow `cire-checklist-holders` draws each state at a laptop's and
 a phone's width, light and dark, under `help/` in its screenshots.
 `tests/components/OrganiserApp.help.dom.test.tsx` and `HelpDialog.dom.test.tsx`
-beside it hold where Help shows and what the form keeps.
+beside it hold where Help shows and what the form keeps, and
+`Help.browser.test.tsx` the foot's gap and the bar over it, and the dialog's
+place, title row and focus.
 
 ### Leaving Cire: Remove my Cire data
 
@@ -5453,7 +5479,11 @@ the bar or the line wraps, and it goes with the bar. A control that takes focus
 in the builder's section cards, the editor's list or the import panel carries
 `scroll-margin-bottom: calc(var(--foot-h, 0px) + var(--save-bar-h, 0px) + 0.5rem)`
 (`CLEAR_OF_SAVE_BAR`): a browser counts a control behind the bar as in view,
-and without the margin Tab would leave focus under it. The bars' own buttons,
+and without the margin Tab would leave focus under it. Outside those boxes a bar
+fixed over the page counts by `--fixed-bar-h`, which it writes on the root: the
+foot's "Help with this page" takes its margin from it, and the shell keeps that
+height free after the foot (`ROOM_FOR_FIXED_BAR`), so the last thing on a page
+scrolls clear of the bar. The bars' own buttons,
 the builder's tab row, the drawers, the editors' preview modals and the
 builder's narrow preview (its Gilded frame covers the bar) carry no margin. The bottom offset is the measured bar, never a guess.
 `InviteBuilder.save-bar.browser.test.tsx`, `unsaved-bar.browser.test.tsx` and
@@ -5689,8 +5719,8 @@ on a phone, so:
 - **The bar rises, and nothing on the page moves** (the owner's choice,
   2026-12-29: "it causes CLS which is not good"). It rises as the editor's bar
   does and goes at once (§4, The unsaved-changes bar). It stands over the page,
-  so the page keeps room for it at its end for as long as a WithJoy preview is
-  on screen, whether the bar shows or not: 9rem, 6rem from `md`, and 40% of the
+  so the page keeps room for it at its end, after the foot's Help, for as long
+  as a WithJoy preview is on screen (`data-bar-room`), whether the bar shows or not: 9rem, 6rem from `md`, and 40% of the
   screen under 20rem of window, which is the most the bar takes there. The bar's
   tallest is 8.9rem at 20rem of window, 6.1rem at 24rem and 3.9rem at 48rem; one
   made taller still, by a reader's own text spacing, gets its own height of room

@@ -72,7 +72,7 @@ Two separate systems by design — full contract in [[cire-auth]]:
 
 ### Help
 
-Hosts and vendors ask for help inside their portals, on dev. "Help with this page" stands at the foot of every page, "Help" is in the account menu, and `#/help` lists the person's own requests and our answers. A co-host sees none of them. The portals show nothing of it while cire-api says support is off, as it does in production. What each portal draws, the routes and the Worker behind them are in [[support#What people see]].
+Hosts and vendors ask for help inside their portals, on dev. "Help with this page" stands at the foot of each page of a wedding and of the vendor portal, "Help" is in the account menu, and `#/help` lists the person's own requests and our answers. A co-host sees none of them. The portals show nothing of it while cire-api says support is off, as it does in production. What each portal draws, the routes and the Worker behind them are in [[support#What people see]].
 
 ## Data model
 

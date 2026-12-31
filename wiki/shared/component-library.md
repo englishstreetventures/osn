@@ -176,9 +176,13 @@ cire/ui/src/
 ├── help/unread-dot.tsx     ← UnreadDot: the mark beside "Help" while an answer is unread
 ├── help/avatar-dot.tsx     ← AvatarDot: the same mark on an account menu's avatar
 ├── help/help-page.tsx      ← HelpPage: a portal's Help page, the list and one request in its place
+├── help/help-outline.tsx   ← HelpWait, HelpOutline, HelpFormOutline: Help on its way, drawn hollow
+├── lazy-part.tsx           ← lazyPart, lazyDialog: a part or a dialog with a chunk of its own, and what to do when it does not load
+├── lib/panel-focus.ts      ← where focus goes when a part of a page is replaced
+├── lib/when-idle.ts        ← whenIdle: runs a task once the browser is idle
 ├── lib/support-requests.ts ← createSupportRequests: what a portal knows of support, and its calls to cire-api
 ├── help/rules.ts           ← the message and address limits, copied from the support Worker (not exported)
-├── help/about.tsx  failure.tsx  focus.ts  message-field.tsx  status-chip.tsx  two-words.tsx  ← their parts, not exported
+├── help/about.tsx  failure.tsx  focus.ts  message-field.tsx  status-chip.tsx  two-words.tsx  write-to-us.tsx  ← their parts, not exported
 ├── late-in.tsx  late-in.css  ← LateIn: keeps a placeholder unseen for the first 300ms of a wait; the app imports the CSS
 ├── lib/draft-key.ts        ← createDraftKey: the key a message is sent under, kept while its words are
 ├── lib/one-wait.ts         ← joinWait: placeholders that follow each other count as one wait
@@ -2652,17 +2656,18 @@ across phone and desktop widths.
 Four parts in `cire/ui/src/help/` draw Help. They take props and call back: none
 fetches, routes, keeps a store or names a product. The caller turns the API's
 page keys into words, sets each part in its own card under its own page heading,
-and passes the support address. Two more join them for the portals, over one
-store.
+and passes the support address. The portals add `AvatarDot`, `HelpPage` and
+`HelpWait`, over one store.
 
 | Part | Draws | Asks its caller |
 |---|---|---|
-| `HelpForm` | What the request is about, with "Remove", or no such box where `about` is left out; the message; the address for the answer, `optional` or `required`; then the reference in the form's place | `onSend`, `onRemoveAbout` |
+| `HelpForm` | What the request is about, with "Remove", or no such box where `about` is left out; the message; the address for the answer, `optional` or `required`; then the reference in the form's place. "Remove" holds until `about` names another page, reason or subject | `onSend` |
 | `TicketList` | A row for each request, in the order given: its first line, status, date, and "New answer" beside a dot; or the empty state | `onOpen(id)` |
 | `TicketEntry` | One request: what it was about, its status and reference, and each message under its date, with "Answer from support" over the answers | `onWriteAgain`, `onClose` |
 | `UnreadDot` | An 8px dot, and "2 unread answers" for a screen reader; nothing at zero | nothing |
 | `AvatarDot` | The same dot on an avatar's edge, cut out of `--ui-ground`; nothing at zero. The button around it stands `relative` and takes its name from `accountMenuName(count)`, since that name hides what is inside | nothing |
-| `HelpPage` | A portal's Help page: the heading, the list, and the request the address names in the list's place, with each wait and failure. It puts focus on a request as it opens, and back on its row as it is left | `support`, `onOpen(id)`, `onBack`, `ask`, `wait` |
+| `HelpPage` | A portal's Help page: the heading, the list, and the request the address names in the list's place, with each wait and failure. It reads the list again once `support.sent()` counts a request more. It puts focus on a request as it opens, and back on its row as it is left | `support`, `onOpen(id)`, `onBack`, `ask` |
+| `HelpWait` | An outline of what is on its way, unseen for the first 300ms, and `says` for a screen reader. `HelpOutline` (`one` for a single request) and `HelpFormOutline` go in it while a chunk is fetched | nothing |
 
 - **An entry, not a chat.** Messages are split by hairlines, never drawn as
   bubbles, and nothing says someone is typing, is present or will answer by a
@@ -2689,12 +2694,16 @@ store.
 - **Nothing moves while it waits.** `TwoWords` holds the width of the word a
   button is not showing, so "Sending…" leaves Cancel where it is. "Write again"
   scrolls the box it opened into view once the box has grown.
-- **The store is `createSupportRequests({ as, apiBase, authFetch })`**
+- **The store is `createSupportRequests({ as, apiBase, authFetch, profile, onOtherPerson })`**
   (`cire/ui/src/lib/support-requests.ts`), one for each portal, `as` a `host` or
   a `vendor`. It says whether support is `on` (`null` until known: draw Help on
   `true` alone), counts what is unread, reads and sends, and turns each refusal
   into a word the parts know: the ones it does not name are `failed`. It keeps
   one `sendKey` for one message and makes a new one when anything in it changes.
+  Every write names `profile`. An answer of `other_profile` empties the store
+  and calls `onOtherPerson`. After any other 401 to a write, `signedOut()` is
+  true and it reads no summary by itself, so a page that shows typed words is
+  not taken away under them.
   It throws nothing, and logs nothing of a request.
 - **The limits are copies.** `rules.ts` repeats the support Worker's 4,000
   characters, counted after trimming, and its address rule, so a browser loads

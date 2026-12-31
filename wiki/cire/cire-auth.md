@@ -16,7 +16,7 @@ related:
   - "[[social-graph]]"
   - "[[account-deletion]]"
   - "[[backup-dr]]"
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 
 # Cire auth model
@@ -111,7 +111,9 @@ The start leg forwards two `prompt` values and drops any other. `select_account`
 
 This is asked only when someone presses a sign-in button. cire's own session is separate, lasts its 7 days and never reads `auth_time`, so nobody at work in a portal is sent to sign in by it. Tests: `cire/api/tests/routes/auth-oidc.test.ts` ("how recent a sign-in must be"), and against the issuer's own routes `osn/api/tests/routes/oidc-sign-in-age.test.ts`.
 
-**When cire-api cannot be reached.** Both portals gate every page on the session probe. A probe that fails for the network, a rate limit or a server error is not a sign-out: while no session has been read yet, the page shows a line saying which it was and Try again, and stays where it is. Only an answer that says signed out goes to `/login/`. A page that already has its session keeps it through a later outage, and a 401 on any request signs it out at once.
+**When cire-api cannot be reached.** Both portals gate every page on the session probe. A probe that fails for the network, a rate limit or a server error is not a sign-out: while no session has been read yet, the page shows a line saying which it was and Try again, and stays where it is. Only an answer that says signed out goes to `/login/`. A page that already has its session keeps it through a later outage, and a 401 on any request signs it out at once. The Help writes are the exception: they go outside `authFetch`, so a 401 leaves the typed words on the page ([[support#What people see]]).
+
+**Signing out in one tab reaches the others.** `AuthProvider` hears the `storage` event for `rp-auth.select-account`, which `signOut()` writes, and drops its session, so another tab of the same origin goes to `/login/` too. A tab with no session, and the tab that signed out, do nothing more. The host and vendor portals are two origins with one cookie, so this does not cross between them: there the next request finds the session gone.
 
 **The host portal asks for the weddings before the session answers.** `Portal` in [OrganiserApp.tsx](../../cire/host/src/components/OrganiserApp.tsx) sends the session probe and `GET /api/organiser/weddings` together, and the dashboard takes that first weddings answer once. A first read that never arrived, or answered 5xx, is read again. A failed probe aborts it, so its late 401 cannot sign out the person who presses Try again. A signed-out visitor costs one extra request, answered 401. Until both answer, `PortalOutline` draws the page the address names as a skeleton, after 300 ms (`late-in` in `cire/ui/src/late-in.css`); neither "Checking session…" nor "Loading weddings…" is ever shown. The portal keeps no copy of the session or the wedding list in browser storage to paint from, since one would outlive a sign-out. `cire/host/tests/components/OrganiserApp.first-load.browser.test.tsx` holds the reads, and `OrganiserApp.outline.browser.test.tsx` beside it the skeleton.
 
@@ -426,7 +428,7 @@ Both exclude tombstoned accounts (`deletedAt IS NULL`), so an account mid-deleti
 
 `authFetch` in `@shared/rp-auth` treats **401 as "the session is gone"**: it throws `AuthExpiredError`, and the portal drops its cached session and bounces to sign-in. So an _authenticated-but-forbidden_ caller (valid session, not the wedding owner) **must get 403, never 401** — a 401 here would log the organiser out over an authorisation problem. We hit this during the merge; the middlewares are written around it:
 
-- 401 → only from `osnAuth()` (no cookie, unknown/expired session, bad token) — that is, "sign in again".
+- 401 comes from `osnAuth()` (no cookie, unknown/expired session, bad token: "sign in again") and from the support writes as `other_profile`, when the session is not the profile the page was opened for: the page belongs to a session that is gone ([[support#cire-api's routes]]).
 - 403 → authenticated, not authorised (`weddingOwner()` for a caller with no owner seat, or `weddingMember()` for one with no seat carrying `member`) — "you can't touch this".
 - 404 → resource existence not disclosed (unknown wedding, no owned weddings).
 - 400 → ambiguous request shape (`multiple_weddings`).

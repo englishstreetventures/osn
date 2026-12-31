@@ -10,7 +10,7 @@ related:
   - "[[cire-consent]]"
   - "[[cire-envelope]]"
   - "[[email-links]]"
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 
 # EU ePrivacy Directive (Cookie Law)
@@ -113,7 +113,7 @@ Per the EDPB Guidelines 2/2023:
 | `sessionStorage:osn.step_up.pending` (wherever `@osn/auth-ui`'s `StepUpDialog` runs) | Tab-scoped, gone when the tab closes; the emailed "confirm it's you" link this tab waits on: what it is for, the active profile's id, its request id, claim secret and expiry. Never the pairing number, nor the token it yields | ✓ Strictly necessary: it brings the person back to the action they asked for when a phone discards the tab while they read their mail | Written when the link is sent; removed on Cancel or "Use another method", when the link is confirmed or expires, when the sheet leaves the page, and on a sign-in or the session's end ([[email-links#Step-up]]). |
 | `sessionStorage:osn.email_change.pending` (Musubi, the Security settings) | Tab-scoped, gone when the tab closes; the change of email this tab waits on: **the new email address**, the active profile's id, its request id, claim secret, expiry and how far it has got. Never the pairing number | ✓ Strictly necessary: it keeps a change of address the person started alive across a reload or a discarded tab | Written when the link is sent; removed when the change is made, on "Start again", when the link expires, when the form leaves the page, and on a sign-in or the session's end ([[email-links#Email change]]). |
 | `sessionStorage:musubi.delete_account.draft` (Musubi's account deletion page) | Tab-scoped, gone when the tab closes; the answers given for what the account holds, by the action's id, any new owner's profile id, whether "Delete everything" was chosen, and the active profile's id. Never the typed handle | ✓ Strictly necessary: with `osn.step_up.pending`, it brings the person back to the deletion they asked for | Written as the page opens its step-up; removed when the step-up ends, when the person leaves the page, and when the session ends. |
-| `localStorage:rp-auth.select-account` (cire host and vendor portals, Pulse's web app) | No expiry; the value `1`, no identifier | ✓ Strictly necessary: it carries out the sign-out the person asked for, so the next sign-in on a shared device asks which account to use rather than signing the last one back in | Written on sign-out; removed when the app next finds a live session ([[cire-auth]]). |
+| `localStorage:rp-auth.select-account` (cire host and vendor portals, Pulse's web app) | No expiry; the value `1`, no identifier | ✓ Strictly necessary: it carries out the sign-out the person asked for, so the next sign-in on a shared device asks which account to use rather than signing the last one back in, and the app's other tabs drop the session they show | Written on sign-out; removed when the app next finds a live session ([[cire-auth]]). |
 | `localStorage:@pulse/web:*` (theme, last-tab, draft-event) | UX state | Borderline — request-driven UX state, generally accepted as exempt under "user-friendly design" tests | Document on the privacy notice anyway. |
 | iOS Keychain (planned) | Refresh / session tokens on native | ✓ Strictly necessary | iOS Keychain / Android Keystore equivalent. |
 
