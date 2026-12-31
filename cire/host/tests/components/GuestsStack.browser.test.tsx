@@ -43,6 +43,7 @@ vi.mock("@cire/invite-frames", () => ({
 
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
+import { deferred } from "../test-support/deferred";
 import { GUESTS_300, RSVPS_300 } from "../test-support/guests-300";
 import {
   accessibilityTree,
@@ -75,6 +76,7 @@ import {
   wait,
   whenStill,
 } from "../test-support/guests-stack";
+import { heldInTime, movementFault, readHeld } from "../test-support/movement";
 import { topBar } from "../test-support/organiser-page";
 import { backdrop, over } from "../test-support/painted";
 import { rangeTotal, revealWhere } from "../test-support/reveal";
@@ -728,41 +730,68 @@ describe("moving within the stack", () => {
       if (name === "--bar-h") writes.push(String(value));
       set(name, value, priority);
     };
-    const still = document.querySelector<HTMLStyleElement>("style[data-no-transitions]")!;
-    still.sheet!.disabled = true;
-    try {
-      view.setSub("rsvps");
-      let midSlide = 0;
-      let ahead = 0;
-      for (let i = 0; i < 30; i += 1) {
-        await frames(1);
-        const frame = viewBar().firstElementChild as HTMLElement;
-        const settled = rect(frame.firstElementChild!).height + hairline;
-        if (frame.style.height !== "" && Math.abs(rect(viewBar()).height - settled) > 1) {
-          midSlide += 1;
-          if (Math.abs(barH() - settled) <= 0.5) ahead += 1;
-        }
+    const still = document.querySelector<HTMLStyleElement>("style[data-no-transitions]")!.sheet!;
+    still.disabled = true;
+    onTestFinished(() => {
+      still.disabled = false;
+    });
+    const before = rect(viewBar()).height;
+    const slid = deferred<void>();
+    const slides: { passed: number[]; settled: number; written: number }[] = [];
+    const bar = viewBar();
+    const content = bar.firstElementChild!.firstElementChild!;
+    // WARNING: observers are called in the order they were made, so this one runs after the app's two and before the paint.
+    const observer = new ResizeObserver(() => {
+      const slide = bar
+        .firstElementChild!.getAnimations()
+        .filter((a) => a instanceof CSSTransition && a.transitionProperty === "height");
+      if (slide.length === 0) return;
+      slides.push({
+        passed: readHeld(slide, () => rect(bar).height),
+        settled: rect(content).height + hairline,
+        written: barH(),
+      });
+      slid.resolve();
+    });
+    observer.observe(content);
+    onTestFinished(() => observer.disconnect());
+    view.setSub("rsvps");
+    let midSlide = 0;
+    let ahead = 0;
+    for (let i = 0; i < 30; i += 1) {
+      await frames(1);
+      const frame = viewBar().firstElementChild as HTMLElement;
+      const settled = rect(frame.firstElementChild!).height + hairline;
+      if (frame.style.height !== "" && Math.abs(rect(viewBar()).height - settled) > 1) {
+        midSlide += 1;
+        if (Math.abs(barH() - settled) <= 0.5) ahead += 1;
       }
-      expectPass("bar-h writes: the slide was seen", midSlide > 0);
-      expectPass(
-        "bar-h writes: mid-slide, --bar-h is already the settled height",
-        ahead === midSlide,
-        `${ahead} of ${midSlide}`,
-      );
-      await loaded("rsvps");
-      await wait(600);
-      expectPass(
-        "bar-h writes: at most one per settled height",
-        writes.length >= 1 && writes.length <= 2,
-        writes.join(", "),
-      );
-      expectPass(
-        "bar-h writes: the last is the settled bar",
-        Math.abs(barH() - rect(viewBar()).height) <= 0.5,
-      );
-    } finally {
-      still.sheet!.disabled = false;
     }
+    await heldInTime(slid.promise, "the view bar's slide");
+    const first = slides[0]!;
+    const fault = movementFault(before, first.passed, first.settled);
+    expectPass("bar-h writes: the slide was seen", fault === null, fault ?? "");
+    expectPass(
+      "bar-h writes: as a slide starts, --bar-h is already the settled height",
+      slides.every((slide) => Math.abs(slide.written - slide.settled) <= 0.5),
+      slides.map((slide) => `${slide.written} for ${slide.settled}`).join(", "),
+    );
+    expectPass(
+      "bar-h writes: mid-slide, --bar-h is already the settled height",
+      ahead === midSlide,
+      `${ahead} of ${midSlide}`,
+    );
+    await loaded("rsvps");
+    await wait(600);
+    expectPass(
+      "bar-h writes: at most one per settled height",
+      writes.length >= 1 && writes.length <= 2,
+      writes.join(", "),
+    );
+    expectPass(
+      "bar-h writes: the last is the settled bar",
+      Math.abs(barH() - rect(viewBar()).height) <= 0.5,
+    );
   });
 
   it("keeps the editor's head strip level with its table as it scrolls sideways", async () => {
