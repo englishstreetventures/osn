@@ -11,7 +11,7 @@ import { Dot } from "./unread-dot";
 export default function AvatarDot(props: { count: number }) {
   return (
     <Show when={props.count > 0}>
-      <span class="base:absolute base:-top-0.5 base:-right-0.5 base:flex base:rounded-full base:bg-ui-ground base:p-0.5">
+      <span class="base:absolute base:top-0 base:right-0 base:flex base:rounded-full base:bg-ui-ground base:p-0.5">
         <Dot />
       </span>
     </Show>

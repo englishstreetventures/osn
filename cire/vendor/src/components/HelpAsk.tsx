@@ -3,7 +3,8 @@ import Card from "@cire/ui/card";
 import type { SendOutcome } from "@cire/ui/help/help-form";
 import type { NewSupportRequest } from "@cire/ui/lib/support-requests";
 import { LEGAL_ENTITY } from "@shared/legal";
-import { createSignal, createUniqueId, flush, lazy, Loading, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, createUniqueId, flush, lazy, Loading, onSettled, Show } from "solid-js";
 
 import { type HelpPlace, helpPageWords } from "../lib/help-pages";
 import HollowWait from "./HollowWait";
@@ -11,6 +12,11 @@ import { PANE_HEADING, PaneBody } from "./PaneParts";
 
 const loadForm = () => import("@cire/ui/help/help-form");
 const HelpForm = lazy(loadForm);
+
+function Arrived(props: { onArrive: () => void; children: JSX.Element }) {
+  onSettled(() => props.onArrive());
+  return <>{props.children}</>;
+}
 
 /**
  * The way to ask for help from a view: a quiet button, and the form that takes
@@ -36,9 +42,14 @@ export default function HelpAsk(props: {
   const [round, setRound] = createSignal(1);
   let heading: HTMLHeadingElement | undefined;
   let button: HTMLButtonElement | undefined;
+  let panel: HTMLElement | undefined;
   let isSent = false;
 
   const warm = () => void loadForm().catch(() => {});
+
+  const intoView = () => {
+    if (open()) panel?.scrollIntoView?.({ block: "nearest" });
+  };
 
   function show() {
     if (isSent) {
@@ -48,7 +59,8 @@ export default function HelpAsk(props: {
     setAsked(props.place);
     setOpen(true);
     flush();
-    heading?.focus();
+    heading?.focus({ preventScroll: true });
+    intoView();
   }
 
   function close() {
@@ -93,9 +105,12 @@ export default function HelpAsk(props: {
       <Show when={asked()}>
         {(place) => (
           <section
+            ref={(el) => {
+              panel = el;
+            }}
             aria-labelledby={headingId}
             hidden={!open()}
-            class={`panel-in w-full max-w-xl ${props.look === "row" ? "basis-full" : ""}`}
+            class={`panel-in w-full scroll-mt-20 scroll-mb-4 ${props.look === "row" ? "basis-full" : "max-w-xl"}`}
           >
             <Card>
               <div class="flex items-start justify-between gap-4 max-[20rem]:flex-wrap">
@@ -122,13 +137,15 @@ export default function HelpAsk(props: {
               >
                 <Show when={round()} keyed>
                   {(_round) => (
-                    <HelpForm
-                      about={{ page: helpPageWords(place().page), subject: place().name }}
-                      onRemoveAbout={() => {}}
-                      address="optional"
-                      supportEmail={LEGAL_ENTITY.supportEmail}
-                      onSend={(message) => send(place(), message)}
-                    />
+                    <Arrived onArrive={intoView}>
+                      <HelpForm
+                        about={{ page: helpPageWords(place().page), subject: place().name }}
+                        onRemoveAbout={() => {}}
+                        address="optional"
+                        supportEmail={LEGAL_ENTITY.supportEmail}
+                        onSend={(message) => send(place(), message)}
+                      />
+                    </Arrived>
                   )}
                 </Show>
               </Loading>
