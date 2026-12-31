@@ -284,7 +284,7 @@ index daf08a7e0a23eb824bee1af6ecfd1ebb93c73f7a..c7514479f739ea2c4a5eb45e2742b9d7
          if (count > MAX_ASSET_COUNT) {
              return yield* new TooManyAssetsError({
 diff --git a/lib/Workers/WorkerProvider.js b/lib/Workers/WorkerProvider.js
-index df8c47c7372fa1f523df49de823ced71c357000c..33563919626f138ddd681254d31a3b59f0d21235 100644
+index df8c47c7372fa1f523df49de823ced71c357000c..6f0aed5659024956ed3c613ba1f23cfc9aeb9533 100644
 --- a/lib/Workers/WorkerProvider.js
 +++ b/lib/Workers/WorkerProvider.js
 @@ -956,6 +956,15 @@ const resolveWorkerMetadataHash = ({ props, bindings, accountId, stack, selfUrl,
@@ -303,7 +303,15 @@ index df8c47c7372fa1f523df49de823ced71c357000c..33563919626f138ddd681254d31a3b59
  export const WorkerProvider = () => ProviderLayer.dual(Worker, {
      live: () => LiveWorkerProvider(),
      // The local runtime deps (workerd, WorkerProxy, LocalRuntimeState)
-@@ -3096,7 +3105,7 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
+@@ -2132,6 +2141,7 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
+             scriptName: parentName,
+             metadata: {
+                 mainModule: bundle.main,
++                keepBindings: [...KEPT_BINDING_TYPES],
+                 assets: metadataAssets,
+                 bindings: metadataBindings,
+                 compatibilityDate: compatibility.date,
+@@ -3096,7 +3106,7 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
              compatibilityFlags: compatibility.flags,
              containers: metadataContainers.length > 0 ? metadataContainers : undefined,
              keepAssets,
@@ -312,7 +320,15 @@ index df8c47c7372fa1f523df49de823ced71c357000c..33563919626f138ddd681254d31a3b59
              limits: news.limits,
              logpush: news.logpush,
              mainModule: bundle.main,
-@@ -3769,7 +3778,12 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
+@@ -3158,6 +3168,7 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
+                 scriptName: name,
+                 metadata: {
+                     mainModule: metadata.mainModule,
++                    keepBindings: [...KEPT_BINDING_TYPES],
+                     assets: metadata.assets,
+                     bindings: metadata.bindings,
+                     keepAssets: metadata.keepAssets,
+@@ -3769,7 +3780,12 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
              // force the raw-props fallback — which compares the Effect's JSON
              // form against the stripped stored props and re-plans an update
              // forever (#874).
@@ -326,7 +342,7 @@ index df8c47c7372fa1f523df49de823ced71c357000c..33563919626f138ddd681254d31a3b59
              if (!isResolved(news))
                  return undefined;
              if ((output?.accountId ?? accountId) !== accountId) {
-@@ -4196,6 +4210,7 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
+@@ -4196,6 +4212,7 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
                          containers,
                          exports: nonEmptyExports(doExports),
                          observability: yield* resolveObservability(news, bindings),
@@ -688,7 +704,7 @@ index 123438f3738eb0dd32347d53ca4257ac417c53ad..6bc458647bfede2f0f6994a52662e08b
        if (count > MAX_ASSET_COUNT) {
          return yield* new TooManyAssetsError({
 diff --git a/src/Workers/WorkerProvider.ts b/src/Workers/WorkerProvider.ts
-index 6919ec467d80e68e97ec71a56473492a7de149ef..97031498a7b0e6650f11532a3fc0325b80636a5c 100644
+index 6919ec467d80e68e97ec71a56473492a7de149ef..5e3817ac5b87c3dd7e7ac290c979bc331d5e9d08 100644
 --- a/src/Workers/WorkerProvider.ts
 +++ b/src/Workers/WorkerProvider.ts
 @@ -1295,6 +1295,19 @@ const resolveWorkerMetadataHash = ({
@@ -711,7 +727,15 @@ index 6919ec467d80e68e97ec71a56473492a7de149ef..97031498a7b0e6650f11532a3fc0325b
  export const WorkerProvider = () =>
    ProviderLayer.dual(Worker, {
      live: () => LiveWorkerProvider(),
-@@ -4068,7 +4081,7 @@ export const LiveWorkerProvider = () =>
+@@ -2877,6 +2890,7 @@ export const LiveWorkerProvider = () =>
+             scriptName: parentName,
+             metadata: {
+               mainModule: bundle.main!,
++              keepBindings: [...KEPT_BINDING_TYPES],
+               assets: metadataAssets,
+               bindings: metadataBindings,
+               compatibilityDate: compatibility.date,
+@@ -4068,7 +4082,7 @@ export const LiveWorkerProvider = () =>
            compatibilityFlags: compatibility.flags,
            containers: metadataContainers.length > 0 ? metadataContainers : undefined,
            keepAssets,
@@ -720,7 +744,15 @@ index 6919ec467d80e68e97ec71a56473492a7de149ef..97031498a7b0e6650f11532a3fc0325b
            limits: news.limits,
            logpush: news.logpush,
            mainModule: bundle.main,
-@@ -4843,7 +4856,12 @@ export const LiveWorkerProvider = () =>
+@@ -4137,6 +4151,7 @@ export const LiveWorkerProvider = () =>
+               scriptName: name,
+               metadata: {
+                 mainModule: metadata.mainModule!,
++                keepBindings: [...KEPT_BINDING_TYPES],
+                 assets: metadata.assets,
+                 bindings: metadata.bindings,
+                 keepAssets: metadata.keepAssets,
+@@ -4843,7 +4858,12 @@ export const LiveWorkerProvider = () =>
            // force the raw-props fallback — which compares the Effect's JSON
            // form against the stripped stored props and re-plans an update
            // forever (#874).
@@ -734,7 +766,7 @@ index 6919ec467d80e68e97ec71a56473492a7de149ef..97031498a7b0e6650f11532a3fc0325b
            if (!isResolved(news)) return undefined;
            if ((output?.accountId ?? accountId) !== accountId) {
              return { action: "replace" };
-@@ -5332,6 +5350,7 @@ export const LiveWorkerProvider = () =>
+@@ -5332,6 +5352,7 @@ export const LiveWorkerProvider = () =>
                  containers,
                  exports: nonEmptyExports(doExports),
                  observability: yield* resolveObservability(news, bindings),
