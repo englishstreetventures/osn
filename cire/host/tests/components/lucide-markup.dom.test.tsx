@@ -38,7 +38,7 @@ describe("the icons' markup, as lucide-solid drew it", () => {
   it("a module mark, through ModuleIcon", () => {
     const { container } = render(() => <ModuleIcon icon={List} class="opacity-80" />);
     expect(svgIn(container)).toBe(
-      '<svg aria-hidden="true" class="lucide lucide-list lucide-icon size-icon shrink-0 opacity-80" fill="none" height="24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" stroke="currentColor" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg"><path d="M3 5h.01"></path><path d="M3 12h.01"></path><path d="M3 19h.01"></path><path d="M8 5h13"></path><path d="M8 12h13"></path><path d="M8 19h13"></path></svg>',
+      '<svg aria-hidden="true" class="lucide lucide-list lucide-icon size-icon shrink-0 forced-colors:text-current opacity-80" fill="none" height="24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" stroke="currentColor" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg"><path d="M3 5h.01"></path><path d="M3 12h.01"></path><path d="M3 19h.01"></path><path d="M8 5h13"></path><path d="M8 12h13"></path><path d="M8 19h13"></path></svg>',
     );
   });
 

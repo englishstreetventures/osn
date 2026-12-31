@@ -1062,8 +1062,8 @@ jobs:
             expect: 1
             shard: 4/4
           - leg: rest
-            filters: --filter=@musubi/social --filter=@pulse/web --filter=@shared/ui --filter=@cire/vendor --filter=@cire/ui --filter=@cire/waves
-            expect: 6
+            filters: --filter=@musubi/social --filter=@pulse/web --filter=@shared/ui --filter=@cire/vendor --filter=@cire/ui --filter=@cire/waves --filter=@cire/landing
+            expect: 7
     env:
       LEG: ${{ matrix.leg }}
       FILTERS: ${{ matrix.filters }}

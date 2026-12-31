@@ -11,6 +11,7 @@ packages:
   - "@cire/vendor"
   - "@cire/ui"
   - "@cire/waves"
+  - "@cire/landing"
   - "@musubi/social"
   - "@pulse/web"
   - "@shared/ui"
@@ -20,7 +21,7 @@ last-reviewed: 2027-01-01
 # Browser Tests
 
 A second Vitest project — in `@cire/invites`, `@cire/host`, `@cire/vendor`,
-`@cire/ui`, `@cire/waves`, `@shared/ui`, `@musubi/social` and `@pulse/web` — that runs a handful of tests
+`@cire/ui`, `@cire/waves`, `@cire/landing`, `@shared/ui`, `@musubi/social` and `@pulse/web` — that runs a handful of tests
 in a **real Chromium** instead of jsdom/happy-dom. Files are named
 `*.browser.test.ts(x)`.
 
@@ -33,6 +34,7 @@ bun run --cwd cire/vendor test:run     # fast tier (happy-dom)
 bun run --cwd cire/vendor test:browser # browser tier
 bun run --cwd cire/ui test:run         # fast tier (happy-dom)
 bun run --cwd cire/ui test:browser     # browser tier
+bun run --cwd cire/landing test:browser # browser tier
 bun run --cwd musubi/social test:browser
 bun run --cwd pulse/web test:browser
 bun run test:browser                        # every package that has one (turbo)
@@ -365,9 +367,10 @@ glob.
 
 *Measured 2026-12-14 — CI run 48771993508 (`ubuntu-latest`), attempt 2: `pace.browser.test.tsx` finished at 11:52:38 and `TopBar.contrast.browser.test.tsx` next, at 11:52:39, failing both ⌘K hover checks with `["oklch(0.85 0.06 145 / 0.11)", "oklab(0.206 -0.0240007 0.0144211 / 0.3)", "oklch(0.946 0.011 90 / 0.58)"]` (dark); in attempt 1 TopBar ran before pace and passed. On macOS, `chromium_headless_shell-1248`, a throwaway copy of the TopBar file that turned touch emulation on in a `beforeAll` read the same three values in dark and the light ones CI read, and failed the same two checks. A throwaway file in the `browser` project that turned emulation on and left it on, run before the TopBar file with `--maxWorkers=1` (`bunx --bun vitest run --project browser --project browser-touch <both files> --maxWorkers=1`), failed the same two checks; named `.touch`, it ran in `browser-touch`, and the TopBar file passed three runs of three, a `browser` page reading `(hover: hover)` true while the touch page held emulation on. Chromium's `DevToolsEmulator::SetTouchEventEmulationEnabled` restores `embedder_primary_hover_type_` and its three siblings, which only the embedder's settings write.*
 
-The `@shared/ui`, `@cire/ui`, `@musubi/social` and `@pulse/web` copies also take
-`forcedColors`: `"active"` emulates a Windows contrast theme, which repaints
-author colours in system ones and drops `box-shadow`.
+The `@shared/ui`, `@cire/ui`, `@cire/invites`, `@musubi/social` and `@pulse/web`
+copies also take `forcedColors`, and the `@cire/landing` copy takes it alone:
+`"active"` emulates a Windows contrast theme, which repaints author colours in
+system ones and drops `box-shadow`.
 
 The organiser's copy of the command also takes `colorScheme` (its two ramps are
 `prefers-color-scheme` plus a `data-theme` override, and the ink contract has to
@@ -375,9 +378,10 @@ hold in both) and `media` (`"print"` lays the page out as it prints, `null` puts
 the screen back — the seating chart's print sheet is checked this way), and
 augments Vitest's `BrowserCommands` interface so `commands` is typed at the call
 site rather than cast. The `@musubi/social` and `@pulse/web` copies augment it
-too. The `@cire/invites`, `@cire/ui` and `@shared/ui` copies do not, and their
-callers cast. All five packages type-check their tests: pulse's `tsconfig.json`
-includes `tests/`, and the other four run `tests/tsconfig.json` in `typecheck`.
+too. The `@cire/invites`, `@cire/ui`, `@cire/landing` and `@shared/ui` copies do
+not, and their callers cast. All seven packages type-check their tests: the
+`tsconfig.json` of `@pulse/web`, `@cire/host` and `@cire/landing` includes
+`tests/`, and the other four run `tests/tsconfig.json` in `typecheck`.
 
 ### A held press
 
@@ -875,7 +879,7 @@ than after them, runs the tier in six legs, each on its own runner:
 |---|---|
 | `cire-invites` | `@cire/invites` |
 | `cire-host-1` to `cire-host-4` | `@cire/host`, a quarter of its test files each |
-| `rest` | `@musubi/social`, `@pulse/web`, `@shared/ui`, `@cire/vendor`, `@cire/ui`, `@cire/waves` |
+| `rest` | `@musubi/social`, `@pulse/web`, `@shared/ui`, `@cire/vendor`, `@cire/ui`, `@cire/waves`, `@cire/landing` |
 
 Within a leg the packages still run one at a time (`--concurrency=1`): each
 starts its own Vite server and Chromium, and several at once on one runner
@@ -1268,7 +1272,11 @@ Locally, `bun run test:browser` still runs every package, one after another.
 | `@cire/vendor`   | `tests/components/soft-shapes.browser.test.tsx` | The vendor dashboard's corners as computed: `VendorApp` signed in, inside `@container/frame` as `index.astro` renders it, with `src/styles/global.css`, the listing editor open, at 390×844 and 1440×900 in light and dark. "Save listing" and "← All organisations" are pills, a corner of at least half the height and over 16px; every text field and select in the listing editor is 34px at 14px, short of a pill (host §4, One form-field height), and the description textarea 14px; the editor card is 16px; the listing's status chip is a pill; every category checkbox is the browser's own box, 13px, unticked at a 2px corner with `appearance: none` and ticked with `appearance: auto`; `data-theme` is the case's theme. Verified against the bug: with `--ui-radius-field` mapped to the pill, all four fail (`expected '999px' to be '14px'`); with `--ui-radius-control` at 14px, "Save listing" fails (`expected 14 to be greater than or equal to 18.84375`); at 16px, the 31px back button fails (`expected 16 to be greater than 16`). With the fields at `md` instead of `form`, all four fail with nine fields off 34px. Writes `e2e-artifacts/cire-soft-shapes/vendor/dashboard-{390,1440}-{light,dark}.png`, which a later `bun run test:e2e` deletes with the rest of `e2e-artifacts/` |
 | `@cire/ui`       | `tests/lib/view-transition.browser.test.ts` | `endIfStalled` on a page the browser has stopped, by holding a view transition's update callback: no frame is drawn before the bound, and after it the page draws and a `ResizeObserver` hears the new size |
 | `@cire/ui`       | `tests/prose-link.browser.test.tsx` | `proseLinkClass` inside a sentence, against cire's two ramps (`tests/test-support/tailwind.css`): a long link in a 10rem paragraph breaks across two or more line boxes; it is underlined at rest at 2px; it takes the sentence's type size and weight; Tab gives a 2px ring 2px out in `--ui-focus` whose transition names no `outline`; accent paints `--ui-accent-ink` and muted `--ui-ink-secondary`, each at 4.5:1 or more on the ground and the surface in both ramps; muted brightens to `--ui-ink` under the pointer and accent does not change. Verified against the bug: with `buttonClass({ variant: "link" })` and `subtle` in its place, the wrap, underline and type-size cases fail in both tones |
-| `@cire/ui`       | `tests/portal-pills.browser.test.tsx` | `Button` in the portals' one pill language, with the portals' two tokens set and without: a small pill is 28px with them and keeps its padded 31px without; `form` is 34px under a normal and a 2em line, with md's type (a field's own padding); every sizing table holds `form` and `icon`; an icon button is a 28px circle; every boxed pill but `primary` sits on the surface at 30% with the tokens and is clear without; a chosen `glass` pill wears the strip's glass, readable gold at 4.5:1 and medium weight while the rest are normal, keeps every width when the choice moves, is named and found as text once, rests on the hairline and the secondary ink and goes halfway under the pointer with the strip's colour, and keeps a 1px outline in a contrast theme; an open `quiet` button holds its gold edge; a `bar` icon button rests on the ground in a hairline, lifts the ground to the surface at 60% with the body ink and a gold edge under the pointer, and stands on the raised surface in the body ink and its hairline while open, the pointer on it or not, its ink at 4.5:1 in each look on both ramps; `choice` and `glass` hover on `--dur-fast`, and a chosen one (`aria-pressed` or `aria-checked`) moves each colour and its shadow on `--dur-base` with `--ease-in-out` and its `scale` on `--dur-fast` with `--ease-out`; `bar` hovers and opens on `--dur-fast` with no outline in its transition |
+| `@cire/ui`       | `tests/contrast-marks.browser.test.tsx` | A chosen `Button` (`choice`, `toggle`, `glass`, `primary`, by `aria-pressed` and `aria-checked`) and a chosen `SegmentedTabs` choice in a contrast theme, read from the drawn pixels round the edge: chosen, unchosen, and each with focus are four different edges; nothing moves, and outside the theme nothing is drawn |
+| `@cire/host`     | `tests/components/contrast-marks.browser.test.tsx` | What is open or current in the portal in a contrast theme, chosen beside unchosen: an enquiry's and a gift's row, the calendar's today, the rail's row wide and folded, its count dot, the phone's tab, More and the menu's tile, and a gift picture's Upload and Link; and, drawn at 3:1 or more on a light and a dark one, a menu tile's icon and the date field's calendar |
+| `@cire/invites`  | `tests/components/gift-registry/GiftMoneyPanel.browser.test.tsx` | The fund a guest gives to in a contrast theme: its circle is filled, the others' are empty |
+| `@cire/landing`  | `tests/styles/contrast-marks.browser.test.ts` | Every chip of the hero and every tab of the journey, read from the component's own list, and the privacy row, in a contrast theme, from each component's own stylesheet: the chosen one alone has its outline or line, a focused chip has both edges, choosing a chip or a tab moves nothing, and each tab and link takes the room it takes outside the theme |
+| `@cire/ui`       | `tests/portal-pills.browser.test.tsx` | `Button` in the portals' one pill language, with the portals' two tokens set and without: a small pill is 28px with them and keeps its padded 31px without; `form` is 34px under a normal and a 2em line, with md's type (a field's own padding); every sizing table holds `form` and `icon`; an icon button is a 28px circle; every boxed pill but `primary` sits on the surface at 30% with the tokens and is clear without; a chosen `glass` pill wears the strip's glass, readable gold at 4.5:1 and medium weight while the rest are normal, keeps every width when the choice moves, is named and found as text once, rests on the hairline and the secondary ink and goes halfway under the pointer with the strip's colour; an open `quiet` button holds its gold edge; a `bar` icon button rests on the ground in a hairline, lifts the ground to the surface at 60% with the body ink and a gold edge under the pointer, and stands on the raised surface in the body ink and its hairline while open, the pointer on it or not, its ink at 4.5:1 in each look on both ramps; `choice` and `glass` hover on `--dur-fast`, and a chosen one (`aria-pressed` or `aria-checked`) moves each colour and its shadow on `--dur-base` with `--ease-in-out` and its `scale` on `--dur-fast` with `--ease-out`; `bar` hovers and opens on `--dur-fast` with no outline in its transition |
 | `@cire/ui`       | `tests/dietary-presets.browser.test.tsx` | The dietary pills: a ticked pill's gold edge, 2px ring, no wash and readable gold word at 4.5:1 on the portals' two ramps and the marketing site's ground; an unticked one's halfway edge, word and 1px ring under the pointer; the house outline 2px off a focused pill with no ring; 4px of room in the phone's track at its top, bottom and both ends, its first band in view; a hover on the fast step and the house curve and a tick on the base step; a locked picker faded, not-allowed and deaf to the pointer; a band's label and the organiser's empty trigger words secondary, a chosen summary in the field's ink, the trigger 34px |
 | `@cire/waves`    | `tests/distortion.browser.test.tsx` | The Solid wrapper round the vendored Distortion Waves controller, one test per way it can fail: once idle with WebGL 2 present (asserted), one controller canvas in the root, and on unmount the canvas gone and its context lost; `revealed` at mount starts on the second view with the first `inert` and `aria-hidden`; a flip runs to the second view and back, `onFinish` once each way; reduced motion is the crossfade with no canvas shown; every shader failing to compile at the press is caught and becomes the crossfade, then and on the next flip |
 | `@cire/waves`    | `tests/gilded.browser.test.ts` | The Gilded wave over a fixed frame, one test per way it can fail: with no `startViewTransition` the frame fades on the panel-swap step (200 ms, the fallback where `--dur-slow` is not defined); a transition whose `ready` rejects (a duplicate name) still swaps and leaves no class, variable or name behind; with no WebGL 2, and with a shader that does not compile, the transition runs held with its mask and no canvas; reduced motion fades and starts no transition; another View Transition skipping it clears its class, variables and names; held at 0.45, the mask's circle sits on the source and its opaque and clear stops are the front's radius less and plus the feather, from the same function the overlay draws with; `onSwap` comes once, in the turn the frame shows or hides, by wave and by fade, once for each side of one turned back part-way, and never for the first placement or from a destroyed wave; a wave from behind its source (`fromBehind`) gathers round the button on every side with no edge cutting it, leaves the button whole above it, draws no line on its front, and is gone from the page behind it; the two kinds each compile their own shader; `prepare` draws once, unseen, and the run then makes nothing more. Screenshot to `__screenshots__/` |

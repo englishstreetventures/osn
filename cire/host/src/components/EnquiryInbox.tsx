@@ -102,7 +102,10 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
           <For each={props.items} keyed={(item) => item.id}>
             {(item) => (
               <li
-                class={{ "row-return": isReturning(enquiryKey(item().id)) }}
+                class={{
+                  "row-return": isReturning(enquiryKey(item().id)),
+                  "rounded-ui-field open-mark": isOpen(item().id),
+                }}
                 onAnimationEnd={(e) => {
                   if (e.target === e.currentTarget) returned(enquiryKey(item().id));
                 }}
