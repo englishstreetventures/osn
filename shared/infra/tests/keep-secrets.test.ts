@@ -26,13 +26,34 @@ describe("KS1: every full script upload keeps the secrets it does not name", () 
   );
 
   test.each(COPIES)(
-    "$copy: the upload metadata sets keepBindings from it, and nothing sets it otherwise",
+    "$copy: the deploy's upload and the placeholder precreate may put over an existing Worker both set keepBindings from it, and nothing sets it otherwise",
     ({ path }) => {
       const source = readFileSync(join(CLOUDFLARE_DIR, path), "utf8");
       const assignments = [...source.matchAll(/keepBindings:\s*([^,\n]+)/g)].map((match) =>
         match[1]?.trim(),
       );
-      expect(assignments).toEqual(["[...KEPT_BINDING_TYPES]"]);
+      expect(assignments).toEqual(["[...KEPT_BINDING_TYPES]", "[...KEPT_BINDING_TYPES]"]);
+    },
+  );
+
+  test.each(COPIES)(
+    "$copy: each of the three script uploads carries them: two spread the deploy's metadata, the placeholder sets its own",
+    ({ path }) => {
+      const source = readFileSync(join(CLOUDFLARE_DIR, path), "utf8");
+      const uploads = source
+        .split(/yield\* putWorkerScript\(\{/)
+        .slice(1)
+        .map((after) => /\bmetadata: \{([\s\S]*?)\n\s*files\b/.exec(after)?.[1] ?? "");
+      expect(
+        uploads.map((metadata) => ({
+          deploys: metadata.includes("...metadata,"),
+          own: metadata.includes("keepBindings: [...KEPT_BINDING_TYPES]"),
+        })),
+      ).toEqual([
+        { deploys: true, own: false },
+        { deploys: true, own: false },
+        { deploys: false, own: true },
+      ]);
     },
   );
 });

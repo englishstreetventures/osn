@@ -247,7 +247,15 @@ const awsSdkDir = (): string => {
   return dir;
 };
 
+const s3ClientDir = (): string => {
+  const dir = packageDirFrom("@distilled.cloud/s3", awsSdkDir());
+  if (dir === undefined) throw new Error("the AWS SDK reaches no @distilled.cloud/s3");
+  return dir;
+};
+
 const AWS_SPECIFIER = /["']@distilled\.cloud\/aws(?:\/([^"']*))?["']/g;
+
+const S3_CLIENT_SPECIFIER = /["']@distilled\.cloud\/(?:s3|cloudflare\/layer-s3)(?:\/[^"']*)?["']/;
 
 const S3_NAMESPACE =
   /\bimport\s*\*\s*as\s+([A-Za-z_$][\w$]*)\s+from\s*["']@distilled\.cloud\/aws\/s3["']/g;
@@ -274,24 +282,28 @@ function runnableCode(file: string): { readonly imports: string; readonly body: 
 const MULTIPART_RUN = join(packageDir, "tests", "support", "r2-multipart-abort.ts");
 
 describe("the AWS SDK in the installed Alchemy tree", () => {
-  test("SC7: only the provider's multipart-upload module names the AWS SDK, and it runs two S3 operations", () => {
-    const sdk = awsSdkDir();
+  test("SC7: only the provider's multipart-upload module names the AWS SDK, it runs two S3 operations, and no Alchemy module names the S3 client under it", () => {
+    const sdk = new Set([awsSdkDir(), s3ClientDir()]);
     const naming: string[] = [];
+    const namingS3: string[] = [];
     for (const dir of treePackages()) {
-      if (dir === sdk) continue;
+      if (sdk.has(dir)) continue;
       const { name } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as {
         readonly name: string;
       };
       for (const file of moduleFiles(dir)) {
         if (/\.d\.[cm]?ts$/.test(file)) continue;
-        if (readFileSync(file, "utf8").match(AWS_SPECIFIER) !== null) {
-          naming.push(`${name}/${relative(dir, file)}`);
+        const text = readFileSync(file, "utf8");
+        if (text.match(AWS_SPECIFIER) !== null) naming.push(`${name}/${relative(dir, file)}`);
+        if (!name.startsWith("@distilled.cloud/") && S3_CLIENT_SPECIFIER.test(text)) {
+          namingS3.push(`${name}/${relative(dir, file)}`);
         }
       }
     }
     expect(naming.toSorted()).toEqual(
       MULTIPART_COPIES.map((copy) => `@alchemy.run/cloudflare/${copy}`),
     );
+    expect(namingS3).toEqual([]);
 
     for (const copy of MULTIPART_COPIES) {
       const { imports, body } = runnableCode(join(providerDir(), copy));

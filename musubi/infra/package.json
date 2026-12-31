@@ -27,14 +27,14 @@
     "read:live": "bun run scripts/read-live.ts"
   },
   "dependencies": {
-    "@alchemy.run/cloudflare": "2.0.0-beta.85",
-    "@effect/platform-bun": "4.1.7",
-    "@effect/platform-node": "4.1.7",
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@effect/platform-bun": "4.2.2",
+    "@effect/platform-node": "4.2.2",
     "@osn/db": "workspace:*",
     "@shared/crypto": "workspace:*",
     "@shared/infra": "workspace:*",
-    "alchemy": "2.0.0-beta.85",
-    "effect": "4.1.7"
+    "alchemy": "2.0.0-beta.88",
+    "effect": "4.2.2"
   },
   "devDependencies": {
     "@shared/typescript-config": "workspace:*",

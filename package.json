@@ -86,13 +86,13 @@
     "wrangler": "4.171.0"
   },
   "overrides": {
-    "@opentelemetry/core": "^2.12.0",
     "brace-expansion": "^5.0.11",
     "browserslist": "^4.28.8",
     "cross-spawn": "^7.1.2",
     "css-select": "^7.0.0",
     "devalue": "^6.0.4",
     "domutils": "^4.1.2",
+    "effect": "4.2.2",
     "elysia": "2.0.0-rc.13",
     "esbuild": "^0.28.1",
     "exact-mirror": "1.2.8",
@@ -121,6 +121,6 @@
   },
   "patchedDependencies": {
     "drizzle-orm@1.0.0-rc.6": "patches/drizzle-orm@1.0.0-rc.6.patch",
-    "@alchemy.run/cloudflare@2.0.0-beta.85": "patches/@alchemy.run%2Fcloudflare@2.0.0-beta.85.patch"
+    "@alchemy.run/cloudflare@2.0.0-beta.88": "patches/@alchemy.run%2Fcloudflare@2.0.0-beta.88.patch"
   }
 }

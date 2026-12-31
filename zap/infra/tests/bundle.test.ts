@@ -20,7 +20,7 @@ describe("zap-api's bundle", () => {
   test("K10: bundled offline through Alchemy's rolldown path with the stack's build options, no module names bun:sqlite, NODE_ENV is compiled in as production, and every file gzips to 3 MiB or less in total", async () => {
     const evaluation = await evaluateZap({ stage: "dev", env: stackEnv() });
     const props = resourcesOf(evaluation).ZapApi?.Props;
-    if (props?.main === undefined) throw new Error("zap-api declares no main");
+    if (props?.main == null) throw new Error("zap-api declares no main");
     const main = props.main;
 
     const bundle = await Effect.runPromise(

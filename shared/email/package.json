@@ -22,10 +22,10 @@
   "dependencies": {
     "@shared/observability": "workspace:*",
     "@shared/temporal": "workspace:*",
-    "effect": "4.1.7"
+    "effect": "4.2.2"
   },
   "devDependencies": {
-    "@effect/vitest": "4.1.7",
+    "@effect/vitest": "4.2.2",
     "@shared/typescript-config": "workspace:*",
     "vitest": "5.1.2"
   }

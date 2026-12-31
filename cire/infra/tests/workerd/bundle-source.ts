@@ -14,7 +14,7 @@ export const bundleSource: BundleSource = {
     });
     const props = resourcesOf(evaluation)[id]?.Props;
     removeEvaluations();
-    if (props?.main === undefined || props.build === undefined) {
+    if (props?.main == null || props.build === undefined) {
       throw new Error(`the cire stack declares no bundled ${id}`);
     }
     return {

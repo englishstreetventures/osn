@@ -35,7 +35,7 @@ describe("cire-api's bundle", () => {
   test("K10: bundled offline through Alchemy's rolldown path with the stack's build options, its main module exports every Durable Object class it binds, no module names bun:sqlite, and every file gzips to 3 MiB or less in total", async () => {
     const evaluation = await evaluateCire({ stage: "dev", env: stackEnv() });
     const props = resourcesOf(evaluation).CireApi?.Props;
-    if (props?.main === undefined) throw new Error("cire-api declares no main");
+    if (props?.main == null) throw new Error("cire-api declares no main");
     const main = props.main;
     const wrangler = Bun.TOML.parse(readFileSync(cireApiWrangler, "utf8")) as { main: string };
     expect(resolve(packageDir, main)).toBe(resolve(dirname(cireApiWrangler), wrangler.main));
@@ -94,7 +94,7 @@ const billingMigrationStatements = (): string[] => {
 const buildBillingBundle = async () => {
   const evaluation = await evaluateCire({ stage: "dev", env: stackEnv() });
   const props = resourcesOf(evaluation).BillingApiCire?.Props;
-  if (props?.main === undefined) throw new Error("the billing Worker declares no main");
+  if (props?.main == null) throw new Error("the billing Worker declares no main");
   if (props.bundle !== true) throw new Error("the billing Worker is not bundled");
   const main = props.main;
   const bundle = await Effect.runPromise(

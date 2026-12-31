@@ -19,7 +19,7 @@ export const bundleSource: BundleSource = {
       env: stage === "production" ? productionEnv() : stackEnv(await generateArcPublicJwk()),
     });
     const props = resourcesOf(evaluation)[id]?.Props;
-    if (props?.main === undefined || props.build === undefined) {
+    if (props?.main == null || props.build === undefined) {
       throw new Error(`the musubi stack declares no bundled ${id}`);
     }
     return {

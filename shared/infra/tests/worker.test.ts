@@ -23,7 +23,7 @@ import {
   UndeclaredSecretsError,
   type ApiWorkerInput,
 } from "../src/worker";
-import { cloudflareDir } from "./support/cloudflare-dir";
+import { alchemyDir } from "./support/cloudflare-dir";
 
 const cireApiSecrets = (tier: Tier): Record<string, Redacted.Redacted<string>> =>
   Object.fromEntries(
@@ -381,11 +381,14 @@ describe("apiWorkerProps", () => {
 
   test("B8: a bundled Worker keeps Alchemy's own externals and every Bun-only module out of its bundle; a prebuilt one passes no build options", () => {
     const bundler = readFileSync(
-      join(cloudflareDir(), "src", "Workers", "Sources", "Rolldown.ts"),
+      join(alchemyDir(), "src", "Workers", "Workerd", "Bundle.ts"),
       "utf8",
     );
-    expect(bundler).toContain('external: ["lightningcss", "fsevents"],');
-    expect(bundler).toContain("...overrides,");
+    const options = bundler.slice(bundler.indexOf("const inputOptions: rolldown.InputOptions = {"));
+    expect(options).toMatch(
+      /^const inputOptions[^\n]*\n[^}]*?\n\s*external: \["lightningcss", "fsevents"\],\n\s*cwd,\n\s*\.\.\.overrides,\n/,
+    );
+    expect(bundler.match(/\bexternal: \[/g)).toHaveLength(2);
 
     expect(apiWorkerProps(cireApiDev).build).toEqual({
       input: { external: ["lightningcss", "fsevents", "drizzle-orm/bun-sqlite"] },

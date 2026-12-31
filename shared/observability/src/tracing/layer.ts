@@ -6,7 +6,7 @@ import {
   BatchSpanProcessor,
   ParentBasedSampler,
   TraceIdRatioBasedSampler,
-} from "@opentelemetry/sdk-trace-base";
+} from "@opentelemetry/sdk-trace";
 import type { Layer } from "effect";
 
 import type { ObservabilityConfig } from "../config";
@@ -56,12 +56,12 @@ export const makeTracingLayer = (config: ObservabilityConfig): Layer.Layer<never
         "deployment.environment": config.env,
       },
     },
-    spanProcessor: new BatchSpanProcessor(
-      new OTLPTraceExporter({
+    spanProcessor: new BatchSpanProcessor({
+      exporter: new OTLPTraceExporter({
         url: otlpExporterUrl(config.otlpEndpoint, "traces"),
         headers: config.otlpHeaders,
       }),
-    ),
+    }),
     metricReader: new PeriodicExportingMetricReader({
       exporter: new OTLPMetricExporter({
         url: otlpExporterUrl(config.otlpEndpoint, "metrics"),

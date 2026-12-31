@@ -202,10 +202,10 @@ index 0ea3ee4b32582dc0402546acb2855d494e7b9511..30bceeb631ed0b7faaf0d7d5d6f84646
  //# sourceMappingURL=ImportDatabase.js.map
 \ No newline at end of file
 diff --git a/lib/Workers/Assets.js b/lib/Workers/Assets.js
-index 075182ce9116cef909966f252d0c4c406e0dbc34..1e06984724b4d5f72a5089c81e221219c70968e4 100644
+index daf08a7e0a23eb824bee1af6ecfd1ebb93c73f7a..c7514479f739ea2c4a5eb45e2742b9d77782c574 100644
 --- a/lib/Workers/Assets.js
 +++ b/lib/Workers/Assets.js
-@@ -30,12 +30,17 @@ export class FailedToReadAssetError extends Data.TaggedError("FailedToReadAssetE
+@@ -33,12 +33,17 @@ export class FailedToReadAssetError extends Data.TaggedError("FailedToReadAssetE
  }
  export class AssetUploadSessionError extends Data.TaggedError("AssetUploadSessionError") {
  }
@@ -225,7 +225,7 @@ index 075182ce9116cef909966f252d0c4c406e0dbc34..1e06984724b4d5f72a5089c81e221219
      json: "application/json",
      // Source maps are JSON; serving them as such lets devtools consume them.
      map: "application/json",
-@@ -58,7 +63,7 @@ const contentTypesByExtension = {
+@@ -61,7 +66,7 @@ const contentTypesByExtension = {
      webp: "image/webp",
      avif: "image/avif",
      svg: "image/svg+xml",
@@ -234,7 +234,7 @@ index 075182ce9116cef909966f252d0c4c406e0dbc34..1e06984724b4d5f72a5089c81e221219
      bmp: "image/bmp",
      // fonts
      woff: "font/woff",
-@@ -75,10 +80,20 @@ const contentTypesByExtension = {
+@@ -78,10 +83,20 @@ const contentTypesByExtension = {
      // app manifests
      webmanifest: "application/manifest+json",
  };
@@ -259,7 +259,7 @@ index 075182ce9116cef909966f252d0c4c406e0dbc34..1e06984724b4d5f72a5089c81e221219
  };
  const maybeReadString = Effect.fn(function* (file) {
      const fs = yield* FileSystem.FileSystem;
-@@ -177,16 +192,18 @@ export const readAssets = Effect.fn(function* ({ directory, base, ...config }) {
+@@ -180,17 +195,19 @@ export const readAssets = Effect.fn(function* ({ directory, base, ...config }) {
                  size,
              });
          }
@@ -273,22 +273,21 @@ index 075182ce9116cef909966f252d0c4c406e0dbc34..1e06984724b4d5f72a5089c81e221219
 +        // file whose type changes is a new blob, uploaded again with that type.
          const extension = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
 +        const type = getContentType(name);
-         const hash = yield* fs.readFile(file).pipe(Effect.flatMap((content) => Effect.sync(() => {
--            const extBytes = new TextEncoder().encode(extension);
--            const hashed = new Uint8Array(content.length + extBytes.length);
-+            const suffix = new TextEncoder().encode(`${extension}${type}`);
-+            const hashed = new Uint8Array(content.length + suffix.length);
-             hashed.set(content);
--            hashed.set(extBytes, content.length);
-+            hashed.set(suffix, content.length);
-             return hashed;
-         })), Effect.flatMap(sha256), Effect.map((hash) => hash.slice(0, 32)));
+         // Stream the file into the hash so memory per file stays one chunk.
+         const hasher = yield* Effect.sync(() => crypto.createHash("sha256"));
+         yield* fs
+             .stream(file)
+             .pipe(Stream.runForEach((chunk) => Effect.sync(() => hasher.update(chunk))));
+-        const hash = yield* Effect.sync(() => hasher.update(extension).digest("hex").slice(0, 32));
++        const hash = yield* Effect.sync(() => hasher.update(`${extension}${type}`).digest("hex").slice(0, 32));
          count++;
+         if (count > MAX_ASSET_COUNT) {
+             return yield* new TooManyAssetsError({
 diff --git a/lib/Workers/WorkerProvider.js b/lib/Workers/WorkerProvider.js
-index dfb1556eb8940a581533238bb7518ebd11cc3abc..7b90cc95f922323cddf96d987522a7e574be67ed 100644
+index df8c47c7372fa1f523df49de823ced71c357000c..33563919626f138ddd681254d31a3b59f0d21235 100644
 --- a/lib/Workers/WorkerProvider.js
 +++ b/lib/Workers/WorkerProvider.js
-@@ -906,6 +906,15 @@ const resolveWorkerMetadataHash = ({ props, bindings, accountId, stack, selfUrl,
+@@ -956,6 +956,15 @@ const resolveWorkerMetadataHash = ({ props, bindings, accountId, stack, selfUrl,
          }
          : undefined,
  }).pipe(Effect.flatMap((metadata) => sha256Object({ metadata })));
@@ -304,7 +303,7 @@ index dfb1556eb8940a581533238bb7518ebd11cc3abc..7b90cc95f922323cddf96d987522a7e5
  export const WorkerProvider = () => ProviderLayer.dual(Worker, {
      live: () => LiveWorkerProvider(),
      // The local runtime deps (workerd, WorkerProxy, LocalRuntimeState)
-@@ -2908,7 +2917,7 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
+@@ -3096,7 +3105,7 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
              compatibilityFlags: compatibility.flags,
              containers: metadataContainers.length > 0 ? metadataContainers : undefined,
              keepAssets,
@@ -313,7 +312,7 @@ index dfb1556eb8940a581533238bb7518ebd11cc3abc..7b90cc95f922323cddf96d987522a7e5
              limits: news.limits,
              logpush: news.logpush,
              mainModule: bundle.main,
-@@ -3570,7 +3579,12 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
+@@ -3769,7 +3778,12 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
              // force the raw-props fallback — which compares the Effect's JSON
              // form against the stripped stored props and re-plans an update
              // forever (#874).
@@ -327,6 +326,14 @@ index dfb1556eb8940a581533238bb7518ebd11cc3abc..7b90cc95f922323cddf96d987522a7e5
              if (!isResolved(news))
                  return undefined;
              if ((output?.accountId ?? accountId) !== accountId) {
+@@ -4196,6 +4210,7 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
+                         containers,
+                         exports: nonEmptyExports(doExports),
+                         observability: yield* resolveObservability(news, bindings),
++                        keepBindings: [...KEPT_BINDING_TYPES],
+                         tags,
+                     },
+                     files: [
 diff --git a/src/D1/ImportDatabase.ts b/src/D1/ImportDatabase.ts
 index 70dc62fe415a69e4d5eab54d74263f33247e6b35..4a8f7be5ccfb270dad730db35f8cb78643be1866 100644
 --- a/src/D1/ImportDatabase.ts
@@ -599,10 +606,10 @@ index 70dc62fe415a69e4d5eab54d74263f33247e6b35..4a8f7be5ccfb270dad730db35f8cb786
 +const importEndpoint = (apiBaseUrl: string, accountId: string, databaseId: string) =>
 +  `${apiBaseUrl}/accounts/${accountId}/d1/database/${databaseId}/import`;
 diff --git a/src/Workers/Assets.ts b/src/Workers/Assets.ts
-index 1cd1de32a9e6fa9eb4ecf76256e54682c53f5d72..5a894b8626a9c9f6b010ba5708587aceb6b7b2d3 100644
+index 123438f3738eb0dd32347d53ca4257ac417c53ad..6bc458647bfede2f0f6994a52662e08b8057eba1 100644
 --- a/src/Workers/Assets.ts
 +++ b/src/Workers/Assets.ts
-@@ -166,12 +166,17 @@ export class AssetUploadSessionError extends Data.TaggedError("AssetUploadSessio
+@@ -169,12 +169,17 @@ export class AssetUploadSessionError extends Data.TaggedError("AssetUploadSessio
    workerName: string;
  }> {}
  
@@ -622,7 +629,7 @@ index 1cd1de32a9e6fa9eb4ecf76256e54682c53f5d72..5a894b8626a9c9f6b010ba5708587ace
    json: "application/json",
    // Source maps are JSON; serving them as such lets devtools consume them.
    map: "application/json",
-@@ -194,7 +199,7 @@ const contentTypesByExtension: Record<string, string> = {
+@@ -197,7 +202,7 @@ const contentTypesByExtension: Record<string, string> = {
    webp: "image/webp",
    avif: "image/avif",
    svg: "image/svg+xml",
@@ -631,7 +638,7 @@ index 1cd1de32a9e6fa9eb4ecf76256e54682c53f5d72..5a894b8626a9c9f6b010ba5708587ace
    bmp: "image/bmp",
    // fonts
    woff: "font/woff",
-@@ -212,10 +217,20 @@ const contentTypesByExtension: Record<string, string> = {
+@@ -215,10 +220,20 @@ const contentTypesByExtension: Record<string, string> = {
    webmanifest: "application/manifest+json",
  };
  
@@ -656,7 +663,7 @@ index 1cd1de32a9e6fa9eb4ecf76256e54682c53f5d72..5a894b8626a9c9f6b010ba5708587ace
  };
  
  const maybeReadString = Effect.fn(function* (file: string) {
-@@ -334,18 +349,20 @@ export const readAssets = Effect.fn(function* ({ directory, base, ...config }: A
+@@ -337,17 +352,19 @@ export const readAssets = Effect.fn(function* ({ directory, base, ...config }: A
            size,
          });
        }
@@ -670,24 +677,21 @@ index 1cd1de32a9e6fa9eb4ecf76256e54682c53f5d72..5a894b8626a9c9f6b010ba5708587ace
 +      // file whose type changes is a new blob, uploaded again with that type.
        const extension = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
 +      const type = getContentType(name);
-       const hash = yield* fs.readFile(file).pipe(
-         Effect.flatMap((content) =>
-           Effect.sync(() => {
--            const extBytes = new TextEncoder().encode(extension);
--            const hashed = new Uint8Array(content.length + extBytes.length);
-+            const suffix = new TextEncoder().encode(`${extension}${type}`);
-+            const hashed = new Uint8Array(content.length + suffix.length);
-             hashed.set(content);
--            hashed.set(extBytes, content.length);
-+            hashed.set(suffix, content.length);
-             return hashed;
-           }),
-         ),
+       // Stream the file into the hash so memory per file stays one chunk.
+       const hasher = yield* Effect.sync(() => crypto.createHash("sha256"));
+       yield* fs
+         .stream(file)
+         .pipe(Stream.runForEach((chunk) => Effect.sync(() => hasher.update(chunk))));
+-      const hash = yield* Effect.sync(() => hasher.update(extension).digest("hex").slice(0, 32));
++      const hash = yield* Effect.sync(() => hasher.update(`${extension}${type}`).digest("hex").slice(0, 32));
+       count++;
+       if (count > MAX_ASSET_COUNT) {
+         return yield* new TooManyAssetsError({
 diff --git a/src/Workers/WorkerProvider.ts b/src/Workers/WorkerProvider.ts
-index 90aabe32b61600c3a9f5c8855f2f1b7dc9607009..8ae3564803894e4e8a7825198fa4f61dd63a6da1 100644
+index 6919ec467d80e68e97ec71a56473492a7de149ef..97031498a7b0e6650f11532a3fc0325b80636a5c 100644
 --- a/src/Workers/WorkerProvider.ts
 +++ b/src/Workers/WorkerProvider.ts
-@@ -1227,6 +1227,19 @@ const resolveWorkerMetadataHash = ({
+@@ -1295,6 +1295,19 @@ const resolveWorkerMetadataHash = ({
        : undefined,
    }).pipe(Effect.flatMap((metadata) => sha256Object({ metadata })));
  
@@ -707,7 +711,7 @@ index 90aabe32b61600c3a9f5c8855f2f1b7dc9607009..8ae3564803894e4e8a7825198fa4f61d
  export const WorkerProvider = () =>
    ProviderLayer.dual(Worker, {
      live: () => LiveWorkerProvider(),
-@@ -3831,7 +3844,7 @@ export const LiveWorkerProvider = () =>
+@@ -4068,7 +4081,7 @@ export const LiveWorkerProvider = () =>
            compatibilityFlags: compatibility.flags,
            containers: metadataContainers.length > 0 ? metadataContainers : undefined,
            keepAssets,
@@ -716,7 +720,7 @@ index 90aabe32b61600c3a9f5c8855f2f1b7dc9607009..8ae3564803894e4e8a7825198fa4f61d
            limits: news.limits,
            logpush: news.logpush,
            mainModule: bundle.main,
-@@ -4593,7 +4606,12 @@ export const LiveWorkerProvider = () =>
+@@ -4843,7 +4856,12 @@ export const LiveWorkerProvider = () =>
            // force the raw-props fallback — which compares the Effect's JSON
            // form against the stripped stored props and re-plans an update
            // forever (#874).
@@ -730,3 +734,11 @@ index 90aabe32b61600c3a9f5c8855f2f1b7dc9607009..8ae3564803894e4e8a7825198fa4f61d
            if (!isResolved(news)) return undefined;
            if ((output?.accountId ?? accountId) !== accountId) {
              return { action: "replace" };
+@@ -5332,6 +5350,7 @@ export const LiveWorkerProvider = () =>
+                 containers,
+                 exports: nonEmptyExports(doExports),
+                 observability: yield* resolveObservability(news, bindings),
++                keepBindings: [...KEPT_BINDING_TYPES],
+                 tags,
+               },
+               files: [

@@ -13,7 +13,7 @@ export const bundleSource: BundleSource = {
       env: stage === "production" ? productionEnv() : stackEnv(),
     });
     const props = resourcesOf(evaluation)[id]?.Props;
-    if (props?.main === undefined || props.build === undefined) {
+    if (props?.main == null || props.build === undefined) {
       throw new Error(`the zap stack declares no bundled ${id}`);
     }
     return {
