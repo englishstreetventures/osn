@@ -1281,9 +1281,9 @@ wrong if it is written the obvious way:
 *Measured 2026-11-11 — a throwaway browser-tier probe in `cire/host`: a `createAutoSize()` frame round "Arrange tables" with a line above and below, 360px wide, motion scale 1, before the follow. The committed `tests/components/ModuleShell.disclosure.browser.test.tsx` holds the growth at set points and fails without the follow.*
 
 Chromium does not list a transition on `::details-content` in
-`getAnimations()`, so a test reads the opening frame by frame from layout and
-`getComputedStyle(el, "::details-content")` instead. `@cire/ui`'s `Disclosure`
-is the reference (`cire/host/DESIGN.md` §4); [[browser-tests]] lists its tests.
+`getAnimations()`, so a test holds the opening through DevTools' `Animation`
+domain and reads it at set points ([[browser-tests]], which also lists its
+tests). `@cire/ui`'s `Disclosure` is the reference (`cire/host/DESIGN.md` §4).
 
 ## Server-rendered islands
 

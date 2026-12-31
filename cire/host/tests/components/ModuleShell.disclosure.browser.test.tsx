@@ -88,7 +88,7 @@ interface Frame {
   inlineHeight: string;
 }
 
-const PARTS = [0.1, 0.2, 0.4];
+const PARTS = [0, 0.1, 0.2, 0.4, 0.6];
 
 const readFrame = (frame: HTMLElement, content: HTMLElement, box: Element): Frame => ({
   over: content.getBoundingClientRect().bottom - frame.getBoundingClientRect().bottom,
@@ -125,14 +125,14 @@ async function holdTimeline() {
   const note = (event: { animation: (typeof started)[number] }) => {
     started.push(event.animation);
   };
-  await session.send("Animation.enable");
-  session.on("Animation.animationStarted", note);
-  await session.send("Animation.setPlaybackRate", { playbackRate: 0 });
   onTestFinished(async () => {
     session.off("Animation.animationStarted", note);
     await session.send("Animation.setPlaybackRate", { playbackRate: 1 });
     await session.send("Animation.disable");
   });
+  await session.send("Animation.enable");
+  session.on("Animation.animationStarted", note);
+  await session.send("Animation.setPlaybackRate", { playbackRate: 0 });
   return {
     started,
     seek: async (currentTime: number) => {
@@ -148,6 +148,7 @@ async function holdTimeline() {
 
 async function openByItsClock(summary: HTMLElement, read: () => Frame): Promise<Frame[]> {
   const timeline = await holdTimeline();
+  timeline.started.length = 0;
   await userEvent.click(summary);
   await vi.waitFor(
     () =>
@@ -161,19 +162,24 @@ async function openByItsClock(summary: HTMLElement, read: () => Frame): Promise<
   const end = Math.max(
     ...timeline.started.map((a) => (a.source?.delay ?? 0) + (a.source?.duration ?? 0)),
   );
-  const held: Frame[] = [];
+  const readings: Frame[] = [];
   for (const part of PARTS) {
     await timeline.seek(part * end);
-    held.push(read());
+    readings.push(read());
   }
   await timeline.seek(end);
   await timeline.play();
-  return held;
+  return readings;
 }
 
 function expectRising(heights: number[]): void {
   const steps = heights.slice(1).map((h, i) => h - heights[i]!);
   expect(Math.min(...steps), `heights ${heights.join(", ")}`).toBeGreaterThan(1);
+}
+
+function expectGrowth(from: number, passed: number[], to: number): void {
+  expect(passed[0], `at the start, of ${passed.join(", ")}`).toBeCloseTo(from, 0);
+  expectRising([...passed, to]);
 }
 
 async function settle(): Promise<void> {
@@ -242,7 +248,11 @@ describe("a disclosure growing inside the panel's auto-sized frame", () => {
 
     const open = details.getBoundingClientRect().height;
     expect(content.getBoundingClientRect().height).toBeLessThan(AUTO_SIZE_CAP);
-    expectRising([closed, ...partway.map((f) => f.box), open]);
+    expectGrowth(
+      closed,
+      partway.map((f) => f.box),
+      open,
+    );
     const seen = [...partway, ...sampler.frames];
     expect(seen.filter((f) => f.over > 1)).toEqual([]);
     expect(seen.filter((f) => f.inlineHeight !== "")).toEqual([]);
@@ -292,7 +302,7 @@ describe("a disclosure growing inside the panel's auto-sized frame", () => {
       expect(after - before).toBeGreaterThan(20);
       expect(after).toBeLessThan(AUTO_SIZE_CAP);
       expect(passed, "heights the frame passed on its way").toHaveLength(PARTS.length);
-      expectRising([before, ...passed, after]);
+      expectGrowth(before, passed, after);
       expect(held(frame)).toEqual(["", "", ""]);
     }
 
@@ -324,7 +334,7 @@ describe("Arrange tables in the real module panel", () => {
       });
 
       renderOrganiserPage({ module: "seating", sub: "list" });
-      const summary = await screen.findByText("Arrange tables");
+      const summary = await screen.findByText("Arrange tables", undefined, { timeout: 10_000 });
       await document.fonts.ready;
       for (let i = 0; i < 5; i++) await nextFrame();
       const frame = document.getElementById("subpanel-seating")!;
@@ -347,7 +357,11 @@ describe("Arrange tables in the real module panel", () => {
       const open = details.getBoundingClientRect().height;
       expect(details.open).toBe(true);
       expect(open).toBeGreaterThan(closed + 40);
-      expectRising([closed, ...partway.map((f) => f.box), open]);
+      expectGrowth(
+        closed,
+        partway.map((f) => f.box),
+        open,
+      );
       expect([...partway, ...sampler.frames].filter((f) => f.over > 1)).toEqual([]);
       expect(held(frame)).toEqual(["", "", ""]);
     });

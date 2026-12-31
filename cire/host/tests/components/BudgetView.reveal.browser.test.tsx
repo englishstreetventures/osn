@@ -157,7 +157,7 @@ async function sampleOpening(
 }
 
 const PARTS = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
-const PARTWAY = 5;
+const PARTWAY_COUNT = 5;
 
 async function openByItsClock(
   toggle: HTMLElement,
@@ -265,9 +265,9 @@ describe("an item's details under its row, as they open", () => {
 
     expect(full, "open height").toBeGreaterThan(200);
     expect(frames[0]!.height, `at the start, of ${heights}`).toBeLessThan(0.5);
-    for (const [i, f] of frames.slice(1, 1 + PARTWAY).entries()) {
-      expect(f.height, `part way ${i}, of ${heights}`).toBeGreaterThan(frames[i]!.height + 0.5);
-      expect(f.height, `part way ${i}, of ${heights}`).toBeLessThan(full - 0.5);
+    for (const [i, f] of frames.slice(1, 1 + PARTWAY_COUNT).entries()) {
+      expect(f.height, `partway ${i}, of ${heights}`).toBeGreaterThan(frames[i]!.height + 0.5);
+      expect(f.height, `partway ${i}, of ${heights}`).toBeLessThan(full - 0.5);
     }
     frames.slice(1).forEach((f, i) => {
       expect(f.height, `step ${i + 1} of ${heights}`).toBeGreaterThanOrEqual(

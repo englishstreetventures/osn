@@ -1427,10 +1427,10 @@ Open and at rest nothing is cut — a focus ring at the body's edge, a row lifte
 by a drag in "Arrange tables" — the same rule as `createAutoSize`, which holds
 nothing at rest. The module panel's `createAutoSize` frame stands aside while a
 disclosure in it grows, so only the disclosure moves.
-`tests/components/ModuleShell.disclosure.browser.test.tsx` holds it: at no
-point of an opening does the frame cut the panel, in a panel under the
-frame's 480px cap and in the seating screen's real panel, and the frame still
-moves between two views when one holds a disclosure open.
+`tests/components/ModuleShell.disclosure.browser.test.tsx` holds it: at none
+of the points it holds an opening at does the frame cut the panel, in a panel
+under the frame's 480px cap and in the seating screen's real panel, and the
+frame still moves between two views when one holds a disclosure open.
 
 It sits inside `prefers-reduced-motion: no-preference`: the global switch
 selects `*`, which reaches no pseudo-element, so under `reduce` a disclosure
