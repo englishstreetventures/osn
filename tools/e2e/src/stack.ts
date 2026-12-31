@@ -143,7 +143,8 @@ function cireStripeEnv(testMode: StripeTestModeSettings | undefined): AppSpec["e
  * `stripeTestMode` replaces cire-api's Stripe settings (`cireStripeEnv`).
  * The billing and support Workers run off the suite clock: workerd and the
  * Stripe the first talks to read the real one, and no flow compares their times
- * with the suite's.
+ * with the suite's. cire-api stamps a ticket with its database's clock, which
+ * is the real one too.
  */
 export function appSpecs(cireArc?: CireArcKey, stripeTestMode?: StripeTestModeSettings): AppSpec[] {
   const ownerAddresses: Record<string, string> = {};
@@ -179,6 +180,7 @@ export function appSpecs(cireArc?: CireArcKey, stripeTestMode?: StripeTestModeSe
         DEV_LOGIN_SECRET,
         DEV_LOGIN_RETURN_ORIGINS: ORIGINS.cireHost,
         BILLING_HTTP_URL: ORIGINS.billing,
+        SUPPORT_HTTP_URL: ORIGINS.support,
         CIRE_API_URL: ORIGINS.cireApi,
         CIRE_INTERNAL_REVOKE_SECRET,
         CIRE_OIDC_CLIENT_ID: CIRE_OIDC.clientId,
@@ -260,6 +262,8 @@ export function appSpecs(cireArc?: CireArcKey, stripeTestMode?: StripeTestModeSe
         OSN_ARC_KID_SECRET,
         VENDOR_BILLING_ENFORCED: "true",
         BILLING_HTTP_URL: ORIGINS.billing,
+        SUPPORT_HTTP_URL: ORIGINS.support,
+        SUPPORT_OPEN: "true",
         WEDDING_UPGRADES_ENABLED: "true",
         CIRE_LOCAL_VENDOR_CHAT: "true",
         ZAP_API_URL: ORIGINS.zap,
