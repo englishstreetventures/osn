@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
+import { readAfterEscape } from "../../../ui/tests/test-support/read-after-escape";
 
 const { haptic } = vi.hoisted(() => ({ haptic: vi.fn() }));
 vi.mock("../../src/lib/touch-feedback", () => ({ haptic }));
@@ -737,18 +738,12 @@ describe("ImageCropModal in Chromium", () => {
     await boxOpened();
     haptic.mockClear();
 
-    // WARNING: a slow key press returns after the 150ms exit, so the page reads the dialog itself, a task after it hears the key.
-    const midExit = new Promise((resolve) => {
-      const read = () =>
-        resolve({
-          open: dialog.open,
-          closing: dialog.hasAttribute("data-closing"),
-          told: onClose.mock.calls.length,
-        });
-      window.addEventListener("keydown", () => setTimeout(read, 0), { capture: true, once: true });
-    });
-    await userEvent.keyboard("{Escape}");
-    expect(await midExit).toEqual({ open: true, closing: true, told: 0 });
+    const midExit = await readAfterEscape(() => ({
+      open: dialog.open,
+      closing: dialog.hasAttribute("data-closing"),
+      told: onClose.mock.calls.length,
+    }));
+    expect(midExit).toEqual({ open: true, closing: true, told: 0 });
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(dialog.open).toBe(false);

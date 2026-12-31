@@ -6,12 +6,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/page.css";
+import { readAfterEscape } from "../../../ui/tests/test-support/read-after-escape";
 import { EventCard } from "../../src/components/EventCard";
 import { EventSheet, type EventPanel } from "../../src/components/EventSheet";
 import { applyPaletteToRoot } from "../../src/components/invite-theme";
 import { velocityOf } from "../../src/components/sheet-swipe";
 import type { EventSummary, FamilyMember } from "../../src/components/types";
-import { onEscape } from "../test-support/on-escape";
 
 const emulate = (options: { reducedMotion?: "reduce" | "no-preference" }) =>
   (commands as unknown as { emulateMedia: (o: typeof options) => Promise<void> }).emulateMedia(
@@ -339,9 +339,10 @@ describe("EventSheet — moving between the panels", () => {
     await userEvent.click(badge("Give RSVP"));
     await settle();
 
-    const closing = onEscape(() => document.querySelector("dialog")?.hasAttribute("data-closing"));
-    await userEvent.keyboard("{Escape}");
-    expect(await closing).toBe(true);
+    const closing = await readAfterEscape(() =>
+      document.querySelector("dialog")?.hasAttribute("data-closing"),
+    );
+    expect(closing).toBe(true);
 
     await vi.waitFor(() => expect(document.querySelector("dialog")).toBeNull());
     expect(document.activeElement).toBe(opener);
@@ -357,9 +358,10 @@ describe("EventSheet — moving between the panels", () => {
     await userEvent.click(badge("See details"));
     await settle();
 
-    const closing = onEscape(() => document.querySelector("dialog")?.hasAttribute("data-closing"));
-    await userEvent.keyboard("{Escape}");
-    expect(await closing).toBe(true);
+    const closing = await readAfterEscape(() =>
+      document.querySelector("dialog")?.hasAttribute("data-closing"),
+    );
+    expect(closing).toBe(true);
 
     await vi.waitFor(() => expect(document.querySelector("dialog")).toBeNull());
     expect(document.activeElement).toBe(opener);

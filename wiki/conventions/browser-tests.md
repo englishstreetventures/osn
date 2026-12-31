@@ -263,20 +263,21 @@ tiers have no such file, and each of their files restores what it changes:
 `sessionStorage` after every test, so the files after it do not open on a
 sign-up it left pending.
 
-A server a browser command runs outlives each test too. `cleanup()` closes a
-page's socket, but the Vitest process hears of the close later, so a count of
-one socket at the start of the next test can be the last test's, and a frame
-sent then reaches nobody. Before a test opens its page, wait until the server
-holds none, as `openRemovableWedding` in `cire/host`'s
-`OrganiserApp.realtime.browser.test.tsx` does.
-
-*Measured 2027-01-01 — that file on macOS, with a throwaway stand-in for the server that hears each close 150ms late and admits each socket 100ms late: without the wait the third test failed in 6 of 6 runs and took the next three with it; with it, 10 of 10 runs passed.*
-
 The setup waits for nothing between tests: no overlay in `@shared/ui` leaves an
 `aria-hidden` or `inert` write on `<html>` or `<body>` queued past its test. A suite whose components do
 drains them before the next test ([[testing-patterns#Writes queued past a test's end]]).
 
 *Measured 2026-12-16 — `bunx --bun vitest run --project browser` in `shared/ui`, macOS on Apple silicon, `chromium_headless_shell-1248` (HeadlessChrome 156.0.8078.4), with a throwaway `beforeEach` in the setup that watched `<html>` and `<body>` for `aria-hidden` and `inert` writes across a task, a frame, a task and a frame and failed the test on one: with no wait in the setup, none of 831 tests opened on a write; with a late `aria-hidden` write planted in the `afterEach`, 7 of the 8 tests in `dropdown-menu-default` failed. With the setup above, three runs passed all 831 tests in 48s each. Shuffled (`--sequence.shuffle --sequence.seed=1` and `=7`), `modal-escape.browser.test.tsx` "plays the exit, then closes, calling `onClose` once" failed under both seeds and `control.browser.test.tsx` "grows a touch field and the claim code with the root, never under 44px" under seed 1, with the old two-task-two-frame wait and without it alike. They fail the same way at `1af6360fe`, whose setup waits two tasks and two frames between tests: there, `--sequence.seed=1` failed those two tests and passed 790, and `--sequence.seed=7` failed the `modal-escape` test and passed 791.*
+
+A server a browser command runs outlives each test too. `cleanup()` closes a
+page's socket, but the Vitest process hears of the close later, so a count of
+one socket at the start of the next test can be the last test's, and a frame
+sent then reaches nobody. End the file's `afterEach` by waiting until the server
+holds none, as `cire/host`'s `OrganiserApp.realtime.browser.test.tsx` does. A
+test that leaves a socket open is then the one that fails, whatever runs after
+it.
+
+*Measured 2027-01-01 — that file on macOS, with a throwaway stand-in for the server that hears each close 150ms late and admits each socket 100ms late: without the wait the third test failed in 6 of 6 runs and took the next three with it; with it, 10 of 10 runs passed.*
 
 ### Rendering
 
@@ -1500,10 +1501,12 @@ Apple-silicon Mac_
 - **To check a state that passes, read it inside the page.** `userEvent.keyboard`
   can return later than a `Modal`'s 150ms exit has ended, and a test that then
   asks whether the exit is running finds the dialog closed. Holding the exit is
-  no help: `Modal` closes on a timer when its animations overrun. Listen for the
-  key before the press, read a task after the page hears it, and assert on what
-  was read. `onEscape` in `cire/invites`'
-  [`on-escape.ts`](../../cire/invites/tests/test-support/on-escape.ts) does this.
+  no help: `Modal` closes on a timer when its animations overrun. For Escape,
+  `readAfterEscape` in `cire/ui`'s
+  [`read-after-escape.ts`](../../cire/ui/tests/test-support/read-after-escape.ts)
+  presses the key and has the page do the reading a task after it hears it. A
+  step that must land during the exit, such as a click on the next menu's
+  button, goes in the same reading.
 
 A wait for a lazy chunk's first arrival is the exception to the first rule's
 explicit `timeout`: it awaits the chunk's import inside the test or a hook,
