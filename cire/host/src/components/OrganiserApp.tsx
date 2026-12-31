@@ -553,14 +553,14 @@ function Dashboard(props: {
   };
   const openHelp = () => (support.on() === true ? () => selectView("help") : undefined);
 
-  function selectTicket(ticketId?: string) {
+  function selectTicket(id?: string) {
     setRoute(
       {
         view: "help",
         weddingId: null,
         module: DEFAULT_MODULE,
         sub: defaultSub(DEFAULT_MODULE),
-        ticketId,
+        ticketId: id,
       },
       "push",
     );
