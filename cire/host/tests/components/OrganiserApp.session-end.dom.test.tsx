@@ -139,6 +139,7 @@ describe("the end of a session", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Send/ }));
     await screen.findByText(/You're signed out: copy your message/);
     asked = [];
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
     comeBackLater(20);
     await settled();
     expect(asked).toEqual([]);

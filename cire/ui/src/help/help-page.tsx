@@ -88,6 +88,9 @@ export interface HelpPageProps {
  * A request sent from this page while it shows the list is in the list as soon
  * as it is read again, which the page does by itself.
  *
+ * The page follows `ticketId` by its value: an address that names the request on
+ * screen once more reads nothing, and leaves what is being written in place.
+ *
  * What a person writes again is drawn from what they sent, not read again, so
  * it is on the page before the box closes.
  */
@@ -95,6 +98,7 @@ export default function HelpPage(props: HelpPageProps): JSX.Element {
   const [listFailed, setListFailed] = createSignal(false);
   const [opened, setOpened] = createSignal<{ readonly id: string; readonly read: TicketRead }>();
   const [checking, setChecking] = createSignal(false);
+  const ticketId = createMemo(() => props.ticketId);
   const headingId = createUniqueId();
   let root: HTMLElement | undefined;
   let leftId: string | undefined;
@@ -119,7 +123,7 @@ export default function HelpPage(props: HelpPageProps): JSX.Element {
 
   const read = () => {
     const shown = opened();
-    return shown !== undefined && shown.id === props.ticketId ? shown.read : undefined;
+    return shown !== undefined && shown.id === ticketId() ? shown.read : undefined;
   };
   const found = () => {
     const shown = read();
@@ -139,7 +143,7 @@ export default function HelpPage(props: HelpPageProps): JSX.Element {
     }
     const index = untrack(rows)?.findIndex(({ id }) => id === leftId) ?? -1;
     const to =
-      untrack(() => props.ticketId) === undefined
+      untrack(ticketId) === undefined
         ? root.querySelectorAll<HTMLElement>("li > button")[index]
         : [...root.querySelectorAll<HTMLElement>("article, [data-not-found]")].find(
             (part) => !part.closest("[inert]"),
@@ -154,12 +158,12 @@ export default function HelpPage(props: HelpPageProps): JSX.Element {
     setListFailed(!isRead);
     setChecking(false);
     flush();
-    if (untrack(() => props.ticketId) === undefined) moveFocus();
+    if (untrack(ticketId) === undefined) moveFocus();
   }
 
   async function readOne(id: string) {
     const answer = await props.support.readTicket(id);
-    if (id !== untrack(() => props.ticketId)) return;
+    if (id !== untrack(ticketId)) return;
     setOpened({ id, read: answer });
     setChecking(false);
     flush();
@@ -168,32 +172,29 @@ export default function HelpPage(props: HelpPageProps): JSX.Element {
 
   const load = (id: string | undefined) => (id === undefined ? readList() : readOne(id));
 
-  createEffect(
-    () => props.ticketId,
-    (id, before) => {
-      if (hasOpened) {
-        leftId = before;
-        takesFocus = true;
-      }
-      hasOpened = true;
-      setOpened(undefined);
-      setChecking(false);
-      moveFocus();
-      void load(id);
-    },
-  );
+  createEffect(ticketId, (id, before) => {
+    if (hasOpened) {
+      leftId = before;
+      takesFocus = true;
+    }
+    hasOpened = true;
+    setOpened(undefined);
+    setChecking(false);
+    moveFocus();
+    void load(id);
+  });
 
   createEffect(
     () => props.support.sent(),
     () => {
-      if (untrack(() => props.ticketId) === undefined) void readList();
+      if (untrack(ticketId) === undefined) void readList();
     },
     { defer: true },
   );
 
   function retry() {
     setChecking(true);
-    onFlush(() => void load(untrack(() => props.ticketId)));
+    onFlush(() => void load(untrack(ticketId)));
   }
 
   function change(id: string, next: (from: Found) => Found) {
@@ -252,13 +253,13 @@ export default function HelpPage(props: HelpPageProps): JSX.Element {
         root = el;
       }}
       tabindex="-1"
-      aria-label={props.ticketId === undefined ? undefined : "Help"}
-      aria-labelledby={props.ticketId === undefined ? headingId : undefined}
+      aria-label={ticketId() === undefined ? undefined : "Help"}
+      aria-labelledby={ticketId() === undefined ? headingId : undefined}
       data-help-page
       class={`base:flex base:w-full base:max-w-3xl base:flex-col base:gap-6 base:rounded-ui-sm ${LINE_RING}`}
     >
       <Show
-        when={props.ticketId}
+        when={ticketId()}
         keyed
         fallback={
           <>

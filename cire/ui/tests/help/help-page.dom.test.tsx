@@ -42,7 +42,8 @@ const opened = ({ unread: _unread, ...rest }: SupportTicket): TicketRead => ({
 });
 
 function page(options: { at?: string; list?: readonly SupportTicket[] | null } = {}) {
-  const [at, setAt] = createSignal(options.at);
+  const [route, setRoute] = createSignal<{ readonly ticketId?: string }>({ ticketId: options.at });
+  const setAt = (ticketId?: string) => setRoute({ ticketId });
   const [tickets, setTickets] = createSignal<readonly SupportTicket[] | null>(null);
   const [sent, setSent] = createSignal(0);
   const answer = options.list === undefined ? [FIRST, SECOND] : options.list;
@@ -63,9 +64,9 @@ function page(options: { at?: string; list?: readonly SupportTicket[] | null } =
   render(() => (
     <HelpPage
       support={support}
-      ticketId={at()}
+      ticketId={route().ticketId}
       onOpen={setAt}
-      onBack={() => setAt(undefined)}
+      onBack={() => setAt()}
       pageWords={(key) => `Words for ${key}`}
       supportEmail={EMAIL}
       ask={<button type="button">Ask for help</button>}
@@ -278,6 +279,19 @@ describe("one request", () => {
     await screen.findByText("Answer to second");
     fireEvent.click(button("Write again"));
     expect(screen.getByLabelText<HTMLTextAreaElement>("Your message").value).toBe("");
+  });
+
+  it("keeps a half-written message, and reads nothing, when the address names the same request again", async () => {
+    const { support, setAt } = page({ at: "first" });
+    await entry();
+    fireEvent.click(button("Write again"));
+    const box = await screen.findByLabelText<HTMLTextAreaElement>("Your message");
+    fireEvent.input(box, { target: { value: "For my eyes" } });
+    setAt("first");
+    flush();
+    expect(screen.getByLabelText("Your message")).toBe(box);
+    expect(box.value).toBe("For my eyes");
+    expect(support.readTicket).toHaveBeenCalledTimes(1);
   });
 
   it("shows what was written again, and Sent, before the box closes", async () => {
