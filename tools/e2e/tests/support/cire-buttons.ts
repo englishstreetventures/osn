@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 import type { Locator, Page } from "@playwright/test";
 
-import { SCREENSHOT_DIR } from "../../src/config";
+import { CIRE_EVENT_EDIT, SCREENSHOT_DIR } from "../../src/config";
 import { expect, type Flow } from "./fixtures";
 
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-buttons");
@@ -140,26 +140,41 @@ export async function replyKey(flow: Flow, page: Page): Promise<void> {
 }
 
 /**
- * The RSVP table's first badge in a reply's meta line, reached by Tab from the
- * control before it. A reply the host records first gives its guest the
- * Host-entered badge, since the flow's wedding has no reply of its own. The
- * badge takes the focus, shows its explanation at once in a tooltip, and has
- * the same words as its description. Escape closes the
- * tooltip and leaves the focus on the badge. Shot open, at a desktop width.
+ * The RSVP table's Host-entered badge, in the row of a guest whose reply the
+ * host has just recorded, reached by Tab from the control before it. The save
+ * is over once focus is back on that guest's reply button. The badge takes the
+ * focus, shows its explanation at once in a tooltip, and has the same words as
+ * its description. Escape closes the tooltip and leaves the focus on the badge.
+ * Shot open, at a desktop width.
  */
 export async function badgeTip(flow: Flow, page: Page): Promise<void> {
   await page.setViewportSize(DESKTOP);
   await page.emulateMedia({ colorScheme: "light" });
-  await flow.step("buttons: record a reply, which marks its guest Host-entered", async () => {
-    await page
-      .getByRole("button", { name: /^Record reply for / })
-      .first()
-      .click();
-    await page.getByLabel("Status").selectOption("attending");
-    await page.getByRole("button", { name: "Save reply" }).click();
-    await expect(page.getByRole("button", { name: "Save reply" })).toHaveCount(0);
-  });
-  const badge = page.locator("tbody [data-meta] button").first();
+  const reply = await flow.step(
+    "buttons: record a reply, which marks its guest Host-entered",
+    async () => {
+      const event = page.getByRole("tab", { name: new RegExp(`^${CIRE_EVENT_EDIT.seeded[0]}, `) });
+      await event.click();
+      await expect(event).toHaveAttribute("aria-selected", "true");
+      const record = page.getByRole("button", { name: /^Record reply for / }).first();
+      const label = (await record.getAttribute("aria-label")) ?? "";
+      await record.click();
+      await page.getByLabel("Status").selectOption("attending");
+      await page.getByRole("button", { name: "Save reply" }).click();
+      const edit = page.getByRole("button", {
+        name: label.replace(/^Record/, "Edit"),
+        exact: true,
+      });
+      await expect(edit).toBeFocused();
+      await expect(page.getByRole("button", { name: "Save reply" })).toHaveCount(0);
+      return edit;
+    },
+  );
+  const badge = page
+    .locator("tbody tr")
+    .filter({ has: reply })
+    .locator("[data-meta] button")
+    .first();
   await expect(badge).toBeVisible();
   await flow.step("buttons: Tab onto the first RSVP badge", async () => {
     await badge.evaluate((el) => {
