@@ -60,6 +60,25 @@ describe("ProfileMenu", () => {
     }
   });
 
+  it("tells the page that a press on Help may follow, by pointer and by keyboard", () => {
+    const onHelpNear = vi.fn();
+    render(() => (
+      <ProfileMenu
+        session={SESSION}
+        onHelp={() => {}}
+        onHelpNear={onHelpNear}
+        onSignOut={() => {}}
+      />
+    ));
+    openMenu();
+    const row = () => screen.getByRole("menuitem", { name: /^Help/ });
+    expect(onHelpNear).not.toHaveBeenCalled();
+    fireEvent.pointerEnter(row());
+    expect(onHelpNear).toHaveBeenCalledTimes(1);
+    row().focus();
+    expect(onHelpNear).toHaveBeenCalledTimes(2);
+  });
+
   it("falls back to the initial when the avatar image fails to load", () => {
     render(() => (
       <ProfileMenu

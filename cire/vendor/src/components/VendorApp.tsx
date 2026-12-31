@@ -1,7 +1,10 @@
 import Card from "@cire/ui/card";
+import { HelpOutline, HelpWait } from "@cire/ui/help/help-outline";
+import lazyPart from "@cire/ui/lazy-part";
 import { createAutoSize } from "@cire/ui/lib/auto-size";
 import { createSupportRequests } from "@cire/ui/lib/support-requests";
 import RequireAuth from "@cire/ui/require-auth";
+import { LEGAL_ENTITY } from "@shared/legal";
 import { AuthProvider, useAuth } from "@shared/rp-auth/solid";
 import { Toaster } from "@shared/toast";
 import {
@@ -14,6 +17,7 @@ import {
   onSettled,
   type ParentProps,
   Show,
+  untrack,
 } from "solid-js";
 
 import { redirectToLogin, signOutToLogin } from "../lib/api";
@@ -21,13 +25,18 @@ import { reloadOnRestore } from "../lib/bfcache";
 import { takeBillingTrip } from "../lib/billing-trip";
 import { listEnquiries, type VendorEnquiryListItem } from "../lib/enquiries-store";
 import { createEnquiryInbox } from "../lib/enquiry-inbox";
-import { helpHash, type HelpPlace, type HelpRoute, parseHelpHash } from "../lib/help-pages";
+import { helpHash, type HelpRoute, parseHelpHash, type VendorHelpPlace } from "../lib/help";
+import { createListingNames } from "../lib/listing-names";
 import { createOrgAvailability } from "../lib/org-availability";
 import { createOrgBilling, isReturning, type Returning } from "../lib/org-billing";
 import { CIRE_API_URL } from "../lib/osn";
 import { initTheme } from "../lib/preferences";
-import { drainClaimedListing, listMyOrgs, type OrgSummary } from "../lib/vendor-store";
-import HelpAsk from "./HelpAsk";
+import {
+  drainClaimedListing,
+  fetchListing,
+  listMyOrgs,
+  type OrgSummary,
+} from "../lib/vendor-store";
 import HollowWait from "./HollowWait";
 import OrgPicker, { OrgListOutline } from "./OrgPicker";
 import OrgView, {
@@ -44,7 +53,11 @@ import type { VendorView } from "./ViewTabs";
 const loadThread = () => import("./VendorEnquiryThread");
 const VendorEnquiryThread = lazy(loadThread);
 
-const HelpView = lazy(() => import("./HelpView"));
+const { supportEmail } = LEGAL_ENTITY;
+
+const HelpView = lazyPart(() => import("./HelpView"), { supportEmail });
+
+const HelpAsk = lazyPart(() => import("./HelpAsk"), { what: "Help", size: "sm", supportEmail });
 
 type DashboardView = VendorView | "help";
 
@@ -52,7 +65,7 @@ const PANE_PAGE = {
   listing: "vendor/listing",
   availability: "vendor/availability",
   billing: "vendor/billing",
-} as const satisfies Record<OrgPane, HelpPlace["page"]>;
+} as const satisfies Record<OrgPane, VendorHelpPlace["page"]>;
 
 interface OrgRoute {
   orgId: string;
@@ -132,16 +145,15 @@ function GateFrame(props: ParentProps) {
   );
 }
 
-function HelpOutline() {
-  return (
-    <HollowWait says="Opening Help…">
-      <PaneBody view="enquiry" />
-    </HollowWait>
-  );
-}
+const HelpWaiting = (props: { one: boolean }) => (
+  <HelpWait says="Opening Help…">
+    <HelpOutline one={props.one} />
+  </HelpWait>
+);
 
 function PageOutline() {
-  if (initialView() === "help") return <PaneBody view="enquiry" />;
+  const help = hashHelpRoute();
+  if (help) return <HelpOutline one={help.ticketId !== undefined} />;
   if (initialView() === "enquiries") {
     return (
       <div class="flex flex-col gap-4">
@@ -155,7 +167,7 @@ function PageOutline() {
 }
 
 function Dashboard() {
-  const { logout, session, authFetch } = useAuth();
+  const { logout, session, authFetch, dropSession } = useAuth();
 
   let billingReturn = takeBillingReturn();
 
@@ -192,10 +204,24 @@ function Dashboard() {
     else goListings();
   }
 
-  const support = createSupportRequests({ as: "vendor", apiBase: CIRE_API_URL, authFetch });
+  const support = createSupportRequests({
+    as: "vendor",
+    apiBase: CIRE_API_URL,
+    authFetch,
+    profile: untrack(session)?.osnProfileId ?? "",
+    onOtherPerson: dropSession,
+  });
   onSettled(() => support.watch({ now: initialView() === "help" }));
+  if (initialView() === "help") HelpView.warm();
+
+  const listingNames = createListingNames(
+    (orgId) => fetchListing(authFetch, orgId),
+    support.signedOut,
+  );
 
   const [ticketId, setTicketId] = createSignal(hashHelpRoute()?.ticketId);
+
+  const isOneTicket = () => untrack(ticketId) !== undefined;
 
   const showsHelp = createMemo<boolean>(
     (shown = false) => view() === "help" && (shown || support.on() === true),
@@ -355,16 +381,14 @@ function Dashboard() {
     return at === "help" ? null : at;
   };
 
-  const helpPlace = (): HelpPlace | null => {
+  const helpPlace = (): VendorHelpPlace | null => {
     const at = view();
     if (at === "help" || (at === "listings" && restoring() !== null)) return null;
     if (at === "enquiries") return { page: "vendor/enquiries" };
     const org = selectedOrg();
-    return org === null
-      ? { page: "vendor/listings" }
-      : { page: PANE_PAGE[pane()], orgId: org.id, name: org.name };
+    return org === null ? { page: "vendor/listings" } : { page: PANE_PAGE[pane()], orgId: org.id };
   };
-  const footPlace = createMemo<HelpPlace | null>((last = null) =>
+  const footPlace = createMemo<VendorHelpPlace | null>((last = null) =>
     last === null && support.on() !== true ? null : (helpPlace() ?? last),
   );
 
@@ -390,6 +414,7 @@ function Dashboard() {
         session={session()}
         view={openView()}
         onHelp={openHelp()}
+        onHelpNear={HelpView.warm}
         unreadAnswers={support.unread()}
         onView={goView}
         onHome={goListings}
@@ -426,14 +451,15 @@ function Dashboard() {
                           availability={orgAvailability()!}
                           onPane={goPane}
                           onBack={clearSelection}
+                          onListingSaved={() => listingNames.saved(o().id)}
                         />
                       )}
                     </Show>
                   </Show>
 
                   <Show when={view() === "help"}>
-                    <Show when={showsHelp()} fallback={<HelpOutline />}>
-                      <LoadingBoundary fallback={<HelpOutline />}>
+                    <Show when={showsHelp()} fallback={<HelpWaiting one={isOneTicket()} />}>
+                      <LoadingBoundary fallback={<HelpWaiting one={isOneTicket()} />}>
                         <HelpView
                           support={support}
                           ticketId={ticketId()}
@@ -481,12 +507,15 @@ function Dashboard() {
         <Show when={footPlace()}>
           {(place) => (
             <div hidden={helpPlace() === null}>
-              <HelpAsk
-                label="Help with this page"
-                place={place()}
-                offered={support.on() === true}
-                send={support.send}
-              />
+              <LoadingBoundary fallback={null}>
+                <HelpAsk
+                  label="Help with this page"
+                  place={place()}
+                  names={listingNames}
+                  offered={support.on() === true}
+                  send={support.send}
+                />
+              </LoadingBoundary>
             </div>
           )}
         </Show>

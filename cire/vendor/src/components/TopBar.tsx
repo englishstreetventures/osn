@@ -41,6 +41,8 @@ export default function TopBar(props: {
   view: VendorView | null;
   /** Opens Help. Absent while Help is closed. */
   onHelp?: (() => void) | undefined;
+  /** The Help row is under the pointer, or highlighted: a press may follow. */
+  onHelpNear?: () => void;
   /** How many answers to the vendor's requests wait unread. */
   unreadAnswers?: number;
   onView: (next: VendorView) => void;
@@ -104,6 +106,7 @@ export default function TopBar(props: {
               <ProfileMenu
                 session={props.session}
                 onHelp={props.onHelp}
+                onHelpNear={props.onHelpNear}
                 unreadAnswers={props.unreadAnswers}
                 onSignOut={props.onSignOut}
                 autoOpen={autoOpen()}

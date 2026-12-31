@@ -75,6 +75,8 @@ export default function ProfileMenu(props: {
   session: RpSession | null | undefined;
   /** Opens Help. Absent while Help is closed, and the row and the dot with it. */
   onHelp?: (() => void) | undefined;
+  /** The Help row is under the pointer, or highlighted: a press may follow. */
+  onHelpNear?: () => void;
   /** How many answers to the vendor's requests wait unread. */
   unreadAnswers?: number;
   onSignOut: () => void;
@@ -167,7 +169,12 @@ export default function ProfileMenu(props: {
 
         <DropdownMenuSeparator />
         <Show when={props.onHelp}>
-          <DropdownMenuItem class="justify-between" onSelect={() => props.onHelp?.()}>
+          <DropdownMenuItem
+            class="justify-between"
+            onPointerEnter={() => props.onHelpNear?.()}
+            onFocus={() => props.onHelpNear?.()}
+            onSelect={() => props.onHelp?.()}
+          >
             Help <UnreadDot count={unread()} />
           </DropdownMenuItem>
         </Show>

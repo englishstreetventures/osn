@@ -5,7 +5,9 @@ import { createSignal, flush } from "solid-js";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import HelpAsk from "../../src/components/HelpAsk";
-import type { HelpPlace } from "../../src/lib/help-pages";
+import type { VendorHelpPlace } from "../../src/lib/help";
+import type { ListingNames } from "../../src/lib/listing-names";
+import { deferred } from "../test-support/deferred";
 
 beforeAll(async () => {
   await import("@cire/ui/help/help-form");
@@ -13,15 +15,26 @@ beforeAll(async () => {
 
 afterEach(cleanup);
 
-const BILLING: HelpPlace = { page: "vendor/billing", orgId: "org_1", name: "Rosewood Barn" };
+const BILLING: VendorHelpPlace = { page: "vendor/billing", orgId: "org_1" };
 
 function ask(outcome: SendOutcome = { ok: true, reference: "CS-7K4M2Q" }) {
   const send = vi.fn<(request: NewSupportRequest) => Promise<SendOutcome>>(async () => outcome);
-  const [place, setPlace] = createSignal<HelpPlace>(BILLING);
-  render(() => <HelpAsk label="Help with this page" place={place()} send={send} />);
+  const [name, setName] = createSignal<string | undefined>("The Old Barn");
+  const names: ListingNames = {
+    nameOf: (orgId) => (orgId === "org_1" ? name() : undefined),
+    want: vi.fn(),
+    saved: vi.fn(),
+  };
+  const [place, setPlace] = createSignal<VendorHelpPlace>(BILLING);
+  render(() => <HelpAsk label="Help with this page" place={place()} names={names} send={send} />);
   return {
     send,
-    move: (next: HelpPlace) => {
+    names,
+    rename: (next: string | undefined) => {
+      setName(next);
+      flush();
+    },
+    move: (next: VendorHelpPlace) => {
       setPlace(next);
       flush();
     },
@@ -54,7 +67,7 @@ describe("asking for help", () => {
   it("sends the page and the organisation, and no address of its own", async () => {
     const { send } = ask();
     await open();
-    expect(document.body.textContent).toContain("Rosewood Barn");
+    expect(document.body.textContent).toContain("The Old Barn");
     expect(address().value).toBe("");
     type("The card was refused.");
     press("Send");
@@ -101,7 +114,59 @@ describe("asking for help", () => {
     await open();
     expect(box().value).toBe("Half a thought");
     expect(document.body.textContent).toContain("Enquiries");
-    expect(document.body.textContent).not.toContain("Rosewood Barn");
+    expect(document.body.textContent).not.toContain("The Old Barn");
+  });
+
+  it("names the listing the request will carry, or none, and asks for it as it opens", async () => {
+    const { names, rename } = ask();
+    rename(undefined);
+    await open();
+    const about = () => screen.getByRole("button", { name: "Remove" }).parentElement!.textContent;
+    expect(about()).toBe("What this is aboutBillingRemove");
+    expect(names.want).toHaveBeenCalledWith("org_1");
+    rename("The Old Barn");
+    expect(about()).toContain("The Old Barn");
+  });
+
+  it("sends what it was opened on, though the vendor has moved on", async () => {
+    const { send, move } = ask();
+    await open();
+    move({ page: "vendor/listing", orgId: "org_2" });
+    type("The card was refused.");
+    press("Send");
+    await screen.findByText("CS-7K4M2Q");
+    expect(send.mock.calls[0]![0].about).toEqual({ page: "vendor/billing", orgId: "org_1" });
+  });
+
+  it("shows the reference on reopening, when it was closed while the message was going", async () => {
+    const { send } = ask();
+    const going = deferred<SendOutcome>();
+    send.mockReturnValueOnce(going.promise);
+    await open();
+    type("On its way");
+    press("Send");
+    press("Close");
+    going.resolve({ ok: true, reference: "CS-7K4M2Q" });
+    await going.promise;
+    press("Help with this page");
+    expect(await screen.findByText("CS-7K4M2Q")).toBeTruthy();
+    press("Close");
+    await open();
+    expect(box().value).toBe("");
+    expect(screen.queryByText("CS-7K4M2Q")).toBeNull();
+  });
+
+  it("keeps the words through a close after a send that failed", async () => {
+    ask({ ok: false, reason: "failed" });
+    await open();
+    type("Still here");
+    fireEvent.input(address(), { target: { value: "rosa@example.test" } });
+    press("Send");
+    await screen.findByRole("alert");
+    press("Close");
+    await open();
+    expect(box().value).toBe("Still here");
+    expect(address().value).toBe("rosa@example.test");
   });
 
   it("starts afresh after one is sent", async () => {
@@ -113,6 +178,9 @@ describe("asking for help", () => {
     press("Close");
     await open();
     expect(box().value).toBe("");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Ask for help" })),
+    );
   });
 
   it("keeps the words where they are when it could not send, with the support address", async () => {

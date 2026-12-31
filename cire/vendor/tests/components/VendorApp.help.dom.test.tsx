@@ -1,9 +1,9 @@
 import { epochMilliseconds } from "@shared/temporal/now";
-import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { flush } from "solid-js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
-const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
+const { authFetch, dropSession } = vi.hoisted(() => ({ authFetch: vi.fn(), dropSession: vi.fn() }));
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { SESSION } = await import("../test-support/dashboard");
@@ -13,6 +13,7 @@ vi.mock("@shared/rp-auth/solid", async () => {
       session: () => SESSION,
       sessionError: () => null,
       authFetch,
+      dropSession,
       logout: async () => {},
       refresh: async () => {},
     }),
@@ -20,7 +21,8 @@ vi.mock("@shared/rp-auth/solid", async () => {
 });
 
 import VendorApp from "../../src/components/VendorApp";
-import { dashboardFetch, ORGS } from "../test-support/dashboard";
+import { dashboardFetch, LISTING, ORGS, SESSION } from "../test-support/dashboard";
+import { deferred } from "../test-support/deferred";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -37,6 +39,8 @@ const TICKET = {
   lastMessageAt: 1,
 };
 
+const LISTED_AS = "The Old Barn";
+
 type Summary = () => Promise<Response>;
 
 function api(summary: Summary) {
@@ -52,8 +56,30 @@ function api(summary: Summary) {
         messages: [{ id: "m1", author: "support", text: "We put it back.", createdAt: 1 }],
       });
     }
+    if (pathname === `/api/vendor/orgs/${ORGS[0]!.id}/listing`) {
+      return json({ listing: { ...LISTING, name: LISTED_AS }, canEdit: true });
+    }
     return dashboardFetch(input);
   });
+}
+
+const asked = (path: string) =>
+  authFetch.mock.calls.flatMap(([url], at) =>
+    new URL(String(url)).pathname === path ? [authFetch.mock.results[at]!.value] : [],
+  );
+
+async function heardFromSupport() {
+  await waitFor(() => expect(asked("/api/support")).not.toEqual([]));
+  await Promise.allSettled(asked("/api/support"));
+  await new Promise((drawn) => setTimeout(drawn));
+  flush();
+}
+
+async function openMenu() {
+  const menu = screen.getByRole("button", { name: /^Account menu/ });
+  fireEvent.pointerDown(menu, { button: 0 });
+  fireEvent.click(menu);
+  await screen.findByRole("menuitem", { name: "Sign out" });
 }
 
 const open: Summary = async () => json({ on: true, unread: 1 });
@@ -94,6 +120,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   authFetch.mockReset();
+  dropSession.mockReset();
   vi.unstubAllGlobals();
   history.replaceState(null, "", "/");
 });
@@ -103,22 +130,23 @@ describe("Help in the vendor portal", () => {
     ["off", async () => json({ on: false, unread: 1 })],
     ["not answering", () => Promise.reject(new TypeError("Failed to fetch"))],
     ["failing", async () => json({ error: "support_unavailable" }, 503)],
-    ["not known yet", () => new Promise<Response>(() => {})],
   ] as const)("shows nowhere while support is %s", async (_name, summary) => {
     api(summary);
     start("");
-    await expect(
-      screen.findByRole("button", { name: "Help with this page" }, { timeout: 200 }),
-    ).rejects.toThrow(/Unable to find role="button"/);
-    expect(authFetch.mock.calls.map(([url]) => String(url))).toContainEqual(
-      expect.stringMatching(/\/api\/support\?as=vendor$/),
-    );
-    const menu = screen.getByRole("button", { name: "Account menu" });
-    fireEvent.pointerDown(menu, { button: 0 });
-    fireEvent.click(menu);
-    await screen.findByRole("menuitem", { name: "Sign out" });
-    expect(screen.queryByRole("menuitem", { name: /help/i })).toBeNull();
+    await heardFromSupport();
     expect(screen.queryByRole("button", { name: /\bhelp\b/i, hidden: true })).toBeNull();
+    await openMenu();
+    expect(screen.queryByRole("menuitem", { name: /help/i })).toBeNull();
+  });
+
+  it("shows nowhere until support has answered", async () => {
+    const answer = deferred<Response>();
+    api(() => answer.promise);
+    start("");
+    expect(await screen.findByText(ORGS[0]!.name)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /\bhelp\b/i, hidden: true })).toBeNull();
+    answer.resolve(await open());
+    expect(await helpLink()).toBeTruthy();
   });
 
   it("leaves the Help page for the listings when support is off", async () => {
@@ -129,6 +157,7 @@ describe("Help in the vendor portal", () => {
   });
 
   it("opens the request an email links to, and leads from it to the list and back", async () => {
+    vi.stubGlobal("requestIdleCallback", () => 1);
     api(open);
     start("#/help/sup_1");
     expect(await screen.findByText("We put it back.")).toBeTruthy();
@@ -181,7 +210,40 @@ describe("Help in the vendor portal", () => {
     await screen.findByLabelText("How can we help?");
     const about = screen.getByRole("button", { name: "Remove" }).parentElement!;
     expect(about.textContent).toContain(`What this is about${words}`);
-    expect(about.textContent!.includes(ORGS[0]!.name)).toBe(hash.includes("/orgs/"));
+    const names = hash.includes("/orgs/") ? LISTED_AS : "Remove";
+    await waitFor(() => expect(about.textContent).toContain(`${words}${names}`));
+    expect(about.textContent).not.toContain(ORGS[0]!.name);
+  });
+
+  it("shows a new name for the listing once it is saved under one", async () => {
+    api(open);
+    start(`#/orgs/${ORGS[0]!.id}`);
+    fireEvent.click(await helpLink());
+    const about = (await screen.findByRole("button", { name: "Remove" })).parentElement!;
+    await waitFor(() => expect(about.textContent).toContain(LISTED_AS));
+    const answers = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation(async (input: string, init?: RequestInit) =>
+      new URL(input).pathname.endsWith("/listing")
+        ? json({ listing: { ...LISTING, name: "The New Barn" }, canEdit: true })
+        : answers(input, init),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    await waitFor(() => expect(about.textContent).toContain("The New Barn"));
+  });
+
+  it("ends the page's session when another person's has taken its place", async () => {
+    api(open);
+    const written = vi.fn(async () => json({ error: "other_profile" }, 401));
+    vi.stubGlobal("fetch", written);
+    start("");
+    fireEvent.click(await helpLink());
+    fireEvent.input(await screen.findByLabelText("How can we help?"), {
+      target: { value: "For my eyes" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(dropSession).toHaveBeenCalledTimes(1));
+    const [, init] = written.mock.calls[0]! as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).expectedProfile).toBe(SESSION.osnProfileId);
   });
 
   it("keeps an open form, and drops the button, when a later read says support is off", async () => {
@@ -196,7 +258,7 @@ describe("Help in the vendor portal", () => {
     vi.useFakeTimers({ now: epochMilliseconds() + 120_000, toFake: ["Date", "Temporal"] });
     onTestFinished(() => void vi.useRealTimers());
     window.dispatchEvent(new Event("focus"));
-    await screen.findByRole("button", { name: "Account menu" });
+    expect(await screen.findByRole("button", { name: "Account menu" })).toBeTruthy();
     expect(screen.getByLabelText<HTMLTextAreaElement>("How can we help?").value).toBe(
       "Half a thought",
     );

@@ -3,10 +3,9 @@ import type { SupportRequests } from "@cire/ui/lib/support-requests";
 import { LEGAL_ENTITY } from "@shared/legal";
 import { createMemo } from "solid-js";
 
-import { helpPageWords } from "../lib/help-pages";
-import HelpAsk from "./HelpAsk";
-import HollowWait from "./HollowWait";
-import { PaneBody } from "./PaneParts";
+import { HELP_PAGE } from "../lib/help";
+import { helpPageWords } from "../lib/help-words";
+import HelpAsk, { CLEAR_OF_TOP_BAR } from "./HelpAsk";
 
 /** The vendor's Help page: their own requests, and the one `ticketId` names. */
 export default function HelpView(props: {
@@ -19,24 +18,21 @@ export default function HelpView(props: {
     <HelpAsk
       label="Ask for help"
       look="row"
-      place={{ page: "vendor/help" }}
+      place={{ page: HELP_PAGE }}
       send={props.support.send}
     />
   ));
   return (
-    <HelpPage
-      support={props.support}
-      ticketId={props.ticketId}
-      onOpen={(id) => props.onOpen(id)}
-      onBack={() => props.onBack()}
-      pageWords={helpPageWords}
-      supportEmail={LEGAL_ENTITY.supportEmail}
-      ask={ask()}
-      wait={(says) => (
-        <HollowWait says={says}>
-          <PaneBody view="enquiry" />
-        </HollowWait>
-      )}
-    />
+    <div class={CLEAR_OF_TOP_BAR}>
+      <HelpPage
+        support={props.support}
+        ticketId={props.ticketId}
+        onOpen={(id) => props.onOpen(id)}
+        onBack={() => props.onBack()}
+        pageWords={helpPageWords}
+        supportEmail={LEGAL_ENTITY.supportEmail}
+        ask={ask()}
+      />
+    </div>
   );
 }

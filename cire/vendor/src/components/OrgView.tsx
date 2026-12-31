@@ -152,6 +152,7 @@ export default function OrgView(props: {
   availability: OrgAvailability;
   onPane: (next: OrgPane) => void;
   onBack: () => void;
+  onListingSaved?: () => void;
 }) {
   const [listingSeen, setListingSeen] = createSignal(untrack(() => props.pane === "listing"));
   const [calendarSeen, setCalendarSeen] = createSignal(
@@ -194,6 +195,7 @@ export default function OrgView(props: {
             orgName={props.org.name}
             orgHandle={props.org.handle}
             onSaved={() => {
+              props.onListingSaved?.();
               if (props.availability.read()?.listed !== "live") props.availability.refresh();
             }}
           />
