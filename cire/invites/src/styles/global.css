@@ -36,6 +36,9 @@
 /* Nor the portals' Help parts. A page that draws `HelpForm`, `TicketList`,
    `TicketEntry` or `UnreadDot` needs this line gone. */
 @source not "../../../ui/src/help";
+/* Nor the notice in place of a portal's code that did not load. A page that
+   draws `lazyPart` or `lazyDialog` needs this line gone. */
+@source not "../../../ui/src/lazy-part.tsx";
 /* Nor the portals' account trigger: the account card draws `PersonAvatar`
    and no trigger. A page that draws `avatarTriggerClass` needs this line
    gone. */

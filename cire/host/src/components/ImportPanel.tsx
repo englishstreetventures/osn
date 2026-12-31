@@ -458,7 +458,11 @@ export default function ImportPanel(props: {
   }
 
   return (
-    <div ref={panel} class={`flex flex-col gap-6 ${CLEAR_OF_SAVE_BAR}`}>
+    <div
+      ref={panel}
+      data-bar-room={preview()?.withJoy ? "" : undefined}
+      class={`flex flex-col gap-6 ${CLEAR_OF_SAVE_BAR}`}
+    >
       <Show when={copy().title}>{(title) => <SectionIntro title={title()} />}</Show>
 
       <div class="flex flex-wrap items-center gap-3">

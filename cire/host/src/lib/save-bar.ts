@@ -37,9 +37,12 @@ export const FIXED_BAR =
 
 /**
  * The room a {@link FIXED_BAR} takes, kept after whatever ends the page, so the
- * last of it scrolls clear of the bar. Nothing while no such bar shows.
+ * last of it scrolls clear of the bar. Nothing while no such bar shows, but for
+ * a view marked `data-bar-room`: its bar comes and goes under someone reading,
+ * so the room stands as long as the view does and the page never changes length.
  */
-export const ROOM_FOR_FIXED_BAR = "pb-(--fixed-bar-h,0px)";
+export const ROOM_FOR_FIXED_BAR =
+  "pb-(--fixed-bar-h,0px) has-data-bar-room:pb-[max(9rem,var(--fixed-bar-h,0px))] md:has-data-bar-room:pb-[max(6rem,var(--fixed-bar-h,0px))] max-[20rem]:has-data-bar-room:pb-[40svh]";
 
 /**
  * A ref for the save bar that writes its height as `--save-bar-h` on the box
