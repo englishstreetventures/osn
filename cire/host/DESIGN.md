@@ -1359,6 +1359,12 @@ and the card, which move focus to a control as they open, set it
 itself: opened by the keyboard it wears the ring at once, by a pointer not until
 a key.
 
+In a contrast theme the date picker's today is underlined, as the availability
+calendar's is, and the chosen day has an edge. An icon with a tint of its own (a
+module's, through `ModuleIcon`, and the date field's calendar) takes the colour
+of the text around it there: the theme leaves an SVG the tint set on it, and
+`--gold-dim` is under 2:1 on the theme's black and white.
+
 **Every other menu and picker pops.** Every portal menu — the account menu,
 the wedding switcher, the seat menu, the household menu, the invite builder's
 phone menu, an enquiry message's info — is the shared `DropdownMenu` on its
@@ -2306,7 +2312,8 @@ against:
 - **Collapsed, a dot.** A counted row shows a 6px `--text` dot on its icon's
   top-right corner, 2px outside it, and its tooltip's last line is the count's
   words. Not gold, for the same reason as the pill. The dot is
-  `aria-hidden`; the name already says the count.
+  `aria-hidden`; the name already says the count. A contrast theme paints it in
+  the theme's text colour.
 - **The rail never waits for a count**, and a count follows its data live
   (`wiki/cire/cire-host-portal-layout.md` §Layout switches worth knowing,
   Module rail).
@@ -2465,7 +2472,9 @@ was weighed against:
   starts with the word it shows: "More, open wedding navigation", or
   "Budget, open wedding navigation" (WCAG 2.5.3). The open tab's word is
   semibold as well as `--gold-ink`, so the mark is not colour alone (WCAG
-  1.4.1); the open tile's is too.
+  1.4.1); the open tile's is too. In a contrast theme, which drops the wash, the
+  open tab's icon has a 1px edge and the open tile's name an underline, as the
+  rail's pill has a 1px edge; none takes room.
 - **The menu is a grid that fits one screen.** Every module, the bar's four
   included, as a tile: icon over name, four to a row, at the field corner,
   with the menus' 10% gold wash behind the open one. The tiles fall into the
@@ -3543,8 +3552,9 @@ what is due next, and where it goes
   headed with the item's name. A contrast theme paints the tint over, so there
   `open-mark` (`global.css`) draws a 2px edge in the theme's highlight, inside
   the row and clear of its focus ring. The Budget, the Checklist, My vendors,
-  Events and RSVPs share it; `--open-mark-offset` moves it, as on an event's card, whose
-  photo would cover it.
+  Events, RSVPs, Enquiries and the Registry's list share it;
+  `--open-mark-offset` moves it, as on an event's card, whose photo would cover
+  it.
 - **A figure waits rather than being wrong.** Whether a quote is agreed hangs on
   its vendor, so the three amounts are bars until the vendors are read. The bars
   are held for 300ms and said once out of sight, as every wait is (§4, Skeletons).
@@ -3718,13 +3728,15 @@ Clear. `ColorPicker`: `required`, which leaves out "Use default", and
 `labelHidden`.
 
 `EventsView.in-view.browser.test.tsx` holds what is on the screen after a
-reload, a delete, a save and a Tab, the foot on a short window, a card's height as
-its replies arrive, and the open card in forced colours; `open-mark.browser.test.tsx`
-holds the other lists'. `EventsView.bench.browser.test.tsx` holds the page at 320, 390, 768, 1024, 1280
+reload, a delete, a save and a Tab, the foot on a short window, a card's height
+as its replies arrive, and the open card in forced colours;
+`open-mark.browser.test.tsx` holds the other lists', and
+`contrast-marks.browser.test.tsx` Enquiries' and the Registry's.
+`EventsView.bench.browser.test.tsx` holds the page at 320, 390, 768, 1024, 1280
 and 1800px with the longest names and links, the move of a half-filled form
-between the column and the card, right to left, forced colours and enlarged text.
-`EventsView.pictures.browser.test.tsx` draws it in both ramps; its pictures go to
-`e2e-artifacts/cire-host/events/`.
+between the column and the card, right to left, forced colours and enlarged
+text. `EventsView.pictures.browser.test.tsx` draws it in both ramps; its
+pictures go to `e2e-artifacts/cire-host/events/`.
 
 ### A vendor's invite
 

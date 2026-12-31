@@ -23,6 +23,7 @@ import { dateButton, pickDay } from "../test-support/date-picker";
 import { expectMovement, ranToEnd, readHeld } from "../test-support/movement";
 import { PanelShell } from "../test-support/panel-shell";
 import { pictureViewport, settle } from "../test-support/picture-each";
+import { distance, shot } from "../test-support/screenshot";
 import { createVendorBudgetServer, lineRow } from "../test-support/vendor-budget-server";
 
 let authFetch: (url: string, init?: RequestInit) => Promise<Response>;
@@ -191,25 +192,17 @@ async function linesBetween(upper: Element, lower: Element, ruled: Element): Pro
   screenful.style.cssText = "position:fixed;inset:0;pointer-events:none";
   document.body.append(screenful);
   const { width, height } = screenful.getBoundingClientRect();
-  const shot = await page.screenshot({ base64: true, element: screenful, save: false });
+  const img = await shot(screenful);
   screenful.remove();
-  const image = new Image();
-  image.src = `data:image/png;base64,${shot}`;
-  await image.decode();
   const scale = devicePixelRatio;
-  expect([image.width, image.height]).toEqual([width * scale, height * scale]);
-  const canvas = new OffscreenCanvas(image.width, image.height);
-  const pen = canvas.getContext("2d")!;
-  pen.drawImage(image, 0, 0);
+  expect([img.width, img.height]).toEqual([width * scale, height * scale]);
   const box = upper.getBoundingClientRect();
   const x = Math.round((box.left + 5) * scale);
-  const at = (y: number) =>
-    Array.from(pen.getImageData(x, Math.round(y * scale), 1, 1).data.slice(0, 3));
-  const apart = (a: number[], b: number[]) => Math.hypot(...a.map((v, i) => v - b[i]!));
+  const at = (y: number) => img.at(x, Math.round(y * scale));
   const ink = at(ruled.getBoundingClientRect().top);
   const ground = at(box.top + box.height / 2);
   const isLine = (y: number) =>
-    apart(at(y), ink) < 5 || apart(at(y), ground) > apart(ink, ground) + 5;
+    distance(at(y), ink) < 5 || distance(at(y), ground) > distance(ink, ground) + 5;
   const from = box.top + box.height / 2;
   const to = Math.min(lower.getBoundingClientRect().top + 20, window.innerHeight);
   const lines: number[] = [];

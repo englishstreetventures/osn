@@ -2,13 +2,13 @@ import { Meter } from "@shared/ui/ui/meter";
 import type { JSX } from "@solidjs/web";
 import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
-import { page } from "vitest/browser";
 
 import { CardCtaButton } from "../src/card";
 import Skeleton from "../src/skeleton";
 import SkeletonOutline from "../src/skeleton-outline";
 
 import "./test-support/tailwind.css";
+import { shot } from "./test-support/mark-shape";
 import { composite } from "./test-support/paint";
 
 const RAMPS = ["dark", "light"] as const;
@@ -303,19 +303,13 @@ describe("SkeletonOutline", () => {
     const before = loaded();
     const reds = async (el: HTMLImageElement) => {
       await el.decode();
-      const shot: unknown = await page.screenshot({ element: el, save: false, base64: true });
-      const image = new Image();
-      image.src = `data:image/png;base64,${typeof shot === "string" ? shot : (shot as { base64: string }).base64}`;
-      await image.decode();
-      const canvas = document.createElement("canvas");
-      canvas.width = image.width;
-      canvas.height = image.height;
-      const ctx = canvas.getContext("2d")!;
-      ctx.drawImage(image, 0, 0);
-      const data = ctx.getImageData(0, 0, image.width, image.height).data;
+      const img = await shot(el);
       let count = 0;
-      for (let i = 0; i < data.length; i += 4) {
-        if (data[i]! - Math.max(data[i + 1]!, data[i + 2]!) > 100) count += 1;
+      for (let y = 0; y < img.height; y += 1) {
+        for (let x = 0; x < img.width; x += 1) {
+          const [red, green, blue] = img.at(x, y);
+          if (red - Math.max(green, blue) > 100) count += 1;
+        }
       }
       return count;
     };

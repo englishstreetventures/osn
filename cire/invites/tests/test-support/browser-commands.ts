@@ -18,13 +18,14 @@ import { defineBrowserCommand } from "@vitest/browser-playwright";
  * Emulate a media preference for the remainder of the current test. Always
  * restore it in an `afterEach` (`{ reducedMotion: "no-preference" }`) — the
  * browser context is shared across tests in a file, so a leaked preference
- * silently changes every later assertion about animation.
+ * silently changes every later assertion about animation. `forcedColors`
+ * emulates a Windows contrast theme.
  */
-export const emulateMedia = defineBrowserCommand<[{ reducedMotion?: "reduce" | "no-preference" }]>(
-  async (ctx, options) => {
-    await ctx.page.emulateMedia(options);
-  },
-);
+export const emulateMedia = defineBrowserCommand<
+  [{ reducedMotion?: "reduce" | "no-preference"; forcedColors?: "active" | "none" }]
+>(async (ctx, options) => {
+  await ctx.page.emulateMedia(options);
+});
 
 /**
  * The guest footer as this site serves it, rendered in the node process by
