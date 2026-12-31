@@ -85,7 +85,7 @@ const holds = (column: AnyColumn, value: number | null): SQL => sql`${column} IS
 const toBookedTask = (row: TaskRow): BookedTask => ({
   id: row.id,
   title: row.title,
-  status: row.status as BookedTask["status"],
+  status: row.status,
   completedAt: row.completedAt?.epochMilliseconds ?? null,
   dueAt: row.dueAt,
 });

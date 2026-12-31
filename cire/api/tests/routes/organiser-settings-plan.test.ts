@@ -14,6 +14,7 @@ import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { seedPlusOne } from "../test-helpers/plus-one";
+import { storedBeforeGuard } from "../test-helpers/stored-before-guard";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OWNER = "usr_owner";
@@ -187,7 +188,7 @@ describe("GET …/settings?include=plan", () => {
 
   it("reads a stored tier it does not know as Ivory", async () => {
     const { app, db } = buildPlanApp();
-    setTier(db, W, "platinum" as Tier);
+    storedBeforeGuard(db.$client, "weddings_tier_values", () => setTier(db, W, "platinum" as Tier));
     expect(await planOf(app, OWNER)).toEqual({
       tier: "ivory",
       guests: 3,
