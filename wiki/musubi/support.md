@@ -136,7 +136,7 @@ All are under `/api/support` ([`routes/support.ts`](../../cire/api/src/routes/su
 |---|---|---|
 | `GET /?as=` | Says whether support is open here, and counts the answers not yet read | 200 `{ on, unread }`. `on` is `false` too when the Worker or the rate limit cannot be asked |
 | `GET /tickets?as=` | Lists the newest 50 the person sent from that portal | 200 `{ tickets }` |
-| `POST /tickets` | Opens a ticket, about a wedding (host) or a listing (vendor) if one is named | 201 `{ id, reference }` |
+| `POST /tickets` | Opens a ticket, about a wedding (host) or an organisation (vendor) if one is named. The ticket names that organisation's listing once an operator has confirmed it, and none before | 201 `{ id, reference }` |
 | `GET /tickets/:id` | Reads one with its messages, and marks its answer read | 200 `{ ticket, messages }` |
 | `POST /tickets/:id/messages` | Adds a message | 200 `{ ok: true }` |
 | `POST /tickets/:id/close` | Closes it | 200 `{ ok: true }` |
@@ -148,7 +148,7 @@ A refusal comes in this order: 401 with no sign-in, 404 `support_off`, 429 past 
 | 400 `bad_request` | The body or `as` does not decode, or the Worker says so |
 | 401 `unauthorised` | Not signed in, or the session that asked ended before the ticket was opened |
 | 403 `session_required` | An access token asked to open a ticket. Opening one needs the portal's session cookie |
-| 403 `forbidden`, `not_org_member` | The person holds no seat on the wedding named, or is not in the organisation whose listing it is. Any seat will do |
+| 403 `forbidden`, `not_org_member` | The person holds no seat on the wedding named, or is not in the organisation named. Any seat will do |
 | 404 `wedding_not_found`, `not_found` | No such wedding or ticket. Someone else's ticket answers as one that does not exist, to the byte |
 | 409 `ticket_full`, 429 `too_many` | The Worker's own limits ([[#Limits]]) |
 | 413 | The body is over 32 KiB |

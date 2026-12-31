@@ -155,7 +155,9 @@ export function createSupportRoutes(
       const role = yield* Effect.promise(() => orgMembership(orgId, profile));
       if (role === null) return null;
       const listing = yield* directoryService.getListingByOrg(orgId);
-      return listing === null ? {} : supportSubject(listing.id, listing.name);
+      return listing === null || listing.awaitingConfirmation
+        ? {}
+        : supportSubject(listing.id, listing.name);
     });
 
   return new Elysia({ prefix: "/api/support" })

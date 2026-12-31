@@ -501,6 +501,18 @@ describe("POST /api/support/tickets", () => {
     ]);
   });
 
+  it("names no subject for an organisation whose claim to a listing no operator has confirmed", async () => {
+    const { db, worker, as } = setUp();
+    db.update(directoryVendors)
+      .set({ ownerOrgId: null, reviewOrgId: ORG })
+      .where(eq(directoryVendors.id, LISTING))
+      .run();
+    expect((await as(ASKER, "POST", TICKETS, { ...FROM_VENDOR, orgId: ORG })).status).toBe(201);
+    expect(opened(worker.calls)).toEqual([
+      expect.objectContaining({ sender: "vendor", about: { page: "listing" } }),
+    ]);
+  });
+
   it("sends a listing's name as one line, and no subject for a name that shows nothing", async () => {
     const { db, worker, as } = setUp();
     for (const name of ["Hillside\nBlooms", "\u200B\n"]) {
