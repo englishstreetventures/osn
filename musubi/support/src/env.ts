@@ -13,9 +13,12 @@ export interface Env {
   readonly SUPPORT_INBOX_ORIGIN?: string;
   readonly SUPPORT_FROM_CIRE?: string;
   readonly SUPPORT_FROM_MUSUBI?: string;
-  readonly SUPPORT_HOST_ORIGIN?: string;
-  readonly SUPPORT_VENDOR_ORIGIN?: string;
-  readonly SUPPORT_ACCOUNT_ORIGIN?: string;
+  /** The page an email links a host to, where they read the answer. */
+  readonly SUPPORT_HOST_HELP_URL?: string;
+  /** The same for a vendor. */
+  readonly SUPPORT_VENDOR_HELP_URL?: string;
+  /** The same for a Musubi account. */
+  readonly SUPPORT_ACCOUNT_HELP_URL?: string;
   /** The Cloudflare Access team's host alone, `<team>.cloudflareaccess.com`. */
   readonly SUPPORT_ACCESS_TEAM?: string;
   /** The audience tag of the Access application that guards the inbox. */

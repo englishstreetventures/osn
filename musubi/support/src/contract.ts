@@ -97,6 +97,16 @@ export interface OpenSignedIn<S extends SignedInSender = SignedInSender> {
   readonly replyTo?: string;
 }
 
+/** A ticket from one of Cire's two portals. */
+export interface OpenFromPortal extends OpenSignedIn<"host" | "vendor"> {
+  /**
+   * When the caller checked that the person is signed in. The ticket is as old
+   * as this for `forgetPeople`, and never newer than the Worker's own time. More
+   * than 5 minutes back or 1 minute ahead of that time is a `bad_request`.
+   */
+  readonly begunAt: EpochMilliseconds;
+}
+
 /** A ticket from someone signed out, who can read the answer by email alone. */
 export interface OpenSignedOut<S extends SignedOutSender = SignedOutSender> {
   /** The caller's own random key. Sent again, it answers with the first ticket. */
@@ -173,8 +183,9 @@ export interface SupportCalls<
   In extends SignedInSender,
   Out extends SignedOutSender,
   Asker extends PersonInput = PersonInput,
+  Opening extends OpenSignedIn<In> = OpenSignedIn<In>,
 > {
-  open(input: OpenSignedIn<In>): Promise<OpenAnswer>;
+  open(input: Opening): Promise<OpenAnswer>;
   openSignedOut(input: OpenSignedOut<Out>): Promise<OpenSignedOutAnswer>;
   /** The newest 50 of the asker's tickets. */
   list(input: Asker): Promise<ListAnswer>;
@@ -209,6 +220,17 @@ export interface PeopleInput {
   readonly profiles: readonly string[];
 }
 
+/** Someone whose Cire tickets go: those begun at `before` or earlier. */
+export interface ForgottenPerson {
+  readonly profile: string;
+  readonly before: EpochMilliseconds;
+}
+
+export interface ForgetPeopleInput {
+  /** At most 200. */
+  readonly people: readonly ForgottenPerson[];
+}
+
 export interface SubjectsInput {
   /** Wedding or listing ids, at most 200. */
   readonly ids: readonly string[];
@@ -221,7 +243,8 @@ export interface SubjectsInput {
 export interface CireSupportCalls extends SupportCalls<
   "host" | "vendor",
   SignedOutSender,
-  PortalInput
+  PortalInput,
+  OpenFromPortal
 > {
   /**
    * Tells the owner a limit was reached. The same or a lower `cap` for that day
@@ -230,8 +253,11 @@ export interface CireSupportCalls extends SupportCalls<
   raiseLimit(input: RaiseLimitInput): Promise<Done>;
   /** Whether Cire's email limit was reached on `day`. */
   limit(input: LimitInput): Promise<LimitAnswer>;
-  /** Deletes the profiles' Cire tickets. */
-  forgetPeople(input: PeopleInput): Promise<Done>;
+  /**
+   * Deletes each person's Cire tickets begun at their own `before` or earlier,
+   * with every message written on them since.
+   */
+  forgetPeople(input: ForgetPeopleInput): Promise<Done>;
   /** Takes the weddings or listings off every ticket that names them, and keeps the tickets. */
   forgetSubjects(input: SubjectsInput): Promise<Done>;
 }

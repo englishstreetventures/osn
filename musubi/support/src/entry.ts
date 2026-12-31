@@ -8,8 +8,10 @@ import {
   UNAVAILABLE,
   type CireSupportCalls,
   type ExportRowsInput,
+  type ForgetPeopleInput,
   type LimitInput,
   type MusubiSupportCalls,
+  type OpenFromPortal,
   type OpenSignedIn,
   type OpenSignedOut,
   type PeopleInput,
@@ -149,7 +151,7 @@ const musubi = (env: Env, ctx: ExecutionContext): Caller => ({ env, ctx, product
 
 /** What cire-api may call. */
 export class CireSupport extends WorkerEntrypoint<Env> implements CireSupportCalls {
-  open(input: OpenSignedIn<"host" | "vendor">) {
+  open(input: OpenFromPortal) {
     return open(cire(this.env, this.ctx), input);
   }
 
@@ -197,7 +199,7 @@ export class CireSupport extends WorkerEntrypoint<Env> implements CireSupportCal
     return answer(cire(this.env, this.ctx), "limit", (db) => limit(this.env, db, input));
   }
 
-  forgetPeople(input: PeopleInput) {
+  forgetPeople(input: ForgetPeopleInput) {
     return answer(cire(this.env, this.ctx), "forgetPeople", (db) =>
       tickets.forgetPeople(db, input),
     );

@@ -585,9 +585,9 @@ export function musubiDeclaration(input: {
         SUPPORT_INBOX_ORIGIN: origin(hosts.musubiSupport),
         SUPPORT_FROM_CIRE: supportFromCire,
         SUPPORT_FROM_MUSUBI: supportFromMusubi,
-        SUPPORT_HOST_ORIGIN: origin(hosts.cireHost),
-        SUPPORT_VENDOR_ORIGIN: origin(hosts.cireVendor),
-        SUPPORT_ACCOUNT_ORIGIN: app,
+        SUPPORT_HOST_HELP_URL: `${origin(hosts.cireHost)}/#/help`,
+        SUPPORT_VENDOR_HELP_URL: `${origin(hosts.cireVendor)}/#/help`,
+        SUPPORT_ACCOUNT_HELP_URL: `${app}/`,
       },
       bindings: {
         DB: { kind: "d1" },

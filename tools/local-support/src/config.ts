@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { DEV_APPS, type DevAppId, devUrl, devUrls } from "@shared/dev-urls";
 
 import { REPO_ROOT } from "./bundle";
-import type { SupportVariables } from "./runner";
+import { helpPagesOn, type SupportVariables } from "./runner";
 
 /** What one run of the local Musubi support Worker is told, read from its environment by {@link readConfig}. */
 export interface LocalSupportConfig {
@@ -54,9 +54,7 @@ export function readConfig(env: Env): LocalSupportConfig {
         setting(env, "PORTLESS_URL") === undefined
           ? `http://localhost:${listening}`
           : devUrl(SELF, SELF, env),
-      SUPPORT_HOST_ORIGIN: urls["@cire/host"],
-      SUPPORT_VENDOR_ORIGIN: urls["@cire/vendor"],
-      SUPPORT_ACCOUNT_ORIGIN: urls["@musubi/social"],
+      ...helpPagesOn(urls),
     }),
   };
 }

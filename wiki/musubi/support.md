@@ -333,7 +333,7 @@ A refused call logs `musubi_support: call refused` and a refused inbox request `
 
 ```bash
 curl -X POST http://127.0.0.1:8792/cire/open -H 'content-type: application/json' \
-  -d '[{"sendKey":"k1","profile":"usr_local","sender":"host","text":"The ceremony time is wrong.","about":{"page":"invite/schedule"}}]'
+  -d '[{"sendKey":"k1","profile":"usr_local","sender":"host","text":"The ceremony time is wrong.","about":{"page":"invite/schedule"},"begunAt":'"$(date +%s)000"'}]'
 ```
 
 `bun run --cwd tools/local-support dev` serves it through portless on `https://support.musubi.localhost` ([[devloop-urls]]). `bun run dev` starts it with the rest; no per-product dev script does, since no local app calls it.

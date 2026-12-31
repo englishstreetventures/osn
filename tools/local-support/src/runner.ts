@@ -26,21 +26,26 @@ export type SupportVariables = {
   readonly [Name in Exclude<keyof Env, "DB" | "EMAIL">]?: string | null;
 };
 
-const urls = devUrls("@tools/local-support", {});
-
 const senderOn = (app: "@cire/landing" | "@musubi/social") =>
   `support@${DEV_APPS[app].name}.localhost`;
+
+const local = devUrls("@tools/local-support", {});
+
+/** The pages an email links to, on the apps `urls` names. */
+export const helpPagesOn = (urls: ReturnType<typeof devUrls>) => ({
+  SUPPORT_HOST_HELP_URL: `${urls["@cire/host"]}/#/help`,
+  SUPPORT_VENDOR_HELP_URL: `${urls["@cire/vendor"]}/#/help`,
+  SUPPORT_ACCOUNT_HELP_URL: `${urls["@musubi/social"]}/`,
+});
 
 /** The variables a Worker starts with. */
 export const DEFAULTS = {
   OSN_ENV: "local",
   SUPPORT_ENABLED: "true",
-  SUPPORT_INBOX_ORIGIN: urls["@tools/local-support"],
+  SUPPORT_INBOX_ORIGIN: local["@tools/local-support"],
   SUPPORT_FROM_CIRE: senderOn("@cire/landing"),
   SUPPORT_FROM_MUSUBI: senderOn("@musubi/social"),
-  SUPPORT_HOST_ORIGIN: urls["@cire/host"],
-  SUPPORT_VENDOR_ORIGIN: urls["@cire/vendor"],
-  SUPPORT_ACCOUNT_ORIGIN: urls["@musubi/social"],
+  ...helpPagesOn(local),
   SUPPORT_ACCESS_TEAM: ACCESS_TEAM,
   SUPPORT_ACCESS_AUD: ACCESS_AUDIENCE,
   SUPPORT_OPERATOR_EMAIL: OPERATOR,

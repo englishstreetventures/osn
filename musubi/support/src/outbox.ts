@@ -6,13 +6,11 @@ import { sql, type SQL } from "drizzle-orm";
 import { Effect, Option } from "effect";
 
 import type { EmailKind, EmailState, Product, Sender } from "./contract";
-import { HOUR_MS, hourStartOf, noonOf } from "./day";
+import { HOUR_MS, hourStartOf, MINUTE_MS, noonOf } from "./day";
 import type { Env } from "./env";
 import { LIMIT_WORDS, limitOfKey } from "./limits";
 import { metricEmail, type EmailOutcome } from "./metrics";
 import { batch, query, type StorageFailed } from "./storage";
-
-const MINUTE_MS = 60_000;
 
 const ROUND = 5;
 const MOST_ROUNDS = 8;
@@ -101,9 +99,9 @@ const mailOf = ({
   SUPPORT_INBOX_ORIGIN,
   SUPPORT_FROM_CIRE,
   SUPPORT_FROM_MUSUBI,
-  SUPPORT_HOST_ORIGIN,
-  SUPPORT_VENDOR_ORIGIN,
-  SUPPORT_ACCOUNT_ORIGIN,
+  SUPPORT_HOST_HELP_URL,
+  SUPPORT_VENDOR_HELP_URL,
+  SUPPORT_ACCOUNT_HELP_URL,
   SUPPORT_OPERATOR_EMAIL,
 }: Env): Mail | null =>
   EMAIL &&
@@ -111,18 +109,18 @@ const mailOf = ({
   SUPPORT_INBOX_ORIGIN &&
   SUPPORT_FROM_CIRE &&
   SUPPORT_FROM_MUSUBI &&
-  SUPPORT_HOST_ORIGIN &&
-  SUPPORT_VENDOR_ORIGIN &&
-  SUPPORT_ACCOUNT_ORIGIN
+  SUPPORT_HOST_HELP_URL &&
+  SUPPORT_VENDOR_HELP_URL &&
+  SUPPORT_ACCOUNT_HELP_URL
     ? {
         binding: EMAIL,
         env: OSN_ENV,
         inbox: SUPPORT_INBOX_ORIGIN,
         from: { cire: SUPPORT_FROM_CIRE, musubi: SUPPORT_FROM_MUSUBI },
         links: {
-          host: SUPPORT_HOST_ORIGIN,
-          vendor: SUPPORT_VENDOR_ORIGIN,
-          account: SUPPORT_ACCOUNT_ORIGIN,
+          host: SUPPORT_HOST_HELP_URL,
+          vendor: SUPPORT_VENDOR_HELP_URL,
+          account: SUPPORT_ACCOUNT_HELP_URL,
           guest: null,
           signed_out: null,
         },
