@@ -19,7 +19,7 @@ import {
   type SupportBinding,
   type SupportExportInput,
   type SupportExportPage,
-} from "./support-tidy";
+} from "./support-account";
 
 const {
   accounts,

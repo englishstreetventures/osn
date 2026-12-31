@@ -110,7 +110,7 @@ While support is off, `open`, `openSignedOut`, `list`, `read`, `writeAgain`, `cl
 | cire-api | `forgetPeople`, `forgetSubjects` | A person's Cire data or a wedding goes: once at once, then from the queue at 04:30 UTC ([[#The two queues]]) |
 | osn-api | `forget` | Its run every six hours, for each profile that is gone ([[#The two queues]]) |
 | osn-api | `exportRows` | A person downloads their data ([[dsar#Art. 15 — Right of access]]) |
-| osn-api | `tidy` | The same six-hourly run ([`support-tidy.ts`](../../osn/api/src/services/support-tidy.ts)). A failure logs `scheduled Musubi support tidy failed` and ends nothing else in the run |
+| osn-api | `tidy` | The same six-hourly run ([`support-account.ts`](../../osn/api/src/services/support-account.ts)). A failure logs `scheduled Musubi support tidy failed` and ends nothing else in the run |
 | osn-api | `health` | `GET /health/support` ([[#Health and deploys]]) |
 
 Nothing calls `openSignedOut`, `status`, `raiseLimit` or `limit`. osn-api opens no ticket.

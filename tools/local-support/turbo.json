@@ -15,7 +15,7 @@
         "$TURBO_ROOT$/osn/api/src/lib/ask-worker.ts",
         "$TURBO_ROOT$/osn/api/src/lib/local-support.ts",
         "$TURBO_ROOT$/osn/api/src/lib/loopback-origin.ts",
-        "$TURBO_ROOT$/osn/api/src/services/support-tidy.ts",
+        "$TURBO_ROOT$/osn/api/src/services/support-account.ts",
         "$TURBO_ROOT$/scripts/migration-files.ts",
         "$TURBO_ROOT$/tools/local-billing/src/migrations.ts"
       ]
@@ -57,7 +57,7 @@
         "$TURBO_ROOT$/osn/api/src/lib/ask-worker.ts",
         "$TURBO_ROOT$/osn/api/src/lib/local-support.ts",
         "$TURBO_ROOT$/osn/api/src/lib/loopback-origin.ts",
-        "$TURBO_ROOT$/osn/api/src/services/support-tidy.ts",
+        "$TURBO_ROOT$/osn/api/src/services/support-account.ts",
         "$TURBO_ROOT$/tools/local-billing/src/migrations.ts",
         "$TURBO_ROOT$/scripts/migration-files.ts",
         "$TURBO_ROOT$/patches/**",

@@ -19,7 +19,7 @@ import {
 } from "../../../../cire/api/src/lib/support-worker";
 import { WorkerDone } from "../../../../osn/api/src/lib/ask-worker";
 import { localSupportBinding as osnBinding } from "../../../../osn/api/src/lib/local-support";
-import { SupportExportAnswer } from "../../../../osn/api/src/services/support-tidy";
+import { SupportExportAnswer } from "../../../../osn/api/src/services/support-account";
 import { createAccessStandIn, OPERATOR } from "../../src/access";
 import { type Bridge, type Bridged, startBridge } from "../../src/bridge";
 import { readConfig } from "../../src/config";

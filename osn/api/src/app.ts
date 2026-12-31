@@ -36,7 +36,7 @@ import { frontendOrigin } from "./services/auth/helpers";
 import type { CireOrganiserRevokeConfig } from "./services/cire-organiser-revoke";
 import type { DeletionAppsConfig } from "./services/deletion-apps";
 import type { OrganisationBillingConfig } from "./services/organisation-billing";
-import type { SupportBinding } from "./services/support-tidy";
+import type { SupportBinding } from "./services/support-account";
 
 /**
  * Everything the Elysia composition below references. Built once at boot (Bun

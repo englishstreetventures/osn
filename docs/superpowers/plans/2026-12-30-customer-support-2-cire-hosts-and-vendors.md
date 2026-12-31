@@ -205,7 +205,7 @@ Failure list, in `cire/api/tests/services/support-forgets.test.ts`: a row asked 
 - [ ] `REPLAY_STEP_COST.profile_deleted` (`services/deletion-replay.ts:58`) goes from 14 to 15.
 - [ ] `osn/api/tests/d1/ai-forgets.test.ts:290`, the run's budget, also fills the support queue, and stays at or under 50. Its rotated rows left go from 2,000 to 3,000. `wiki/osn/sessions.md:457` says 8 too.
 - [ ] Export: after `aiLines`, `supportLines` pages `exportRows` for the account's profiles, writes `musubi_support.tickets` records, and stops at **10 pages** with a `degraded` line `truncated`: the AI pages may start 20 Workers and an invocation 32. A refusal, a throw or a timeout writes a `degraded` line, as `missingFrom` does. `EXPORT_SECTIONS` gains `musubi_support.tickets` where the AI's stand. Leave the internal profile id in: it is the person's own.
-- [ ] `SupportBinding` (`support-tidy.ts:8`) gains `forget` and `exportRows`. `osn/` imports nothing from `musubi/`.
+- [ ] `SupportBinding` (`support-account.ts`) gains `forget` and `exportRows`. `osn/` imports nothing from `musubi/`.
 
 Failure list, in `osn/api/tests/services/support-forgets.test.ts` and `account-export.test.ts`: asked twice, an hour apart; a profile that still exists is not sent; an AI failure does not stop the support rows, nor the reverse; no binding; production queues nothing; the export with no Worker, with a refusal on page 2, and past 10 pages.
 

@@ -1,4 +1,4 @@
-import type { SupportBinding } from "../services/support-tidy";
+import type { SupportBinding } from "../services/support-account";
 import { loopbackOrigin } from "./loopback-origin";
 
 /** The binding over the local Musubi support Worker `SUPPORT_HTTP_URL` names; `null` when it is unset or blank. */

@@ -51,8 +51,8 @@ import {
   organisationBillingConfig,
   type OrganisationBillingBinding,
 } from "./services/organisation-billing";
+import type { SupportBinding } from "./services/support-account";
 import { supportExpected } from "./services/support-forgets";
-import type { SupportBinding } from "./services/support-tidy";
 
 export const SERVICE_NAME = "osn-api";
 

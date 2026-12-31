@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { afterAll, expect, expectTypeOf, test } from "vitest";
 
 import { now } from "../../../../osn/api/src/lib/clock";
-import type { SupportBinding } from "../../../../osn/api/src/services/support-tidy";
+import type { SupportBinding } from "../../../../osn/api/src/services/support-account";
 import { scrubbed, traceOf } from "../../../../shared/infra/tests/support/ai-proof";
 import type { MusubiSupportCalls } from "../../../support/src/contract";
 import { booted, ORIGIN } from "./bound";

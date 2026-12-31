@@ -19,8 +19,10 @@ const localSupportUrl = (urls: Urls): Record<string, string> => {
   return portlessHttps(url) ? { SUPPORT_HTTP_URL: url } : {};
 };
 
-const supportOpen = (urls: Urls): Record<string, string> =>
-  portlessHttps(urls["@tools/local-support"]) ? { SUPPORT_OPEN: "true" } : {};
+const openSupport = (urls: Urls): Record<string, string> => {
+  const local = localSupportUrl(urls);
+  return local.SUPPORT_HTTP_URL === undefined ? local : { ...local, SUPPORT_OPEN: "true" };
+};
 
 // WARNING: cire-api and osn-api refuse any other origin in BILLING_HTTP_URL and do not start.
 const localBillingUrl = (urls: Urls): Record<string, string> => {
@@ -77,8 +79,7 @@ export const DEV_ENV = {
     ZAP_API_URL: urls["@zap/api"],
     ...localBillingUrl(urls),
     ...localAiUrl(urls),
-    ...localSupportUrl(urls),
-    ...supportOpen(urls),
+    ...openSupport(urls),
     ...weddingUpgrades(urls),
   }),
   "@pulse/api": (urls: Urls, _self: DevAppId, _env: DevEnv) => ({

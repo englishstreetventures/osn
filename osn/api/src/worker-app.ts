@@ -18,7 +18,7 @@ import { runSecretOf } from "./lib/run-secret";
 import { osnLoggerLayer } from "./observability";
 import type { AiAccountBinding } from "./services/ai-account";
 import type { OrganisationBillingBinding } from "./services/organisation-billing";
-import type { SupportBinding } from "./services/support-tidy";
+import type { SupportBinding } from "./services/support-account";
 
 /**
  * Worker bindings + vars. Mirrors `wrangler.toml` ([[d1_databases]], [vars],

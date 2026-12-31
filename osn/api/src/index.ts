@@ -34,8 +34,8 @@ import {
   runOrganisationInviteSweep,
   runSecurityEventSweep,
 } from "./services/retention";
+import { tidySupport } from "./services/support-account";
 import { drainSupportForgets, supportExpected } from "./services/support-forgets";
-import { tidySupport } from "./services/support-tidy";
 import { buildAll, isNonLocal, type BuiltWorker, type Env } from "./worker-app";
 
 export { buildAll, type BuiltWorker, type Env } from "./worker-app";

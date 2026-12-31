@@ -9,7 +9,7 @@ import { WorkerDone, askWorker } from "../lib/ask-worker";
 import { bound } from "../lib/bound";
 import { now } from "../lib/clock";
 import { metricSupportForgets, safeErrorSummary, type SupportForgetOutcome } from "../metrics";
-import type { SupportBinding } from "./support-tidy";
+import type { SupportBinding } from "./support-account";
 
 /** The Worker's `forget`, as osn-api calls it over the binding. */
 export type SupportForgetBinding = Pick<SupportBinding, "forget">;

@@ -31,15 +31,16 @@ const isolated = <A, E>(failed: string, sweep: Effect.Effect<A, E, Db>) =>
  * delete, the billing forget of deleted organisations, the Musubi AI forget of
  * deleted wallets and profiles, the Musubi support forget of deleted profiles,
  * expired OIDC codes, rotated sessions, then the security-event, email-change,
- * handle-hold and organisation-invite retention sweeps. A sweep that fails is logged and the next one still runs, so one
- * broken sweep never stops the hard delete or a retention sweep after it.
+ * handle-hold and organisation-invite retention sweeps. A sweep that fails is
+ * logged and the next one still runs, so one broken sweep never stops the hard
+ * delete or a retention sweep after it.
  *
  * `deletionApps` says where the fan-out reaches each app; `maxJobs` caps the
  * jobs the fan-out reaches and the accounts the hard delete erases in one pass;
  * `notices` says where the hard delete's emails point, and they go only where
  * the caller's runtime provides the email transport; `billing` says where the
- * billing forget reaches the billing Worker, and `ai` and `support` the same for the
- * Musubi AI and support Workers.
+ * billing forget reaches the billing Worker, and `ai` and `support` the same for
+ * the Musubi AI and support Workers.
  */
 export const runLocalSweeps = (
   deletionApps: DeletionAppsConfig,

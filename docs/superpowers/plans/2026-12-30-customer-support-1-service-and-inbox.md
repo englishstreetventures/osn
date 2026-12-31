@@ -57,7 +57,7 @@
 | `shared/email/src/templates/support-{answer,answer-waiting,owner-tickets,owner-limit}.ts` | Four templates, through `emailFrame` |
 | `musubi/infra/src/support-worker.ts` | `SUPPORT_WORKER_COMPATIBILITY` and `SUPPORT_WORKER_BUILD`, as `ai-worker.ts` |
 | `tools/local-support/` | `@tools/local-support`: the bundle in Miniflare, the stand-ins, a caller Worker, a bridge, the tests. Copy `tools/local-ai` |
-| `osn/api/src/routes/health-support.ts`, `osn/api/src/services/support-tidy.ts` | As `health-ai.ts` and `ai-tidy.ts` |
+| `osn/api/src/routes/health-support.ts`, `osn/api/src/services/support-account.ts` | As `health-ai.ts` and `ai-tidy.ts` |
 | Modify | `musubi/infra/{alchemy.run.ts,package.json,turbo.json,src/declaration.ts}`; `shared/infra/src/{hosts,production-sites,service-targets,stacks,secrets/inventory}.ts`; `shared/infra/turbo.json`; `shared/email/src/templates/index.ts`; `shared/observability/src/logger/redact.ts`; `shared/dev-urls/src/{index,app-env}.ts`; `.gitignore`, `tools/merge-desk/index.ts` (the local state folder, beside `.local-ai`); `osn/api/src/{worker-app,index,app,build-deps}.ts`; `scripts/{deploy-surfaces,smoke-check,check-migration-orders,guard-migration-history,agent-guard}.ts`; `.github/workflows/{ci,deploy}.yml`; `tools/e2e/src/{config,stack}.ts`; root `package.json` (`workspaces`, `fmt`, `fmt:check`) |
 
 ## Config values and who reads them
