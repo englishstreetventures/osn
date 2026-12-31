@@ -598,16 +598,20 @@ describe("POST /hosts — a block between the candidate and the owner adding the
     for (const role of ["editor", "owner", "host"] as const) {
       const { check } = blockStub([[COHOST, OWNER]]);
       const { db, app } = buildApp({ osnBlockCheck: check });
-      db.insert(weddingHosts)
-        .values({
-          id: `whost_${role}`,
-          weddingId: WEDDING_ID,
-          osnProfileId: COHOST,
-          addedByOsnProfileId: OWNER,
-          role,
-          createdAt: Temporal.Now.instant(),
-        })
-        .run();
+      const seat = () =>
+        db
+          .insert(weddingHosts)
+          .values({
+            id: `whost_${role}`,
+            weddingId: WEDDING_ID,
+            osnProfileId: COHOST,
+            addedByOsnProfileId: OWNER,
+            role,
+            createdAt: Temporal.Now.instant(),
+          })
+          .run();
+      if (role === "host") storedBeforeGuard(db.$client, "wedding_hosts_role_values", seat);
+      else seat();
 
       const before = await counterValue(CIRE_METRICS.hostAdded, {
         result: "already_host",
@@ -1477,15 +1481,14 @@ describe("DELETE /api/organiser/weddings/:weddingId/hosts/me (leave)", () => {
 });
 
 describe("PUT /api/organiser/weddings/:weddingId/hosts/:osnProfileId/role", () => {
-  function seedCohost(db: Db, role?: AssignableHostRole) {
+  function seedCohost(db: Db, role: AssignableHostRole = "editor") {
     db.insert(weddingHosts)
       .values({
         id: "whost_bob",
         weddingId: WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: OWNER,
-        ...(role ? { role } : {}),
-        role: "editor",
+        role,
         createdAt: Temporal.Now.instant(),
       })
       .run();

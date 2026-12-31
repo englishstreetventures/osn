@@ -10,6 +10,7 @@ import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { accountErasureService } from "../../src/services/account-erasure";
 import { accountRemovalService, MAX_LISTED_SEATS } from "../../src/services/account-removal";
+import { storedBeforeGuard } from "../test-helpers/stored-before-guard";
 import { insertWedding } from "../test-helpers/wedding";
 
 const P = "usr_person";
@@ -109,16 +110,20 @@ describe("accountRemovalService.seats", () => {
       ["w_host", "host"],
       ["w_helper", "helper"],
     ] as const) {
-      db.insert(weddingHosts)
-        .values({
-          id: `whost_${weddingId}`,
-          weddingId,
-          osnProfileId: P,
-          addedByOsnProfileId: O,
-          role,
-          createdAt: Temporal.Now.instant(),
-        })
-        .run();
+      const seat = () =>
+        db
+          .insert(weddingHosts)
+          .values({
+            id: `whost_${weddingId}`,
+            weddingId,
+            osnProfileId: P,
+            addedByOsnProfileId: O,
+            role,
+            createdAt: Temporal.Now.instant(),
+          })
+          .run();
+      if (role === "host") storedBeforeGuard(db.$client, "wedding_hosts_role_values", seat);
+      else seat();
     }
     const { seats } = await run(db, accountRemovalService.seats([P]));
     expect(seats.map((s) => [s.weddingId, s.role, s.soleOwner])).toEqual([
