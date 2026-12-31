@@ -41,6 +41,8 @@ afterEach(() => {
 });
 
 const rect = (el: Element) => el.getBoundingClientRect();
+// WARNING: hidden classic scrollbars leave the root's gutter in `clientWidth` and `innerWidth`; only the root's box is the page.
+const pageWidth = () => rect(document.documentElement).width;
 const isEnding = (motion: Animation) =>
   motion.timeline === document.timeline &&
   Number.isFinite(Number(motion.effect?.getComputedTiming().endTime));
@@ -141,13 +143,13 @@ describe.each(SIZES)("the form over a page, at %i by %i", (width, height) => {
     };
   }
 
-  it("stands 7.5% from the window's top, and no wider than 32rem", async () => {
+  it("stands 7.5% from the window's top, centred on the page and no wider than 32rem", async () => {
     await open();
     const box = rect(screen.getByRole("dialog"));
     expect(box.top).toBeCloseTo(height * 0.075, 0);
     expect(box.width).toBeLessThanOrEqual(512);
-    expect(box.width).toBeGreaterThan(Math.min(width - 48, 511));
-    expect(Math.abs(box.left - (width - box.right))).toBeLessThanOrEqual(1);
+    expect(box.width).toBeGreaterThan(Math.min(pageWidth() - 48, 511));
+    expect(Math.abs(box.left - (pageWidth() - box.right))).toBeLessThanOrEqual(1);
   });
 
   it("puts focus on its title each time it opens", async () => {
