@@ -28,4 +28,4 @@
 "@zap/infra": patch
 ---
 
-Move to Effect 4.2.2, OpenTelemetry 3.1.2 and Alchemy 2.0.0-beta.88. The production plan guard refuses a ledger that lacks the freeze migration before Alchemy does, and the provider patch keeps live secrets through a placeholder upload too.
+Move to Effect 4.2.2, OpenTelemetry 3.1.2 and Alchemy 2.0.0-beta.88. The production plan guard refuses a ledger that lacks the freeze migration before Alchemy does, and the provider patch keeps live secrets through every kind of Worker upload. Bundled Workers leave the source text out of their source maps.

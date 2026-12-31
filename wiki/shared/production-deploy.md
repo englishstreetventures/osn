@@ -1183,22 +1183,22 @@ there.
 | Refusal | What it means | Recovery |
 |---|---|---|
 | The ledger was not read | The live read failed | Re-run the release once Cloudflare answers |
-| No migration ledger, or an empty one | A wrong database, or one whose `__alchemy_migrations` lost its rows | Restore a D1 Time Travel bookmark from before the loss, or put every applied migration's name and its file's hash back by hand, the freeze file and each later one included. Never drop the empty table to make Alchemy convert `d1_migrations` again: that ledger stops at the move, and Alchemy refuses the freeze after converting it |
+| No migration ledger, or an empty one | A wrong database, or one whose `__alchemy_migrations` lost its rows | Put every applied migration's name and its file's hash back by hand, the freeze file and each later one included; a restore is the last resort (below). Never drop the empty table to make Alchemy convert `d1_migrations` again: that ledger stops at the move, and Alchemy refuses the freeze after converting it |
 | No migration ledger, or an empty `__alchemy_migrations`, on a database the release builds that holds schema objects of its own | Something wrote to a database made empty for its first release (`billing-db-prod`, §2.5): a migration run by hand, a first migrate step whose migration landed only in part, or the wrong database. The refusal names no object and gives no count; the stack's `read:live` line for the database ends `; <n> schema objects of its own` | Read the object names under your own login. A database made for its first release holds no data, so drop each object, or delete the database and make it again, empty, under its name; then dispatch the release again |
 | An empty `__alchemy_migrations` and no `d1_migrations`, on `billing-db-prod` | Its first migrate step failed: Alchemy creates its ledger in a query of its own, then D1 rolled back the migration that failed. The failed step leaves `BillingDb` in Alchemy's state, so the next plan shows it as an update; the deploy never ran, so the plan still shows `[BillingApiCire] create`, and while it does the guard passes the database, listed as `billing-db-prod is empty: an empty __alchemy_migrations and no other schema object of its own …` | When the migration failed on its own SQL, fix it in a pull request; otherwise nothing. Dispatch the release again: its migrate step finishes the build. When the plan shows `BillingApiCire` as anything but `create`, a deploy has run against the database and the guard refuses it as one that lost what it held: find out why before anything rebuilds it |
 | A row names no migration file | A migration ran there that this checkout lacks, or a file was renamed or deleted after it applied | Read the names; restore the file under its name, or, for a file the chain never needed, a pull request that names it as archived. For a file of `cire/db/migrations-archive/long-lived/`, the `Migration history` check refuses the restoring pull request, label or not, so an owner merges it past the check |
 | Timestamped files that sort before one the ledger records | A migration merged after a newer one shipped, past CI's check that new files sort last | A pull request that renames each to the current UTC time, keeping the rest of its name, then a new release. Never a write on the database. The `Migration history` check refuses the rename of a merged `.sql` file of cire's `migrations/` or `long-lived/`, label or not, so for one an owner merges the pull request past the check |
-| `1000_freeze_wrangler_ledger.sql` missing behind migrations applied after it | A ledger that lost the freeze's row. Alchemy from `2.0.0-beta.86` refuses to apply the file there | When `__alchemy_migrations` holds the other rows, record the freeze by hand (below). Never rename the freeze file |
+| `1000_freeze_wrangler_ledger.sql` missing behind migrations applied after it | A ledger that lost the freeze's row. Alchemy from `2.0.0-beta.86` refuses to apply the file there | When `__alchemy_migrations` holds the other rows, record the freeze by hand (below). When the database has no `__alchemy_migrations`, rebuild that table first, as in the row for one that is gone. Never rename the freeze file |
 | Files missing behind ones applied after them, or archived files missing | The chain was applied without them: Alchemy would run them (an archived one fails on its placeholder) | Read the names; a pull request that brings the database level forward, never the archived SQL applied by hand under the Worker serving |
 | Wrangler names missing from `__alchemy_migrations` | A conversion that copied part of Wrangler's ledger | Insert the missing names with their files' hashes (`migrationHash()` in `shared/infra/src/migrations.ts`). Never drop the table: the pinned Alchemy cannot redo the move |
-| `d1_migrations` frozen, `__alchemy_migrations` gone | Alchemy's ledger was dropped after the move: only the move created the trigger. Wrangler's ledger stops at the move, so a new conversion would lack every migration since | Put `__alchemy_migrations` back: restore a D1 Time Travel bookmark from before the drop, or rebuild it by hand with every applied migration's name and its file's hash, the freeze file and each later one included |
+| `d1_migrations` frozen, `__alchemy_migrations` gone | Alchemy's ledger was dropped after the move: only the move created the trigger. Wrangler's ledger stops at the move, so a new conversion would lack every migration since | Rebuild `__alchemy_migrations` by hand with every applied migration's name and its file's hash, the freeze file and each later one included; a restore is the last resort (below) |
 | The trigger is gone and Alchemy's ledger records the freeze | A `d1_migrations` repair dropped the trigger and did not put it back | Run the freeze file's statement (`FREEZE_MIGRATION.sql`), then dispatch the release again |
 | A file changed after it applied | A rewrite, or a squash that changed a moved file, changed the bytes Alchemy recorded | Restore the applied bytes; ship the change as a new migration. A squash keeps every moved file's bytes in `cire/db/migrations-archive/long-lived/` (`cire/db/README.md` §Squashing the chain). For a file of `long-lived/`, the `Migration history` check refuses the restoring pull request, label or not, so an owner merges it past the check |
 | Another migration ledger (drizzle-kit, Prisma) | Alchemy would read it before Wrangler's | Find what wrote it before anything else |
 | Read replication differs | The migrate step would change it | Set it in the dashboard to the declared value, or change the declaration |
 
-Recording the freeze by hand is one command, run by the owner. It creates the trigger if it
-is missing and writes the row Alchemy would have (the hash is `migrationHash()` of
+The owner records the freeze by hand with the two statements below. They create the trigger if it
+is missing and write the row Alchemy would have (the hash is `migrationHash()` of
 `FREEZE_MIGRATION.sql`; neither ever changes). Case C7 of the D1 tier proves a release goes
 through after it:
 
@@ -1211,9 +1211,12 @@ INSERT INTO "__alchemy_migrations" (hash, created_at, name, applied_at)
 VALUES ('65df42ac891fd9d6b4575af037e24b6c0841c786cdad8cc97b3ef0d3b84fc423', NULL, '1000_freeze_wrangler_ledger.sql', datetime('now'));
 ```
 
-A restore from a D1 Time Travel bookmark needs none of this: the next release's forced
-migrate step reads the restored ledger and applies what it lacks. Time Travel keeps 30 days,
-so no bookmark reaches back to before the move.
+A restore from a D1 Time Travel bookmark also brings the ledger back, and the next release's
+forced migrate step applies what it lacks. It rolls back the whole database to repair one
+table: every write since the bookmark is lost, and data people asked to have deleted comes
+back. So rebuild the table by hand whenever the names can be worked out, and restore only
+with every step of §4.4 and
+[[backup-dr#Runbook: replay the deletion records after a restore]].
 
 ### 4.3 The staging and local databases
 
