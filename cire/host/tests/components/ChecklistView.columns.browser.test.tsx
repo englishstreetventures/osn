@@ -1,7 +1,7 @@
 import { epochMilliseconds } from "@shared/temporal/now";
 import { resetToasts, Toaster } from "@shared/toast";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -14,6 +14,8 @@ import { __resetSettingsCache } from "../../src/lib/settings-store";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { createChecklistServer, seat, taskRow, WEDDING } from "../test-support/checklist-server";
 import { dateButton, pickDay } from "../test-support/date-picker";
+import { deferred } from "../test-support/deferred";
+import { EASE_IN_OUT_PARTS, expectMovement, readHeld } from "../test-support/movement";
 import { PanelShell } from "../test-support/panel-shell";
 import { personIn } from "../test-support/people-picker";
 import { pictureViewport, settle } from "../test-support/picture-each";
@@ -89,22 +91,54 @@ interface Frame {
   focus: Element | null;
 }
 
-function record() {
+const SHUT_PARTS = [0, 0.4, 0.5, 0.6, 0.7];
+const TRACKS = new Set(["grid-template-columns", "column-gap", "grid-template-rows", "row-gap"]);
+
+function onSlide(started: (runs: Animation[]) => void) {
+  const columns = document.querySelector("[data-columns]")!;
+  const observer = new MutationObserver(() => {
+    const runs = columns
+      .getAnimations({ subtree: true })
+      .filter((a) => a instanceof CSSTransition && TRACKS.has(a.transitionProperty));
+    if (runs.length === 0) return;
+    observer.disconnect();
+    started(runs);
+  });
+  observer.observe(columns, { attributeFilter: ["data-open", "data-moving"] });
+  onTestFinished(() => observer.disconnect());
+}
+
+function readFrame(): Frame {
+  const at = later().getBoundingClientRect();
+  const first = group("soon") ?? group("undated");
+  return {
+    later: { left: at.left, top: at.top, width: at.width },
+    lines: first
+      ? [...first.querySelectorAll("h3, button[data-pick], p")]
+          .map((el) => lineTops(el).length)
+          .join()
+      : "",
+    focus: document.activeElement,
+  };
+}
+
+function expectSlide({ from, passed }: { from: Frame; passed: Frame[] }) {
+  expectMovement(
+    from.later.left,
+    passed.map((f) => f.later.left),
+    later().getBoundingClientRect().left,
+  );
+}
+
+function record(parts = EASE_IN_OUT_PARTS) {
+  const from = readFrame();
   const frames: Frame[] = [];
+  const passed: Frame[] = [];
+  onSlide((runs) => passed.push(...readHeld(runs, readFrame, parts)));
   let going = true;
   const look = () => {
     if (!going) return;
-    const at = later().getBoundingClientRect();
-    const first = group("soon") ?? group("undated");
-    frames.push({
-      later: { left: at.left, top: at.top, width: at.width },
-      lines: first
-        ? [...first.querySelectorAll("h3, button[data-pick], p")]
-            .map((el) => lineTops(el).length)
-            .join()
-        : "",
-      focus: document.activeElement,
-    });
+    frames.push(readFrame());
     requestAnimationFrame(look);
   };
   requestAnimationFrame(look);
@@ -113,7 +147,7 @@ function record() {
     await settle();
     await nextFrame();
     going = false;
-    return frames;
+    return { from, passed, frames };
   };
 }
 
@@ -155,19 +189,16 @@ describe("Later, with nothing overdue, due soon or undated", () => {
 describe("the first column", () => {
   it("slides open for a task due in 10 days, its text whole all along", async () => {
     await show();
-    const frames = await add(LONG, 10);
+    const slide = await add(LONG, 10);
+    const { frames, passed } = slide;
     const lefts = frames.map((f) => f.later.left);
     const said = lefts.map((left) => left.toFixed(1)).join(", ");
-    const [from, to] = [lefts[0]!, lefts.at(-1)!];
-    expect(to - from, `lefts: ${said}`).toBeCloseTo(half() + 32, 0);
-    expect(
-      lefts.filter((left) => left > from + 1 && left < to - 1).length,
-      `frames between shut and open: ${said}`,
-    ).toBeGreaterThanOrEqual(5);
+    expect(lefts.at(-1)! - slide.from.later.left, `lefts: ${said}`).toBeCloseTo(half() + 32, 0);
+    expectSlide(slide);
     lefts.slice(1).forEach((left, i) => {
       expect(left, `frame ${i + 1} of ${said}`).toBeGreaterThanOrEqual(lefts[i]! - 0.05);
     });
-    const lines = new Set(frames.map((f) => f.lines).filter(Boolean));
+    const lines = new Set([...passed, ...frames].map((f) => f.lines).filter(Boolean));
     expect([...lines], "line counts of the column's text").toHaveLength(1);
     expect(lineTops(screen.getByRole("button", { name: LONG })).length).toBeGreaterThan(1);
     expect(group("soon")!.getBoundingClientRect().width).toBeCloseTo(half(), 0);
@@ -182,10 +213,9 @@ describe("the first column", () => {
     const details = screen.getByRole("complementary").querySelector("textarea");
     const stop = record();
     pickDay(dateButton("Due"), inDays(5));
-    const frames = await stop();
+    const slide = await stop();
     expect(screen.getByTestId("tasks-soon").textContent).toContain("Order the cake");
-    const lefts = new Set(frames.map((f) => Math.round(f.later.left)));
-    expect(lefts.size).toBeGreaterThanOrEqual(5);
+    expectSlide(slide);
     expect(screen.getByRole("complementary").querySelector("textarea")).toBe(details);
     expect(document.activeElement).toBe(dateButton("Due"));
   });
@@ -194,15 +224,13 @@ describe("the first column", () => {
     server.state.tasks.push(taskRow({ id: "soon", title: "Ring the caterer", dueAt: inDays(4) }));
     await show();
     await userEvent.click(screen.getByRole("button", { name: "Ring the caterer" }));
-    const shutting = record();
+    const shutting = record(SHUT_PARTS);
     await userEvent.click(screen.getByRole("button", { name: "Delete task" }));
-    const shut = await shutting();
-    expect(new Set(shut.map((f) => Math.round(f.later.left))).size).toBeGreaterThanOrEqual(5);
+    expectSlide(await shutting());
     expect(later().getBoundingClientRect().width).toBeCloseTo(listWidth(), 0);
     const opening = record();
     await userEvent.click(screen.getByRole("button", { name: /^Undo deleting/ }));
-    const open = await opening();
-    expect(new Set(open.map((f) => Math.round(f.later.left))).size).toBeGreaterThanOrEqual(5);
+    expectSlide(await opening());
     expect(screen.getByRole("button", { name: "Ring the caterer" })).toBeTruthy();
     expect(later().getBoundingClientRect().width).toBeCloseTo(half(), 0);
   });
@@ -214,12 +242,25 @@ describe("the first column", () => {
     const width = () => later().previousElementSibling!.getBoundingClientRect().width;
     const open = width();
     screen.getByRole("button", { name: "Ring the caterer" }).click();
+    const held = deferred<void>();
+    onSlide((runs) => {
+      for (const run of runs) {
+        run.pause();
+        run.currentTime = Number(run.effect!.getComputedTiming().endTime) * 0.4;
+      }
+      held.resolve();
+    });
     (await screen.findByRole("button", { name: "Delete task" })).click();
     const undo = await screen.findByRole("button", { name: /^Undo deleting/ });
-    while (width() > open * 0.7) await nextFrame();
+    await held.promise;
     expect(document.querySelector("[data-moving]"), "still sliding").not.toBeNull();
     const turn = width();
     expect(turn).toBeGreaterThan(open * 0.05);
+    expect(turn).toBeLessThan(open * 0.95);
+    let passed: number[] = [];
+    onSlide((runs) => {
+      passed = readHeld(runs, width, EASE_IN_OUT_PARTS);
+    });
     undo.click();
     await nextFrame();
     const widths = [width()];
@@ -228,8 +269,8 @@ describe("the first column", () => {
       widths.push(width());
     }
     const said = widths.map((one) => one.toFixed(1)).join(", ");
-    expect(widths[0]!, `from ${turn} of ${open}: ${said}`).toBeLessThan(open * 0.95);
-    expect(widths.length).toBeGreaterThan(5);
+    expect(widths[0]!, `from ${turn} of ${open}: ${said}`).toBeGreaterThanOrEqual(turn - 0.05);
+    expectMovement(turn, passed, open);
     widths.slice(1).forEach((one, i) => {
       expect(one, `frame ${i + 1} of ${said}`).toBeGreaterThanOrEqual(widths[i]! - 0.05);
     });
@@ -242,7 +283,7 @@ describe("the first column", () => {
   it("is at rest on the first frame it is drawn, under reduced motion", async () => {
     await commands.emulateMedia({ reducedMotion: "reduce" });
     await show();
-    const frames = await add("Hire the marquee", 10);
+    const { frames } = await add("Hire the marquee", 10);
     const lefts = new Set(frames.map((f) => Math.round(f.later.left)));
     expect(lefts.size, `lefts: ${[...lefts].join()}`).toBe(2);
     expect(later().getBoundingClientRect().width).toBeCloseTo(half(), 0);
@@ -261,7 +302,7 @@ describe("the first column", () => {
     await waitFor(() => expect(personIn("Whose tasks", "Nobody yet")).toBeTruthy());
     const stop = record();
     await userEvent.click(personIn("Whose tasks", "Nobody yet"));
-    const frames = await stop();
+    const { frames } = await stop();
     expect(new Set(frames.map((f) => Math.round(f.later.left))).size).toBe(2);
     expect(later().getBoundingClientRect().width).toBeCloseTo(listWidth(), 0);
   });
@@ -275,19 +316,32 @@ describe("the first column", () => {
     await userEvent.fill(within(form).getByLabelText("Task"), LONG);
     pickDay(dateButton("Due", form), inDays(10));
     await settle();
+    const list = later().parentElement!;
+    const gap = () => later().getBoundingClientRect().top - list.getBoundingClientRect().top;
+    const column = () => list.firstElementChild!.getBoundingClientRect().height;
+    const from = column();
+    let passed: { column: number; gap: number }[] = [];
+    onSlide((runs) => {
+      passed = readHeld(runs, () => ({ column: column(), gap: gap() }));
+    });
     await userEvent.click(within(form).getByRole("button", { name: "Add task" }));
     await screen.findByRole("button", { name: LONG });
-    const list = later().parentElement!;
     const gaps: number[] = [];
     do {
-      gaps.push(later().getBoundingClientRect().top - list.getBoundingClientRect().top);
+      gaps.push(gap());
       await nextFrame();
     } while (list.getAnimations({ subtree: true }).length > 0);
-    const said = gaps.map((gap) => gap.toFixed(1)).join(", ");
-    gaps.slice(1).forEach((gap, i) => {
-      expect(gap, `frame ${i + 1} of ${said}`).toBeGreaterThanOrEqual(gaps[i]! - 0.05);
-    });
-    expect(new Set(gaps.map(Math.round)).size, `gaps: ${said}`).toBeGreaterThanOrEqual(4);
+    for (const seen of [passed.map((at) => at.gap), gaps]) {
+      const said = seen.map((one) => one.toFixed(1)).join(", ");
+      seen.slice(1).forEach((one, i) => {
+        expect(one, `frame ${i + 1} of ${said}`).toBeGreaterThanOrEqual(seen[i]! - 0.05);
+      });
+    }
+    expectMovement(
+      from,
+      passed.map((at) => at.column),
+      column(),
+    );
   });
 
   it("does not slide as the window crosses into two columns", async () => {

@@ -43,6 +43,7 @@ vi.mock("@cire/invite-frames", () => ({
 
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
+import { deferred } from "../test-support/deferred";
 import { GUESTS_300, RSVPS_300 } from "../test-support/guests-300";
 import {
   accessibilityTree,
@@ -75,6 +76,7 @@ import {
   wait,
   whenStill,
 } from "../test-support/guests-stack";
+import { movementFault, readHeld } from "../test-support/movement";
 import { topBar } from "../test-support/organiser-page";
 import { backdrop, over } from "../test-support/painted";
 import { rangeTotal, revealWhere } from "../test-support/reveal";
@@ -730,6 +732,24 @@ describe("moving within the stack", () => {
     };
     const still = document.querySelector<HTMLStyleElement>("style[data-no-transitions]")!;
     still.sheet!.disabled = true;
+    const before = rect(viewBar()).height;
+    const slid = deferred<void>();
+    const slides: { passed: number[]; settled: number; written: number }[] = [];
+    const content = viewBar().firstElementChild!.firstElementChild!;
+    // WARNING: observers are called in the order they were made, so this one runs after the app's two and before the paint.
+    const observer = new ResizeObserver(() => {
+      const slide = viewBar()
+        .firstElementChild!.getAnimations()
+        .filter((a) => a instanceof CSSTransition && a.transitionProperty === "height");
+      if (slide.length === 0) return;
+      slides.push({
+        passed: readHeld(slide, () => rect(viewBar()).height),
+        settled: rect(content).height + hairline,
+        written: barH(),
+      });
+      slid.resolve();
+    });
+    observer.observe(content);
     try {
       view.setSub("rsvps");
       let midSlide = 0;
@@ -743,7 +763,15 @@ describe("moving within the stack", () => {
           if (Math.abs(barH() - settled) <= 0.5) ahead += 1;
         }
       }
-      expectPass("bar-h writes: the slide was seen", midSlide > 0);
+      await slid.promise;
+      const first = slides[0]!;
+      const fault = movementFault(before, first.passed, first.settled);
+      expectPass("bar-h writes: the slide was seen", fault === null, fault ?? "");
+      expectPass(
+        "bar-h writes: as a slide starts, --bar-h is already the settled height",
+        slides.every((slide) => Math.abs(slide.written - slide.settled) <= 0.5),
+        slides.map((slide) => `${slide.written} for ${slide.settled}`).join(", "),
+      );
       expectPass(
         "bar-h writes: mid-slide, --bar-h is already the settled height",
         ahead === midSlide,
@@ -761,6 +789,7 @@ describe("moving within the stack", () => {
         Math.abs(barH() - rect(viewBar()).height) <= 0.5,
       );
     } finally {
+      observer.disconnect();
       still.sheet!.disabled = false;
     }
   });
