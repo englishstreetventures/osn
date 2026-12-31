@@ -17,7 +17,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-upgrades]]"
   - "[[cire-organiser]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-31
 ---
 
 # Cire Landing
@@ -215,6 +215,12 @@ move between them as between any radios.
 - **All states share one grid cell**, so switching never moves the page.
   Inactive ones are `opacity: 0; visibility: hidden`; the change is a 0.45s
   opacity and 0.5rem rise, and `transition: none` under reduced motion.
+- **In a contrast theme**, which drops the gold and paints a transparent line
+  like any other, the chosen chip has a 1px outline and the chosen tab alone has
+  the 2px line. With focus the chip's outline is a 5px double at -1px, the
+  chosen edge and the ring together, as a `Button`'s is
+  ([[component-library]], §cire's `Button`). A tab keeps its height, since
+  padding stands in for the line.
 - **Chips are at least 44px tall**, and at 390px the four fit on one row.
 - **The journey's tabs wrap.** They stand on one row at 390px and on two at
   320px, and take more rows as the text grows. A strip that scrolled would hide
@@ -383,7 +389,9 @@ each page is its own URL and prints on its own, with the row left out.
   size, sentence case, no tracking. Other pages `--color-text-muted`; the
   current one `--color-text` with a 2px `--color-gold` underline; hover
   `--color-text`, on `--dur-fast`; focus ring 2px `--color-gold`, offset 3px,
-  at the 2px `hair` corner, as the CTAs and footer links draw theirs.
+  at the 2px `hair` corner, as the CTAs and footer links draw theirs. In a
+  contrast theme only the current page has the line; the others keep its 2px as
+  padding.
 - Sections are `h2`, as on the other legal pages. The guest notice's sub-sections,
   and the four parts of the vendors' notice's "Your vendor account" section, are
   `h3`, drawn as the guest site draws its `h3`, in the readable gold
@@ -604,6 +612,10 @@ platform is a product decision, not a migration — see [[cire]].
   the flow serves at the portal's address. The portal's half is
   `cire-checklist-starter`'s ([[cire-organiser#Arriving from the marketing site]]).
   Screenshots land in `e2e-artifacts/screenshots/cire-landing-home/`.
+- **In a real Chromium:** `tests/styles/contrast-marks.browser.test.ts`
+  (`bun run --cwd cire/landing test:browser`, [[browser-tests]]) puts the
+  stylesheets of the hero, the journey and the privacy row under an emulated
+  contrast theme, and reads the chosen chip, tab and page apart from the others.
 - **The E2E suite runs the built site**, `astro build` then `astro preview`, not
   `astro dev` ([[testing-patterns#The end-to-end suite]]). An island that fails to
   hydrate in a build prints nothing, so the flow's reply to the demo invitation is

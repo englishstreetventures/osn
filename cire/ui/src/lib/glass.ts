@@ -36,7 +36,7 @@ export const GLASS_FILL =
  * cleared for the glass's own edge; at rest its word is at normal weight, so
  * the chosen pill differs by more than colour, as a strip's chosen word does
  * ({@link GLASS_WORD} holds each word's width at the wider weight). A contrast theme
- * drops the glass, so the chosen pill keeps a 1px outline there. `tests/glass.test.ts` holds the chosen and the
+ * drops the glass, so `Button` outlines the chosen pill there. `tests/glass.test.ts` holds the chosen and the
  * halfway looks to the strip's, declaration for declaration.
  */
 export const GLASS_CHOICE =
@@ -49,8 +49,7 @@ export const GLASS_CHOICE =
   "base:[&:is([aria-pressed=true],[aria-checked=true])]:[background-color:color-mix(in_srgb,color-mix(in_srgb,var(--ui-accent)_22.8%,var(--ui-surface-raised))_61.3%,transparent)] " +
   "base:[&:is([aria-pressed=true],[aria-checked=true])]:shadow-[var(--inner-lip,inset_0_1px_0_rgb(255_255_255/0.06)),inset_0_0_0_1px_var(--glass-edge,rgb(255_255_255/0.1)),var(--glass-ring,0_0_0_0.5px_var(--ui-hairline)),var(--elev-1,var(--ui-elev-1))] " +
   "base:[&:is([aria-pressed=true],[aria-checked=true])]:backdrop-blur-md " +
-  "base:[&:is([aria-pressed=true],[aria-checked=true])]:backdrop-saturate-[1.6] " +
-  "base:forced-colors:[&:is([aria-pressed=true],[aria-checked=true])]:outline-1";
+  "base:[&:is([aria-pressed=true],[aria-checked=true])]:backdrop-saturate-[1.6]";
 
 /**
  * A word whose weight moves, its width held at the wider weight: an unseen

@@ -102,12 +102,19 @@ const PRESS =
   "motion-safe:active:not-disabled:not-aria-disabled:not-aria-busy:base:scale-97 " +
   "motion-safe:data-enter-press:not-disabled:not-aria-disabled:not-aria-busy:base:scale-97";
 
+const CHOSEN_IN_CONTRAST =
+  "base:forced-colors:[&:is([aria-pressed=true],[aria-checked=true])]:outline-1 " +
+  "base:forced-colors:[&:is([aria-pressed=true],[aria-checked=true])]:focus-visible:outline-5 " +
+  "base:forced-colors:[&:is([aria-pressed=true],[aria-checked=true])]:focus-visible:-outline-offset-1 " +
+  "base:forced-colors:[&:is([aria-pressed=true],[aria-checked=true])]:focus-visible:outline-double";
+
 const BASE =
   "base:font-ui-body base:inline-flex base:items-center base:justify-center base:gap-2 " +
   "base:border base:whitespace-nowrap base:max-[20rem]:max-w-full base:max-[20rem]:whitespace-normal " +
   "base:focus-visible:outline-2 base:focus-visible:outline-offset-2 base:focus-visible:outline-ui-focus " +
   "base:disabled:pointer-events-none base:disabled:opacity-40 " +
   "base:aria-disabled:cursor-not-allowed " +
+  `${CHOSEN_IN_CONTRAST} ` +
   PRESS;
 
 const MOTION =

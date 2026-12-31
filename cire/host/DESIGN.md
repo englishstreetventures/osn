@@ -1355,9 +1355,10 @@ wears the 2px ring in the focus colour while the panel itself holds keyboard
 focus, as after a press on a blank part of it and a key, never while a control
 inside holds it. The date picker's ring is the popover's own; the colour picker
 and the card, which move focus to a control as they open, set it
-(`lib/panel-ring.ts`). A co-host's card has no control, so it takes the focus
-itself: opened by the keyboard it wears the ring at once, by a pointer not until
-a key.
+(`lib/panel-ring.ts`). In a contrast theme the date picker's today is
+underlined, as the availability calendar's is; the chosen day has its own edge.
+A co-host's card has no control, so it takes the focus itself: opened by the
+keyboard it wears the ring at once, by a pointer not until a key.
 
 **Every other menu and picker pops.** Every portal menu — the account menu,
 the wedding switcher, the seat menu, the household menu, the invite builder's
@@ -2306,7 +2307,8 @@ against:
 - **Collapsed, a dot.** A counted row shows a 6px `--text` dot on its icon's
   top-right corner, 2px outside it, and its tooltip's last line is the count's
   words. Not gold, for the same reason as the pill. The dot is
-  `aria-hidden`; the name already says the count.
+  `aria-hidden`; the name already says the count. A contrast theme paints it in
+  its text colour.
 - **The rail never waits for a count**, and a count follows its data live
   (`wiki/cire/cire-host-portal-layout.md` §Layout switches worth knowing,
   Module rail).
@@ -2465,7 +2467,9 @@ was weighed against:
   starts with the word it shows: "More, open wedding navigation", or
   "Budget, open wedding navigation" (WCAG 2.5.3). The open tab's word is
   semibold as well as `--gold-ink`, so the mark is not colour alone (WCAG
-  1.4.1); the open tile's is too.
+  1.4.1); the open tile's is too. In a contrast theme, which drops the wash, the
+  open tab's icon has a 1px edge and the open tile's name an underline, as the
+  rail's pill has a 1px edge; none takes room.
 - **The menu is a grid that fits one screen.** Every module, the bar's four
   included, as a tile: icon over name, four to a row, at the field corner,
   with the menus' 10% gold wash behind the open one. The tiles fall into the
@@ -3543,8 +3547,9 @@ what is due next, and where it goes
   headed with the item's name. A contrast theme paints the tint over, so there
   `open-mark` (`global.css`) draws a 2px edge in the theme's highlight, inside
   the row and clear of its focus ring. The Budget, the Checklist, My vendors,
-  Events and RSVPs share it; `--open-mark-offset` moves it, as on an event's card, whose
-  photo would cover it.
+  Events, RSVPs, Enquiries and the Registry's list share it;
+  `--open-mark-offset` moves it, as on an event's card, whose photo would cover
+  it.
 - **A figure waits rather than being wrong.** Whether a quote is agreed hangs on
   its vendor, so the three amounts are bars until the vendors are read. The bars
   are held for 300ms and said once out of sight, as every wait is (§4, Skeletons).

@@ -357,7 +357,8 @@ export default function DatePicker(props: {
                                   isSelected(),
                                 "text-text hover:bg-gold/15": !isSelected() && inMonth(),
                                 "text-text-muted hover:bg-gold/15": !isSelected() && !inMonth(),
-                                "ring-gold-mark ring-1": isToday() && !isSelected(),
+                                "ring-gold-mark ring-1 forced-colors:underline forced-colors:underline-offset-4":
+                                  isToday() && !isSelected(),
                               },
                             ]}
                           >
