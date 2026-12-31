@@ -139,6 +139,7 @@ musubi/           # @musubi/* — our implementation of OSN
   social/           # SolidJS app for identity + graph management (:1422; prod musubi.social)
   landing/          # Marketing site, Astro + Solid (:4324)
   ai/               # The Musubi AI Worker — who pays for a model call, holds and charges (dev tier only)
+  support/          # The Musubi support Worker — tickets, answers by email and the owner's inbox (dev tier only)
 
 pulse/            # @pulse/* — events stack
   web/              # SolidJS client (browser SPA)
@@ -184,6 +185,7 @@ tools/            # @tools/* — local-only developer tooling, never shipped
   local-ai/         # The Musubi AI Worker in workerd, against a stand-in for Anthropic
   local-billing/    # Cire's billing Worker in workerd, on local Stripe
   local-stripe/     # An in-process Stripe for the billing Worker
+  local-support/    # The Musubi support Worker in workerd, against stand-ins for Cloudflare Access and mail
   merge-desk/       # Finishes what a merge leaves behind and keeps the line of pull requests
   metrics/          # Session-metrics dashboard over .claude/metrics
   oxlint/house/     # This repo's own lint rules (@tools/oxlint-house)

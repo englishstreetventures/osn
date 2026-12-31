@@ -231,6 +231,77 @@ describe("SH1: requireSecrets refuses a dev secret that breaks its tier's rule b
     expect(uploaded("")).toEqual([]);
   });
 
+  test.each([
+    ["a URL", "https://placeholder.cloudflareaccess.com"],
+    ["a host with a path", "placeholder.cloudflareaccess.com/cdn-cgi"],
+    ["a host with a closing slash", "placeholder.cloudflareaccess.com/"],
+    ["a host with a port", "placeholder.cloudflareaccess.com:443"],
+    ["a bare team name", "placeholder-team"],
+    ["a team's display name", "Placeholder Team"],
+    ["a host with an empty label", "placeholder..cloudflareaccess.com"],
+    ["a second line", "placeholder.cloudflareaccess.com\nplaceholder"],
+  ])(
+    "SUPPORT_ACCESS_TEAM holding %s on dev: refused, naming the setting and the rule, never the value",
+    (_what, value) => {
+      const env = { SUPPORT_ACCESS_TEAM: value };
+      const error = thrown(() => requireSecrets({ worker: "musubi-support", stage: "dev", env }));
+      expect(error).toBeInstanceOf(MissingSecretsError);
+      expect(error).toMatchObject({
+        missing: [],
+        malformed: [],
+        breaksRule: ["SUPPORT_ACCESS_TEAM"],
+      });
+      const { message } = error as Error;
+      expect(message).toContain(
+        "SUPPORT_ACCESS_TEAM (must be the Access team's host alone, <team>.cloudflareaccess.com, with no scheme, port or path)",
+      );
+      expect(message.toLowerCase()).not.toContain("placeholder");
+    },
+  );
+
+  test.each([
+    ["a name alone", "placeholder"],
+    ["an address with no dot in its host", "placeholder@localhost"],
+    ["an address with no name", "@placeholder.test"],
+    ["a display name with the address", "Placeholder <placeholder@example.test>"],
+    ["an address in angle brackets", "<placeholder@example.test>"],
+    ["a mailto link", "mailto:placeholder@example.test"],
+    ["two addresses", "placeholder@example.test,placeholder@example.test"],
+    ["a second line", "placeholder@example.test\nplaceholder"],
+  ])(
+    "SUPPORT_OPERATOR_EMAIL holding %s on dev: refused, naming the setting and the rule, never the value",
+    (_what, value) => {
+      const env = { SUPPORT_OPERATOR_EMAIL: value };
+      const error = thrown(() => requireSecrets({ worker: "musubi-support", stage: "dev", env }));
+      expect(error).toBeInstanceOf(MissingSecretsError);
+      expect(error).toMatchObject({
+        missing: [],
+        malformed: [],
+        breaksRule: ["SUPPORT_OPERATOR_EMAIL"],
+      });
+      const { message } = error as Error;
+      expect(message).toContain(
+        "SUPPORT_OPERATOR_EMAIL (must be one email address alone, with no display name)",
+      );
+      expect(message.toLowerCase()).not.toContain("placeholder");
+    },
+  );
+
+  test("the support Worker on dev takes a team's host and an address as they are written", () => {
+    for (const [team, operator] of [
+      ["placeholder.cloudflareaccess.com", "placeholder@example.test"],
+      ["Placeholder.CloudflareAccess.com", "First.Last+support@Mail.Example.test"],
+    ] as const) {
+      const env = { SUPPORT_ACCESS_TEAM: team, SUPPORT_OPERATOR_EMAIL: operator };
+      const out = requireSecrets({ worker: "musubi-support", stage: "dev", env });
+      expect(
+        Object.fromEntries(
+          Object.entries(out).map(([name, value]) => [name, Redacted.value(value)]),
+        ),
+      ).toEqual(env);
+    }
+  });
+
   test("STRIPE_SECRET_KEY on dev takes a test-mode secret or restricted key", () => {
     for (const value of ["sk_test_51Hx0placeholder", "rk_test_51Hx0placeholder"]) {
       const env = { ...envFor("cire-api", "dev"), STRIPE_SECRET_KEY: value };

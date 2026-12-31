@@ -64,6 +64,7 @@ describe("liveExpectations", () => {
       "cire-api-dev",
       "cire-invites-dev",
       "musubi-ai-dev",
+      "musubi-support-dev",
       "osn-api-dev",
       "zap-api-dev",
     ]);

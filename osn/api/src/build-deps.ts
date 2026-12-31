@@ -51,6 +51,7 @@ import {
   organisationBillingConfig,
   type OrganisationBillingBinding,
 } from "./services/organisation-billing";
+import type { SupportBinding } from "./services/support-tidy";
 
 export const SERVICE_NAME = "osn-api";
 
@@ -375,6 +376,8 @@ export interface BuildParts {
   billing?: OrganisationBillingBinding | null;
   /** The Musubi AI Worker: the `AI` service binding on Workers, the local one `AI_HTTP_URL` names on the Bun entry. Absent ⇒ `GET /health/ai` answers 503. */
   ai?: AiAccountBinding | null;
+  /** The Musubi support Worker: the `SUPPORT` service binding on Workers. Absent ⇒ `GET /health/support` answers 503. */
+  support?: SupportBinding | null;
   /** The bearer of `POST /internal/ai/wallet`, read for each request on Workers. Absent ⇒ the route answers 501. */
   aiOperatorSecret?: RunSecret;
 }
@@ -572,6 +575,7 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     healthProbe: stores.healthProbe,
     healthProbeLimiter: minuteLimiters.healthProbeLimiter,
     ai: parts.ai ?? null,
+    support: parts.support ?? null,
     aiOperator: { tier: env.OSN_ENV, secret: parts.aiOperatorSecret ?? null },
     aiExpected: aiExpected({ AI: parts.ai, AI_EXPECTED: env.AI_EXPECTED }),
     clientIpConfig,

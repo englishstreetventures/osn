@@ -1,6 +1,7 @@
 export {
   EmailService,
   EmailError,
+  replyToProblem,
   type EmailServiceImpl,
   type KeyedBatchResult,
   type SendEmailInput,

@@ -340,6 +340,44 @@ describe("secret inventory", () => {
 
   const AI_KEY = "MUSUBI_AI_ANTHROPIC_KEY";
 
+  const SUPPORT_SECRETS = [
+    "SUPPORT_ACCESS_AUD",
+    "SUPPORT_ACCESS_TEAM",
+    "SUPPORT_OPERATOR_EMAIL",
+  ] as const;
+
+  test("the Musubi support Worker may hold its inbox's three settings on dev, needs none, and has no production Worker", () => {
+    const row = SECRET_INVENTORY.find((entry) => entry.worker === "musubi-support");
+    expect(row?.sourceDir).toBe("musubi/support/src");
+    expect(row?.tiers.dev).toMatchObject({
+      scriptName: "musubi-support-dev",
+      source: "environment",
+      secrets: [],
+      optional: SUPPORT_SECRETS,
+    });
+    expect(row?.tiers.production).toMatchObject({
+      scriptName: null,
+      source: "worker",
+      secrets: [],
+      optional: [],
+    });
+  });
+
+  test.each(
+    rows
+      .filter((row) => row.worker !== "musubi-support")
+      .map((row) => [row.worker, row.tier, row] as const),
+  )(
+    "%s on %s must never hold the support inbox's settings, and its code never reads them",
+    (_, __, row) => {
+      for (const name of SUPPORT_SECRETS) {
+        expect(row.forbidden).toContain(name);
+        expect([...row.secrets, ...row.optional]).not.toContain(name);
+        expect(reads(row.sourceDir, name)).toBe(false);
+      }
+    },
+  );
+
   test("the Musubi AI Worker may hold its Anthropic key on dev, needs none, and has no production Worker", () => {
     const row = SECRET_INVENTORY.find((entry) => entry.worker === "musubi-ai");
     expect(row?.sourceDir).toBe("musubi/ai/src");
@@ -353,7 +391,7 @@ describe("secret inventory", () => {
       source: "worker",
       secrets: [],
       optional: [],
-      forbidden: [],
+      forbidden: [...SUPPORT_SECRETS],
     });
   });
 

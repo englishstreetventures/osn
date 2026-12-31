@@ -141,8 +141,9 @@ function cireStripeEnv(testMode: StripeTestModeSettings | undefined): AppSpec["e
  * osn-api; without it cire-api finds no owner's address, mails no owner and
  * adds nobody to a wedding by handle.
  * `stripeTestMode` replaces cire-api's Stripe settings (`cireStripeEnv`).
- * The billing Worker runs off the suite clock: workerd and the Stripe it talks
- * to read the real one, and no flow compares its times with the suite's.
+ * The billing and support Workers run off the suite clock: workerd and the
+ * Stripe the first talks to read the real one, and no flow compares their times
+ * with the suite's.
  */
 export function appSpecs(cireArc?: CireArcKey, stripeTestMode?: StripeTestModeSettings): AppSpec[] {
   const ownerAddresses: Record<string, string> = {};
@@ -293,6 +294,16 @@ export function appSpecs(cireArc?: CireArcKey, stripeTestMode?: StripeTestModeSe
         BILLING_RETURN_ORIGINS: ORIGINS.cireVendor,
         BILLING_PURCHASE_RETURN_ORIGINS: ORIGINS.cireHost,
         BILLING_EVENTS_URL: `http://${API_HOSTNAME}:${PORTS.cireApi}`,
+      },
+    },
+    {
+      name: "support",
+      dir: "tools/local-support",
+      command: ["bun", "--no-env-file", "src/main.ts"],
+      readyUrl: `${ORIGINS.support}/search`,
+      env: {
+        SUPPORT_LOCAL_PORT: String(PORTS.support),
+        SUPPORT_LOCAL_STATE: resolve(STATE_DIR, "support"),
       },
     },
     {

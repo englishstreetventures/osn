@@ -120,11 +120,14 @@ export const PRODUCTION_ADOPTIONS: readonly string[] = [
  * Worker serves, and musubi landing's the one its build names
  * (musubi/landing/astro.config.mjs). Pulse landing's is the one
  * pulse/landing/astro.config.mjs names; it is `off`, so nothing serves it.
+ * Nothing serves the support inbox's either: production declares no support
+ * Worker.
  */
 export const PRODUCTION_HOSTS = {
   musubiSocial: "musubi.social",
   osnApi: "id.musubi.social",
   musubiLanding: "www.musubi.social",
+  musubiSupport: "support.musubi.social",
   cireLanding: "cireweddings.com",
   cireApi: "api.cireweddings.com",
   cireInvites: "invite.cireweddings.com",

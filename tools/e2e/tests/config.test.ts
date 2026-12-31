@@ -50,6 +50,7 @@ describe("PORTS", () => {
     expect(PORTS.cireLanding).toBe(DEV_APPS["@cire/landing"].port);
     expect(PORTS.cireVendor).toBe(DEV_APPS["@cire/vendor"].port);
     expect(PORTS.billing).toBe(DEV_APPS["@tools/local-billing"].port);
+    expect(PORTS.support).toBe(DEV_APPS["@tools/local-support"].port);
   });
 
   test("the stand-ins' ports belong to no dev app", () => {

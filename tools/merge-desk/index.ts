@@ -67,6 +67,7 @@ const GENERATED = [
   ".alchemy",
   ".local-ai",
   ".local-billing",
+  ".local-support",
   ".cc-writes",
   ".*-shots",
   "e2e-artifacts-attempt-*",

@@ -18,6 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
+  - "[[support]]"
 last-reviewed: 2026-12-31
 ---
 
@@ -561,7 +562,7 @@ bunx wrangler secret put TURNSTILE_SECRET_KEY        --env <staging|production>
 | `RESEND_API_URL` | **Never set** | **Must be absent** | Local emulation only ([[email#Local emulation]]). osn-api refuses to boot with it in any non-local tier (503 on every route), and the release refuses to deploy osn-api while its Worker holds it as a secret (§5.9). |
 | `OSN_EMAIL_VERIFICATION_API` | `[env.production.vars]` and `musubiProductionApis` (`musubi/infra/src/declaration.ts`), which PA1 holds equal | No (default off) | Truthy (`true`/`1`/`yes`/`on`) lets sign-up accept a browser Email Verification API token, which proves the address with no emailed link. **`true` on production**, and on dev, set in `musubiDeclaration` ([[email-verification-api#Our code]]). Read once, in `build-deps.ts`. |
 | `OSN_EMAIL_VERIFICATION_EMULATOR_URL` | **Never set** | **Must be absent** | Local E2E only: points the token verifier at a stand-in issuer. osn-api refuses to boot with it unless `OSN_ENV` is exactly `local`, and the release refuses to deploy osn-api while its Worker holds it as a secret (§5.9). |
-| `INTERNAL_SERVICE_SECRET` | `wrangler secret put` | **Yes** | Bearer secret for `GET /health/coordination` (`routes/health-coordination.ts`), which the post-deploy smoke check asks, for `GET /health/ai` (`routes/health-ai.ts`), which dev's check alone asks, for `POST /graph/internal/register-service` (`routes/graph-internal.ts`), which registers cire-api's ARC public key, and for `PUT /graph/internal/service-scopes/:serviceId` beside it, which renews its scopes (§6.2). Each answers 501 when it is unset, and a 501 from the probe fails the smoke check, which rolls the deploy back. zap-api registers its ARC key with its own copy, so the two hold one value, generated (`openssl rand -base64 32`), never chosen. It keys no MAC, and osn-api answers 503 while `OSN_ARC_KID_SECRET` equals it (row below). The `production` GitHub Environment holds the same value for the smoke-check step and for the production operator workflow's `register-cire-arc` (§6.2). |
+| `INTERNAL_SERVICE_SECRET` | `wrangler secret put` | **Yes** | Bearer secret for `GET /health/coordination` (`routes/health-coordination.ts`), which the post-deploy smoke check asks, for `GET /health/ai` (`routes/health-ai.ts`) and `GET /health/support` (`routes/health-support.ts`), which dev's check alone asks, for `POST /graph/internal/register-service` (`routes/graph-internal.ts`), which registers cire-api's ARC public key, and for `PUT /graph/internal/service-scopes/:serviceId` beside it, which renews its scopes (§6.2). Each answers 501 when it is unset, and a 501 from the probe fails the smoke check, which rolls the deploy back. zap-api registers its ARC key with its own copy, so the two hold one value, generated (`openssl rand -base64 32`), never chosen. It keys no MAC, and osn-api answers 503 while `OSN_ARC_KID_SECRET` equals it (row below). The `production` GitHub Environment holds the same value for the smoke-check step and for the production operator workflow's `register-cire-arc` (§6.2). |
 | `TURNSTILE_SECRET_KEY` | `wrangler secret put` | **Optional (key-optional)** | Cloudflare Turnstile secret. When set, `/register/begin` + `/login/passkey/begin` **require** a valid Turnstile token and **fail-closed** (reject on missing/invalid/duplicate; single-use enforced by Cloudflare). When unset, those gates are skipped and the flows behave as before — safe to leave unset until the widget exists. **Currently SET** on `osn-api-production` (#160), so the gates bite. Server half of the sitekey baked into the **musubi/social** build as `VITE_TURNSTILE_SITEKEY` (§3.3) — it was the organiser-portal build until the 2026-07-27 OIDC swap moved the ceremonies. Create the widget in §3.4. (`build-deps.ts` → `createTurnstileVerifier`). |
 | `TRUSTED_PROXY_COUNT` | `[env.<env>.vars]` | Optional | On Workers, Cloudflare sets `cf-connecting-ip`, so this is usually unneeded. Set only if a proxy sits in front and XFF must be trusted N hops. |
 | `OSN_RP_NAME` | `[env.<env>.vars]` | Optional | Display name in passkey prompts and the issuer label in authenticator apps (default: the instance name, `Musubi`). Display only: changing it leaves existing passkeys and authenticator codes working, since sign-in checks `OSN_RP_ID` and the TOTP secret, never the name. |
@@ -1446,6 +1447,7 @@ Which job owns which surface:
 | `musubi_landing` | `Record musubi/landing — production`, after the musubi stack job | `— dev` | `www.musubi.social` |
 | `pulse_landing` | **none** | `— dev` | dev only |
 | `musubi_ai` | **none** | `— dev` | dev only, with no host ([[ai-worker]]) |
+| `musubi_support` | **none** | `— dev` | dev only, on `support.musubi.<DEV_DOMAIN>` ([[support]]) |
 
 The three stack jobs are `Alchemy musubi stack — production`, `Alchemy cire stack —
 production` and `Alchemy zap stack — production`. The job names are how the planner ties
@@ -2596,6 +2598,7 @@ which writes every API Worker's origin and every non-off site's
 | musubi landing | `https://www.musubi.social/` | `/` | 200 HTML |
 | musubi social | `https://musubi.social/`, `/smoke-check-deep-link` and `/.well-known/apple-app-site-association` | `/` and `/smoke-check-deep-link` | 200 HTML for both: the second is the single-page fallback; and on production 200 `application/json` holding a JSON object, the file iOS reads to offer the app's passkeys. |
 | Musubi AI | none: production has no such Worker | `/health/ai` on osn-api's origin, once osn-api's own check passed | 200 `{"ok":true}`: osn-api reached the Worker and it read its database ([[ai-worker#Health and deploys]]). Sent with the `INTERNAL_SERVICE_SECRET` bearer |
+| Musubi support | none: production has no such Worker | `/health/support` on osn-api's origin, once osn-api's own check passed | 200 `{"ok":true}`: osn-api reached the Worker and it read its database ([[support#Health and deploys]]). Sent with the `INTERNAL_SERVICE_SECRET` bearer |
 | pulse landing | none (`off` on production) | `/` and `/api/geo` | 200 HTML; 200 with a JSON object, from the Worker's own code |
 | every dev browser host: cire-invites, cire host, cire vendor, cire landing, musubi social, musubi landing, pulse landing | none | `/` with no service token, following no redirect | a 301, 302, 303 or 307 to a `*.cloudflareaccess.com` host: Access's sign-in |
 
@@ -2661,11 +2664,11 @@ How it decides:
   place (Access, a bot challenge, a 429): no rollback, since code is not what failed. A
   429 counts here because Cloudflare answers every Worker on the account with one once
   the daily request cap is spent, and anyone can spend it from the public hosts. The
-  two probed routes with a limit of their own, osn-api's `/health/coordination` and
-  `/health/ai`, each allow 10 calls a minute per IP, and a check, which asks for a
-  minute, asks its route at most 8 times.
-- **osn-api refused the bearer**: `/health/coordination` or `/health/ai` answered 401, so the
-  `INTERNAL_SERVICE_SECRET` the job holds is not the Worker's. No rollback: new code
+  three probed routes with a limit of their own, osn-api's `/health/coordination`,
+  `/health/ai` and `/health/support`, each allow 10 calls a minute per IP, and a check,
+  which asks for a minute, asks its route at most 8 times.
+- **osn-api refused the bearer**: `/health/coordination`, `/health/ai` or `/health/support`
+  answered 401, so the `INTERNAL_SERVICE_SECRET` the job holds is not the Worker's. No rollback: new code
   cannot fix a secret. Set the Environment's value to the Worker's (`gh secret set
   INTERNAL_SERVICE_SECRET --env <tier>`) and run the check again. The check refuses
   to start at all, before any request, when the job has no value for it.

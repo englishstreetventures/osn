@@ -5,7 +5,7 @@ import { Temporal } from "@shared/temporal";
 import { and, eq, notExists, or, sql, type SQL } from "drizzle-orm";
 import { Effect } from "effect";
 
-import { AiDone, askAi } from "../lib/ask-ai";
+import { WorkerDone, askWorker } from "../lib/ask-worker";
 import { bound } from "../lib/bound";
 import { now } from "../lib/clock";
 import {
@@ -135,9 +135,9 @@ const send = (
   rows: readonly Queued[],
   timeoutMs: number,
 ): Effect.Effect<Sent> =>
-  askAi(
+  askWorker(
     () => ai.forget({ wallets: idsOf(rows, "wallet"), profiles: idsOf(rows, "profile") }),
-    AiDone,
+    WorkerDone,
     timeoutMs,
   ).pipe(
     Effect.mapError((reason): Failure => ({ outcome: "failed", reason })),

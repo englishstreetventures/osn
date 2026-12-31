@@ -16,6 +16,7 @@ export const MIGRATION_DIRS = [
   "cire/db/migrations",
   "cire/db/migrations-archive",
   "musubi/ai/migrations",
+  "musubi/support/migrations",
   "osn/db/drizzle",
   "pulse/db/drizzle",
   "shared/billing-worker/migrations",

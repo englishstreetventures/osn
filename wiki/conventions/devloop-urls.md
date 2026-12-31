@@ -8,7 +8,8 @@ related:
   - "[[contributing]]"
   - "[[passkey-primary]]"
   - "[[ai-worker]]"
-last-reviewed: 2026-12-24
+  - "[[support]]"
+last-reviewed: 2026-12-30
 ---
 
 # Devloop URLs
@@ -48,6 +49,7 @@ bunx portless clean              # undo it all: state, CA trust entry, hosts blo
 | `@zap/api` | `https://zap.cire.localhost` |
 | `@tools/local-billing` | `https://billing.cire.localhost` |
 | `@tools/local-ai` | `https://ai.musubi.localhost` |
+| `@tools/local-support` | `https://support.musubi.localhost` |
 | `@tools/lab` | `https://lab.localhost` |
 
 The names mirror production hostnames — `id.musubi` for `id.musubi.social`, `host.cire` for `host.cireweddings.com`. `@tools/lab` is the exception: the component lab has no production host, so it is simply `lab`.
@@ -95,7 +97,7 @@ Three places, all of which must agree:
 
 1. The `"portless"` key in that package's `package.json` — the name the proxy registers, and `"script": "dev:app"`.
 2. `DEV_APPS` in `shared/dev-urls/src/index.ts` — the same name, plus the port the app falls back to without portless.
-3. `DEV_ENV` in `shared/dev-urls/src/app-env.ts` — which sibling URLs that app needs, keyed by the env var it already reads. An app that needs none still gets an entry returning `{}`, as `@tools/lab`, `@tools/local-ai` and `@tools/metrics` do, because the map has to cover every `DEV_APPS` key, and an entry it can forget is one an app can forget too.
+3. `DEV_ENV` in `shared/dev-urls/src/app-env.ts` — which sibling URLs that app needs, keyed by the env var it already reads. An app that needs none still gets an entry returning `{}`, as `@tools/lab`, `@tools/local-ai`, `@tools/local-support` and `@tools/metrics` do, because the map has to cover every `DEV_APPS` key, and an entry it can forget is one an app can forget too.
 
 ## What the proxy costs
 

@@ -1,9 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
 import { importKeyFromJwk } from "@shared/crypto/jwk";
-import { afterAll, beforeAll, expect, expectTypeOf, test } from "vitest";
+import { afterAll, expect, expectTypeOf, test } from "vitest";
 
 import { now, toEpochSeconds } from "../../../../osn/api/src/lib/clock";
 import type { AiAccountBinding } from "../../../../osn/api/src/services/ai-account";
@@ -11,37 +7,16 @@ import { hashSessionToken, signJwt } from "../../../../osn/api/src/services/auth
 import { scrubbed, traceOf, writeProof } from "../../../../shared/infra/tests/support/ai-proof";
 import type { AiAccountCalls } from "../../../ai/src/contract";
 import { AI_WORKER } from "./ai-worker";
-import { bootOsnApi, osnApiOf, type Booted } from "./boot";
-import { buildMusubiWorker } from "./build";
+import { osnApiOf } from "./boot";
+import { booted, OPERATOR_SECRET, ORIGIN } from "./bound";
 
-const OPERATOR_SECRET = "operator-".repeat(4);
 const CRON = "0 */6 * * *";
-const ORIGIN = "https://id.example.test";
 
-let work: string;
-let booted: Booted;
 const proof: Record<string, unknown> = {};
 const profileIds = new Set<string>();
 const walletIds = new Set<string>();
 
-beforeAll(async () => {
-  work = mkdtempSync(join(tmpdir(), "musubi-ai-binding-"));
-  const [osnApi, ai] = [join(work, "osn-api"), join(work, "musubi-ai")];
-  const built = buildMusubiWorker("OsnApi", "dev", osnApi);
-  booted = await bootOsnApi(
-    osnApi,
-    built,
-    "dev",
-    { outdir: ai, built: buildMusubiWorker("MusubiAi", "dev", ai) },
-    { OSN_AI_OPERATOR_SECRET: OPERATOR_SECRET },
-  );
-}, 600_000);
-
-afterAll(async () => {
-  writeProof("osn.json", proof);
-  await booted?.mf.dispose();
-  rmSync(work, { recursive: true, force: true });
-});
+afterAll(() => writeProof("osn.json", proof));
 
 const aiDb = () => booted.mf.getD1Database("DB", AI_WORKER);
 
@@ -73,7 +48,7 @@ test("osn-api's scheduled run expires the Musubi AI Worker's open calls over the
         VALUES ('cire', 'call_1', 'attempt_1', 'included', 'probe', 'claude-haiku-5-5', 'fund_1', 0, 700, 'open', (unixepoch() - 7200) * 1000)`,
     )
     .run();
-  const worker = await booted.mf.getWorker();
+  const worker = await booted.mf.getWorker("osn-api");
   await worker.scheduled({ cron: CRON });
   await expect
     .poll(async () => await db.prepare("SELECT outcome FROM calls").first<string>("outcome"), {
@@ -426,14 +401,11 @@ test("a deletion the Worker cannot take keeps its rows queued, and the next run 
   expect(next.ai).toEqual({ wallet: {}, "profile a": {}, "profile b": {} });
 });
 
-test("what osn-api and the Musubi AI Worker logged holds no wallet, profile, wedding or call id", () => {
-  const logs = booted.logs.join("");
-  expect(logs).toContain("Musubi AI forget failed");
-  expect(logs).toContain("musubi_ai: the database failed");
-  expect({ wallets: walletIds.size, profiles: profileIds.size }).toEqual({
-    wallets: 2,
-    profiles: 4,
-  });
-  const ids = [...walletIds, ...profileIds, "wed_of_somebody", "call_1", "call_ai_proof"];
-  expect(ids.filter((id) => logs.includes(id))).toEqual([]);
-});
+/** Each id these cases gave the Musubi AI Worker: two wallets, four profiles, a wedding and two calls. */
+export const aiMarks = (): readonly string[] => [
+  ...walletIds,
+  ...profileIds,
+  "wed_of_somebody",
+  "call_1",
+  "call_ai_proof",
+];

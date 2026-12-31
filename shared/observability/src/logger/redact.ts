@@ -196,6 +196,12 @@ export const REDACT_KEYS: ReadonlySet<string> = new Set(
     "osnAccountId",
     "osn_account_id",
 
+    "replyTo",
+    "reply_to",
+    "operatorEmail",
+    "subjectName",
+    "subject_name",
+
     "secretKey",
     "webhookSecret",
     "anthropicKey",

@@ -15,6 +15,7 @@ related:
   - "[[billing-worker]]"
   - "[[cire-billing]]"
   - "[[ai-worker]]"
+  - "[[support]]"
 last-reviewed: 2026-12-31
 ---
 
@@ -265,6 +266,7 @@ The periods live in [[retention]]; this table says where each thing is kept and 
 |---|---|---|
 | `security_events` rows, with the account id | osn-api | Security records ([[retention]]: 12 months, then the six-hourly sweep deletes them) |
 | `email_changes` rows, with the account id | osn-api | Security records ([[retention]]: 90 days) |
+| Support tickets, with the profile id and what was written | The Musubi support Worker, on dev alone | A deletion does not reach them: nothing calls its `forget` ([[support#Who calls it]]). Each goes 12 months after its last message. No product opens a ticket yet |
 | Handle holds: keyed hashes, no account id | osn-api, `handle_holds` | So no one takes the handle at once ([[#Handle holds]]: 30 days after the hard delete) |
 | Events the person hosted, cancelled | Pulse, where it runs | Kept for their guests, 14 days; the `account-deleted` email names the date |
 | End-to-end messages the person sent, with no sender | Zap | They are the other members' copies; they last as long as their chat |

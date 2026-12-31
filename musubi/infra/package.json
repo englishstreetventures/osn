@@ -10,7 +10,8 @@
     "url": "git+https://github.com/englishstreetventures/osn.git"
   },
   "exports": {
-    "./ai-worker": "./src/ai-worker.ts"
+    "./ai-worker": "./src/ai-worker.ts",
+    "./support-worker": "./src/support-worker.ts"
   },
   "scripts": {
     "typecheck": "bun check --no-script",

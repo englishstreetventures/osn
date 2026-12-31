@@ -18,6 +18,7 @@ import { runSecretOf } from "./lib/run-secret";
 import { osnLoggerLayer } from "./observability";
 import type { AiAccountBinding } from "./services/ai-account";
 import type { OrganisationBillingBinding } from "./services/organisation-billing";
+import type { SupportBinding } from "./services/support-tidy";
 
 /**
  * Worker bindings + vars. Mirrors `wrangler.toml` ([[d1_databases]], [vars],
@@ -32,6 +33,7 @@ export interface Env {
   BILLING?: OrganisationBillingBinding;
   AI?: AiAccountBinding;
   AI_EXPECTED?: string;
+  SUPPORT?: SupportBinding;
   RL_AUTH_IP_5_60?: WorkersRateLimitBinding;
   RL_AUTH_IP_10_60?: WorkersRateLimitBinding;
   RL_AUTH_IP_20_60?: WorkersRateLimitBinding;
@@ -128,6 +130,7 @@ export async function buildAll(env: Env): Promise<BuiltWorker> {
     deletionRecordBucket: env.DELETION_RECORDS ?? null,
     billing: env.BILLING ?? null,
     ai: env.AI ?? null,
+    support: env.SUPPORT ?? null,
     aiOperatorSecret: runSecretOf("OSN_AI_OPERATOR_SECRET"),
   });
 

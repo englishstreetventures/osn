@@ -5,7 +5,7 @@ import { and, asc, eq, gt, inArray, isNull, notExists, or, sql } from "drizzle-o
 import { alias } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 
-import { askAi, type AiCallFailure } from "../lib/ask-ai";
+import { askWorker, type WorkerCallFailure } from "../lib/ask-worker";
 import {
   AiExportAnswer,
   type AiAccountBinding,
@@ -259,7 +259,7 @@ const AI_PAGE_TIMEOUT_MS = 10_000;
 
 const AI_PAGES_AT_MOST = 20;
 
-type AiMissing = AiCallFailure | "refused" | "not_bound" | "truncated";
+type AiMissing = WorkerCallFailure | "refused" | "not_bound" | "truncated";
 
 type RunEffect = <A>(effect: Effect.Effect<A>) => Promise<A>;
 
@@ -273,7 +273,7 @@ const readAiPage = (
   call: () => Promise<AiExportAnswer>,
   timeoutMs: number,
 ): Effect.Effect<AiExportPage | string> =>
-  askAi(call, AiExportAnswer, timeoutMs).pipe(
+  askWorker(call, AiExportAnswer, timeoutMs).pipe(
     Effect.flatMap((answer) =>
       answer.ok ? Effect.succeed(answer) : Effect.fail("refused" as const),
     ),
