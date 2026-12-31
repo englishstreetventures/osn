@@ -998,9 +998,9 @@ keeps prices and has no stale mark.
   seat loads its own rows into stores that take them.
 - **Drop.** The scope's `onCleanup` calls `dropWeddingCaches(id)`
   (`lib/wedding-caches.ts`), and the last open scope's releases the rows. One
-  hook covers every way out: another wedding,
-  back to the list, Security, a hash edit or Back/Forward, a role that loses
-  the dashboard, the wedding leaving the organiser's list, and sign-out.
+  hook covers every way out: another wedding, back to the list, Security, a
+  hash edit or Back/Forward, the wedding leaving the organiser's list, and
+  sign-out.
 - **What a drop does, per store** (`dropXxx`). It nulls the signal, so a view
   still holding the accessor lets go of the rows. It then deletes the entry
   and the in-flight slot, and **bumps** the generation. The generation is never
@@ -1036,7 +1036,8 @@ the dashboard offers.
 
 `Dashboard` in `OrganiserApp.tsx` re-reads `GET /api/organiser/weddings` and
 applies the answer. A wedding missing from the answer sends the route back to
-the list. A `helper` role swaps in its seat. Either way the rows go. The re-read runs on:
+the list. A `helper` role swaps in its seat. Either way the rows go. The re-read
+runs on:
 
 - **a push signal for the open wedding.** `Dashboard` listens on
   `cire:wedding:<id>` with `useTopic` (`@shared/realtime/solid`) while a
@@ -1091,12 +1092,12 @@ Concurrent triggers share one request. The exceptions are a 403 on a request
 sent after the shared request started, and a push signal, first open, reconnect,
 stop or schedule change that arrives after it started: the answer may predate
 the change they report, so a new request goes out. A dropped socket reports no
-change of its own, so it joins a request in flight. A request unanswered after 30 s is
-abandoned, and only the newest request's answer is applied. A failed answer,
-or one without a list, changes nothing. The list is also written locally: a
-created wedding, a rename, or the upgrade return's own refresh. An answer
-that arrives after one of those local writes is thrown away and the list is
-asked for once more.
+change of its own, so it joins a request in flight. A request unanswered after
+30 s is abandoned, and only the newest request's answer is applied. A failed
+answer, or one without a list, changes nothing. The list is also written
+locally: a created wedding, a rename, or the upgrade return's own refresh. An
+answer that arrives after one of those local writes is thrown away and the
+list is asked for once more.
 
 A tab hidden for two ping intervals closes its socket, and shown again it
 reopens it. Every reconnect reads the list at once. So a return reads the list
