@@ -1,15 +1,12 @@
-import { replyToProblem } from "@shared/email";
 import { describe, expect, it } from "vitest";
 
 import { ADDRESS_LIMIT, isReplyAddress, TEXT_LIMIT, textProblem } from "../../src/help/rules";
 
 const AT_LIMIT = `${"a".repeat(ADDRESS_LIMIT - "@example.test".length)}@example.test`;
 
-const ADDRESSES = [
-  "ana@example.test",
-  "a@b",
-  "ana+cire@example.test",
-  "ána@exámple.test",
+const TAKEN = ["ana@example.test", "a@b", "ana+cire@example.test", "ána@exámple.test"];
+
+const REFUSED = [
   "",
   "nobody",
   "@example.test",
@@ -27,8 +24,12 @@ const ADDRESSES = [
 ];
 
 describe("the address rule", () => {
-  it.each(ADDRESSES)("answers as the support Worker's own rule does: %j", (address) => {
-    expect(isReplyAddress(address)).toBe(replyToProblem(address) === null);
+  it.each(TAKEN)("takes one plain address: %j", (address) => {
+    expect(isReplyAddress(address)).toBe(true);
+  });
+
+  it.each(REFUSED)("refuses anything else: %j", (address) => {
+    expect(isReplyAddress(address)).toBe(false);
   });
 
   it("stops at 320 characters", () => {

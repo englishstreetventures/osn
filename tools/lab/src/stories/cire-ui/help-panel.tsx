@@ -38,10 +38,10 @@ export function typeInto(panel: HTMLElement, selector: string, words: string): v
   flush();
 }
 
-/** Presses the first button in the panel that reads `label`. */
+/** Presses the first button in the panel that shows the word `label`. */
 export function press(panel: HTMLElement, label: string): void {
   for (const button of panel.querySelectorAll("button")) {
-    if (button.textContent?.trim() !== label) continue;
+    if (button.innerText.trim() !== label) continue;
     button.click();
     flush();
     return;

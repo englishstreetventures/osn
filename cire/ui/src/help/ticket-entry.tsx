@@ -8,8 +8,10 @@ import { dividerLabel } from "../lib/message-time";
 import Reveal from "../reveal";
 import { aboutLead, AboutRest, type HelpAbout } from "./about";
 import { attempt, type CloseFailure, FailureLine, LINE_RING, type SendFailure } from "./failure";
+import { focusIsIn } from "./focus";
 import MessageField, { messageError } from "./message-field";
 import StatusChip, { type HelpStatus } from "./status-chip";
+import TwoWords from "./two-words";
 
 /** One message of a request: the person's, or support's answer. */
 export interface HelpMessage {
@@ -30,6 +32,10 @@ export type CloseOutcome =
 
 export interface TicketEntryProps {
   about: HelpAbout;
+  /**
+   * Names the request. Another reference is another request: it starts with no
+   * box open, no draft and no failure.
+   */
   reference: string;
   status: HelpStatus;
   /** Oldest first. */
@@ -77,11 +83,24 @@ function Message(props: { message: HelpMessage }): JSX.Element {
  *
  * "Write again" opens a box under the messages, in any status, since a request
  * that is closed opens again when its writer does. "That fixed it" closes an
- * answered one. Focus never falls to the page: it goes to the box, to the line a
- * failure leaves, back to the button that opened the box, or to the entry once
- * the request has closed.
+ * answered one. While one request is shown, focus never falls to the page: it
+ * goes to the box, to the line a failure leaves, back to the button that opened
+ * the box, or to the entry once the request has closed. Someone who has moved on
+ * to another control keeps their place.
+ *
+ * An entry is one request, by its `reference`. Hand it another and the draft,
+ * the open box and any answer still to come stay with the first, so a caller
+ * needs no key of its own.
  */
 export default function TicketEntry(props: TicketEntryProps): JSX.Element {
+  return (
+    <Show when={props.reference} keyed>
+      {(reference) => <Request {...props} reference={reference} />}
+    </Show>
+  );
+}
+
+function Request(props: TicketEntryProps): JSX.Element {
   const id = createUniqueId();
   const [writing, setWriting] = createSignal(false);
   const [text, setText] = createSignal("");
@@ -95,6 +114,7 @@ export default function TicketEntry(props: TicketEntryProps): JSX.Element {
   let sendBusy = false;
   let closeBusy = false;
   let entry: HTMLElement | undefined;
+  let form: HTMLFormElement | undefined;
   let box: HTMLTextAreaElement | undefined;
   let writeButton: HTMLButtonElement | undefined;
   let closeButton: HTMLButtonElement | undefined;
@@ -106,6 +126,15 @@ export default function TicketEntry(props: TicketEntryProps): JSX.Element {
     setWriting(true);
     flush();
     box?.focus();
+    void bringIntoView();
+  }
+
+  async function bringIntoView() {
+    const opening = (entry?.getAnimations?.({ subtree: true }) ?? []).filter(
+      (motion) => motion instanceof CSSTransition,
+    );
+    await Promise.allSettled(opening.map((motion) => motion.finished));
+    if (box && document.activeElement === box) form?.scrollIntoView?.({ block: "nearest" });
   }
 
   function shut() {
@@ -113,6 +142,10 @@ export default function TicketEntry(props: TicketEntryProps): JSX.Element {
     setTextError(undefined);
     setSendFailure(undefined);
     flush();
+  }
+
+  function cancel() {
+    shut();
     writeButton?.focus();
   }
 
@@ -120,6 +153,8 @@ export default function TicketEntry(props: TicketEntryProps): JSX.Element {
     if (sendBusy) return;
     const message = text().trim();
     const wrong = messageError(message);
+    setTextError(undefined);
+    flush();
     setTextError(wrong);
     if (wrong) {
       setSendFailure(undefined);
@@ -132,16 +167,18 @@ export default function TicketEntry(props: TicketEntryProps): JSX.Element {
     flush();
     const outcome = await attempt(() => props.onWriteAgain(message));
     sendBusy = false;
+    const here = focusIsIn(form);
     setSending(false);
     if (outcome.ok) {
       setText("");
       setSaid("Your message is sent.");
       shut();
+      if (here) writeButton?.focus();
       return;
     }
     setSendFailure({ reason: outcome.reason });
     flush();
-    failureLine?.focus();
+    if (here) failureLine?.focus();
   }
 
   async function close() {
@@ -152,13 +189,13 @@ export default function TicketEntry(props: TicketEntryProps): JSX.Element {
     flush();
     const outcome = await attempt(() => props.onClose());
     closeBusy = false;
-    const active = document.activeElement;
-    const left = active !== null && active !== document.body && active !== closeButton;
+    const here = focusIsIn(closeButton);
+    const failed = !outcome.ok && props.status === "answered";
     setClosing(false);
-    setCloseFailure(outcome.ok ? undefined : { reason: outcome.reason });
-    if (outcome.ok && left) setSaid("This request is closed.");
+    setCloseFailure(failed ? { reason: outcome.reason } : undefined);
+    if (outcome.ok && !here) setSaid("This request is closed.");
     flush();
-    if (!left) (outcome.ok ? entry : failureLine)?.focus();
+    if (here) (failed ? failureLine : entry)?.focus();
   }
 
   return (
@@ -191,54 +228,12 @@ export default function TicketEntry(props: TicketEntryProps): JSX.Element {
       </header>
 
       <ol class="base:flex base:list-none base:flex-col base:border-b base:border-ui-hairline base:p-0">
-        <For each={props.messages}>{(message) => <Message message={message} />}</For>
+        <For each={props.messages} keyed={(message) => message.id}>
+          {(message) => <Message message={message()} />}
+        </For>
       </ol>
 
       <output class="base:sr-only">{said()}</output>
-
-      <Reveal when={writing()}>
-        <form
-          novalidate
-          class="base:flex base:flex-col base:gap-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void send();
-          }}
-        >
-          <MessageField
-            label="Your message"
-            value={text()}
-            error={textError()}
-            readOnly={sending()}
-            ref={(el) => {
-              box = el;
-            }}
-            onInput={(value) => {
-              setText(value);
-              setTextError(undefined);
-            }}
-          />
-          <Show when={sendFailure()} keyed>
-            {(shown) => (
-              <FailureLine
-                sending={shown.reason}
-                supportEmail={props.supportEmail}
-                ref={(el) => {
-                  failureLine = el;
-                }}
-              />
-            )}
-          </Show>
-          <div class="base:flex base:flex-wrap base:items-center base:gap-3">
-            <Button variant="primary" type="submit" aria-busy={sending() ? "true" : undefined}>
-              {sending() ? "Sending…" : "Send"}
-            </Button>
-            <Button variant="quiet" aria-disabled={sending() ? "true" : undefined} onClick={shut}>
-              Cancel
-            </Button>
-          </div>
-        </form>
-      </Reveal>
 
       <Show when={props.status === "answered" && closeFailure()} keyed>
         {(shown) => (
@@ -252,31 +247,84 @@ export default function TicketEntry(props: TicketEntryProps): JSX.Element {
         )}
       </Show>
 
-      <Show when={!writing()}>
-        <div class="base:flex base:flex-wrap base:items-center base:gap-3">
-          <Button
-            variant="outline"
+      <div>
+        <Reveal when={writing()}>
+          <form
             ref={(el) => {
-              writeButton = el;
+              form = el;
             }}
-            onClick={open}
+            novalidate
+            class="base:flex base:flex-col base:gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void send();
+            }}
           >
-            Write again
-          </Button>
-          <Show when={props.status === "answered"}>
-            <Button
-              variant="quiet"
+            <MessageField
+              label="Your message"
+              value={text()}
+              error={textError()}
+              readOnly={sending()}
               ref={(el) => {
-                closeButton = el;
+                box = el;
               }}
-              aria-busy={closing() ? "true" : undefined}
-              onClick={() => void close()}
+              onInput={(value) => {
+                setText(value);
+                setTextError(undefined);
+              }}
+            />
+            <Show when={sendFailure()} keyed>
+              {(shown) => (
+                <FailureLine
+                  sending={shown.reason}
+                  supportEmail={props.supportEmail}
+                  ref={(el) => {
+                    failureLine = el;
+                  }}
+                />
+              )}
+            </Show>
+            <div class="base:flex base:flex-wrap base:items-center base:gap-3">
+              <Button variant="primary" type="submit" aria-busy={sending() ? "true" : undefined}>
+                <TwoWords rest="Send" busy="Sending…" waiting={sending()} />
+              </Button>
+              <Button
+                variant="quiet"
+                aria-disabled={sending() ? "true" : undefined}
+                onClick={cancel}
+              >
+                Cancel
+              </Button>
+            </div>
+          </form>
+        </Reveal>
+
+        <Show when={!writing()}>
+          <div class="base:flex base:flex-wrap base:items-center base:gap-3">
+            <Button
+              variant="outline"
+              ref={(el) => {
+                writeButton = el;
+              }}
+              onClick={open}
             >
-              {closing() ? "Closing…" : "That fixed it"}
+              Write again
             </Button>
-          </Show>
-        </div>
-      </Show>
+            <Show when={props.status === "answered"}>
+              <Button
+                variant="quiet"
+                ref={(el) => {
+                  closeButton = el;
+                }}
+                aria-busy={closing() ? "true" : undefined}
+                onClick={() => void close()}
+              >
+                <TwoWords rest="That fixed it" busy="Closing…" waiting={closing()} />
+              </Button>
+            </Show>
+          </div>
+        </Show>
+      </div>
     </article>
   );
 }

@@ -175,10 +175,11 @@ cire/ui/src/
 ├── help/ticket-entry.tsx   ← TicketEntry: one request as an entry, "Write again" and "That fixed it"
 ├── help/unread-dot.tsx     ← UnreadDot: the mark beside "Help" while an answer is unread
 ├── help/rules.ts           ← the message and address limits, copied from the support Worker (not exported)
-├── help/about.tsx  failure.tsx  message-field.tsx  status-chip.tsx  ← their parts, not exported
+├── help/about.tsx  failure.tsx  focus.ts  message-field.tsx  status-chip.tsx  two-words.tsx  ← their parts, not exported
 ├── late-in.tsx  late-in.css  ← LateIn: keeps a placeholder unseen for the first 300ms of a wait; the app imports the CSS
 ├── lib/draft-key.ts        ← createDraftKey: the key a message is sent under, kept while its words are
 ├── lib/one-wait.ts         ← joinWait: placeholders that follow each other count as one wait
+├── lib/optional-label.tsx  ← optionalLabel: a field's name with "(optional)" after it, in lower case
 ├── lib/message-time.ts     ← the thread's order, segments and time words
 ├── person-avatar.tsx       ← PersonAvatar: a photo, the empty avatar or an initial
 ├── avatar-trigger-class.ts ← avatarTriggerClass: the round button an account menu opens from
@@ -1297,7 +1298,7 @@ exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-eight
 components — `availability-calendar`, `availability-mark`, `button`, `card`, `combobox`, `dietary-presets`, `dietary-presets-popover`,
 `disclosure`, `enquiry-details`, `eyebrow`, `file-input`, `help/help-form`, `help/ticket-entry`, `help/ticket-list`, `help/unread-dot`, `late-in`, `loading`, `message-thread`, `note`, `person-avatar`, `require-auth`, `reveal`, `segmented-tabs`, `session-outage`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
 `card` carries named `cardClass` / `cardBoxClass` / `CardCta` / `CardCtaButton` beside its
-default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `combobox` the `ComboboxOption` type, `enquiry-details` a named `EnquiryDetailsBox`, `help/help-form` the `HelpFormProps` and `SendOutcome` types, `help/ticket-list` the `HelpTicket` type, `help/ticket-entry` the `HelpMessage`, `TicketEntryProps`, `WriteAgainOutcome` and `CloseOutcome` types, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `session-outage` a named `RetryAction`, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`, `lib/status-mark` named `TICK_PATH`, `QUESTION_PATH` and `MARK_EDGE`,
+default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `combobox` the `ComboboxOption` type, `enquiry-details` a named `EnquiryDetailsBox`, `help/help-form` the `HelpFormProps` and `SendOutcome` types, `help/ticket-list` the `HelpTicket` type, `help/ticket-entry` the `HelpMessage`, `TicketEntryProps`, `WriteAgainOutcome` and `CloseOutcome` types, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `session-outage` a named `RetryAction`, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`, `lib/optional-label` a named `optionalLabel`, `lib/status-mark` named `TICK_PATH`, `QUESTION_PATH` and `MARK_EDGE`,
 `sign-in-panel` the `SignInAuth` type, `skeleton` the `SkeletonStandIn` type, `skeleton-outline` the `SkeletonOutlineProps` type, `sign-in-press` `createSignInPress` and `SIGN_IN_PENDING_RESET_MS`, and
 `wordmark` a named `WordmarkPlaceholder`. `sign-in-card.astro`, `site-footer.astro` and `legal-layout.astro` are Astro components, imported by default. So a named `Button` import from `@cire/ui/button` resolves to nothing:
 
@@ -2668,17 +2669,29 @@ own page heading, and passes the support address.
 - **A failure keeps every word.** Its line takes focus, is read out each time,
   and ends on the support address. `too_many` and `ticket_full` are `warn`, the
   rest `danger`. A rejected promise reads as `failed`. A mistyped address is
-  marked on its own field instead, and focus goes there.
+  marked on its own field instead, and focus goes there. An answer moves focus
+  only for someone still in the form; anyone who has gone on to another control
+  keeps their place, and hears the outcome.
 - **The caller owns the request.** `TicketEntry` holds no status or messages of
   its own: `onWriteAgain` and `onClose` answer once the new props are in.
+- **One entry is one request.** `TicketEntry` keeps the draft, the open box and
+  the failures under its `reference`. Hand it another and it starts afresh, and
+  an answer still to come for the first shows nothing on the second, so a caller
+  needs no `keyed` of its own.
+- **A list read again keeps its place.** Rows and messages are matched by `id`,
+  so new objects for the same ones keep their elements, and focus.
+- **Nothing moves while it waits.** `TwoWords` holds the width of the word a
+  button is not showing, so "Sending…" leaves Cancel where it is. "Write again"
+  scrolls the box it opened into view once the box has grown.
 - **The limits are copies.** `rules.ts` repeats the support Worker's 4,000
   characters, counted after trimming, and its address rule, so a browser loads
-  none of the Worker's code. `cire/ui/tests/help/rules.test.ts` holds the address
-  rule to `replyToProblem` (`@shared/email`), and
-  `tools/local-support/tests/d1/help-rules.test.ts` holds both to the Worker.
+  none of the Worker's code. `tools/local-support/tests/d1/help-rules.test.ts`
+  holds both to the Worker, and the address rule to `replyToProblem`
+  (`@shared/email`) for each character up to U+FFFF. The comparison is there and
+  not in `@cire/ui`, so an edit to an email template does not run cire's tests.
 
 `cire/ui/tests/help/help.browser.test.tsx` holds each state with no word outside
-its box at 320, 390 and 1440px and at 200% text, its ink at 4.5:1 and the dot at
+its box at 320, 390 and 1440px, and at 200% text on both phones, its ink at 4.5:1 and the dot at
 3:1, on both ramps. The guest and marketing sites draw no Help part, so their
 stylesheets leave `cire/ui/src/help` out of the scan; a page there that draws one
 needs that line gone.

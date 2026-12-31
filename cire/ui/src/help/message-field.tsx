@@ -10,7 +10,7 @@ const NEARLY_FULL = 100;
 
 const PROBLEM = {
   empty: "Write your message first.",
-  long: "Your message is too long. Shorten it to 4,000 characters.",
+  long: `Your message is too long. Shorten it to ${TEXT_LIMIT.toLocaleString("en")} characters.`,
 } as const;
 
 /** The words for a message that cannot go, or none when it can. */
@@ -45,7 +45,8 @@ function spokenRoom(left: number): string {
  * The box a message for support is written in. It grows with the words, and
  * counts down over the last 400 characters. It never cuts a paste short: a
  * message past the limit stays whole and says by how much. The count is shown
- * at each key and spoken at three points only.
+ * at each key and spoken at three points only. The browser is asked to keep
+ * none of the words, so an unsent message goes when the page does.
  */
 export default function MessageField(props: {
   label: string;
@@ -78,6 +79,7 @@ export default function MessageField(props: {
             size="form"
             resize="none"
             rows={5}
+            autocomplete="off"
             value={props.value}
             readonly={props.readOnly}
             onInput={(event) => props.onInput(event.currentTarget.value)}

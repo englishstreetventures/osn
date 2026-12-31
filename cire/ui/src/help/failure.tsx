@@ -5,7 +5,7 @@ import { proseLinkClass } from "../button";
 
 /** The house focus ring, for a line of words focus is put on. */
 export const LINE_RING =
-  "base:focus-visible:outline-2 base:focus-visible:outline-solid base:focus-visible:outline-offset-2 base:focus-visible:outline-ui-focus";
+  "base:focus-visible:outline-2 base:focus-visible:outline-offset-2 base:focus-visible:outline-ui-focus";
 
 const NOT_SENT = "We couldn't send this. Your message is still here.";
 const NOT_CLOSED = "We couldn't close this.";
