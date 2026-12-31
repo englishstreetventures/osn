@@ -10,6 +10,7 @@ import {
   everyFrame,
   frames,
   FULL,
+  jumpTo,
   loaded,
   rect,
   render,
@@ -70,6 +71,19 @@ export async function bringReply(i: number, below = 0): Promise<HTMLElement> {
   window.scrollTo(0, scrollY + rect(row).top - replyLine() - below);
   await repliesStill();
   return reply(i)!;
+}
+
+/**
+ * The row whose key is `key`, looked for first at place `want`, where it
+ * should be. A row filed anywhere else is found by walking the whole list, so
+ * the caller can say which place it has.
+ */
+export async function revealAt(key: string, want: number): Promise<HTMLElement> {
+  if (want < 0) throw new Error(`${key} has no place to look for it at`);
+  const isIt = (row: HTMLElement) => row.getAttribute("data-row-key") === key;
+  await frames(2);
+  if (!replies().some(isIt)) await jumpTo(want, replies, placeIn);
+  return replies().find(isIt) ?? revealWhere(isIt, ROW);
 }
 
 export const flowing = () => {
@@ -215,7 +229,11 @@ export function movingGuest(order: Order) {
   )!;
 }
 
-export async function firstReplyReadAgain(body: (guest: (typeof ORDER)[number]) => unknown) {
+/** `jump` reaches the guest without drawing the rows above; leave it off to check the page holds still. */
+export async function firstReplyReadAgain(
+  body: (guest: (typeof ORDER)[number]) => unknown,
+  { jump = false } = {},
+) {
   await openRsvps(1280, 800);
   const routed = stackFetch().getMockImplementation()!;
   let next: unknown = null;
@@ -229,7 +247,9 @@ export async function firstReplyReadAgain(body: (guest: (typeof ORDER)[number]) 
   const net = answerPuts("nothing");
   const guest = movingGuest(ORDERS[0]!);
   const key = `${EVENT.id}/${guest.guestId}`;
-  const found = await revealWhere((r) => r.getAttribute("data-row-key") === key, ROW);
+  const found = jump
+    ? await revealAt(key, ORDER.indexOf(guest))
+    : await revealWhere((r) => r.getAttribute("data-row-key") === key, ROW);
   window.scrollTo(0, scrollY + rect(found).top - replyLine() - 200);
   await repliesStill();
   await chooseStatus(document.querySelector(`[data-row-key="${key}"]`)!, "attending");
