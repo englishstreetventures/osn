@@ -1278,7 +1278,7 @@ wrong if it is written the obvious way:
   change straight after. A disclosure that opens at once is an ordinary
   change to it.
 
-*Measured 2026-11-11 — a throwaway browser-tier probe in `cire/host`: a `createAutoSize()` frame round "Arrange tables" with a line above and below, 360px wide, motion scale 1, before the follow. The committed `tests/components/ModuleShell.disclosure.browser.test.tsx` runs at 3× and cut 24px before the follow.*
+*Measured 2026-11-11 — a throwaway browser-tier probe in `cire/host`: a `createAutoSize()` frame round "Arrange tables" with a line above and below, 360px wide, motion scale 1, before the follow. The committed `tests/components/ModuleShell.disclosure.browser.test.tsx` holds the growth at set points and fails without the follow.*
 
 Chromium does not list a transition on `::details-content` in
 `getAnimations()`, so a test reads the opening frame by frame from layout and

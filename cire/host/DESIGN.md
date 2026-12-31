@@ -1427,8 +1427,8 @@ Open and at rest nothing is cut — a focus ring at the body's edge, a row lifte
 by a drag in "Arrange tables" — the same rule as `createAutoSize`, which holds
 nothing at rest. The module panel's `createAutoSize` frame stands aside while a
 disclosure in it grows, so only the disclosure moves.
-`tests/components/ModuleShell.disclosure.browser.test.tsx` holds it: on no
-frame of an opening does the frame cut the panel, in a panel under the
+`tests/components/ModuleShell.disclosure.browser.test.tsx` holds it: at no
+point of an opening does the frame cut the panel, in a panel under the
 frame's 480px cap and in the seating screen's real panel, and the frame still
 moves between two views when one holds a disclosure open.
 
@@ -1475,8 +1475,8 @@ event's name inside a panel wrap anywhere (`wrap-anywhere`): either can be one
 panel that closes it — Cancel, Save, "Use a fixed amount" — hands focus back to
 the toggle that opened it, and a payment's ✕ hands it to the next payment's
 box, or to the "Payment" field when none follows, so focus never falls to the page.
-`BudgetView.reveal.browser.test.tsx` samples the opening frame by frame and
-measures the room and the wrapping; `BudgetView.dom.test.tsx` holds
+`BudgetView.reveal.browser.test.tsx` reads the opening at set points of its
+clock and measures the room and the wrapping; `BudgetView.dom.test.tsx` holds
 the focus.
 
 **A toggled box that is not in the top layer fades out in CSS alone.**
