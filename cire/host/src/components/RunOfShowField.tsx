@@ -1,4 +1,5 @@
 import Button from "@cire/ui/button";
+import { optionalLabel } from "@cire/ui/lib/optional-label";
 import {
   closestCenter,
   createSortable,
@@ -27,7 +28,6 @@ import {
   type FieldError,
   runOfShowItem,
 } from "../lib/guest-event-draft";
-import { optionalLabel } from "../lib/optional-label";
 import { describeTimeZone } from "../lib/timezones";
 import { haptic } from "../lib/touch-feedback";
 import FieldErrors from "./FieldErrors";

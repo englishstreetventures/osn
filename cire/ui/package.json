@@ -39,6 +39,7 @@
     "./lib/glass": "./src/lib/glass.ts",
     "./lib/haptics": "./src/lib/haptics.ts",
     "./lib/one-wait": "./src/lib/one-wait.ts",
+    "./lib/optional-label": "./src/lib/optional-label.tsx",
     "./lib/selected": "./src/lib/selected.ts",
     "./lib/status-mark": "./src/lib/status-mark.ts",
     "./lib/theme": "./src/lib/theme.ts",

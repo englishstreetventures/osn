@@ -1,4 +1,5 @@
 import Button from "@cire/ui/button";
+import { optionalLabel } from "@cire/ui/lib/optional-label";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
@@ -19,7 +20,6 @@ import {
   typedTarget,
 } from "../lib/gift-fields";
 import type { LinkPreviews } from "../lib/link-preview";
-import { optionalLabel } from "../lib/optional-label";
 import { haptic } from "../lib/touch-feedback";
 import GiftNameField from "./GiftNameField";
 import RegistryImageField from "./RegistryImageField";

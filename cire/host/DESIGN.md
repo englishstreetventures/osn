@@ -4409,7 +4409,7 @@ offered; `scene/seasons.test.ts` the season table. `@cire/ui`'s
 ### An optional field, and an empty list
 
 **An optional field says so in lower case.** A field's label is spaced small
-caps; "(optional)" after it is `optionalLabel` (`src/lib/optional-label.tsx`):
+caps; "(optional)" after it is `optionalLabel` (`@cire/ui/lib/optional-label`):
 the same words at the body's tracking, in lower case. Written into the caps,
 "PRICE (OPTIONAL)" doubled a short label and wrapped in an add form's narrow
 column, setting that field's label a line above its neighbours'. The label's

@@ -5,6 +5,7 @@ import {
   MAX_AREA_CHARS,
 } from "@cire/dietary/enquiry-details";
 import Button from "@cire/ui/button";
+import { optionalLabel } from "@cire/ui/lib/optional-label";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { Field, Fieldset } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
@@ -12,7 +13,6 @@ import { For, Show } from "solid-js";
 
 import type { EnquirySharing, OfferedEvent } from "../lib/enquiries-api";
 import { type DetailsDraft, guestsProblem, keepsNames, nameableEvents } from "../lib/enquiry-draft";
-import { optionalLabel } from "../lib/optional-label";
 
 interface EnquireDetailsProps {
   sharing: EnquirySharing;

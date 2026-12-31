@@ -1,9 +1,9 @@
+import { optionalLabel } from "@cire/ui/lib/optional-label";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { createEffect, createSignal, untrack } from "solid-js";
 
 import { minorToInput, parseMinor } from "../../lib/money";
-import { optionalLabel } from "../../lib/optional-label";
 import { currencyStays } from "../../lib/place-words";
 import { CURRENCY_LOCKED } from "../../lib/settings-refusals";
 import type { WeddingSettings } from "../../lib/settings-store";

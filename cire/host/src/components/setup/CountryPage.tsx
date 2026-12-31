@@ -1,7 +1,7 @@
 import { currencyOf } from "@cire/places";
+import { optionalLabel } from "@cire/ui/lib/optional-label";
 import { createEffect, createSignal, Show, untrack } from "solid-js";
 
-import { optionalLabel } from "../../lib/optional-label";
 import {
   currencyStays,
   currencyWords,

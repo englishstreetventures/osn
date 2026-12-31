@@ -1,4 +1,5 @@
 import Button from "@cire/ui/button";
+import { optionalLabel } from "@cire/ui/lib/optional-label";
 import { Field, Fieldset } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
@@ -28,7 +29,6 @@ import {
 } from "../lib/event-times";
 import type { DraftEvent, EventField, EventPatch, FieldError } from "../lib/guest-event-draft";
 import type { ImageCrop } from "../lib/image-crop";
-import { optionalLabel } from "../lib/optional-label";
 import { CLEAR_OF_SAVE_BAR, saveBarHeight } from "../lib/save-bar";
 import type { ScheduleProblem } from "../lib/schedule-editor";
 import { describeTimeZone, timeZoneGroups } from "../lib/timezones";
