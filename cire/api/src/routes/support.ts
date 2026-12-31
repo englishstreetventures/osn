@@ -132,10 +132,11 @@ export interface SupportDeps {
  * Refused in this order: 401 with no sign-in, 404 `support_off` while support
  * is off, then the limiter. So only someone signed in learns that support is
  * off, and a tier with no support Worker never asks its limiter. `GET
- * /api/support` answers `on: false` however the support Worker or the limiter's
- * binding fails, so a portal hides Help. A failure of cire's own database
- * answers 500, there and on every route, so a portal must read anything but a
- * 200 as off.
+ * /api/support` answers `on: false` however the support Worker fails, and where
+ * the limiter's binding is missing, so a portal hides Help; the other routes
+ * answer 503 then. A limiter's binding that throws refuses, so every route
+ * answers 429. A failure of cire's own database answers 500 on every route. So
+ * a portal must read anything but a 200 as off.
  *
  * Opening a ticket takes this browser's own session, not an access token: a
  * removal of the person's data ends the session, and `beginTicket` looks for it

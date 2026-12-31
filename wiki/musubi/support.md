@@ -28,7 +28,7 @@ related:
   - "[[devloop-urls]]"
   - "[[production-deploy]]"
   - "[[overview]]"
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 
 # The Musubi support Worker
@@ -134,14 +134,14 @@ All are under `/api/support` ([`routes/support.ts`](../../cire/api/src/routes/su
 
 | Route | Does | Answers |
 |---|---|---|
-| `GET /?as=` | Says whether support is open here, and counts the answers not yet read | 200 `{ on, unread }`. `on` is `false` too when the Worker or the rate limit cannot be asked |
+| `GET /?as=` | Says whether support is open here, and counts the answers not yet read | 200 `{ on, unread }`. `on` is `false` too when the Worker cannot be asked, or the rate limit's binding is missing |
 | `GET /tickets?as=` | Lists the newest 50 the person sent from that portal | 200 `{ tickets }` |
 | `POST /tickets` | Opens a ticket, about a wedding (host) or an organisation (vendor) if one is named. The ticket names that organisation's listing once an operator has confirmed it, and none before | 201 `{ id, reference }` |
 | `GET /tickets/:id` | Reads one with its messages, and marks its answer read | 200 `{ ticket, messages }` |
 | `POST /tickets/:id/messages` | Adds a message | 200 `{ ok: true }` |
 | `POST /tickets/:id/close` | Closes it | 200 `{ ok: true }` |
 
-A refusal comes in this order: 401 with no sign-in, 404 `support_off`, 429 past 60 requests a minute from one profile ([[rate-limiting]]), then what the request itself earns.
+A refusal comes in this order: 401 with no sign-in, 404 `support_off`, 429 past 60 requests a minute from one profile or 503 with no rate limit to ask ([[rate-limiting]]), then what the request itself earns.
 
 | Refusal | When |
 |---|---|
@@ -152,7 +152,8 @@ A refusal comes in this order: 401 with no sign-in, 404 `support_off`, 429 past 
 | 404 `wedding_not_found`, `not_found` | No such wedding or ticket. Someone else's ticket answers as one that does not exist, to the byte |
 | 409 `ticket_full`, 429 `too_many` | The Worker's own limits ([[#Limits]]) |
 | 413 | The body is over 32 KiB |
-| 503 `support_unavailable` | The Worker or the rate limit could not be asked |
+| 503 `support_unavailable` | The Worker could not be asked |
+| 503 `rate_limiter_unavailable` | The rate limit's binding is missing. One that throws answers 429 |
 
 To open a ticket, cire-api asks its own database once, on the primary: that this session still stands, that the wedding is live, that the person holds a seat on it, what it is called, and what time it is there. That time is `begunAt`. So the wedding's name in a ticket comes from cire's database, never from the browser, and a session a removal has ended opens nothing.
 

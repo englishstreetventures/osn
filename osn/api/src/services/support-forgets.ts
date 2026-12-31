@@ -15,14 +15,14 @@ import type { SupportBinding } from "./support-account";
 export type SupportForgetBinding = Pick<SupportBinding, "forget">;
 
 /** How this tier reaches the Musubi support Worker, and whether it should. */
-export interface SupportForgetConfig {
+export interface SupportForgetting {
   readonly binding: SupportForgetBinding | null;
   /** {@link supportExpected}. */
   readonly expected: boolean;
 }
 
 /** No Worker, and none expected. */
-export const NO_SUPPORT = { binding: null, expected: false } as const satisfies SupportForgetConfig;
+export const NO_SUPPORT = { binding: null, expected: false } as const satisfies SupportForgetting;
 
 /**
  * Whether this tier runs the Musubi support Worker: it is bound, or

@@ -18,7 +18,7 @@ import {
   runOrganisationInviteSweep,
   runSecurityEventSweep,
 } from "./retention";
-import { drainSupportForgets, NO_SUPPORT, type SupportForgetConfig } from "./support-forgets";
+import { drainSupportForgets, NO_SUPPORT, type SupportForgetting } from "./support-forgets";
 
 const isolated = <A, E>(failed: string, sweep: Effect.Effect<A, E, Db>) =>
   sweep.pipe(
@@ -48,7 +48,7 @@ export const runLocalSweeps = (
   notices?: DeletionNotices,
   billing: OrganisationBillingConfig = NO_ORGANISATION_BILLING,
   ai: AiForgetConfig = NO_AI,
-  support: SupportForgetConfig = NO_SUPPORT,
+  support: SupportForgetting = NO_SUPPORT,
 ): Effect.Effect<void, never, Db> =>
   Effect.gen(function* () {
     yield* isolated(
