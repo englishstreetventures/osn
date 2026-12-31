@@ -192,6 +192,11 @@ export interface LedgerCounts {
   readonly skipped: number;
   /** Pending timestamped files sorting before the newest applied: merged after a newer one shipped. */
   readonly late: number;
+  /**
+   * The generated freeze file is pending behind the newest applied one: a
+   * ledger never moved to Alchemy's, or one that lost the freeze's row.
+   */
+  readonly freezeBehind: boolean;
   readonly wranglerRows: number;
   /** With both ledgers present, names in Wrangler's that Alchemy's lacks. */
   readonly frozenMissing: number;
@@ -551,6 +556,7 @@ export function countLedger(input: {
   const late = behind.filter(
     ({ file }) => TIMESTAMPED.test(file.name) && !skipped.some((s) => s.file === file),
   );
+  const freezeBehind = behind.some(({ file }) => file.kind === "generated");
   const wranglerNames = new Set(input.wrangler ?? []);
   const frozen = input.present.includes("d1_migrations_frozen");
   return {
@@ -567,6 +573,7 @@ export function countLedger(input: {
     pending: pending.length,
     skipped: skipped.length,
     late: late.length,
+    freezeBehind,
     wranglerRows: input.wrangler?.length ?? 0,
     frozenMissing:
       input.alchemy === null ? 0 : [...wranglerNames].filter((name) => !applied.has(name)).length,
@@ -984,6 +991,12 @@ export function judgeLedger(
       `${plural(ledger.late, "migration file", "migration files")} of ${name} ${ledger.late === 1 ? "sorts" : "sort"} before one its ledger already records, which Alchemy from 2.0.0-beta.86 refuses to apply; rename ${ledger.late === 1 ? "it" : "them"} after the newest migration on main and release again (${LEDGER_RUNBOOK})`,
     );
   }
+  const alchemyLedgerGone = ledger.table === "d1_migrations" && ledger.frozen;
+  if (ledger.freezeBehind && !alchemyLedgerGone) {
+    refusals.push(
+      `${name}'s ledger lacks ${FREEZE_MIGRATION.name} behind migrations applied after it, and Alchemy from 2.0.0-beta.86 refuses to apply it there; record the freeze by hand, and never rename its file (${LEDGER_RUNBOOK})`,
+    );
+  }
   if (ledger.frozenMissing > 0) {
     refusals.push(
       `${plural(ledger.frozenMissing, "name", "names")} in ${name}'s d1_migrations ${ledger.frozenMissing === 1 ? "is" : "are"} missing from __alchemy_migrations: a conversion that copied part of Wrangler's ledger, so the migrate step would apply ${ledger.frozenMissing === 1 ? "it" : "them"} again (${LEDGER_RUNBOOK})`,
@@ -999,7 +1012,7 @@ export function judgeLedger(
       `${name} holds ${plural(ledger.foreign, "other migration ledger", "other migration ledgers")} (drizzle-kit or Prisma), which Alchemy would read before Wrangler's (${LEDGER_RUNBOOK})`,
     );
   }
-  if (ledger.table === "d1_migrations" && ledger.frozen) {
+  if (alchemyLedgerGone) {
     refusals.push(
       `${name}'s d1_migrations is frozen and its __alchemy_migrations is gone: Wrangler's ledger stopped at the move, so the migrate step would apply again every migration since (${LEDGER_RUNBOOK})`,
     );
