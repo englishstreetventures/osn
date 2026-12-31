@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page } from "vitest/browser";
 
@@ -130,6 +131,13 @@ interface Frame {
   pending: boolean;
 }
 
+const readOpening = (reveal: HTMLElement, below: HTMLElement, belowTop: number): Frame => ({
+  height: takenHeight(reveal),
+  belowMoved: below.getBoundingClientRect().top - belowTop,
+  panelHasFocus: reveal.contains(document.activeElement),
+  pending: reveal.getAnimations().some((a) => a.pending),
+});
+
 async function sampleOpening(
   toggle: HTMLElement,
   reveal: HTMLElement,
@@ -143,13 +151,39 @@ async function sampleOpening(
   const frames: Frame[] = [];
   do {
     await nextFrame();
-    frames.push({
-      height: takenHeight(reveal),
-      belowMoved: below.getBoundingClientRect().top - belowTop,
-      panelHasFocus: reveal.contains(document.activeElement),
-      pending: reveal.getAnimations().some((a) => a.pending),
-    });
+    frames.push(readOpening(reveal, below, belowTop));
   } while (performance.now() - start < runMs + 120 || reveal.getAnimations().length > 0);
+  return frames;
+}
+
+const PARTS = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
+const PARTWAY_COUNT = 5;
+
+async function openByItsClock(
+  toggle: HTMLElement,
+  reveal: HTMLElement,
+  below: HTMLElement,
+): Promise<Frame[]> {
+  const belowTop = below.getBoundingClientRect().top;
+  toggle.focus();
+  toggle.click();
+  flush();
+  const runs = reveal.getAnimations();
+  expect(
+    runs.map((run) => (run as CSSTransition).transitionProperty),
+    "the opening's transitions",
+  ).toContain("grid-template-rows");
+  for (const run of runs) run.pause();
+  const lasts = Math.max(...runs.map((run) => Number(run.effect!.getComputedTiming().endTime)));
+  const frames: Frame[] = [];
+  for (const part of PARTS) {
+    for (const run of runs) run.currentTime = part * lasts;
+    await settle();
+    frames.push(readOpening(reveal, below, belowTop));
+  }
+  for (const run of runs) run.finish();
+  await settle();
+  frames.push(readOpening(reveal, below, belowTop));
   return frames;
 }
 
@@ -225,22 +259,24 @@ describe("an item's details under its row, as they open", () => {
     const reveal = details("Reception venue");
     expect(takenHeight(reveal)).toBe(0);
 
-    const frames = await sampleOpening(toggle, reveal, line("Ceremony venue"));
+    const frames = await openByItsClock(toggle, reveal, line("Ceremony venue"));
     const full = frames.at(-1)!.height;
     const heights = frames.map((f) => f.height.toFixed(1)).join(", ");
 
     expect(full, "open height").toBeGreaterThan(200);
-    expect(frames[0]!.height, `first frame of ${heights}`).toBeLessThan(full / 2);
-    const between = frames.filter((f) => f.height > 0.5 && f.height < full - 0.5);
-    expect(between.length, `frames between closed and open: ${heights}`).toBeGreaterThanOrEqual(5);
+    expect(frames[0]!.height, `at the start, of ${heights}`).toBeLessThan(0.5);
+    for (const [i, f] of frames.slice(1, 1 + PARTWAY_COUNT).entries()) {
+      expect(f.height, `partway ${i}, of ${heights}`).toBeGreaterThan(frames[i]!.height + 0.5);
+      expect(f.height, `partway ${i}, of ${heights}`).toBeLessThan(full - 0.5);
+    }
     frames.slice(1).forEach((f, i) => {
-      expect(f.height, `frame ${i + 1} of ${heights}`).toBeGreaterThanOrEqual(
+      expect(f.height, `step ${i + 1} of ${heights}`).toBeGreaterThanOrEqual(
         frames[i]!.height - 0.01,
       );
     });
     for (const [i, f] of frames.entries()) {
-      expect(f.belowMoved, `next line on frame ${i}`).toBeCloseTo(f.height, 0);
-      expect(f.panelHasFocus, `focus inside the details on frame ${i}`).toBe(false);
+      expect(f.belowMoved, `next line at step ${i}`).toBeCloseTo(f.height, 0);
+      expect(f.panelHasFocus, `focus inside the details at step ${i}`).toBe(false);
     }
     expect(document.activeElement).toBe(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
