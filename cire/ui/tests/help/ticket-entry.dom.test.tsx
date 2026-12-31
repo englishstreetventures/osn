@@ -8,6 +8,7 @@ import type { HelpStatus } from "../../src/help/status-chip";
 import TicketEntry, {
   type TicketEntryProps,
   type WriteAgainOutcome,
+  type CloseOutcome,
 } from "../../src/help/ticket-entry";
 import { deferred } from "../test-support/deferred";
 
@@ -70,6 +71,7 @@ describe("closing", () => {
     await waitFor(() => expect(within(entry()).queryByText("Closed")).not.toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(entry()));
     expect(missing("That fixed it")).toBeNull();
+    expect(announced()).toBe("");
   });
 
   it("asks once for two presses", async () => {
@@ -92,6 +94,20 @@ describe("closing", () => {
     await waitFor(() => expect(missing("Closing…")).toBeNull());
     expect(document.activeElement).toBe(button("Elsewhere"));
     expect(screen.getByRole("status").textContent).toBe("This request is closed.");
+  });
+
+  it("does not say it closed when it did not, to someone who has moved on", async () => {
+    const answer = deferred<CloseOutcome>();
+    const { setNow } = ticket("answered", { onClose: () => answer.promise });
+    fireEvent.click(button("That fixed it"));
+    button("Elsewhere").focus();
+    answer.resolve({ ok: false, reason: "failed" });
+    await screen.findByRole("alert");
+    expect(announced()).toBe("");
+    expect(document.activeElement).toBe(button("Elsewhere"));
+    setNow("new");
+    flush();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("keeps focus on the entry when it did not close and is answered no more", async () => {
@@ -121,6 +137,7 @@ describe("closing", () => {
   ])("says when it did not close, and can be asked again: %s", async (_, answer, why) => {
     const onClose = vi.fn<TicketEntryProps["onClose"]>(answer);
     ticket("answered", { onClose });
+    button("That fixed it").focus();
     fireEvent.click(button("That fixed it"));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(/^Error/);
@@ -165,6 +182,7 @@ describe("writing again", () => {
     expect(document.activeElement).toBe(box());
     type(` ${TEXT}\n`);
     fireEvent.click(button("Send"));
+    expect(fireEvent.submit(box().form!)).toBe(false);
     fireEvent.click(button("Sending…"));
     fireEvent.click(button("Cancel"));
     expect(onWriteAgain.mock.calls).toEqual([[TEXT]]);
@@ -269,6 +287,8 @@ describe("writing again", () => {
     expect(onWriteAgain).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(box());
     expect(box().getAttribute("aria-invalid")).toBe("true");
+    type(TEXT);
+    expect(box().getAttribute("aria-invalid")).toBeNull();
   });
 
   it("keeps an unsent draft through Cancel, which hands focus back", () => {
@@ -365,6 +385,7 @@ describe("what an entry shows", () => {
       ],
     });
     const named = screen.getByRole("article", { name: "Your plan is full Answered" });
+    expect(announced()).toBe("");
     expect(within(named).queryByText("CS-7K4M2Q")).not.toBeNull();
     expect(within(named).queryByText("Guests")).not.toBeNull();
     expect(within(named).queryByText("Rosa & Viktor")).not.toBeNull();

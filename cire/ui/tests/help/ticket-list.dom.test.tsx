@@ -46,16 +46,32 @@ it.each([
   expect(words).toMatch(/14.*2020.*9:12/);
 });
 
+it.each([
+  [{ page: "Guests", subject: "Ana & Ben", reason: "Your plan is full" }, "Guests · , Ana & Ben"],
+  [{ page: "Guests", subject: "Ana & Ben" }, "Ana & Ben"],
+  [{ page: "Guests", subject: "" }, null],
+  [{ page: "Guests" }, null],
+])("parts the rest of what it is about with a dot, and draws no empty line: %j", (about, rest) => {
+  render(() => (
+    <TicketList
+      tickets={[{ id: "a", about, status: "new", date: DATE, unread: false }]}
+      onOpen={vi.fn()}
+    />
+  ));
+  const [, line, ...others] = screen.getByRole("button").children;
+  expect(others.length === 1 ? line?.textContent : null).toBe(rest);
+});
+
 it("keeps each row, and focus on it, when the same list is read again", () => {
   const [tickets, setTickets] = createSignal(TICKETS);
   render(() => <TicketList tickets={tickets()} onOpen={vi.fn()} />);
   const [guests, budget] = screen.getAllByRole("button");
   budget?.focus();
   const [first, second] = structuredClone(TICKETS);
-  setTickets([{ ...first!, unread: false }, second!]);
+  setTickets([{ ...second!, id: "c" }, { ...first!, unread: false }, second!]);
   flush();
-  expect(screen.getAllByRole("button")[0]).toBe(guests);
-  expect(screen.getAllByRole("button")[1]).toBe(budget);
+  expect(screen.getAllByRole("button")[1]).toBe(guests);
+  expect(screen.getAllByRole("button")[2]).toBe(budget);
   expect(document.activeElement).toBe(budget);
   expect(guests?.textContent).not.toContain("New answer");
 });

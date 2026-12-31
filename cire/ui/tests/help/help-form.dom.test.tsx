@@ -61,7 +61,7 @@ describe("sending", () => {
     type(box(), TEXT);
     fireEvent.click(sendButton());
     fireEvent.click(sendButton());
-    fireEvent.submit(box().form!);
+    expect(fireEvent.submit(box().form!)).toBe(false);
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(waiting()).not.toBeNull();
 
@@ -146,6 +146,10 @@ describe("what the form says of itself", () => {
     expect(document.body.textContent).toContain("A person reads every request.");
     expect(document.body.textContent?.includes("Only you can see this one.")).toBe(alone);
     expect(addressField().getAttribute("aria-required")).toBe(alone ? null : "true");
+    expect(screen.queryByLabelText("Your email address (optional)") !== null).toBe(alone);
+    expect(described(addressField())).toMatch(
+      alone ? /^We'll email you when there's an answer\./ : /it's the only way we can reach you\.$/,
+    );
   });
 });
 
@@ -223,6 +227,7 @@ describe("a send that goes through", () => {
     const reference = await screen.findByText(REFERENCE);
     expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement?.contains(reference)).toBe(true);
+    expect(announced()).toBe("");
     expect(document.activeElement).toBe(
       screen.getByRole("region", { name: `Your message is sent. Your reference is ${REFERENCE}` }),
     );
@@ -348,6 +353,8 @@ describe("the room left", () => {
   it.each([
     [3599, null, ""],
     [3600, "400 characters left.", "400 characters or fewer left"],
+    [3899, "101 characters left.", "400 characters or fewer left"],
+    [3900, "100 characters left.", "100 characters or fewer left"],
     [3999, "1 character left.", "100 characters or fewer left"],
     [4000, "0 characters left.", "100 characters or fewer left"],
     [4001, "1 character too many.", "Your message is too long"],

@@ -231,6 +231,25 @@ describe("Write again", () => {
     expect(screen.getByLabelText("Your message").getBoundingClientRect().top).toBeGreaterThan(0);
   });
 
+  it("scrolls nothing under someone who has gone on to another control", async () => {
+    await page.viewport(390, 640);
+    const frame = draw("dark", () => (
+      <>
+        <div style={{ height: "900px" }}>
+          <button type="button">Elsewhere</button>
+        </div>
+        {entry()}
+      </>
+    ));
+    button("Write again").scrollIntoView({ block: "end" });
+    press("Write again");
+    button("Elsewhere").focus({ preventScroll: true });
+    const place = scrollY;
+    await settled(frame);
+    await new Promise((done) => requestAnimationFrame(done));
+    expect(scrollY).toBe(place);
+  });
+
   it("sits as far under the messages as they sit under the heading", () => {
     const frame = draw("dark", () => entry());
     const [header, messages] = ["header", "ol"].map((tag) =>

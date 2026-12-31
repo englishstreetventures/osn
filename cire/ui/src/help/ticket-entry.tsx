@@ -134,7 +134,7 @@ function Request(props: TicketEntryProps): JSX.Element {
       (motion) => motion instanceof CSSTransition,
     );
     await Promise.allSettled(opening.map((motion) => motion.finished));
-    if (box && document.activeElement === box) form?.scrollIntoView?.({ block: "nearest" });
+    if (document.activeElement === box) form?.scrollIntoView?.({ block: "nearest" });
   }
 
   function shut() {
