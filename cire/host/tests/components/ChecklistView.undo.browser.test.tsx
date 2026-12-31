@@ -71,7 +71,7 @@ beforeEach(() => {
       return json({ ok: true });
     }
     if (/\/(settings|events|hosts)$/.test(url)) return json({}, 500);
-    if (!init?.method && url.endsWith("/tasks")) return json({ tasks: server });
+    if (!init?.method && url.endsWith("/tasks")) return json({ tasks: server, viewerHostId: null });
     throw new Error(`unexpected ${init?.method ?? "GET"} ${url}`);
   });
   setCachedTasks("wed_1", structuredClone(TASKS));

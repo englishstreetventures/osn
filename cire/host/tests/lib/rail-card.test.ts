@@ -32,8 +32,8 @@ const PARTY = on("Engagement party", 10, 13);
 const CEREMONY = on("Ceremony", 11, 20);
 const LUNCH = on("Family lunch", 9, 30);
 
-const JUNE = { weddingMonth: "2027-06", weddingDate: "2027-06-01" };
-const UNDECIDED = { weddingMonth: null, weddingDate: null };
+const JUNE = { weddingMonth: "2027-06" };
+const UNDECIDED = { weddingMonth: null };
 
 type Input = Parameters<typeof railCard>[0];
 const countdown = (input: Partial<Input>) =>
@@ -66,13 +66,6 @@ describe("railCard", () => {
     for (const events of [[LUNCH], [], null]) {
       expect(countdown({ events })).toEqual({ kind: "month", month: "2027-06" });
     }
-  });
-
-  it("reads the month from the date an older API answers alone", () => {
-    expect(countdown({ settings: { weddingDate: "2027-06-20" } })).toEqual({
-      kind: "month",
-      month: "2027-06",
-    });
   });
 
   it("says there is no month only of a wedding known to have none", () => {

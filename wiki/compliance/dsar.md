@@ -11,7 +11,7 @@ related:
   - "[[cire-auth]]"
   - "[[account-deletion]]"
   - "[[support]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # DSAR Runbook
@@ -264,13 +264,16 @@ owners, each with an `owner` seat. Two consequences:
     holds, and answers them as one kept item, which the `account-deleted`
     email lists: "A deleted wedding you owned, kept until a payment or gift
     for it settles, then erased in Cire's daily clean-up." (or "<n> deleted
-    weddings …"), with no date and no link. It names no wedding, since a
-    wedding's name usually names the couple. Three limits: a repeat call
-    after osn-api lost cire's done answer reports nothing kept, since the
-    deleters are gone by then; a wedding someone else deleted and then left to
-    the person alone names no profile of theirs, so it is not counted; nor is
-    one an earlier "Remove my Cire data" deleted, which cleared its deleter
-    then.
+    weddings …"), with no date. The item links the hosts' privacy notice,
+    `/privacy/hosts/` on the marketing site `MARKETING_ORIGIN` names, and has
+    no link where that variable is unset or not `https:`
+    ([`hosts-notice-url.ts`](../../cire/api/src/lib/hosts-notice-url.ts)). It
+    names no wedding, since a wedding's name usually names the couple. Three
+    limits: a repeat call after osn-api lost cire's done answer reports nothing
+    kept, since the deleters are gone by then; a wedding someone else deleted
+    and then left to the person alone names no profile of theirs, so it is not
+    counted; nor is one an earlier "Remove my Cire data" deleted, which cleared
+    its deleter then.
   - *A host removing their Cire data* and keeping the account
     ([[cire-auth#A host removes their Cire data]]): the same erasure, at once,
     for every profile of the account, after a passkey step-up the person
@@ -394,7 +397,13 @@ owners, each with an `owner` seat. Two consequences:
   answers are stored that no screen or file shows
   ([[cire-rsvp-questions#What the couple reads]]), in two tables: a guest's own in `rsvp_answers`, read by
   **guest id**, and the household's in `rsvp_household_answers`, read by
-  **family id** (`guests.family_id`), which no guest id finds. A no leaves
+  **family id** (`guests.family_id`), which no guest id finds. When a change in
+  the portal deletes a household, `removed_households` keeps its name and invite
+  code for a revert ([[retention]]), and no screen shows it. Cire supplies those
+  rows for an access request and deletes them for an erasure: every row of the
+  wedding (`wedding_id`) with the household's `name_key` (its name in lower case,
+  spaces tidied), its code (`public_id`) or an id it had (`household_id`).
+  A no leaves
   none to read: it deletes the guest's own, with their dietary needs, and the
   household's once nobody of it may come ([[cire-rsvp-questions#A no removes the answers]]). The rest are
   hidden from the couple in four cases:
@@ -626,7 +635,8 @@ owners, each with an `owner` seat. Two consequences:
   The row stays, so the code's use and the wedding's tier keep their record; it
   goes with the wedding when the purge deletes it ([[retention]]).
 - **Checklist assignments (migration 0091).** Each `task_assignees` row names
-  a `wedding_hosts` seat holding a task and when it was put on it, so which
+  a `wedding_hosts` seat holding a task and when it was put on it (for a row
+  migration 0091 copied, when the migration ran), so which
   tasks an organiser holds is part of their cire data. An access request finds
   them through the requester's seats:
   `SELECT a.wedding_id, t.title, t.status, a.assigned_at FROM task_assignees a JOIN wedding_hosts h ON h.id = a.host_id AND h.wedding_id = a.wedding_id JOIN tasks t ON t.id = a.task_id WHERE h.osn_profile_id = ?`.
@@ -636,15 +646,7 @@ owners, each with an `owner` seat. Two consequences:
   through the foreign key (ON DELETE CASCADE) and keeps the tasks, which are the
   wedding's planning record, with their other holders, so no separate step is
   needed. An OSN account deletion removes the seat, so its assignments go
-  with it. Until the first
-  cire-api release after the one shipping 0091 reaches production drops it
-  (englishstreetventures/osn#1636), `tasks.assigned_host_id` (migration 0087)
-  also holds, per task, the seat that held it when 0091 copied it onto
-  `task_assignees`, read and written only by the Worker before 0091 if it
-  serves again; an access request reads it too,
-  `SELECT t.wedding_id, t.title FROM tasks t JOIN wedding_hosts h ON h.id = t.assigned_host_id WHERE h.osn_profile_id = ?`,
-  and removing the seat clears it (ON DELETE SET NULL). See
-  [[cire-checklist-tasks#Assignees]].
+  with it. See [[cire-checklist-tasks#Assignees]].
 - **Mentions in task notes.** A task's notes may mention an organiser by their
   seat id, `@[whost_…]` inside `tasks.notes`. An access request finds them
   through the requester's seats:

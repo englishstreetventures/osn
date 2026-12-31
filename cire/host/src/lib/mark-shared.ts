@@ -5,7 +5,11 @@ import {
   peekCachedGuests,
   setCachedGuests,
 } from "./guests-store";
-import { hasCachedHouseholds, invalidateHouseholds } from "./households-store";
+import {
+  hasCachedHouseholds,
+  invalidateHouseholds,
+  markCachedHouseholdSent,
+} from "./households-store";
 
 /** What a host is told when the code they just copied has been replaced. */
 export const CODE_CHANGED_MESSAGE =
@@ -39,8 +43,10 @@ type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
  * plus-ones too, since `GuestTable` takes a household's state from whichever of
  * its rows comes first. A fresh list whose answer carries no time is marked
  * stale instead. A list that is not loaded, or already stale, is left alone:
- * its next load asks the server anyway, and marking it again would throw away a
- * load a mounted view is waiting on.
+ * marking it again would throw away a load a mounted view is waiting on. The
+ * cached households follow the same rules, but keep the server's time for a
+ * read that is out, whose rows may be older than it
+ * ({@link markCachedHouseholdSent}).
  */
 export async function markHouseholdShared(
   authFetch: AuthFetch,
@@ -68,9 +74,12 @@ export async function markHouseholdShared(
   if (!res.ok) return "failed";
 
   const body = (await res.json().catch(() => null)) as { codeSharedAt?: unknown } | null;
+  const sharedAt = body?.codeSharedAt;
+  if (typeof sharedAt === "number") {
+    markCachedHouseholdSent(weddingId, { familyId, publicId, sharedAt });
+  } else if (hasCachedHouseholds(weddingId)) invalidateHouseholds(weddingId);
   const rows = peekCachedGuests(weddingId);
   if (!rows || !hasCachedGuests(weddingId)) return "marked";
-  const sharedAt = body?.codeSharedAt;
   if (typeof sharedAt === "number") {
     setCachedGuests(
       weddingId,

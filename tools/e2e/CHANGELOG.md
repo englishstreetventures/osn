@@ -1,5 +1,29 @@
 # @tools/e2e
 
+## 0.3.89
+
+### Patch Changes
+
+- 193fce2: Codes counts and lists the households from one read, counts every household a re-mint gives a new code, and reads them again as the confirmation opens and after a re-mint that may have changed some. While a re-mint nobody answered may still be running, the message offers no code. The confirmation takes the keyboard's focus and gives it back. A redeemed code sets the wedding's plan with no further request. The text boxes in the gift list, a recorded reply and a vendor's notes have no resize grip, and an event card asks the browser to decode its picture asynchronously.
+
+## 0.3.88
+
+### Patch Changes
+
+- ea2e5d3: Cire spells the sign-in account "Musubi" throughout. The organiser and vendor portals, the invitation, the hosts' privacy notice, the email stop pages and cire-api's error messages no longer say "OSN" or "musubi". The account-email notice on the invitation keeps its words.
+
+## 0.3.87
+
+### Patch Changes
+
+- e4550bc: An organiser can preview ten changes a minute to a wedding's guest list or schedule, apply ten and revert ten, each counted apart. Past that the route answers 429 with `Retry-After: 60` and stores nothing. The host portal keeps the edits or the chosen sheet and says to wait a minute and try again. A preview's body is at most 1 MB, an apply's 64 KB and a revert's 1 KB.
+
+## 0.3.86
+
+### Patch Changes
+
+- a43afbb: A household's code follows the word "Code" on its Edit card, and the preview before a guest list is saved says what deleting a household takes with it. A co-host with no handle shows as "Musubi profile id" and the id. A guest's email line wraps, so the whole of it shows. A module's hint shows on hover and on keyboard focus on the open rail as on the collapsed one, and a link pill drawn as its mark alone shows its word the same way. The face of someone who holds a task shows their name on hover, on a helper's run sheet as in the rest of the portal.
+
 ## 0.3.85
 
 ### Patch Changes

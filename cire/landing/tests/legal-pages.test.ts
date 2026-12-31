@@ -133,7 +133,7 @@ describe("legal pages", () => {
 
   it("the hosts' notice says the wedding team sees each organiser's photo and the tasks they hold", () => {
     expect(hosts).toMatch(/everyone on a wedding/);
-    expect(hosts).toMatch(/musubi name, handle and profile photo/);
+    expect(hosts).toMatch(/Musubi name, handle and profile photo/);
     expect(hosts).toMatch(/which checklist tasks each of you holds/);
   });
 

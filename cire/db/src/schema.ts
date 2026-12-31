@@ -24,8 +24,7 @@ export const weddings = sqliteTable(
     codeStyle: text("code_style", { enum: ["simple", "secure"] })
       .notNull()
       .default("secure"),
-    // DEFER: weddingDate and the two triggers that keep it in step with weddingMonth stay until englishstreetventures/osn#2979 lands.
-    weddingDate: text("wedding_date"),
+    // DEFER: wedding_date and its two triggers stay in the database, undeclared here, until englishstreetventures/osn#2979 lands.
     guestCountEstimate: integer("guest_count_estimate"),
     currency: text("currency").notNull().default("AUD"),
     budgetTotalMinor: integer("budget_total_minor"),
@@ -120,6 +119,36 @@ export const families = sqliteTable(
     uniqueIndex("families_one_host_per_wedding")
       .on(t.weddingId)
       .where(sql`kind = 'host'`),
+  ],
+);
+
+/**
+ * The invite code of each household a change deleted, as its row stood when it
+ * was deleted: the code, when it changed, and when its invite was turned off
+ * (NULL while on). A revert gives a household it makes again the code its row
+ * here holds, on or off as the row says, and a new code where there is no row.
+ * Ending a code deletes the row or sets `deactivated_at`.
+ */
+export const removedHouseholds = sqliteTable(
+  "removed_households",
+  {
+    weddingId: text("wedding_id")
+      .notNull()
+      .references(() => weddings.id, { onDelete: "cascade" }),
+    publicId: text("public_id").notNull(),
+    /** The deleted row's id, so no foreign key. */
+    householdId: text("household_id").notNull(),
+    /** The household's name as `normaliseName` spells it, to find others of the same name. */
+    nameKey: text("name_key").notNull(),
+    codeChangedAt: instant("code_changed_at"),
+    /** When the deleted household was created. */
+    createdAt: instant("created_at").notNull(),
+    deactivatedAt: instant("deactivated_at"),
+    removedAt: instant("removed_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.weddingId, t.publicId] }),
+    index("removed_households_household_idx").on(t.householdId),
   ],
 );
 
@@ -443,7 +472,6 @@ export const tasks = sqliteTable(
     eventId: text("event_id").references(() => events.id, { onDelete: "set null" }),
     runOffsetMinutes: integer("run_offset_minutes"),
     eventRemovedAt: instant("event_removed_at"),
-    // DEFER: assigned_host_id stays in the database, undeclared here, until englishstreetventures/osn#1636 lands.
   },
   (t) => [
     index("tasks_wedding_bucket_sort_idx").on(t.weddingId, t.timeframeBucket, t.sortOrder),

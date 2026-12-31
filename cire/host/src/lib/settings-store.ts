@@ -10,11 +10,8 @@ export interface WeddingSettings {
   /** Where the couple are based, an ISO 3166 code, or null while they have not
    *  said. An older API sends none, which reads as null. */
   country?: string | null;
-  /** The month the wedding starts in (`YYYY-MM`), or null while not decided.
-   *  An older API sends none, so read it with `monthOf`. */
-  weddingMonth?: string | null;
-  // DEFER: weddingDate, the only one an older API sends, is read until englishstreetventures/osn#2979 lands.
-  weddingDate: string | null;
+  /** The month the wedding starts in (`YYYY-MM`), or null while not decided. */
+  weddingMonth: string | null;
   guestCountEstimate: number | null;
   currency: string;
   budgetTotalMinor: number | null;

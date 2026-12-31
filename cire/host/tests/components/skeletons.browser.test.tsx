@@ -134,7 +134,7 @@ function serve(held: Read, fail = false): () => void {
     }
     if (path.endsWith("/invite")) return json({ inviteMessage: null });
     if (path.endsWith("/changes/head")) return json({ revision: "rev_1" });
-    if (path.endsWith("/tasks")) return json({ tasks: [] });
+    if (path.endsWith("/tasks")) return json({ tasks: [], viewerHostId: null });
     if (path.endsWith("/settings")) {
       return json({ wedding: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null } });
     }

@@ -13,6 +13,7 @@ import { Notice } from "@shared/ui/ui/notice";
 import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { TOO_MANY_CHANGES } from "../lib/change-limit";
 import { counted } from "../lib/counted";
 import { invalidateEvents } from "../lib/events-store";
 import { guestListChanged } from "../lib/guest-list-changed";
@@ -73,9 +74,6 @@ const UNDONE_LABEL = {
   part: "Partly undone by a later revert",
 } as const;
 
-const RESTORE_POINTS =
-  "Restore points are kept for the last ten changes to your events, and the last ten of everything else.";
-
 const KIND_LABEL = {
   import: "Spreadsheet import",
   editor: "In-app edit",
@@ -105,12 +103,18 @@ const SAMPLE_ENTRIES: readonly ChangeEntry[] = [
   sampleEntry("sample-3", { eventCreates: 3 }),
 ];
 
+const CODES_BACK =
+  " A household it brings back keeps its invite code where we still have it, and gets a new one for you to send where we don't. One that keeps its code stays deactivated if it was.";
+
 const REVERT_CONFIRM = {
-  both: "Guests, households and events are restored to exactly the state before it was applied. RSVPs and seating-chart seats discarded by the change are not restored.",
+  both:
+    "Guests, households and events are restored to exactly the state before it was applied. RSVPs and seating-chart seats discarded by the change are not restored." +
+    CODES_BACK,
   events:
     "Events are restored to exactly the state before it was applied: events added since are removed, with their invitations, RSVPs and seating tables, and guests who were invited to an event it brings back are invited again. No household or guest is added, removed or changed. RSVPs and seating-chart seats discarded by the change are not restored.",
   guests:
-    "Households, guests and their invitations are restored to exactly the state before it was applied. Events are not changed: invitations to an event deleted since are not restored, and invitations to an event added since are kept. RSVPs and seating-chart seats discarded by the change are not restored.",
+    "Households, guests and their invitations are restored to exactly the state before it was applied. Events are not changed: invitations to an event deleted since are not restored, and invitations to an event added since are kept. RSVPs and seating-chart seats discarded by the change are not restored." +
+    CODES_BACK,
 } satisfies Record<ChangeScope, string>;
 
 const PART_OF = {
@@ -237,9 +241,10 @@ function ChangeWords(props: { summary: ChangeSummaryCounts }) {
  * "Applied" would stand ({@link undoneByAnother}). A revert puts a whole half of
  * the wedding back, so it undoes every later change to that half too, and
  * brings back those an earlier revert had undone since; its question counts both
- * ({@link revertReach}). A refused revert reads the list again, and a row whose
- * restore point the API says is gone stays so here, since a list read straight
- * after a save can still offer it. A successful revert restores the before-image
+ * ({@link revertReach}). A refused revert reads the list again, except one
+ * refused for too many in a minute, which changed nothing. A row whose restore
+ * point the API says is gone stays so here, since a list read straight after a
+ * save can still offer it. A successful revert restores the before-image
  * server-side, so we drop the events + guests caches, reload, and re-fetch the
  * list so the row flips to "Reverted".
  *
@@ -312,6 +317,7 @@ export default function ChangeHistory(props: { weddingId: string }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ changeId: entry.id }),
       });
+      if (res.status === 429) return void setError(TOO_MANY_CHANGES);
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string; reason?: string };
         if (body.reason === "restore_point_gone") {
@@ -370,10 +376,7 @@ export default function ChangeHistory(props: { weddingId: string }) {
         </Show>
 
         <Show when={agedOut()}>
-          <span
-            class="font-body text-text-muted text-ui-xs shrink-0 self-start italic @lg/panel:max-w-48 @lg/panel:self-auto @lg/panel:text-right"
-            title={RESTORE_POINTS}
-          >
+          <span class="font-body text-text-muted text-ui-xs shrink-0 self-start italic @lg/panel:max-w-48 @lg/panel:self-auto @lg/panel:text-right">
             Restore point no longer available
           </span>
         </Show>

@@ -449,7 +449,7 @@
       "error",
       {
         "allow": {
-          "cire/api/tests/db/d1-integration.test.ts": 111,
+          "cire/api/tests/db/d1-integration.test.ts": 110,
           "cire/api/tests/db/d1-session.test.ts": 5,
           "cire/api/tests/db/migrate-wrapper.test.ts": 4,
           "cire/api/tests/index.test.ts": 18,

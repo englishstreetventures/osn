@@ -18,6 +18,9 @@ import {
   __resetHouseholdsCache,
   ensureHouseholdsLoaded,
   hasCachedHouseholds,
+  householdsAccessor,
+  invalidateHouseholds,
+  type OrganiserHouseholdRow,
 } from "../../src/lib/households-store";
 import { markHouseholdShared } from "../../src/lib/mark-shared";
 
@@ -165,5 +168,66 @@ describe("markHouseholdShared", () => {
 
     await expect(markHouseholdShared(authFetch, "wed_1", FAMILY)).resolves.toBe("marked");
     expect(hasCachedGuests("wed_1")).toBe(false);
+  });
+
+  const household = (familyId: string, publicId: string): OrganiserHouseholdRow => ({
+    familyId,
+    publicId,
+    familyName: familyId,
+    guestCount: 1,
+    codeSharedAt: null,
+    firstOpenedAt: null,
+    deactivatedAt: null,
+  });
+  const sentAt = () => householdsAccessor("wed_1")()?.map((h) => h.codeSharedAt);
+  const marked = vi.fn(async () => answer({ familyId: "fam_a", codeSharedAt: 5 }));
+
+  it("stamps the server's time on the household in a fresh households list", async () => {
+    await ensureHouseholdsLoaded("wed_1", async () => [
+      household("fam_a", "CODE-A"),
+      household("fam_b", "CODE-B"),
+    ]);
+    await markHouseholdShared(marked, "wed_1", FAMILY);
+    expect(sentAt()).toEqual([5, null]);
+    expect(hasCachedHouseholds("wed_1")).toBe(true);
+  });
+
+  it("does not call a household's newer code sent", async () => {
+    await ensureHouseholdsLoaded("wed_1", async () => [household("fam_a", "CODE-NEW")]);
+    await markHouseholdShared(marked, "wed_1", FAMILY);
+    expect(sentAt()).toEqual([null]);
+  });
+
+  it("leaves a cold or stale households list to its next read", async () => {
+    await markHouseholdShared(marked, "wed_1", FAMILY);
+    expect(sentAt()).toBeUndefined();
+
+    await ensureHouseholdsLoaded("wed_1", async () => [household("fam_a", "CODE-A")]);
+    invalidateHouseholds("wed_1");
+    await markHouseholdShared(marked, "wed_1", FAMILY);
+    expect(sentAt()).toEqual([null]);
+    expect(hasCachedHouseholds("wed_1")).toBe(false);
+  });
+
+  it("marks the households stale when the answer carries no time", async () => {
+    await ensureHouseholdsLoaded("wed_1", async () => [household("fam_a", "CODE-A")]);
+    await markHouseholdShared(async () => new Response(null, { status: 204 }), "wed_1", FAMILY);
+    expect(hasCachedHouseholds("wed_1")).toBe(false);
+  });
+
+  it.each([
+    ["the copied code, not sent", household("fam_a", "CODE-A"), 5],
+    ["the copied code, sent later", { ...household("fam_a", "CODE-A"), codeSharedAt: 9 }, 9],
+    ["a newer code", household("fam_a", "CODE-NEW"), null],
+  ])("keeps a mark for a read that is out, which brings %s", async (_brings, brought, sent) => {
+    let answerRead!: (rows: OrganiserHouseholdRow[]) => void;
+    const read = ensureHouseholdsLoaded(
+      "wed_1",
+      () => new Promise((resolve) => (answerRead = resolve)),
+    );
+    await markHouseholdShared(marked, "wed_1", FAMILY);
+    answerRead([brought]);
+    await expect(read).resolves.toBe(true);
+    expect(sentAt()).toEqual([sent]);
   });
 });

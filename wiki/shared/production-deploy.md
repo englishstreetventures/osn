@@ -19,7 +19,7 @@ related:
   - "[[zap]]"
   - "[[arc-token-debugging]]"
   - "[[support]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -608,7 +608,8 @@ quietly accepting tokens from anywhere.
 | Name | How to set | Required? | Notes |
 |---|---|---|---|
 | D1 `database_id` | `wrangler.toml` `[env.production]` | **Yes** | §2.1 — `6e835474-e0a7-4db9-8883-3247c3c891cd`, already set. The top-level block names a local-only id. |
-| `WEB_ORIGIN` | `wrangler.toml` `[env.production.vars]` | **Yes** | Comma-sep allowlist; must include the guest, organiser **and** vendor origins. Each entry must be an exact origin (`new URL(o).origin === o`: no path, trailing slash or userinfo) over `https://`, or the Worker fails closed at the edge with a 503; `http://localhost` is accepted only when `OSN_ENV` is `local` (`cire/api/src/lib/web-origin.ts`). Prod = **`https://invite.cireweddings.com,https://host.cireweddings.com,https://vendor.cireweddings.com`**. |
+| `WEB_ORIGIN` | `wrangler.toml` `[env.production.vars]`, and the cire stack's production variables (`cire/infra/src/declaration.ts`) with the same value | **Yes** | Comma-sep allowlist; must include the guest, organiser **and** vendor origins. Each entry must be an exact origin (`new URL(o).origin === o`: no path, trailing slash or userinfo) over `https://`, or the Worker fails closed at the edge with a 503; `http://localhost` is accepted only when `OSN_ENV` is `local` (`cire/api/src/lib/web-origin.ts`). Prod = **`https://invite.cireweddings.com,https://host.cireweddings.com,https://vendor.cireweddings.com`**. |
+| `MARKETING_ORIGIN` | `wrangler.toml` `[env.production.vars]`, and the cire stack's production variables (`cire/infra/src/declaration.ts`) with the same value | No | The marketing site's origin, whose `/privacy/hosts/` page an account erasure's kept item links. Unset or not `https:`, the item has no link and the Worker starts as usual (`cire/api/src/lib/hosts-notice-url.ts`). Prod = **`https://cireweddings.com`**. |
 | `OSN_JWKS_URL` | `wrangler.toml` `[env.production.vars]` | **Yes** | Deployed osn-api JWKS URL (`<OSN_ISSUER_URL>/.well-known/jwks.json`). Prod = **`https://id.musubi.social/.well-known/jwks.json`**. |
 | `OSN_ISSUER_URL` | `wrangler.toml` `[env.production.vars]` | **Yes — Worker answers 503 without it** | Deployed osn-api origin; must equal osn-api's own `OSN_ISSUER_URL`, since it is the `iss` claim cire checks. Since 2026-08-30 it is on the edge required-vars list (`cire/api/src/index.ts`), so an unset value takes the Worker down rather than falling back to the localhost default and 401ing every request with nothing to say why. Prod = **`https://id.musubi.social`**. |
 | `OSN_AUDIENCE` | `wrangler.toml` `[env.production.vars]` | **Yes** | `osn-access` (the user access-token audience). |
@@ -1185,13 +1186,13 @@ there.
 | No migration ledger, or an empty one | A wrong database, or a first conversion that could not read `d1_migrations` and left an empty `__alchemy_migrations` (its first migration then failed on a table that exists, writing nothing else) | When `__alchemy_migrations` holds no row and `d1_migrations` does: `DROP TABLE "__alchemy_migrations"`, then dispatch the release again |
 | No migration ledger, or an empty `__alchemy_migrations`, on a database the release builds that holds schema objects of its own | Something wrote to a database made empty for its first release (`billing-db-prod`, §2.5): a migration run by hand, a first migrate step whose migration landed only in part, or the wrong database. The refusal names no object and gives no count; the stack's `read:live` line for the database ends `; <n> schema objects of its own` | Read the object names under your own login. A database made for its first release holds no data, so drop each object, or delete the database and make it again, empty, under its name; then dispatch the release again |
 | An empty `__alchemy_migrations` and no `d1_migrations`, on `billing-db-prod` | Its first migrate step failed: Alchemy creates its ledger in a query of its own, then D1 rolled back the migration that failed. The failed step leaves `BillingDb` in Alchemy's state, so the next plan shows it as an update; the deploy never ran, so the plan still shows `[BillingApiCire] create`, and while it does the guard passes the database, listed as `billing-db-prod is empty: an empty __alchemy_migrations and no other schema object of its own …` | When the migration failed on its own SQL, fix it in a pull request; otherwise nothing. Dispatch the release again: its migrate step finishes the build. When the plan shows `BillingApiCire` as anything but `create`, a deploy has run against the database and the guard refuses it as one that lost what it held: find out why before anything rebuilds it |
-| A row names no migration file | A migration ran there that this checkout lacks, or a file was renamed or deleted after it applied | Read the names; restore the file under its name, or, for a file the chain never needed, a pull request that names it as archived |
-| Timestamped files that sort before one the ledger records | A migration merged after a newer one shipped, past CI's check that new files sort last | A pull request that renames each to the current UTC time, keeping the rest of its name, then a new release. Never a write on the database |
+| A row names no migration file | A migration ran there that this checkout lacks, or a file was renamed or deleted after it applied | Read the names; restore the file under its name, or, for a file the chain never needed, a pull request that names it as archived. For a file of `cire/db/migrations-archive/long-lived/`, the `Migration history` check refuses the restoring pull request, label or not, so an owner merges it past the check |
+| Timestamped files that sort before one the ledger records | A migration merged after a newer one shipped, past CI's check that new files sort last | A pull request that renames each to the current UTC time, keeping the rest of its name, then a new release. Never a write on the database. The `Migration history` check refuses the rename of a merged `.sql` file of cire's `migrations/` or `long-lived/`, label or not, so for one an owner merges the pull request past the check |
 | Files missing behind ones applied after them, or archived files missing | The chain was applied without them: Alchemy would run them (an archived one fails on its placeholder) | Read the names; a pull request that brings the database level forward, never the archived SQL applied by hand under the Worker serving |
 | Wrangler names missing from `__alchemy_migrations` | A conversion that copied part of Wrangler's ledger | Insert the missing names with their files' hashes (`migrationHash()` in `shared/infra/src/migrations.ts`). `DROP TABLE "__alchemy_migrations"` instead only while it names nothing but Wrangler's names: not the freeze file, nor any later one |
 | `d1_migrations` frozen, `__alchemy_migrations` gone | Alchemy's ledger was dropped after the move: only the conversion release creates the trigger. Wrangler's ledger stops at the move, so a new conversion would apply every migration since again | Put `__alchemy_migrations` back: restore a D1 Time Travel bookmark from before the drop, or rebuild it by hand with every applied migration's name and its file's hash, the freeze file and each later one included |
 | The trigger is gone and Alchemy's ledger records the freeze | A `d1_migrations` repair dropped the trigger and did not put it back | Run the freeze file's statement (`FREEZE_MIGRATION.sql`), then dispatch the release again |
-| A file changed after it applied | A rewrite, or a squash that changed a moved file, changed the bytes Alchemy recorded | Restore the applied bytes; ship the change as a new migration. A squash keeps every moved file's bytes in `cire/db/migrations-archive/long-lived/` (`cire/db/README.md` §Squashing the chain) |
+| A file changed after it applied | A rewrite, or a squash that changed a moved file, changed the bytes Alchemy recorded | Restore the applied bytes; ship the change as a new migration. A squash keeps every moved file's bytes in `cire/db/migrations-archive/long-lived/` (`cire/db/README.md` §Squashing the chain). For a file of `long-lived/`, the `Migration history` check refuses the restoring pull request, label or not, so an owner merges it past the check |
 | Another migration ledger (drizzle-kit, Prisma) | Alchemy would read it before Wrangler's | Find what wrote it before anything else |
 | Read replication differs | The migrate step would change it | Set it in the dashboard to the declared value, or change the declaration |
 
@@ -1632,6 +1633,14 @@ needs it (§5.9, §6.2). As for osn-api, nothing deploys cire-api by hand (§5.1
 > Worker is back. Roll forward instead unless the rollback cannot wait. See
 > [[cire-rsvp-questions#Two records on one reply]].
 
+> [!warning]
+> **Rolling cire-api back past `removed_households` leaves its rows out of date.**
+> A Worker built before migration `20261230145716_removed_households` neither reads
+> nor writes the table. Before cire-api goes forward again, the owner empties it
+> (`bunx wrangler d1 execute cire-db --env production --remote --command
+> "DELETE FROM removed_households"`). A revert of an earlier delete then gives new
+> codes. See [[cire-guest-event-editor]].
+
 ### 5.3 cire/invites (guest SSR Worker) + cire/host, cire/vendor, cire/landing (sites)
 
 The `sites` job builds each of the four once, with the prod `PUBLIC_*` vars (§3.3)
@@ -1885,12 +1894,12 @@ change. If such a release carries a contract change that breaks a pairing, rejec
 the portal side has to reach production in a release that does not carry the API side.
 
 A contract change in which every pairing of old and new Worker, portal and database
-works may ship in one release. The wedding month does
-(`20261222215205_wedding_month_and_setup.sql`): each side reads either shape and sends
-both, and two triggers keep the old and new columns in step for a Worker from before
-the migration. The country does too (`20261226070549_wedding_country.sql`): the column
-is nullable, an older Worker neither reads nor writes it, and setup goes on when an
-older API refuses the country's step.
+works may ship in one release. The wedding month shipped that way
+(`20261222215205_wedding_month_and_setup.sql`): for one release each side read either
+shape and sent both, and two triggers keep `wedding_date` in step with `wedding_month`
+until englishstreetventures/osn#2979 drops them. The country shipped that way too
+(`20261226070549_wedding_country.sql`): the column is nullable, an older Worker neither
+reads nor writes it, and setup goes on when an older API refuses the country's step.
 
 The order matters because only one pairing breaks. The new portal reads either
 wedding-list shape: `tier` when the API sends it, the legacy entitlement keys

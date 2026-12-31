@@ -102,8 +102,11 @@ export interface SetupProps {
   add: (wedding: WeddingSummary) => void;
   /** Writes what a save answered into the list. */
   patch: (weddingId: string, answer: Partial<WeddingSummary>) => void;
-  /** The wedding is on `tier` now; null is a tier this build does not know. */
-  raiseTier: (weddingId: string, tier: PaidTier | null) => Promise<void>;
+  /** A code put the wedding on `tier`: writes it into the list, and asks for nothing. */
+  setTier: (weddingId: string, tier: PaidTier) => void;
+  /** The wedding is on `tier` now, and the list is read again; null is a tier
+   *  this build does not know. */
+  refreshTier: (weddingId: string, tier: PaidTier | null) => Promise<void>;
   /** Reads the list of weddings again, where setup cannot say if it finished. */
   recheck: () => void;
   /** The plan page shows how the payment ended; `over` is false while it is
@@ -792,7 +795,8 @@ export function createSetupSession(
   function showHeld(held: PaidTier, by: "payment" | "code" | null): void {
     setPlanAnswer({ kind: "held", tier: held, by });
     setLive({ ...untrack(live), tier: held });
-    void props.raiseTier(id()!, held);
+    if (by === "code") props.setTier(id()!, held);
+    else void props.refreshTier(id()!, held);
   }
 
   let watching = false;
@@ -857,7 +861,7 @@ export function createSetupSession(
       return void setPlanAnswer({ kind: "cards", note: ended.outcome });
     }
     if (ended.tier) return showHeld(ended.tier, "payment");
-    await props.raiseTier(weddingId, null);
+    await props.refreshTier(weddingId, null);
     if (stopped.signal.aborted) return;
     flush();
     const held = tier();

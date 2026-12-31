@@ -260,6 +260,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
         forbidden: [
           "AI_HTTP_URL",
           "BILLING_HTTP_URL",
+          "CIRE_E2E_UNMETERED_CHANGES",
           "CIRE_LOCAL_VENDOR_CHAT",
           "MUSUBI_AI_ANTHROPIC_KEY",
           "OSN_AI_OPERATOR_SECRET",
@@ -296,6 +297,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "BILLING_HTTP_URL",
           "CIRE_AI_PROBE_SECRET",
           "CIRE_DELETION_REPLAY_SECRET",
+          "CIRE_E2E_UNMETERED_CHANGES",
           "CIRE_LOCAL_VENDOR_CHAT",
           "CIRE_OPERATOR_ERASURE_SECRET",
           "MUSUBI_AI_ANTHROPIC_KEY",

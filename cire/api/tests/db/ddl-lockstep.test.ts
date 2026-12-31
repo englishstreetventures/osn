@@ -388,11 +388,10 @@ describe("lockstep: setup.ts test DDL ↔ migrated D1 shape", () => {
 });
 
 const UNDECLARED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
-  guests: ["email_confirm_after"],
-  tasks: ["assigned_host_id"],
+  weddings: ["wedding_date"],
 };
 
-const UNDECLARED_TABLES: readonly string[] = ["email_confirmations"];
+const UNDECLARED_TABLES: readonly string[] = [];
 
 function withoutUndeclared(table: string, shape: TableShape): TableShape {
   const gone = new Set(UNDECLARED_COLUMNS[table] ?? []);
@@ -423,30 +422,27 @@ describe("lockstep: Drizzle schema.ts ↔ migrated D1 shape", () => {
     });
   }
 
-  it("excuses only tables the migrated database still holds and nothing declares", () => {
-    const declared = new Set(drizzleTables.map((t) => getTableConfig(t).name));
-    for (const table of UNDECLARED_TABLES) {
-      expect({
-        table,
-        present: migrated.tables[table] !== undefined,
-        declared: declared.has(table),
-      }).toEqual({ table, present: true, declared: false });
-    }
-  });
+  for (const table of UNDECLARED_TABLES) {
+    it(`excuses the table "${table}" only while the database holds it and nothing declares it`, () => {
+      const declared = drizzleTables.some((t) => getTableConfig(t).name === table);
+      expect({ present: migrated.tables[table] !== undefined, declared }).toEqual({
+        present: true,
+        declared: false,
+      });
+    });
+  }
 
-  it("excuses only columns the migrated database still holds, each nullable or with a default", () => {
-    for (const [table, columns] of Object.entries(UNDECLARED_COLUMNS)) {
-      for (const column of columns) {
+  for (const [table, columns] of Object.entries(UNDECLARED_COLUMNS)) {
+    for (const column of columns) {
+      it(`excuses "${table}.${column}" only while the database holds it, nullable or with a default`, () => {
         const shape = migrated.tables[table]?.columns[column];
         expect({
-          table,
-          column,
           present: shape !== undefined,
           insertableWithout: shape !== undefined && (!shape.notNull || shape.default !== null),
-        }).toEqual({ table, column, present: true, insertableWithout: true });
-      }
+        }).toEqual({ present: true, insertableWithout: true });
+      });
     }
-  });
+  }
 });
 
 describe("migration 0037: rsvps gains consent_source", () => {

@@ -100,7 +100,7 @@ export const GUEST_EMAIL_CONSENT = {
 } as const;
 
 /**
- * What a guest is told, in the "Link your musubi account" box before its Link
+ * What a guest is told, in the "Link your Musubi account" box before its Link
  * button, about where the wedding's emails go once the seat is linked, and the
  * version that names those words.
  *

@@ -226,8 +226,8 @@ const PROVENANCE = {
     icon: UsersRound,
   },
   musubi: {
-    name: "linked musubi",
-    text: "Sent from a signed-in linked musubi account",
+    name: "linked Musubi",
+    text: "Sent from a signed-in linked Musubi account",
     icon: Link2,
   },
 } as const;

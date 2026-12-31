@@ -36,7 +36,6 @@ export const profile = (over: Partial<WeddingSettings> = {}): WeddingSettings =>
   displayName: "Mia & Sam",
   country: null,
   weddingMonth: null,
-  weddingDate: null,
   guestCountEstimate: null,
   currency: "AUD",
   budgetTotalMinor: null,

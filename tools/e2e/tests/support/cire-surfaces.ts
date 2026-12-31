@@ -124,7 +124,7 @@ const cardOf = (target: Locator) =>
  * the card's largest step on the opaque fill, under an `eyebrowClass` label.
  */
 export async function loginSurfaces(flow: Flow, page: Page): Promise<void> {
-  const proceed = page.getByRole("button", { name: "Continue with musubi" });
+  const proceed = page.getByRole("button", { name: "Continue with Musubi" });
   await flow.step("surfaces: open the portal's sign-in page", async () => {
     await page.goto(`${ORIGINS.cireHost}/login`);
     await expect(proceed).toBeVisible({ timeout: 60_000 });
@@ -177,7 +177,7 @@ export async function loginSurfaces(flow: Flow, page: Page): Promise<void> {
         const box = button.getBoundingClientRect();
         return { label: button.textContent, width: box.width, height: box.height };
       });
-      flow.check("sign-in: the press says it is connecting", "Connecting to musubi…", after.label);
+      flow.check("sign-in: the press says it is connecting", "Connecting to Musubi…", after.label);
       flow.check(
         "sign-in: the press keeps the button's box at 390px",
         `${before?.width}×${before?.height}`,

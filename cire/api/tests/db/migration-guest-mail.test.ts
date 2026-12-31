@@ -1,32 +1,17 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 
 import { GUEST_MAIL_KINDS } from "@cire/db";
 
-import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
-
-const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations");
-
-const fileNamed = (name: string): string => {
-  const file = listMigrations(MIGRATIONS_DIR).find((f) => f.endsWith(`_${name}.sql`));
-  if (file === undefined) throw new Error(`no migration ${name}`);
-  return file;
-};
-
-function apply(db: Database, file: string): void {
-  for (const statement of migrationStatements(readFileSync(join(MIGRATIONS_DIR, file), "utf8"))) {
-    db.exec(statement);
-  }
-}
+import { listMigrations } from "../../../../scripts/migration-files";
+import { applyMigration, fileNamed, MIGRATIONS_DIR } from "../test-helpers/live-migrations";
 
 function databaseBefore(file: string): Database {
   const db = new Database(":memory:");
   db.exec("PRAGMA foreign_keys = ON");
   for (const earlier of listMigrations(MIGRATIONS_DIR)) {
     if (earlier === file) break;
-    apply(db, earlier);
+    applyMigration(db, earlier);
   }
   db.exec(
     "INSERT INTO weddings (id, slug, display_name, created_at, updated_at) VALUES ('wed_1', 'w', 'W', 1, 1)",
@@ -49,7 +34,7 @@ describe("the migration that makes the list of guest emails that wait", () => {
   it("takes every kind of guest email, and no unknown one", () => {
     const file = fileNamed("guest_mail_waiting");
     const db = databaseBefore(file);
-    apply(db, file);
+    applyMigration(db, file);
     const wait = (kind: string) =>
       db.exec(
         `INSERT INTO guest_mail_waiting (guest_id, kind, saved_at, send_id, next_at, created_at) VALUES ('gst_1', '${kind}', 1, 's', 2, 1)`,
@@ -69,7 +54,7 @@ describe("the migration that lets the guest mail log take an address-saved email
     const indexes =
       "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'guest_comms_log' AND sql IS NOT NULL ORDER BY name";
     const indexed = db.query(indexes).all();
-    apply(db, file);
+    applyMigration(db, file);
     expect(db.query("SELECT * FROM guest_comms_log").all()).toEqual(before);
     expect(db.query(indexes).all()).toEqual(indexed);
     logRow(db, "gcl_2", "address_saved");

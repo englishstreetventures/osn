@@ -7,7 +7,7 @@ related:
   - "[[testing-patterns]]"
   - "[[devloop-urls]]"
   - "[[support]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # CLI Commands Reference
@@ -103,7 +103,7 @@ hand-written one. Never run `drizzle-kit generate` or `drizzle-kit up` in a db
 package: the first writes files wrangler never applies, the second renames
 migrations every deployed database has already run.
 
-`db-generate.ts` forces `NOT NULL` onto a primary key that is not an integer. It refuses a table rebuild because D1 enforces foreign keys, so dropping a parent table cascades into its children. A deployed database records each migration it applied by file name and never reads that file again: an edited file never runs again, and a renamed one runs a second time. So a merged migration is never edited, renamed or deleted. The `migrations:rewrite` label lifts those refusals in `scripts/guard-migration-history.ts`, but not the one for an empty file.
+`db-generate.ts` forces `NOT NULL` onto a primary key that is not an integer. It refuses a table rebuild because D1 enforces foreign keys, so dropping a parent table cascades into its children. A deployed database records each migration it applied by file name and never reads that file again: an edited file never runs again, and a renamed one runs a second time. So a merged migration is never edited, renamed or deleted. The `migrations:rewrite` label lifts those refusals in `scripts/guard-migration-history.ts`, but not the one for an empty file, nor those that keep cire's long-lived chain (`cire/db/migrations-archive/long-lived/`), which dev's and production's ledgers hold by name and hash. No `.sql` file there is edited, deleted or renamed, and the label lets one in only as a move out of `cire/db/migrations/` under the same name, byte for byte and mode 100644: a squash (`cire/db/README.md`). Nor, label or not, is a `.sql` file in `cire/db/migrations/`, other than the baseline `0001_initial.sql`, deleted or renamed unless the long-lived chain holds it under the same name.
 
 CI proves the result. The lockstep tests replay each chain against its schema;
 `scripts/check-migration-orders.ts` replays a pull request's new files in the

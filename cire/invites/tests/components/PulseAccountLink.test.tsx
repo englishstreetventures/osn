@@ -45,6 +45,7 @@ function jsonResponse(status: number, body: unknown): Response {
 }
 
 const realFetch = globalThis.fetch;
+const realAddress = window.location.href;
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
@@ -57,6 +58,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   globalThis.fetch = realFetch;
+  window.history.replaceState(null, "", realAddress);
 });
 
 function renderBox(
@@ -103,7 +105,7 @@ function renderBox(
 
 const unlinked: AccountLinkState = { signedIn: true, linkedGuestIds: [], account: ACCOUNT };
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
-const heading = () => screen.getByRole("heading", { name: "Link your musubi account" });
+const heading = () => screen.getByRole("heading", { name: "Link your Musubi account" });
 const sentBody = (call: number): unknown =>
   JSON.parse((authFetchMock.mock.calls[call]![1] as RequestInit).body as string);
 const otherGuest = (guest: Partial<FamilyMember> = {}) =>
@@ -115,14 +117,14 @@ const otherGuest = (guest: Partial<FamilyMember> = {}) =>
 describe("PulseAccountLink", () => {
   it("draws at once from the state, with no request of its own", () => {
     renderBox({ signedIn: false, linkedGuestIds: [] });
-    expect(screen.getByText("Link your musubi account")).toBeTruthy();
+    expect(screen.getByText("Link your Musubi account")).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(authFetchMock).not.toHaveBeenCalled();
   });
 
-  it("signs in with prompt=select_account, so musubi always shows the account", async () => {
+  it("signs in with prompt=select_account, so Musubi always shows the account", async () => {
     renderBox({ signedIn: false, linkedGuestIds: [] });
-    await fireEvent.click(screen.getByRole("button", { name: "Sign in with musubi" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Sign in with Musubi" }));
     expect(signInMock).toHaveBeenCalledWith({ apiBase: API }, window.location.href, {
       prompt: "select_account",
     });
@@ -232,11 +234,11 @@ describe("PulseAccountLink", () => {
         chooses: () => ({ signedIn: true, linkedGuestIds: ["g-ada"] }),
       });
       await press("Link");
-      await screen.findByText("Ada is linked to a different musubi account.");
+      await screen.findByText("Ada is linked to a different Musubi account.");
       expect(onChoose).toHaveBeenCalledExactlyOnceWith("g-ada");
       expect(onLinked).not.toHaveBeenCalled();
       expect(screen.queryByRole("alert")).toBeNull();
-      expect(screen.getByRole("status").textContent).toBe("Ada is already linked to musubi.");
+      expect(screen.getByRole("status").textContent).toBe("Ada is already linked to Musubi.");
       await waitFor(() => expect(document.activeElement).toBe(heading()));
     });
 
@@ -247,7 +249,7 @@ describe("PulseAccountLink", () => {
       });
       await press("Link");
       expect((await screen.findByRole("alert")).textContent).toContain(
-        "This musubi account is already linked to someone else on your invitation.",
+        "This Musubi account is already linked to someone else on your invitation.",
       );
       expect(onLinked).not.toHaveBeenCalled();
       expect(screen.queryByText("✓ Linked")).toBeNull();
@@ -279,7 +281,7 @@ describe("PulseAccountLink", () => {
     authFetchMock.mockRejectedValueOnce(new AuthExpiredError());
     renderBox({ signedIn: true, linkedGuestIds: [], account: ACCOUNT });
     await fireEvent.click(screen.getByRole("button", { name: "Link" }));
-    await screen.findByRole("button", { name: "Sign in with musubi" });
+    await screen.findByRole("button", { name: "Sign in with Musubi" });
     expect(screen.getByRole("alert").textContent).toContain("sign-in expired");
     await waitFor(() => expect(document.activeElement).toBe(heading()));
   });
@@ -299,20 +301,20 @@ describe("PulseAccountLink", () => {
     await waitFor(() => expect(onUnlinked).toHaveBeenCalledWith("g-ada", "stopped"));
     expect(fetchMock.mock.calls[0]?.[0]).toBe(`${API}/api/account/link/g-ada`);
     await screen.findByText("Link Ada to @ada?");
-    expect(screen.getByRole("status").textContent).toBe("Ada is no longer linked to musubi.");
+    expect(screen.getByRole("status").textContent).toBe("Ada is no longer linked to Musubi.");
     await waitFor(() => expect(document.activeElement).toBe(heading()));
   });
 
   it("names neither account when the member is linked to a different one", () => {
     const { view } = renderBox({ signedIn: true, linkedGuestIds: ["g-ada"] });
-    expect(screen.getByText("Ada is linked to a different musubi account.")).toBeTruthy();
+    expect(screen.getByText("Ada is linked to a different Musubi account.")).toBeTruthy();
     expect(view.container.querySelector("img")).toBeNull();
     expect(screen.queryByText(/@/)).toBeNull();
   });
 
   it("says the member is linked when signed out, and offers sign-in to manage it", async () => {
     renderBox({ signedIn: false, linkedGuestIds: ["g-ada"] });
-    expect(screen.getByText("Ada · linked to musubi")).toBeTruthy();
+    expect(screen.getByText("Ada · linked to Musubi")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Unlink" })).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Sign in to manage" }));
     expect(signInMock).toHaveBeenCalledWith({ apiBase: API }, window.location.href, {
@@ -431,7 +433,7 @@ describe("PulseAccountLink", () => {
     [
       "a refusal of another account's unlink",
       403,
-      "Only the musubi account this seat is linked to",
+      "Only the Musubi account this seat is linked to",
     ],
     ["a failed unlink", 500, "Couldn’t unlink. Please try again."],
   ])("keeps the link on %s", async (_, status, message) => {
@@ -491,7 +493,7 @@ describe("PulseAccountLink", () => {
       await screen.findByText("✓ Linked");
       expect(authFetchMock).toHaveBeenCalledTimes(1);
       expect(onLinked).not.toHaveBeenCalled();
-      expect(screen.getByRole("status").textContent).toBe("Bob is already linked to musubi.");
+      expect(screen.getByRole("status").textContent).toBe("Bob is already linked to Musubi.");
       await waitFor(() => expect(document.activeElement).toBe(heading()));
     });
 
@@ -639,5 +641,64 @@ describe("PulseAccountLink", () => {
       expect(screen.getByText(question)).toBeTruthy();
       expect(document.activeElement).toBe(yes);
     });
+  });
+
+  describe("back from a sign-in that did not happen", () => {
+    const signedOut: AccountLinkState = { signedIn: false, linkedGuestIds: [] };
+    const DECLINED = "Sign-in was cancelled.";
+    const FAILED = "Sign-in did not go through. Please try again.";
+    const UNAVAILABLE = "Signing in isn’t available right now. Please try again later.";
+    const address = () =>
+      `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    const arrive = (reason: string) =>
+      window.history.replaceState(
+        null,
+        "",
+        `/smith?from=text&auth_error=${encodeURIComponent(reason)}#rsvp`,
+      );
+
+    it.each([
+      ["a cancelled sign-in", "sign_in_declined", DECLINED],
+      ["a failed sign-in", "sign_in_failed", FAILED],
+      ["sign-in being unavailable", "sign_in_unavailable", UNAVAILABLE],
+      ["an unknown reason", "Your account is locked. Call 555 0100.", FAILED],
+      ["a reason named like a property every object inherits", "constructor", FAILED],
+      ["an empty reason", "", FAILED],
+    ])("says so for %s, and takes only the reason out of the address", async (_, reason, line) => {
+      arrive(reason);
+      renderBox(signedOut);
+      expect((await screen.findByRole("alert")).textContent).toBe(`Error: ${line}`);
+      expect(address()).toBe("/smith?from=text#rsvp");
+    });
+
+    it.each([
+      ["a signed-in guest", unlinked],
+      ["a linked guest who is signed in", { ...unlinked, linkedGuestIds: ["g-ada"] }],
+    ])("shows no failure line to %s, and still takes the reason out", async (_, state) => {
+      arrive("sign_in_failed");
+      renderBox(state);
+      await waitFor(() => expect(address()).toBe("/smith?from=text#rsvp"));
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it.each([
+      ["a guest with no link", signedOut, "Sign in with Musubi"],
+      ["a linked guest", { signedIn: false, linkedGuestIds: ["g-ada"] }, "Sign in to manage"],
+    ])(
+      "tells %s who is signed out, and drops the line on the next press",
+      async (_, state, button) => {
+        arrive("sign_in_declined");
+        renderBox(state);
+        expect((await screen.findByRole("alert")).textContent).toBe(`Error: ${DECLINED}`);
+        expect(address()).toBe("/smith?from=text#rsvp");
+        await press(button);
+        await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+        expect(signInMock).toHaveBeenCalledExactlyOnceWith(
+          { apiBase: API },
+          new URL("/smith?from=text#rsvp", window.location.origin).toString(),
+          { prompt: "select_account" },
+        );
+      },
+    );
   });
 });

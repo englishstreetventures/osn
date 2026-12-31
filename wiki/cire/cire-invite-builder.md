@@ -11,7 +11,7 @@ related:
   - "[[drag-and-drop]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 # Cire invite builder
 
@@ -1450,15 +1450,30 @@ field sit a household picker, a preview of the composed message and a copy
 button led by the copy glyph (`InviteMessageCopy`; [[component-library#`CopyGlyph` — the mark every copy action leads with]]),
 so an organiser can send the message without leaving the Invite module:
 
-- **Which households.** Read fresh from `GET /households` the first time Codes
-  is shown in a builder mount, not from the households cache: a deactivation in
-  Guests changes them, and the builder unmounts for it. The owner's re-mint sits
-  above the message on Codes, where the builder stays mounted, so a re-mint
-  reads them again (`RemintPanel`'s `onReminted` bumps `codesRevision`), and
-  the rows are reconciled by household, so the pick and its option stay with
-  the code updated. Only a household with a guest and a live code is
-  offered. The block stays mounted after that first visit, so the pick survives
-  a trip to another view.
+- **Which households.** They come from the portal's cached list
+  (`households-store.ts`, `GET /households`), which a change in Guests marks
+  stale, and the picker follows that list. An owner's Codes makes one read for
+  both halves: `RemintPanel` reads the households again each time it is drawn, so
+  its warning counts a code sent or opened since, and again as its confirmation
+  opens, which shows the counts it has until that read answers. The counts take
+  every household in the list, which are the ones the API rotates; the picker
+  leaves out a deactivated household and one with no guests (`canReceive`). A
+  code copied here is written into the list as sent (`markHouseholdShared`), and
+  into the rows a read already out brings, which may be older than the mark.
+  After a re-mint the message reads the list again, once (`RemintPanel`'s
+  `onReminted` bumps `codesRevision`), and the counts follow. So it does after
+  one that answers 409 or 5xx, since some codes may have changed; but not after a
+  409 `change_in_progress`, which the API answers before it writes a code. One that is
+  never answered may still be running at the API: the list is held
+  (`holdHouseholds`), so the picker offers no code and says it is checking them,
+  for 5 seconds; then it is read, and once more if the confirmation closes after
+  that. Leaving Codes ends the wait, and coming back reads the list. A read that
+  fails empties the picker until one lands. One line on the page says so: the
+  message's, or `RemintPanel`'s when only its own read failed and the picker
+  still holds the rows read before.
+  The rows are reconciled by household, so the pick and its option stay with the
+  code updated. The block stays mounted after Codes is first shown, so the pick
+  survives a trip to another view.
 - **No household chosen** (the default): the preview and the copy carry
   `[household code]` in place of the code, the button reads "Copy template",
   and nothing is marked sent. A first tap never marks a household the organiser

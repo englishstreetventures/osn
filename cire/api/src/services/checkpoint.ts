@@ -4,13 +4,14 @@ import { Temporal } from "@shared/temporal";
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
-import { DbService, dbQuery } from "../db";
+import { commitBatchResults, DbService, dbQuery } from "../db";
 import type { ChangeScope } from "../schemas/import";
 import { PREVIEW_EXPIRES_AFTER_MS } from "./changes";
 import type { DeletableBucket } from "./r2-cleanup";
 import { reapR2Objects } from "./r2-cleanup";
 import { R2Service, storeBeforeImage } from "./r2-imports";
 import type { R2Error } from "./r2-imports";
+import { forgetRemovedBeforeStatement } from "./removed-households";
 import { storedRevertScope } from "./revert";
 import { stateExportService } from "./state-export";
 
@@ -71,6 +72,10 @@ export function captureBeforeImage(
  * state is honest even if the objects orphan; any other failure is logged, and
  * the next prune finds the same rows.
  *
+ * The codes kept for deleted households go with the last before-image that can
+ * bring them back: those of deletes older than every change kept outside
+ * `events`, and at least an hour old, so a change being saved now keeps its own.
+ *
  * `bucket` is the `cire-sheets` binding (`SHEETS`). When absent (local/dev) the
  * reaper logs + counts as orphaned and we still NULL the keys.
  */
@@ -86,6 +91,7 @@ export function pruneBeforeImages(
         .select({
           id: imports.id,
           status: imports.status,
+          uploadedAt: imports.uploadedAt,
           summary: imports.summary,
           beforeEventsR2Key: imports.beforeEventsR2Key,
           beforeGuestsR2Key: imports.beforeGuestsR2Key,
@@ -97,23 +103,30 @@ export function pruneBeforeImages(
     );
 
     const seen = { schedule: 0, others: 0 };
-    const stale = withImage.filter(({ status, summary }) => {
+    let oldestKept = Infinity;
+    const stale = withImage.filter(({ status, summary, uploadedAt }) => {
       if (status === "reverted") return true;
       const group = storedRevertScope(summary) === "events" ? "schedule" : "others";
       seen[group] += 1;
-      return seen[group] > BEFORE_IMAGE_RETENTION;
+      if (seen[group] > BEFORE_IMAGE_RETENTION) return true;
+      if (group === "others") oldestKept = Math.min(oldestKept, uploadedAt);
+      return false;
     });
     if (stale.length === 0) return;
 
     const keys = stale.flatMap((r) => [r.beforeEventsR2Key, r.beforeGuestsR2Key]);
     yield* reapR2Objects(bucket, "sheets", keys);
 
+    const anHourAgo = Temporal.Now.instant().subtract({ hours: 1 }).epochMilliseconds;
+    const before = Temporal.Instant.fromEpochMilliseconds(Math.min(oldestKept, anHourAgo));
     yield* dbQuery(() =>
-      db
-        .update(imports)
-        .set({ beforeEventsR2Key: null, beforeGuestsR2Key: null })
-        .where(inArray(imports.id, jsonEachIn(stale.map((r) => r.id))))
-        .run(),
+      commitBatchResults(db, [
+        db
+          .update(imports)
+          .set({ beforeEventsR2Key: null, beforeGuestsR2Key: null })
+          .where(inArray(imports.id, jsonEachIn(stale.map((r) => r.id)))),
+        forgetRemovedBeforeStatement(db, weddingId, before),
+      ]),
     );
 
     yield* Effect.logInfo("before-image prune complete", {

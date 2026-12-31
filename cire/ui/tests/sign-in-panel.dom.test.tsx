@@ -85,7 +85,7 @@ describe("SignInPanel", () => {
     const button = renderPanel();
     expect(auth.resumeSession).toHaveBeenCalledTimes(1);
     expect(resumedTo()).toBe("/");
-    expect(button.textContent).toBe("Continue with musubi");
+    expect(button.textContent).toBe("Continue with Musubi");
   });
 
   it("still checks for a session when arriving from a failed sign-in", () => {
@@ -249,15 +249,15 @@ describe("SignInPanel", () => {
     const button = renderPanel();
     expect(screen.getByRole("status").textContent).toBe("");
     fireEvent.click(button);
-    expect(button.textContent).toBe("Connecting to musubi…");
-    expect(screen.getByRole("status").textContent).toBe("Connecting to musubi…");
+    expect(button.textContent).toBe("Connecting to Musubi…");
+    expect(screen.getByRole("status").textContent).toBe("Connecting to Musubi…");
     expect(button.hasAttribute("disabled")).toBe(false);
     expect(button.hasAttribute("aria-disabled")).toBe(false);
     fireEvent.click(button);
     expect(auth.startSignIn).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("status").textContent).toBe("");
     advance(100);
-    expect(screen.getByRole("status").textContent).toBe("Still connecting to musubi…");
+    expect(screen.getByRole("status").textContent).toBe("Still connecting to Musubi…");
   });
 
   it("draws the connecting words before it leaves for the start leg", () => {
@@ -267,16 +267,16 @@ describe("SignInPanel", () => {
       drawn.push(button.textContent ?? "", screen.getByRole("status").textContent ?? "");
     });
     button.click();
-    expect(drawn).toEqual(["Connecting to musubi…", "Connecting to musubi…"]);
+    expect(drawn).toEqual(["Connecting to Musubi…", "Connecting to Musubi…"]);
   });
 
   it("comes back usable when the page is restored from the back-forward cache", () => {
     const button = renderPanel();
     fireEvent.click(button);
     pageshow(false);
-    expect(button.textContent).toBe("Connecting to musubi…");
+    expect(button.textContent).toBe("Connecting to Musubi…");
     pageshow(true);
-    expect(button.textContent).toBe("Continue with musubi");
+    expect(button.textContent).toBe("Continue with Musubi");
     expect(screen.getByRole("status").textContent).toBe("");
     fireEvent.click(button);
     expect(auth.startSignIn).toHaveBeenCalledTimes(2);
@@ -293,9 +293,9 @@ describe("SignInPanel", () => {
     advance(4_900);
     fireEvent.click(button);
     advance(SIGN_IN_PENDING_RESET_MS - 5_000);
-    expect(button.textContent).toBe("Connecting to musubi…");
+    expect(button.textContent).toBe("Connecting to Musubi…");
     advance(5_000);
-    expect(button.textContent).toBe("Continue with musubi");
+    expect(button.textContent).toBe("Continue with Musubi");
   });
 });
 

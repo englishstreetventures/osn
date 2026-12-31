@@ -492,7 +492,8 @@ type OrganiserSessionRevokedAttrs = { result: "ok" | "error" | "unauthorised" | 
  * `provider_error` — OSN handed us back an `error=` instead of a code.
  * `state_mismatch` — no transaction cookie, or its `state` did not match.
  * `exchange_failed` — the back-channel token request was refused or unreachable.
- * `token_invalid` — the ID token failed verification, or lacked a profile id.
+ * `token_invalid` — the ID token failed verification, lacked a profile id, or
+ *   named a sign-in older than the start leg asked for, or no sign-in time.
  * `bad_request` — the caller's own inputs were wrong (e.g. a foreign
  *   `return_to`); nothing reached the provider.
  */
@@ -550,10 +551,10 @@ type RsvpUpsertedAttrs = { status: RsvpStatus; source: RsvpWriter; result: "ok" 
  *  invited to or not attending, a value of the wrong kind, or a person or
  *  reply not in the save; `question_changed` = an answer to wording, an option
  *  or a question the couple has changed or retired since the page loaded, or
- *  an answer given while the wedding is below gold; `consent_required` = answers
- *  without a tick on the RSVP consent wording that names them;
- *  `consent_outdated` = a member's dietary-only tick over an answered reply
- *  whose consent another kind of writer recorded;
+ *  an answer given while the wedding is below gold; `consent_required` = answers,
+ *  or a member's dietary needs, without a tick on the current RSVP consent
+ *  wording (the response says `plus_one_dietary_unavailable` when those needs
+ *  come from a page that names no wording);
  *  `reply_changed` = a reply a part of which the page left alone, when that
  *  part is no longer what is stored, found by the route's read or inside the
  *  write;
@@ -569,7 +570,6 @@ type RsvpBlockedReason =
   | "answer_invalid"
   | "question_changed"
   | "consent_required"
-  | "consent_outdated"
   | "reply_changed"
   | "too_many_answers";
 type RsvpBlockedAttrs = { reason: RsvpBlockedReason };

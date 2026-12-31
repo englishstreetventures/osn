@@ -286,14 +286,18 @@ production wrote between 3 and 116 rows a day.
 
 An earlier version of this page said a seed was "on the order of tens of rows".
 That was wrong by three orders of magnitude, and it blamed the wrong step. The
-seed is about 2,060 rows; the cost is the **migration replay**. SQLite rebuilds
-the whole table for every `ALTER TABLE ... DROP COLUMN`, and D1 bills that
-schema churn even when the table is empty — one such statement on
-`wedding_invite_customisations` costs 54 rows written and 421 read against no
-data at all. Of the 200 heaviest queries on `cire-db-dev` in the week to
+seed is about 2,060 rows; the cost is the **migration replay**. SQLite rewrites
+the table for every `ALTER TABLE ... DROP COLUMN`, and D1 bills that schema
+churn even when the table is empty. Of the 200 heaviest queries on `cire-db-dev` in the week to
 2026-09-10, DDL was 89% of rows written and 99.7% of rows read.
 
 *Measured 2026-09-10 — `bunx wrangler d1 insights cire-db-dev --time-period=7d --sort-by=writes`, and the same with `--sort-by=reads`.*
+
+With 281 schema objects, one `DROP COLUMN` on `tasks` or `guests` writes 216
+rows, plus one per row of the table.
+
+*Measured 2026-12-31 — Miniflare D1 over the live chain: `rows_written` of the
+drop on each table at 0, 500 and 5,000 rows (216, 716 and 5,216).*
 
 No job rebuilds a database from zero. The dev stacks migrate each dev database
 forward, as production does, and import a seed only when its file changes. A
@@ -308,17 +312,17 @@ the amount of data, and that number only grows. Before adding one, work out its
 cost against 100K/day. `scripts/guard-d1-migration-cost.ts` works the cire chain
 out on every pull request — replaying it offline into an in-memory SQLite and
 failing when the estimate passes the budget in
-`scripts/d1-migration-cost-budgets.txt`. The chain is **210 schema writes**,
-the baseline squashed on 2026-12-30, against a line of 250; priced at 27 rows
-each that is about 5,670 written and roughly 17 replays a day, but the price
-per schema write is only pinned to about 22–27, so read the row figure as
-indicative and the schema-write count as exact. When the chain reaches the
+`scripts/d1-migration-cost-budgets.txt`. The chain is **228 schema writes**,
+the baseline squashed on 2026-12-30 and the migrations since, against a line of
+250; priced at 27 rows each that is about 6,156 written and roughly 16 replays a
+day, but the price per schema write is only pinned to about 22–27, so read the
+row figure as indicative and the schema-write count as exact. When the chain reaches the
 line, a squash brings it back to its baseline, one write per table, index and
 trigger (`cire/db/README.md`).
 Method, calibration and how to re-baseline: [[bundle-size-guards]], which also
 sets out why the "89% / 11%" split above cannot be read as a share of one
 rebuild.
-*Measured 2026-12-30 — `bun run scripts/guard-d1-migration-cost.ts --all`.*
+*Measured 2026-12-31 — `bun run scripts/guard-d1-migration-cost.ts --all`.*
 
 **Seating plan copies have a daily ceiling.** One copy of a seating plan writes
 the plan, up to 100 tables and a seat for every guest seated in it, and D1
@@ -552,9 +556,9 @@ Its outbound calls are osn-api's verify and cire's own account lookup, sent at o
 - **Rows written** count each index entry: 11 for an address mailed (a log row, its key and two indexes, the settle, and the day's two counts for the mailbox, each with its key and an index) and 17 for one asked (one log row and the ask's row with its key more). The first notice or email on a later day deletes those counts. With delivery off a send still writes its log, 4 and 8. Dev's 100,000 rows a day, shared by every database on the account, is 5 sends of 1,000 asks, 9 of 1,000 emails, or 12 of asks with delivery off, so a route that calls `send` needs a limiter that counts sends with delivery off too.
 - The log grows by one or two rows for each seat a send reaches, so the guest-data sweep and the purge delete that many more for each send a wedding made.
 
-**One replay call after a restore is one invocation.** osn-api's, zap-api's and cire-api's `POST /internal/deletion-records/replay` make at most 40 D1 statements for their steps, counted singly (`REPLAY_STATEMENT_BUDGET`, `ZAP_REPLAY_STATEMENT_BUDGET`, `CIRE_REPLAY_STATEMENT_BUDGET`), and osn-api's and cire-api's at most three more for their holds, the same on both: one placing them, on every live call and on a dry run's first; one reading them, on a live run's first call; and one reading them again, on its last. cire-api's live run also signs everyone out: three statements on its first call, one of them emptying `guest_mail_waiting`, and three on its last, one read on a dry run's first. A call that is both first and last spends all of them, 43 on osn-api and 49 on cire-api, inside the 50 a Free invocation may make, so a dev drill runs. On osn-api a step that writes nothing costs nothing, and a dry run reads every account in one statement, so it ends in one call. There a profile's deletion is the dearest step, 14 statements at most, so one live call deletes at most two profiles; an account's deletion is 12, so it schedules at most three, each with its account's read. It starts an account only while that read and the account's own first step fit what is left. Two profile deletions send cire-api 2 requests, 6 with every retry, of the 50 external ones a call may make. cire-api charges each subject its whole cost before it starts and never splits one across calls: 3 for a wedding, 4 for a guest, 11 for an unsubscribe from an email to an account and 7 for one to an address, 1 for a stopped RSVP digest, 2 for a guest's unlink, 3 for a wedding's new codes, and up to 29 for an account, 30 where the Musubi AI Worker is expected. A dry run charges only its reads, 1 for any subject but an account and at most 7 for an account. Each call reads its window again: at most 700 records (`REPLAY_MAX_RECORDS`; of the records of one subject whose newest alone decides, the newest), with at most 20 listings (`REPLAY_MAX_LISTS`), three operator-list reads or writes and one `head` of the sweep stop, and on cire-api up to two writes of `operator/holds.json`: under 800 of the 1,000 subrequests to Cloudflare's services. osn-api's cron makes one more R2 call a run, the `head` of `sweep/stop`, and so does cire-api's 04:00 UTC run, before the wedding purge, and a second before the RSVP digest ([[backup-dr#Runbook: replay the deletion records after a restore]]).
+**One replay call after a restore is one invocation.** osn-api's, zap-api's and cire-api's `POST /internal/deletion-records/replay` make at most 40 D1 statements for their steps, counted singly (`REPLAY_STATEMENT_BUDGET`, `ZAP_REPLAY_STATEMENT_BUDGET`, `CIRE_REPLAY_STATEMENT_BUDGET`), and osn-api's and cire-api's at most three more for their holds, the same on both: one placing them, on every live call and on a dry run's first; one reading them, on a live run's first call; and one reading them again, on its last. cire-api's live run also signs everyone out: three statements on its first call, one of them emptying `guest_mail_waiting`, and three on its last, one read on a dry run's first. A call that is both first and last spends all of them, 43 on osn-api and 49 on cire-api, inside the 50 a Free invocation may make, so a dev drill runs. On osn-api a step that writes nothing costs nothing, and a dry run reads every account in one statement, so it ends in one call. There a profile's deletion is the dearest step, 14 statements at most, so one live call deletes at most two profiles; an account's deletion is 12, so it schedules at most three, each with its account's read. It starts an account only while that read and the account's own first step fit what is left. Two profile deletions send cire-api 2 requests, 6 with every retry, of the 50 external ones a call may make. cire-api charges each subject its whole cost before it starts and never splits one across calls: 3 for a wedding, 4 for a guest, 11 for an unsubscribe from an email to an account and 7 for one to an address, 1 for a stopped RSVP digest, 2 for a guest's unlink, 6 for a wedding's new codes, and up to 29 for an account, 30 where the Musubi AI Worker is expected. A dry run charges only its reads, 1 for any subject but an account and at most 7 for an account. Each call reads its window again: at most 700 records (`REPLAY_MAX_RECORDS`; of the records of one subject whose newest alone decides, the newest), with at most 20 listings (`REPLAY_MAX_LISTS`), three operator-list reads or writes and one `head` of the sweep stop, and on cire-api up to two writes of `operator/holds.json`: under 800 of the 1,000 subrequests to Cloudflare's services. osn-api's cron makes one more R2 call a run, the `head` of `sweep/stop`, and so does cire-api's 04:00 UTC run, before the wedding purge, and a second before the RSVP digest ([[backup-dr#Runbook: replay the deletion records after a restore]]).
 
-*Read from the code on 2026-12-09, cire-api's costs and the window's bounds again on 2026-12-23, and osn-api's profile deletion (`REPLAY_STEP_COST`), the requests it sends and an account's 30 on cire-api on 2026-12-29: the budgets and the cap in `osn/api/src/services/deletion-replay.ts`, `zap/api/src/services/deletionReplay.ts`, `cire/api/src/services/deletion-replay.ts` and `shared/db-utils/src/deletion-replay.ts`, and how a call spends its budget in `shared/db-utils/src/replay-engine.ts`. cire-api's bound of 49 is held on Miniflare D1 by `cire/api/tests/db/deletion-replay-entry.test.ts` (`bun run --cwd cire/api test:d1`), which counts every statement of a full first-and-last live call. Not measured on deployed D1.*
+*Read from the code on 2026-12-09, cire-api's costs again on 2026-12-30 and the window's bounds on 2026-12-23, and osn-api's profile deletion (`REPLAY_STEP_COST`), the requests it sends and an account's 30 on cire-api on 2026-12-29: the budgets and the cap in `osn/api/src/services/deletion-replay.ts`, `zap/api/src/services/deletionReplay.ts`, `cire/api/src/services/deletion-replay.ts` and `shared/db-utils/src/deletion-replay.ts`, and how a call spends its budget in `shared/db-utils/src/replay-engine.ts`. cire-api's bound of 49 is held on Miniflare D1 by `cire/api/tests/db/deletion-replay-entry.test.ts` (`bun run --cwd cire/api test:d1`), which counts every statement of a full first-and-last live call. Not measured on deployed D1.*
 
 *Unverified — figures estimated from reading the code on 2026-10-01, plus both R2 reconcilers on 2026-10-02, counting a batch as one call, as D1 does; neither reconciler's CPU time has been measured.*
 

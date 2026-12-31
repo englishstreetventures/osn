@@ -30,6 +30,7 @@ import {
 import { afterPaint } from "../lib/after-paint";
 import { allAuthFirst, apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { basisFor, recordBasis } from "../lib/change-basis";
+import { tooManySaves } from "../lib/change-limit";
 import {
   isChangeInProgress,
   isHeadMoved,
@@ -705,6 +706,7 @@ export default function GuestsEditor(props: {
           setStale(true);
           throw new Error("Someone else changed the guest list since you opened the editor.");
         }
+        if (res.status === 429) throw new Error(tooManySaves("save again"));
         throw new Error(body.error ?? `Preview failed (${res.status})`);
       }
       setPreview((await res.json()) as PreviewResponse);
@@ -765,6 +767,7 @@ export default function GuestsEditor(props: {
           }
           throw new Error(capacityMessage(body, "editor"));
         }
+        if (res.status === 429) throw new Error(tooManySaves("save again"));
         throw new Error(body.error ?? `Apply failed (${res.status})`);
       }
       const applied: unknown = await res.json().catch(() => null);
@@ -1133,11 +1136,8 @@ function FamilyCard(props: {
         </Chip>
       }
     >
-      <span
-        class="text-text-muted text-ui-xs font-ui-mono shrink-0"
-        title="This household's claim code — deleting the household disables it."
-      >
-        {props.family.publicId}
+      <span class="font-body text-text-muted text-ui-xs shrink-0">
+        Code <span class="font-ui-mono">{props.family.publicId}</span>
       </span>
     </Show>
   );
@@ -1148,7 +1148,6 @@ function FamilyCard(props: {
       size="form"
       class="shrink-0"
       onClick={() => props.store.removeFamily(props.family.key)}
-      title="Delete this household. Its claim code is disabled and any RSVPs are discarded — you'll confirm the impact before it's applied."
     >
       Delete household
     </Button>

@@ -1,6 +1,6 @@
 import { sha256Base64Url } from "@shared/crypto/tokens";
 import { Temporal } from "@shared/temporal";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   beginLogin,
@@ -123,6 +123,18 @@ describe("beginLogin", () => {
     expect(new URL(started.authorizeUrl).searchParams.get("prompt")).toBe("select_account");
   });
 
+  it("names no max_age unless the caller asks for one", async () => {
+    const { started, tx } = await startLogin(issuer.config());
+    expect(new URL(started.authorizeUrl).searchParams.has("max_age")).toBe(false);
+    expect(tx).not.toHaveProperty("a");
+  });
+
+  it.each([43_200, 0])("sends the caller's max_age of %d seconds", async (maxAge) => {
+    const started = await beginLogin(issuer.config(), TEST_RETURN_TO, { maxAge });
+    if (!started) throw new Error("beginLogin refused an allowed return_to");
+    expect(new URL(started.authorizeUrl).searchParams.getAll("max_age")).toEqual([String(maxAge)]);
+  });
+
   it("mints fresh state, nonce and verifier on every call", async () => {
     const a = await startLogin(issuer.config());
     const b = await startLogin(issuer.config());
@@ -185,6 +197,15 @@ describe("tx cookie integrity (HMAC)", () => {
     expect(decoded).toEqual(state);
   });
 
+  it("round-trips the earliest sign-in time, and refuses one that is not a number", async () => {
+    const secret = TEST_CLIENT_SECRET;
+    const timed = { ...state, a: 1_700_000_000 };
+    expect(await decodeTx(await encodeTx(timed, secret, info), secret, info)).toEqual(timed);
+    for (const a of ["1700000000", null]) {
+      expect(await decodeTx(await forgeTx({ ...state, a }, secret), secret, info)).toBeNull();
+    }
+  });
+
   it("carries a MAC — the value is `<payload>.<mac>`", async () => {
     const cookie = await encodeTx(state, TEST_CLIENT_SECRET, info);
     expect(cookie.split(".")).toHaveLength(2);
@@ -204,6 +225,38 @@ describe("tx cookie integrity (HMAC)", () => {
     expect(await decodeTx(`${forgedPayload}.${mac}`, secret, info)).toBeNull();
     const flipped = mac!.slice(0, -1) + (mac!.endsWith("A") ? "B" : "A");
     expect(await decodeTx(`${payload}.${flipped}`, secret, info)).toBeNull();
+  });
+
+  it.each([
+    ["set to 0", 0],
+    ["taken out", undefined],
+  ])("refuses a transaction whose earliest sign-in time was %s", async (_, a) => {
+    const maxAge = 43_200;
+    const config = issuer.config();
+    const started = await beginLogin(config, TEST_RETURN_TO, { maxAge });
+    if (!started) throw new Error("beginLogin refused an allowed return_to");
+    const tx = await decodeTx(started.tx, config.clientSecret, config.txHmacInfo);
+    if (!tx) throw new Error("decodeTx rejected a freshly minted transaction");
+    const idToken = await issuer.signIdToken({ nonce: tx.n, authTime: tx.a! - maxAge });
+    const complete = (cookie: string) =>
+      completeLogin(
+        { ...config, _fetch: stubTokenEndpoint(() => tokenResponse(idToken)).fetch },
+        { code: "c", state: tx.s, tx: cookie },
+      );
+    expect(await complete(started.tx)).toEqual({
+      ok: false,
+      reason: "token_invalid",
+      returnTo: TEST_RETURN_TO,
+    });
+    const payload = btoa(JSON.stringify({ ...tx, a }))
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+    expect(await complete(`${payload}.${started.tx.split(".")[1]}`)).toEqual({
+      ok: false,
+      reason: "state_mismatch",
+      returnTo: null,
+    });
   });
 
   it("rejects a cookie signed under a different secret", async () => {
@@ -486,4 +539,60 @@ describe("completeLogin — ID token verification", () => {
     if (result.ok) throw new Error("unreachable");
     expect(result.reason).toBe("token_invalid");
   });
+});
+
+describe("completeLogin — the age asked for", () => {
+  const START = 1_800_000_000;
+  const MAX_AGE = 43_200;
+  const TOLERANCE = 30;
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function completeAt(authTime: number | undefined, maxAge: number | undefined) {
+    vi.setSystemTime(START * 1000 + 999);
+    const config = issuer.config();
+    const started = await beginLogin(
+      config,
+      TEST_RETURN_TO,
+      maxAge === undefined ? {} : { maxAge },
+    );
+    if (!started) throw new Error("beginLogin refused an allowed return_to");
+    const { searchParams } = new URL(started.authorizeUrl);
+    vi.setSystemTime((START + 9 * 60) * 1000);
+    const idToken = await issuer.signIdToken({ nonce: searchParams.get("nonce")!, authTime });
+    const exchange = stubTokenEndpoint(() => tokenResponse(idToken));
+    return completeLogin(
+      { ...config, _fetch: exchange.fetch },
+      { code: "c", state: searchParams.get("state"), tx: started.tx },
+    );
+  }
+
+  const REFUSED = { ok: false, reason: "token_invalid", returnTo: TEST_RETURN_TO };
+
+  it.each([
+    ["exactly that old at the start", START - MAX_AGE, MAX_AGE],
+    ["older by the clock tolerance", START - MAX_AGE - TOLERANCE, MAX_AGE],
+    ["made after the start", START + 60, MAX_AGE],
+    ["made after the start, for an age of 0", START + 60, 0],
+  ])("takes a sign-in %s", async (_, authTime, maxAge) => {
+    expect((await completeAt(authTime, maxAge)).ok).toBe(true);
+  });
+
+  it.each([
+    ["a second past the clock tolerance", START - MAX_AGE - TOLERANCE - 1, MAX_AGE],
+    ["from before the start, for an age of 0", START - TOLERANCE - 1, 0],
+    ["whose time the token leaves out", undefined, MAX_AGE],
+    ["whose time the token leaves out, for an age of 0", undefined, 0],
+  ])("refuses a sign-in %s", async (_, authTime, maxAge) => {
+    expect(await completeAt(authTime, maxAge)).toEqual(REFUSED);
+  });
+
+  it.each([START - 10 * MAX_AGE, undefined])(
+    "checks no time when no age was asked for (auth_time %s)",
+    async (authTime) => {
+      expect((await completeAt(authTime, undefined)).ok).toBe(true);
+    },
+  );
 });

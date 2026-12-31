@@ -253,6 +253,7 @@ export default function RecordReplyForm(props: RecordReplyFormProps) {
                   <Textarea
                     {...field}
                     rows={2}
+                    resize="none"
                     maxlength={500}
                     value={dietary().text}
                     onInput={(e) => props.editor.change({ dietaryText: e.currentTarget.value })}

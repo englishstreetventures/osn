@@ -27,7 +27,7 @@ export default function SecurityPanel() {
           Your devices &amp; passkeys
         </h2>
         <p class="font-body text-text-muted text-ui-base">
-          Passkeys and recovery codes belong to your musubi account, not to Cire. Manage them there
+          Passkeys and recovery codes belong to your Musubi account, not to Cire. Manage them there
           and the change applies everywhere you sign in with it.
         </p>
       </div>
@@ -38,11 +38,11 @@ export default function SecurityPanel() {
         rel="noreferrer"
         class={`${buttonClass({ variant: "outline" })} self-start`}
       >
-        Manage on musubi
+        Manage on Musubi
       </a>
 
       <p class="font-body text-text-muted text-ui-sm">
-        Opens musubi in a new tab. Signing out of Cire leaves your musubi account signed in.
+        Opens Musubi in a new tab. Signing out of Cire leaves your Musubi account signed in.
       </p>
     </div>
   );

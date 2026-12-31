@@ -25,8 +25,6 @@ import type { Db } from "./index";
 
 export { DEV_OWNER_PROFILE_ID, DEV_OWNER_SEAT_ID };
 
-// DEFER: DDL keeps tasks.assigned_host_id and its index until englishstreetventures/osn#1636 lands.
-// DEFER: DDL keeps email_confirmations and guests.email_confirm_after until englishstreetventures/osn#2872 lands.
 export const DDL = `
 CREATE TABLE IF NOT EXISTS weddings (
   id TEXT PRIMARY KEY,
@@ -89,6 +87,19 @@ CREATE TABLE IF NOT EXISTS families (
 CREATE INDEX IF NOT EXISTS families_wedding_idx ON families(wedding_id);
 CREATE UNIQUE INDEX IF NOT EXISTS families_one_host_per_wedding ON families(wedding_id) WHERE kind = 'host';
 
+CREATE TABLE IF NOT EXISTS removed_households (
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  public_id TEXT NOT NULL,
+  household_id TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  code_changed_at INTEGER,
+  created_at INTEGER NOT NULL,
+  deactivated_at INTEGER,
+  removed_at INTEGER NOT NULL,
+  PRIMARY KEY (wedding_id, public_id)
+);
+CREATE INDEX IF NOT EXISTS removed_households_household_idx ON removed_households(household_id);
+
 CREATE TABLE IF NOT EXISTS guests (
   id TEXT PRIMARY KEY,
   family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
@@ -107,8 +118,7 @@ CREATE TABLE IF NOT EXISTS guests (
   email_consent_at INTEGER,
   email_consent_version TEXT,
   email_attested_by_osn_profile_id TEXT,
-  email_hash TEXT,
-  email_confirm_after INTEGER
+  email_hash TEXT
 );
 CREATE INDEX IF NOT EXISTS guests_family_id_sort_idx ON guests(family_id, sort_order);
 CREATE UNIQUE INDEX IF NOT EXISTS guests_plus_one_of_uniq ON guests(plus_one_of_guest_id) WHERE plus_one_of_guest_id IS NOT NULL;
@@ -152,13 +162,6 @@ CREATE TABLE IF NOT EXISTS guest_mail_waiting (
   CONSTRAINT guest_mail_waiting_kind_ck CHECK (kind in ('address_confirmation','address_saved','save_the_date','invite_live','rsvp_chaser','rsvp_reminder','event_update'))
 );
 CREATE INDEX IF NOT EXISTS guest_mail_waiting_next_idx ON guest_mail_waiting(next_at);
-
-CREATE TABLE IF NOT EXISTS email_confirmations (
-  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
-  email_hash TEXT NOT NULL,
-  confirmed_at INTEGER NOT NULL,
-  PRIMARY KEY (wedding_id, email_hash)
-);
 
 CREATE TABLE IF NOT EXISTS email_confirmation_asks (
   wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
@@ -434,7 +437,6 @@ CREATE TABLE IF NOT EXISTS tasks (
   template_item TEXT,
   due_offset_days INTEGER,
   due_source TEXT NOT NULL DEFAULT 'manual',
-  assigned_host_id TEXT REFERENCES wedding_hosts(id) ON DELETE SET NULL,
   run_at TEXT,
   run_timezone TEXT,
   event_id TEXT REFERENCES events(id) ON DELETE SET NULL,
@@ -443,7 +445,6 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 CREATE INDEX IF NOT EXISTS tasks_wedding_bucket_sort_idx ON tasks(wedding_id, timeframe_bucket, sort_order);
 CREATE UNIQUE INDEX IF NOT EXISTS tasks_wedding_template_item_unique ON tasks(wedding_id, template_id, template_item) WHERE template_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS tasks_assigned_host_idx ON tasks(assigned_host_id) WHERE assigned_host_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS tasks_id_wedding_unique ON tasks(id, wedding_id);
 CREATE INDEX IF NOT EXISTS tasks_event_idx ON tasks(event_id) WHERE event_id IS NOT NULL;
 

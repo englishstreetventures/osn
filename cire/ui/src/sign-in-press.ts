@@ -8,14 +8,14 @@ import { type Accessor, createSignal, flush, onCleanup, onSettled } from "solid-
  */
 export const SIGN_IN_PENDING_RESET_MS = 10_000;
 
-const IDLE_LABEL = "Continue with musubi";
-const PENDING_LABEL = "Connecting to musubi…";
-const STILL_PENDING = "Still connecting to musubi…";
+const IDLE_LABEL = "Continue with Musubi";
+const PENDING_LABEL = "Connecting to Musubi…";
+const STILL_PENDING = "Still connecting to Musubi…";
 
 const REANNOUNCE_MS = 100;
 
 export interface SignInPress {
-  /** The button's words: "Continue with musubi", or "Connecting to musubi…" once pressed. */
+  /** The button's words: "Continue with Musubi", or "Connecting to Musubi…" once pressed. */
   label: Accessor<string>;
   /** What the hidden status line says: empty until a press. */
   status: Accessor<string>;
@@ -24,15 +24,15 @@ export interface SignInPress {
 }
 
 /**
- * What a "Continue with musubi" button does once pressed, on every page that
+ * What a "Continue with Musubi" button does once pressed, on every page that
  * draws one: the portals' sign-in panel and the vendor's claim page.
  *
- * Only the label changes, to "Connecting to musubi…", at full strength, with
+ * Only the label changes, to "Connecting to Musubi…", at full strength, with
  * no dimmed look. A second press does nothing, since it would only cancel the
  * first navigation and spend another of the start leg's per-address requests.
  * A status line, which the caller renders hidden but present from the first
- * paint, says "Connecting to musubi…" on the press and "Still connecting to
- * musubi…" on each press it ignores — emptied and refilled, so a screen reader
+ * paint, says "Connecting to Musubi…" on the press and "Still connecting to
+ * Musubi…" on each press it ignores — emptied and refilled, so a screen reader
  * speaks it again rather than staying silent.
  *
  * The button never stays that way: a page restored from the back-forward

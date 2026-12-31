@@ -92,7 +92,7 @@ describe("OrgPicker", () => {
     await waitFor(() => expect(screen.getByText(/no organisations yet/i)).toBeInTheDocument());
     expect(
       screen.getByText(
-        "Vendors publish through an OSN organisation, and your main profile, the one Cire uses, isn't in one. Switch to it in Musubi and create one, then come back here to publish your listing.",
+        "Vendors publish through a Musubi organisation, and your main profile, the one Cire uses, isn't in one. Switch to it in Musubi and create one, then come back here to publish your listing.",
       ),
     ).toBeInTheDocument();
 

@@ -488,8 +488,7 @@ describe("the collapsed rail at desktop width", () => {
       expect(box(glyph(toggle())).left).toBe(box(glyph(overviewRow)).left);
       expect(box(toggle()).bottom).toBeLessThan(box(overviewRow).top);
       await userEvent.hover(overviewRow);
-      await pause(700);
-      expect(tip()).toBeNull();
+      await vi.waitFor(() => expect(tip()?.textContent).toBe("Your wedding at a glance"));
       await userEvent.hover(toggle());
       await vi.waitFor(() => expect(tip()?.textContent).toBe("Collapse sidebar"));
       await restPointer();
@@ -609,6 +608,26 @@ describe("the collapsed rail at desktop width", () => {
       await page.screenshot({ path: shot(`${theme}-1280-sections-collapsed`) });
     });
   }
+
+  it("shows an open row's hint on hover and on keyboard focus, and reads it once", async () => {
+    await page.viewport(1280, 800);
+    await ready(renderPage(12, "ivory"));
+
+    await userEvent.hover(row("Overview"));
+    await vi.waitFor(() => expect(tip()?.textContent).toBe("Your wedding at a glance"));
+    expectOnTop(tip()!, "the open row's hint");
+    expect(await describedAs("Overview")).toBe("Your wedding at a glance");
+    expect(await readOut("Your wedding at a glance")).toBe(0);
+
+    await restPointer();
+    await vi.waitFor(() => expect(tip()).toBeNull());
+    toggle().focus();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(row("Overview"));
+    await vi.waitFor(() => expect(tip()?.textContent).toBe("Your wedding at a glance"));
+
+    expect(rail().querySelector("[title]")).toBeNull();
+  });
 
   it("names a collapsed row by its label and describes it by its hint, once", async () => {
     await page.viewport(1280, 800);

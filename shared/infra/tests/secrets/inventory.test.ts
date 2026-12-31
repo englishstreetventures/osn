@@ -140,6 +140,12 @@ describe("secret inventory", () => {
     expect(tierSecrets("cire-api", "production").optional).toContain("RESEND_API_KEY");
   });
 
+  test("cire-api may hold the E2E stack's switch for the change limits on neither tier", () => {
+    for (const tier of TIERS) {
+      expect(tierSecrets("cire-api", tier).forbidden).toContain("CIRE_E2E_UNMETERED_CHANGES");
+    }
+  });
+
   test("a release refuses cire-api while an operator's erasure secret is left on it, which no tier needs", () => {
     const name = "CIRE_OPERATOR_ERASURE_SECRET";
     expect(tierSecrets("cire-api", "production").forbidden).toContain(name);

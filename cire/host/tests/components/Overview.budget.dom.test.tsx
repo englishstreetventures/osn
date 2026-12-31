@@ -32,7 +32,7 @@ const authFetch = vi.fn(async (url: string) => {
   if (String(url).includes("/rsvps")) return json({ events: [] });
   if (String(url).includes("/events")) return json([{ id: "e1" }]);
   if (String(url).includes("/guests")) return json([]);
-  if (String(url).includes("/tasks")) return json({ tasks: [] });
+  if (String(url).includes("/tasks")) return json({ tasks: [], viewerHostId: null });
   if (String(url).includes("/budget"))
     return json({ items: [], payments: [], budgetTotalMinor: null, currency: "AUD" });
   return json({});

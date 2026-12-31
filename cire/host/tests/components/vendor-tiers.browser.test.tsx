@@ -130,7 +130,7 @@ beforeEach(() => {
       });
     if (path === "/budget") return json(NO_BUDGET);
     if (path === "/vendors") return json({ vendors: [] });
-    if (path === "/tasks") return json({ tasks: [] });
+    if (path === "/tasks") return json({ tasks: [], viewerHostId: null });
     if (path === "/rsvps") return json({ events: [] });
     if (path === "/events" || path === "/guests") return json([]);
     if (path === "/settings") return json({ wedding: { id: "wed_1", currency: "AUD" } });

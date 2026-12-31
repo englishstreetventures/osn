@@ -857,7 +857,7 @@ test("cire-helper-scope", async ({ page, flow }) => {
     const start = page.waitForRequest((request) =>
       request.url().startsWith(`${ORIGINS.cireApi}/api/auth/oidc/start?`),
     );
-    await page.getByRole("button", { name: "Continue with musubi" }).click();
+    await page.getByRole("button", { name: "Continue with Musubi" }).click();
     const prompt = new URL((await start).url()).searchParams.get("prompt");
     await expect(signedInAs).toBeVisible();
     const another = page.getByRole("button", { name: "Use another account" });
@@ -894,7 +894,7 @@ test("cire-helper-scope", async ({ page, flow }) => {
         .then(() => undefined),
     );
     await expect(page).toHaveURL(/\/login\//);
-    await expect(page.getByRole("button", { name: "Continue with musubi" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Continue with Musubi" })).toBeVisible();
     return { status, returnTo: new URL(page.url()).searchParams.get("returnTo") };
   });
   flow.check("ended session: cire refuses the change", 401, ended.status);

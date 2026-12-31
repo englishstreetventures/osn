@@ -8,7 +8,7 @@ related:
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
   - "[[realtime]]"
-last-reviewed: 2026-12-28
+last-reviewed: 2026-12-31
 ---
 # Run sheet
 
@@ -374,9 +374,8 @@ field shows the ring until Tab reaches it:
 
 It saves through `saveTaskRunTime` (`cire/host/src/lib/run-time-write.ts`)
 inside one of the portal's own task writes, closes, and puts the focus back on
-the trigger, which is one node whatever it shows. A 200 whose task carries no time is an API older than run times,
-and reads "This time wasn't saved — reload and try again."; a 422 reads "That
-event is gone — pick another." or "Pick a time within a day of the event.";
+the trigger, which is one node whatever it shows. A 422 reads "That event is
+gone — pick another." or "Pick a time within a day of the event.";
 anything else "Couldn't save the time."; a 401 sends the organiser to sign in.
 Anyone else reads the time as words, and nothing for an untimed task.
 
@@ -401,7 +400,6 @@ titles and notes are sensitive).
 
 | Serving | Meets | Behaviour |
 |---|---|---|
-| New portal | API older than run times | `GET /run-sheet` is 404, which the view shows as a quiet error; a time saved is "not saved" |
 | Old portal | New API | its apply sends no `removeLinkedTasks`, so every linked task is kept, frozen; it does not read `runOfShow` |
 | New portal | API without the run of show on the run sheet | the store reads an absent `runOfShow` as none: the bands show no items |
 | New portal | API that names only holders | a mention of anyone else reads "a co-host" |

@@ -450,7 +450,6 @@ describe("the people holding a task", () => {
     const patched = await req(app, "PATCH", `${base}/${id}`, EDITOR, {
       title: "Carry both rings",
       assigneeHostIds: [OTHER_SEAT],
-      assignedHostId: OTHER_SEAT,
     });
     expect(patched.status).toBe(200);
     expect(((await patched.json()) as TaskBody).task.assigneeHostIds).toEqual(["whost_helper"]);
@@ -460,18 +459,11 @@ describe("the people holding a task", () => {
       title: "Mind the cake",
       timeframeBucket: "day_of",
       assigneeHostIds: ["whost_helper"],
-      assignedHostId: "whost_helper",
     });
     expect(created.status).toBe(200);
     const { task } = (await created.json()) as TaskBody;
     expect(task.assigneeHostIds).toEqual([]);
     expect(rowsFor(db, task.id)).toEqual([]);
-
-    expect(
-      db.$client
-        .query("SELECT id, assigned_host_id FROM tasks WHERE id IN (?, ?) ORDER BY id")
-        .all(...[id, task.id].toSorted()),
-    ).toEqual([id, task.id].toSorted().map((taskId) => ({ id: taskId, assigned_host_id: null })));
   });
 
   it("answers 500 and writes nothing when the database fails the write", async () => {

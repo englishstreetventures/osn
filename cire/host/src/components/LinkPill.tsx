@@ -1,6 +1,6 @@
 import { buttonClass } from "@cire/ui/button";
 import { dynamic } from "@solidjs/web";
-import { type Component, Show } from "solid-js";
+import { type Component, createSignal, onSettled, Show } from "solid-js";
 
 /** The row link pills sit in, and the container a marked pill reads its width from. */
 export const LINK_PILL_ROW = "@container flex flex-wrap items-center gap-2";
@@ -14,7 +14,7 @@ interface LinkPillProps {
   mark?: Component<{ class?: string }>;
   /** Heard after the word, never shown: what or whose the destination is. */
   hint?: string;
-  /** The word on the pill, and a marked pill's title under the pointer. */
+  /** The word on the pill, and the tooltip of a pill drawn as its mark alone. */
   label: string;
 }
 
@@ -31,9 +31,9 @@ interface LinkPillProps {
  * A named destination someone knows by its mark — a website, Instagram, a map,
  * Pinterest — leads with that mark at 14px. In a row too narrow for its pills
  * (under 14rem, about the width of the two widest side by side) a marked pill
- * drops its word to a 28px circle; the word stays in its name, and in its
- * title, so the circle names itself under the pointer too. A pill with no mark
- * keeps its word at every width, since a circle would have nothing to say.
+ * drops its word to a 28px circle; the word stays in its name, and the shell's
+ * tooltip shows it on hover and on keyboard focus. A pill with no mark keeps
+ * its word at every width, since a circle would have nothing to say.
  *
  * Every place a portal pill leads is away from the portal — a vendor's site, a
  * map, a shop, the live invite — so it opens in a new tab, keeping the host's
@@ -41,6 +41,7 @@ interface LinkPillProps {
  * `http:` or `https:` draws no pill at all ({@link webHref}).
  */
 export function LinkPill(props: LinkPillProps) {
+  const [folded, setFolded] = createSignal(false);
   return (
     <Show when={webHref(props.href)}>
       {(href) => (
@@ -49,7 +50,7 @@ export function LinkPill(props: LinkPillProps) {
           target="_blank"
           rel="noopener noreferrer"
           class={props.mark ? MARKED_PILL : PILL}
-          title={props.mark ? props.label : undefined}
+          data-tip={folded() ? props.label : undefined}
         >
           <Show when={props.mark}>
             {(mark) => {
@@ -57,12 +58,29 @@ export function LinkPill(props: LinkPillProps) {
               return <Mark class="size-3.5 shrink-0" />;
             }}
           </Show>
-          <span class={props.mark ? "@max-[14rem]:sr-only" : undefined}>{props.label}</span>
+          <Show when={props.mark} fallback={<span>{props.label}</span>}>
+            <PillWord word={props.label} onFolded={setFolded} />
+          </Show>
           <Show when={props.hint}>{(hint) => <span class="sr-only"> {hint()}</span>}</Show>
           <span class="sr-only"> (opens in a new tab)</span>
         </a>
       )}
     </Show>
+  );
+}
+
+function PillWord(props: { word: string; onFolded: (folded: boolean) => void }) {
+  let word!: HTMLSpanElement;
+  onSettled(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => props.onFolded(word.offsetWidth <= 1));
+    observer.observe(word);
+    return () => observer.disconnect();
+  });
+  return (
+    <span ref={word} class="@max-[14rem]:sr-only">
+      {props.word}
+    </span>
   );
 }
 

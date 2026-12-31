@@ -50,6 +50,7 @@ import {
 } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
+import { gift } from "../test-helpers/gift";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { KID_SECRET, OSN_HOLDS, OSN_ISSUER, osnArc } from "../test-helpers/osn-arc";
@@ -439,6 +440,24 @@ describe("the account-deletion calls", () => {
     expect(db.select().from(weddingHosts).where(eq(weddingHosts.osnProfileId, P)).all()).toEqual(
       [],
     );
+  });
+
+  it("erase answers the held wedding it deleted, linked to the hosts' privacy notice", async () => {
+    const { db, app } = setup([P], undefined, undefined, {
+      marketingOrigin: "https://cireweddings.com",
+    });
+    gift(db, "w1", "disputed");
+    const res = await post(app, ERASE, await arc.token("account:erase"), eraseBody);
+    expect(res.status).toBe(200);
+    expect(await jsonBody(res)).toEqual({
+      kept: [
+        {
+          what: "A deleted wedding you owned, kept until a payment or gift for it settles, then erased in Cire's daily clean-up.",
+          erasedOn: null,
+          requestUrl: "https://cireweddings.com/privacy/hosts/",
+        },
+      ],
+    });
   });
 
   it("erase queues the end of the person's Musubi AI loans where the Worker is expected", async () => {

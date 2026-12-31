@@ -421,7 +421,7 @@ describe("POST /api/organiser/weddings/:weddingId/hosts (add by handle)", () => 
     const { app } = buildApp({ resolveOsnProfileByHandle: throwingResolver });
     const res = await req(app, "POST", hostsPath, OWNER, { handle: "bob" });
     expect(res.status).toBe(502);
-    expect(await jsonBody(res)).toEqual({ error: "OSN handle lookup failed" });
+    expect(await jsonBody(res)).toEqual({ error: "Musubi handle lookup failed" });
   });
 
   it("429s once the per-IP host limit is exceeded", async () => {
@@ -436,7 +436,7 @@ describe("POST /api/organiser/weddings/:weddingId/hosts (add by handle)", () => 
 });
 
 describe("POST /hosts — a block between the candidate and the owner adding them", () => {
-  const NOT_FOUND = { error: "No OSN account with that handle" };
+  const NOT_FOUND = { error: "No Musubi account with that handle" };
 
   function blockStub(blocks: readonly (readonly [string, string])[]) {
     const asked: [string, string][] = [];
@@ -526,7 +526,7 @@ describe("POST /hosts — a block between the candidate and the owner adding the
     });
 
     expect(res!.status).toBe(502);
-    expect(await jsonBody(res!)).toEqual({ error: "OSN handle lookup failed" });
+    expect(await jsonBody(res!)).toEqual({ error: "Musubi handle lookup failed" });
     expect(seatsOf(db, COHOST)).toEqual([]);
     expect(
       await counterValue(CIRE_METRICS.hostAdded, { result: "osn_unavailable", role: "none" }),

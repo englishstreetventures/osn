@@ -1,5 +1,102 @@
 # @cire/api
 
+## 0.104.11
+
+### Patch Changes
+
+- 588f6fe: Nothing changes on screen. Cire now sends and reads only your wedding's month,
+  and no longer passes an exact date beside it.
+
+  For developers: `@cire/db` stops declaring `weddings.wedding_date`; the column
+  and its triggers stay in the database.
+
+- Updated dependencies [588f6fe]
+  - @cire/db@0.63.6
+
+## 0.104.10
+
+### Patch Changes
+
+- e4a2fc0: RSVPs take dietary needs only under the consent wording the invite and the portal show now. `POST /api/rsvp` answers 422 to dietary needs sent with an older `consentVersion`, or none, and with an older attestation for a plus-one; the organiser's save answers 422 `dietary_attestation_outdated`. A yes or a no with no dietary needs still needs no version. Replies already stored under an older wording keep it, and their dietary needs still show.
+
+  - `@cire/api`: `dietary_consent_outdated` and the `consent_outdated` reason of `cire.rsvp.blocked` are gone. A member's dietary needs under an older version answer `consent_required`, and under none `plus_one_dietary_unavailable`, the code whose words on an older page ask for a reload.
+  - `@cire/api`: a consent record goes with the last thing it covers. A yes or a maybe that leaves no dietary need, and no answer the record covers, clears it, as a no does, on the guest's save and the organiser's.
+  - `@cire/invites`: a save refused with `consent_required` says "Your reply couldn't be saved. Please reload the page and try again."
+  - `@cire/dietary`: the four dietary-only wordings are gone. What each one said is kept in the data map.
+  - `@cire/db`: the dev seed's organiser reply names the current attestation.
+
+- Updated dependencies [e4a2fc0]
+  - @cire/dietary@0.3.2
+  - @cire/db@0.63.5
+  - @cire/places@0.3.0
+
+## 0.104.9
+
+### Patch Changes
+
+- 4790f2a: Drop the `email_confirmations` table and the `guests.email_confirm_after` column, which nothing has read or written since guest emails stopped waiting for a confirmation.
+- 4790f2a: Drop `tasks.assigned_host_id` and its index, which nothing has used since a task could have several holders. The organiser portal no longer reads the old one-assignee task shape.
+- Updated dependencies [4790f2a]
+- Updated dependencies [4790f2a]
+  - @cire/db@0.63.4
+
+## 0.104.8
+
+### Patch Changes
+
+- Updated dependencies [da357f4]
+  - @cire/db@0.63.3
+
+## 0.104.7
+
+### Patch Changes
+
+- 82cb68f: A reply shows "linked Musubi" under "Answered by" only while the guest who sent it still has a Musubi account linked. A one-off update takes the mark off earlier replies whose sender has since unlinked or deleted their account. Removing a guest from your guest list now also clears the stored mark on the replies they sent for others; your replies list already showed none there. The replies themselves do not change.
+- Updated dependencies [82cb68f]
+  - @cire/db@0.63.2
+
+## 0.104.6
+
+### Patch Changes
+
+- ea2e5d3: Cire spells the sign-in account "Musubi" throughout. The organiser and vendor portals, the invitation, the hosts' privacy notice, the email stop pages and cire-api's error messages no longer say "OSN" or "musubi". The account-email notice on the invitation keeps its words.
+- Updated dependencies [ea2e5d3]
+  - @cire/guest-email@0.1.3
+
+## 0.104.5
+
+### Patch Changes
+
+- 2af6a19: Every sign-in to Cire, from the host portal, the vendor portal or an invitation, asks for a musubi sign-in made in the last 12 hours. Someone whose sign-in is older signs in to musubi again. `beginLogin` takes a `maxAge`, and `completeLogin` checks the ID token's `auth_time` against it.
+- Updated dependencies [2af6a19]
+  - @shared/osn-auth-client@0.10.12
+
+## 0.104.4
+
+### Patch Changes
+
+- 1ebd7a9: The kept item an account erasure answers now links the hosts' privacy notice. The cire stack gives cire-api the marketing site's origin as `MARKETING_ORIGIN`.
+
+## 0.104.3
+
+### Patch Changes
+
+- e4550bc: An organiser can preview ten changes a minute to a wedding's guest list or schedule, apply ten and revert ten, each counted apart. Past that the route answers 429 with `Retry-After: 60` and stores nothing. The host portal keeps the edits or the chosen sheet and says to wait a minute and try again. A preview's body is at most 1 MB, an apply's 64 KB and a revert's 1 KB.
+
+## 0.104.2
+
+### Patch Changes
+
+- 1c4bf32: A household that comes back when a change is reverted keeps its invite code where one is kept, and stays deactivated if it was; otherwise it gets a new code. A change of every invite's code style is refused while another change to the wedding is being saved. The preview of an upload says how many households will use the invite codes in the file.
+- Updated dependencies [1c4bf32]
+  - @cire/db@0.63.1
+
+## 0.104.1
+
+### Patch Changes
+
+- 352fc4f: The change history's date test passes in an `en_AU` locale, and the money tests drop the formatters they build with a swapped `Intl`, so the tests after them read their own.
+
 ## 0.104.0
 
 ### Minor Changes

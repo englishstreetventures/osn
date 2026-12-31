@@ -91,7 +91,7 @@ describe("ImportPanel, for a sheet that deletes households", () => {
   it("speaks of one household as one", async () => {
     await preview(previewOf(1));
     expect(document.body.textContent).toContain(
-      "This deletes 1 household, with its guests, RSVPs and invite codes.",
+      "This deletes 1 household, with its guests, RSVPs and invite code.",
     );
     expect(tick("Delete 1 household").checked).toBe(false);
   });

@@ -67,10 +67,10 @@ The identity and social-graph layer, and the OIDC issuer other apps authenticate
 A bespoke digital wedding invite: a tactile, animated guest site plus a portal where the couple runs the guest list. Once its own repo, now a sibling workspace. The schema is already multi-tenant (a `weddings` root table), so it can become a product without a rewrite.
 
 - Guest site — claim code unlocks the invite, then events, details and RSVP
-- Organiser portal — guest and event tables, spreadsheet import, per-section invite theming, co-hosts added by OSN handle
+- Organiser portal — guest and event tables, spreadsheet import, per-section invite theming, co-hosts added by Musubi handle
 - Vendor portal — vendor profiles and couple enquiries
-- Two auth models that never overlap. Guests trade a family claim code for a hashed session cookie, and never need an OSN account. Organisers sign in with their OSN passkey, checked against wedding ownership
-- Optional account linking lets a guest attach their seat to an OSN account
+- Two auth models that never overlap. Guests trade a family claim code for a hashed session cookie, and never need a Musubi account. Organisers sign in with their Musubi passkey, checked against wedding ownership
+- Optional account linking lets a guest attach their seat to a Musubi account
 
 Detail lives in `wiki/cire/cire.md` and `wiki/cire/cire-auth.md`.
 

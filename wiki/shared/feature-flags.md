@@ -4,7 +4,7 @@ tags: [systems, cire, feature-flags, growthbook]
 related:
   - "[[cire-organiser]]"
   - "[[cire-workerd]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-31
 ---
 # Feature flags — GrowthBook
 
@@ -67,7 +67,7 @@ with explicit values and no network.
 ## First gate — OSN account linking
 
 `cire.account-linking` (default **off**) gates the whole guest "Link your
-musubi account" surface. It does **not** gate the household member step
+Musubi account" surface. It does **not** gate the household member step
 ("Who are you?", reply attribution, `member_required`, "Answered by"), which
 every guest household gets whatever the flag says ([[cire-auth]]) — except in
 a wedding listed in the `CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS` secret, whose
@@ -110,7 +110,8 @@ Removing links does not read it. A guest's removal from the organiser portal
 `DELETE /api/organiser/account/guest-links`, [[cire-auth#A guest removes their Cire data]])
 an account deletion's erasure and the deletion of the profile that made a link
 delete links made while the flag was on, and clear `submitted_via_link` on the
-replies those seats sent, whatever the flag says now.
+replies those seats sent, whatever the flag says now. So does a guest-list save
+that removes a guest, for the replies that guest sent.
 
 Turn the flag on in the GrowthBook dashboard (feature key `cire.account-linking`)
 to reveal it. Add further flags to the registry + the dashboard as features land.

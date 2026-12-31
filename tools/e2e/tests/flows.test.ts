@@ -170,6 +170,16 @@ describe("flow sources", () => {
     expect(local).toContain("localClientAddress(");
   });
 
+  test("the stack's cire-api puts no limit on the changes the flows save", () => {
+    const cireApi = appSpecs().find((spec) => spec.name === "cireApi");
+    expect(cireApi?.env?.CIRE_E2E_UNMETERED_CHANGES).toBe("1");
+    const local = readFileSync(
+      join(import.meta.dirname, "..", "..", "..", "cire", "api", "src", "local.ts"),
+      "utf8",
+    );
+    expect(local).toContain('localChangeLimiters(process.env.CIRE_E2E_UNMETERED_CHANGES === "1")');
+  });
+
   test("the stack's osn-api keeps the client address a request sends", () => {
     const osnApi = appSpecs().find((spec) => spec.name === "osnApi");
     expect(osnApi?.env?.OSN_E2E_CLIENT_ADDRESS).toBe("1");

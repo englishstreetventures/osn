@@ -588,6 +588,61 @@ describe("the operator's erasure on the Worker", () => {
     expect(await callThroughWorker({})).toBe(503);
     expect(await callThroughWorker({ CIRE_OPERATOR_ERASURE_SECRET: SECRET })).toBe(401);
   });
+
+  it("links a kept item to the hosts' privacy notice on MARKETING_ORIGIN", async () => {
+    await DB.batch([
+      DB.prepare(
+        "INSERT INTO weddings (id, slug, display_name, created_at, updated_at, deleted_at, deleted_by_osn_profile_id) VALUES ('w_kept_link', 'kept-link', 'Kept Link', 0, 0, 1, 'usr_kept_link')",
+      ),
+      DB.prepare(
+        "INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES ('fam_kept_link', 'w_kept_link', 'CODE-KEPT-LINK', 'Family', 0, 0)",
+      ),
+      DB.prepare(
+        "INSERT INTO registry_contributions (id, wedding_id, family_id, status, amount_minor, currency, created_at, updated_at) VALUES ('rcon_kept_link', 'w_kept_link', 'fam_kept_link', 'disputed', 5000, 'AUD', 0, 0)",
+      ),
+    ]);
+    const freshBinding = {
+      prepare: (query: string) => DB.prepare(query),
+      batch: (statements: D1PreparedStatement[]) => DB.batch(statements),
+      withSession: (constraint: string) => DB.withSession(constraint),
+    };
+    const env = {
+      ...BASE_ENV,
+      DB: freshBinding,
+      DELETION_RECORDS: memoryDeletionRecordBucket(),
+      MARKETING_ORIGIN: "https://cireweddings.com",
+      CIRE_OPERATOR_ERASURE_SECRET: SECRET,
+      OSN_API_URL: "https://osn.example.test",
+      CIRE_API_ARC_PRIVATE_KEY: await exportKeyToJwk((await generateArcKeyPair()).privateKey),
+      CIRE_API_ARC_KEY_ID: "kid_test",
+    } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1];
+    const request = new Request("https://api.example.com/internal/erase-cire-data", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${SECRET}`,
+        "cf-connecting-ip": "203.0.113.65",
+      },
+      body: JSON.stringify({ profileIds: ["usr_kept_link"] }),
+    }) as unknown as Parameters<NonNullable<typeof handler.fetch>>[0];
+    const spy = spyOn(globalThis, "fetch").mockImplementation((() =>
+      Promise.resolve(Response.json({ accountId: "acc_kept_link" }))) as unknown as typeof fetch);
+    try {
+      const res = await handler.fetch!(request, env, ctx);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        status: "done",
+        kept: [{ requestUrl: "https://cireweddings.com/privacy/hosts/" }],
+      });
+    } finally {
+      spy.mockRestore();
+      await DB.batch([
+        DB.prepare("DELETE FROM registry_contributions WHERE wedding_id = 'w_kept_link'"),
+        DB.prepare("DELETE FROM families WHERE wedding_id = 'w_kept_link'"),
+        DB.prepare("DELETE FROM weddings WHERE id = 'w_kept_link'"),
+      ]);
+    }
+  });
 });
 
 describe("connecting an existing Stripe account needs the client id on the Worker", () => {
@@ -3254,6 +3309,58 @@ describe("RSVP CSV export at the Worker entry", () => {
   });
 });
 
+describe("change limits at the Worker entry", () => {
+  it("refuses the eleventh preview in a minute, though the E2E stack's switch is set", async () => {
+    const db = createD1Db(DB_REALTIME);
+    const now = Temporal.Now.instant();
+    await db
+      .insert(weddings)
+      .values({
+        id: "wed_changes",
+        slug: "changes",
+        displayName: "Changes",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing();
+    await db
+      .insert(weddingHosts)
+      .values(ownerSeat("wed_changes", "usr_changes_owner"))
+      .onConflictDoNothing();
+    const token = await seedOrganiserSession(db, "usr_changes_owner");
+    const freshBinding = {
+      prepare: (query: string) => DB_REALTIME.prepare(query),
+      batch: (statements: D1PreparedStatement[]) => DB_REALTIME.batch(statements),
+      withSession: (constraint: string) => DB_REALTIME.withSession(constraint),
+    };
+    const env = {
+      ...BASE_ENV,
+      DB: freshBinding,
+      CIRE_E2E_UNMETERED_CHANGES: "1",
+    } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1];
+
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) {
+      const res = await handler.fetch!(
+        new Request("https://api.example.com/api/organiser/weddings/wed_changes/changes/preview", {
+          method: "POST",
+          headers: {
+            origin: BASE_ENV.WEB_ORIGIN,
+            cookie: `__Host-cire_org_session=${token}`,
+            "content-type": "application/json",
+            "cf-connecting-ip": "203.0.113.40",
+          },
+          body: "{}",
+        }) as Parameters<NonNullable<typeof handler.fetch>>[0],
+        env,
+        ctx,
+      );
+      statuses.push(res.status);
+    }
+    expect(statuses).toEqual([...Array.from({ length: 10 }, () => 400), 429]);
+  });
+});
+
 describe("realtime subscribe at the Worker entry", () => {
   const PORTAL = "https://host.example.com";
   const TOPIC_PATH = `/realtime/${encodeURIComponent("cire:wedding:wed_rt")}`;
@@ -3561,7 +3668,7 @@ describe("co-host add at the Worker entry", () => {
     try {
       const refused = await add("blocker");
       expect(refused.status).toBe(404);
-      expect(await jsonBody(refused)).toEqual({ error: "No OSN account with that handle" });
+      expect(await jsonBody(refused)).toEqual({ error: "No Musubi account with that handle" });
 
       expect((await add("friend")).status).toBe(201);
     } finally {

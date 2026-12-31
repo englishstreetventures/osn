@@ -26,7 +26,7 @@ const authFetch = vi.fn(async (url: string) => {
   if (url.endsWith("/settings"))
     return json({ wedding: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null } });
   if (url.endsWith("/rsvps")) return json({ events: [] });
-  if (url.endsWith("/tasks")) return json({ tasks: [] });
+  if (url.endsWith("/tasks")) return json({ tasks: [], viewerHostId: null });
   if (url.endsWith("/events")) return json([]);
   if (url.endsWith("/guests")) return json([]);
   if (url.endsWith("/budget"))
@@ -116,6 +116,7 @@ describe("Overview checklist widget", () => {
       if (url.endsWith("/tasks"))
         return json({
           tasks: [row({ id: "a", status: "open" }), row({ id: "b", status: "done" })],
+          viewerHostId: null,
         });
       if (url.endsWith("/events")) return json([]);
       if (url.endsWith("/guests")) return json([]);
@@ -172,6 +173,7 @@ describe("Overview checklist widget — the open wedding's signals", () => {
               row({ id: "b", status: "done" }),
               row({ id: "c", status: "open" }),
             ],
+            viewerHostId: null,
           })
         : answer(url),
     );
@@ -201,6 +203,7 @@ describe("Overview checklist widget — the open wedding's signals", () => {
           row({ id: "c", status: "open" }),
           ...more,
         ],
+        viewerHostId: null,
       });
     authFetch.mockImplementation(async (url: string) => {
       if (!url.endsWith("/tasks")) return answer(url);
@@ -241,7 +244,7 @@ describe("Overview checklist widget — the open wedding's signals", () => {
       if (!url.endsWith("/tasks")) return answer(url);
       reads += 1;
       if (reads > 1) throw auth.expired;
-      return json({ tasks: [row({ id: "a" })] });
+      return json({ tasks: [row({ id: "a" })], viewerHostId: null });
     });
     auth.redirect.mockClear();
     try {
@@ -269,7 +272,9 @@ describe("Overview checklist widget — the open wedding's signals", () => {
       authFetch.mockImplementation(async (url: string) => {
         if (!url.endsWith("/tasks")) return answer(url);
         reads += 1;
-        return reads > 1 ? json({ error: "no" }, status) : json({ tasks: [row({ id: "a" })] });
+        return reads > 1
+          ? json({ error: "no" }, status)
+          : json({ tasks: [row({ id: "a" })], viewerHostId: null });
       });
       auth.redirect.mockClear();
       try {

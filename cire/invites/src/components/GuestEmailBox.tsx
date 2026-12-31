@@ -100,7 +100,7 @@ const TAKES_BACK_ONLY = "RSVPs have closed, so we can only take back the address
 const STILL_STOPPED_NOTE =
   "These emails are still stopped. Someone else on your invitation stopped them. They can start them again under their own name";
 const TO_ACCOUNT =
-  "While your musubi account is linked, any wedding emails go to its email address.";
+  "While your Musubi account is linked, any wedding emails go to its email address.";
 
 function savedNote(delivery: MemberMail["delivery"], coming: boolean, restart: boolean): string {
   if (delivery === "account") return SAVED_NOTE;

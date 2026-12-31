@@ -19,12 +19,9 @@ import {
   type StarterPreview as Preview,
   type StarterPreviewItem as PreviewItem,
   starterPreviewAccessor,
-  starterPreviewFrom,
-  type StarterPreviewWire,
 } from "../lib/starter-store";
-import { readTaskRow, setFreshTasks, type TaskWire } from "../lib/tasks-store";
+import { setFreshTasks, type TaskRow } from "../lib/tasks-store";
 import { haptic } from "../lib/touch-feedback";
-import { monthOf } from "../lib/wedding-month";
 import { needsSignIn, readWeddingJson } from "../lib/wedding-read";
 
 const PREVIEW_PATH = "/tasks/templates/starter";
@@ -91,12 +88,8 @@ export function createStarter(props: StarterProps) {
   const isPast = (item: PreviewItem) => past().has(item.key);
 
   async function fetchPreview(): Promise<Preview> {
-    const { preview: wire } = await readWeddingJson<{ preview: StarterPreviewWire }>(
-      authFetch,
-      props.weddingId,
-      PREVIEW_PATH,
-    );
-    return starterPreviewFrom(wire);
+    return (await readWeddingJson<{ preview: Preview }>(authFetch, props.weddingId, PREVIEW_PATH))
+      .preview;
   }
 
   function choose(loaded: Preview) {
@@ -167,7 +160,7 @@ export function createStarter(props: StarterProps) {
     }
     const profile = settings();
     if (!profile || profile === outdated()) return "Due dates count back from your wedding.";
-    if (monthOf(profile) !== null) {
+    if (profile.weddingMonth !== null) {
       return "Due dates count back from the first event in or after your wedding month. Until you add one, they count from the 1st.";
     }
     return props.canManage
@@ -243,8 +236,8 @@ export function createStarter(props: StarterProps) {
       });
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) throw new Error(`apply ${res.status}`);
-      const { added, tasks } = (await res.json()) as { added: number; tasks: TaskWire[] };
-      setFreshTasks(props.weddingId, tasks.map(readTaskRow));
+      const { added, tasks } = (await res.json()) as { added: number; tasks: TaskRow[] };
+      setFreshTasks(props.weddingId, tasks);
       setOpen(false);
       const left = undated.filter((key) => !tasks.some((t) => t.templateItem === key)).length;
       if (left > 0) {

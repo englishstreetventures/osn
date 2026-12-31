@@ -11,9 +11,8 @@ import {
 } from "@cire/db";
 import {
   GUEST_RSVP_CONSENT,
-  ORGANISER_DIETARY_ATTESTATION,
-  ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
-  PLUS_ONE_DIETARY_ATTESTATION,
+  ORGANISER_PLUS_ONE_RSVP_ATTESTATION,
+  ORGANISER_RSVP_ATTESTATION,
   PLUS_ONE_RSVP_ATTESTATION,
 } from "@cire/dietary";
 import { Temporal } from "@shared/temporal";
@@ -24,7 +23,8 @@ import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { organiserRsvpService } from "../../src/services/organiser-rsvp";
-import { dietaryConsentVersionFor, rsvpService } from "../../src/services/rsvp";
+import { rsvpService } from "../../src/services/rsvp";
+import { OLD_CONSENT } from "../test-helpers/old-consent";
 import { seedPlusOne } from "../test-helpers/plus-one";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -122,7 +122,7 @@ describe("organiserRsvpService.record", () => {
         status: "attending",
         dietary: { text: "", presets: [] },
         dietaryConsent: false,
-        dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
+        dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
         dietaryAttestedName: "",
       }),
     );
@@ -148,7 +148,7 @@ describe("organiserRsvpService.record", () => {
         status: "attending",
         dietary: { text: "", presets: [] },
         dietaryConsent: true,
-        dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
+        dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
         dietaryAttestedName: "",
       }),
     );
@@ -173,7 +173,7 @@ describe("organiserRsvpService.record", () => {
           status: "attending",
           dietary: { text: "", presets: [] },
           dietaryConsent: false,
-          dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
+          dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
           dietaryAttestedName: "",
         })
         .pipe(Effect.flip),
@@ -199,7 +199,7 @@ describe("organiserRsvpService.record", () => {
           status: "attending",
           dietary: { text: "", presets: [] },
           dietaryConsent: false,
-          dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
+          dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
           dietaryAttestedName: "",
         })
         .pipe(Effect.flip),
@@ -225,7 +225,7 @@ describe("organiserRsvpService.record", () => {
           status: "attending",
           dietary: { text: "", presets: [] },
           dietaryConsent: false,
-          dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
+          dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
           dietaryAttestedName: "",
         })
         .pipe(Effect.flip),
@@ -270,7 +270,7 @@ describe("organiserRsvpService.record", () => {
           status: "attending",
           dietary: { text: "", presets: [] },
           dietaryConsent: false,
-          dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
+          dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
           dietaryAttestedName: "",
         })
         .pipe(Effect.flip),
@@ -330,7 +330,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         status: "maybe",
         dietary: null,
         dietaryConsent: false,
-        dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
+        dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
         dietaryAttestedName: "",
       }),
     );
@@ -390,7 +390,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         status: "declined",
         dietary: null,
         dietaryConsent: false,
-        dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
+        dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
         dietaryAttestedName: "",
       }),
     );
@@ -412,7 +412,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         eventId: hindu,
         status: "attending",
         dietaryConsentAt: consentAt,
-        dietaryConsentVersion: PLUS_ONE_DIETARY_ATTESTATION.version,
+        dietaryConsentVersion: OLD_CONSENT.plusOne,
         consentSource: "inviter_attested",
         createdAt: consentAt,
       })
@@ -427,14 +427,14 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         status: "maybe",
         dietary: null,
         dietaryConsent: false,
-        dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
+        dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
         dietaryAttestedName: "",
       }),
     );
 
     const [row] = storedRow(samId, hindu);
     expect(row?.source).toBe("inviter_attested");
-    expect(row?.version).toBe(PLUS_ONE_DIETARY_ATTESTATION.version);
+    expect(row?.version).toBe(OLD_CONSENT.plusOne);
   });
 
   it("a status-only recording with no prior reply writes an organiser-attested row with no dietary data", async () => {
@@ -450,7 +450,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         status: "attending",
         dietary: null,
         dietaryConsent: false,
-        dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
+        dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
         dietaryAttestedName: "",
       }),
     );
@@ -480,7 +480,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         status: "maybe",
         dietary: { text: "", presets: [] },
         dietaryConsent: false,
-        dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
+        dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
         dietaryAttestedName: "",
       }),
     );
@@ -500,6 +500,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
 
   it("a dietary edit under the guest wording is refused for a plus-one, and the household's answer stays", async () => {
     const { samId, hindu } = seedHouseholdReply();
+    const before = db.select().from(rsvps).all();
 
     const err = await run(
       organiserRsvpService
@@ -511,15 +512,15 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
           status: "maybe",
           dietary: { text: "", presets: ["vegan"] },
           dietaryConsent: true,
-          dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
+          dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
           dietaryAttestedName: "",
         })
         .pipe(Effect.flip),
     );
 
     expect(err._tag).toBe("PlusOneDietaryUnavailable");
-    expect(storedRow(samId, hindu)[0]?.presets).toBe("halal,other");
-    expect(storedRow(samId, hindu)[0]?.source).toBe("inviter_attested");
+    expect(before).toHaveLength(1);
+    expect(db.select().from(rsvps).all()).toEqual(before);
   });
 
   it("a status-only recording for a member keeps their own answer, its consent record and its source", async () => {
@@ -598,7 +599,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         status: "attending",
         dietary: { text: "", presets: ["vegan"] },
         dietaryConsent: true,
-        dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
+        dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
         dietaryAttestedName: "",
       }),
     );
@@ -608,7 +609,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
     expect(row?.dietary).toBe("");
     expect(row?.source).toBe("organiser_attested");
     expect(row?.at).toBeInstanceOf(Temporal.Instant);
-    expect(row?.version).toBe(dietaryConsentVersionFor("organiser_attested"));
+    expect(row?.version).toBe(ORGANISER_RSVP_ATTESTATION.version);
   });
 
   it("a dietary edit under the plus-one wording stores the answer, and that wording's version beside the household's record", async () => {
@@ -623,7 +624,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         status: "attending",
         dietary: { text: "", presets: ["vegan"] },
         dietaryConsent: true,
-        dietaryAttestation: ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version,
+        dietaryAttestation: ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version,
         dietaryAttestedName: " Sam ",
       }),
     );
@@ -636,8 +637,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
       version: PLUS_ONE_RSVP_ATTESTATION.version,
     });
     expect(row?.at).toEqual(consentAt);
-    expect(row?.hostVersion).toBe(ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version);
-    expect(row?.hostVersion).toBe(dietaryConsentVersionFor("organiser_attested", true));
+    expect(row?.hostVersion).toBe(ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version);
 
     const famId = db
       .select({ familyId: guests.familyId })
@@ -653,6 +653,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
 
   it("a plus-one's dietary edit attested for a name the row no longer carries is refused", async () => {
     const { samId, hindu } = seedHouseholdReply();
+    const before = db.select().from(rsvps).all();
 
     const err = await run(
       organiserRsvpService
@@ -664,15 +665,15 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
           status: "attending",
           dietary: { text: "", presets: ["vegan"] },
           dietaryConsent: true,
-          dietaryAttestation: ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version,
+          dietaryAttestation: ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version,
           dietaryAttestedName: "Alex",
         })
         .pipe(Effect.flip),
     );
 
     expect(err._tag).toBe("PlusOneChanged");
-    expect(storedRow(samId, hindu)[0]?.presets).toBe("halal,other");
-    expect(storedRow(samId, hindu)[0]?.source).toBe("inviter_attested");
+    expect(before).toHaveLength(1);
+    expect(db.select().from(rsvps).all()).toEqual(before);
   });
 
   it("a member's dietary edit under the plus-one wording is refused", async () => {
@@ -688,7 +689,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
           status: "attending",
           dietary: { text: "", presets: ["vegan"] },
           dietaryConsent: true,
-          dietaryAttestation: ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version,
+          dietaryAttestation: ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version,
           dietaryAttestedName: "",
         })
         .pipe(Effect.flip),
@@ -728,7 +729,7 @@ describe("organiserRsvpService.record — which organiser wrote, and who atteste
         status: "maybe",
         dietary,
         dietaryConsent: dietary !== null,
-        dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
+        dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
         dietaryAttestedName: "",
       }),
     );
@@ -840,7 +841,7 @@ describe("organiserRsvpService.record — which organiser wrote, and who atteste
         status: "attending",
         dietary: { text: "", presets: ["vegan"] },
         dietaryConsent: true,
-        dietaryAttestation: ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version,
+        dietaryAttestation: ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version,
         dietaryAttestedName: "Sam",
       }),
     );
@@ -901,7 +902,7 @@ describe("organiserRsvpService.record — the change log", () => {
         status,
         dietary,
         dietaryConsent: false,
-        dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
+        dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
         dietaryAttestedName: "",
       }),
     );
@@ -918,7 +919,7 @@ describe("organiserRsvpService.record — the change log", () => {
         dietary: "No sesame",
         dietaryPresets: "",
         dietaryConsentAt: Temporal.Instant.from("2026-09-20T10:00:00Z"),
-        dietaryConsentVersion: PLUS_ONE_DIETARY_ATTESTATION.version,
+        dietaryConsentVersion: OLD_CONSENT.plusOne,
         consentSource: "inviter_attested",
         createdAt: Temporal.Instant.from("2026-09-20T10:00:00Z"),
       })
@@ -984,7 +985,7 @@ describe("organiserRsvpService.record — the change log", () => {
             status: "declined",
             dietary: null,
             dietaryConsent: false,
-            dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
+            dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
             dietaryAttestedName: "",
           })
           .pipe(Effect.flip),
@@ -1024,7 +1025,7 @@ describe("organiserRsvpService.record — the change log", () => {
           status: "declined",
           dietary: null,
           dietaryConsent: false,
-          dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
+          dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
           dietaryAttestedName: "",
         })
         .pipe(Effect.provideService(DbService, db)),

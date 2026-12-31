@@ -327,7 +327,7 @@ describe.each(PALETTE_PRESET_KEYS)("the %s scheme", (palettePreset) => {
         const rule = { rule: true };
         holdGold(`${where}, plus-one box`, await box("Bringing a guest"), short, rule);
         holdGold(`${where}, email box`, await box("Wedding emails"), short, rule);
-        const link = await box("Link your musubi account");
+        const link = await box("Link your Musubi account");
         holdGold(`${where}, account box`, link, short, rule);
         holdGold(`${where}, account initial`, link && within(link).getByText("A"), short);
         unmount();

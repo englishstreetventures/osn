@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
 import {
-  DIETARY_CONSENT_VERSION as SEED_DIETARY_CONSENT_VERSION,
-  ORGANISER_DIETARY_CONSENT_VERSION as SEED_ORGANISER_DIETARY_CONSENT_VERSION,
+  GUEST_RSVP_CONSENT_VERSION as SEED_GUEST_RSVP_CONSENT_VERSION,
+  ORGANISER_RSVP_ATTESTATION_VERSION as SEED_ORGANISER_RSVP_ATTESTATION_VERSION,
 } from "@cire/db/seed";
-import { DIETARY_PRESETS, GUEST_RSVP_CONSENT, ORGANISER_DIETARY_ATTESTATION } from "@cire/dietary";
+import { DIETARY_PRESETS, GUEST_RSVP_CONSENT, ORGANISER_RSVP_ATTESTATION } from "@cire/dietary";
 import { Schema } from "effect";
 
 import { BulkRsvpBody, OrganiserRsvpBody, RsvpBody } from "../../src/schemas/rsvp";
@@ -126,7 +126,7 @@ describe("RSVP body caps", () => {
 
 describe("seeded consent versions", () => {
   it("match the versions a reply made today holds", () => {
-    expect(SEED_DIETARY_CONSENT_VERSION).toBe(GUEST_RSVP_CONSENT.version);
-    expect(SEED_ORGANISER_DIETARY_CONSENT_VERSION).toBe(ORGANISER_DIETARY_ATTESTATION.version);
+    expect(SEED_GUEST_RSVP_CONSENT_VERSION).toBe(GUEST_RSVP_CONSENT.version);
+    expect(SEED_ORGANISER_RSVP_ATTESTATION_VERSION).toBe(ORGANISER_RSVP_ATTESTATION.version);
   });
 });

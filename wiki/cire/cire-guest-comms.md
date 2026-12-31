@@ -11,7 +11,7 @@ related:
   - "[[dpia/cire-guest-data]]"
   - "[[free-tier-limits]]"
   - "[[backup-dr]]"
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-31
 ---
 
 # Cire guest comms pipeline
@@ -280,8 +280,6 @@ An OSN email change clears the account's address here ([[sessions#Sign out every
 | `owner_notice_budget`, `guest-mail…` and `guest-saves…` rows | per UTC day and per host profile, creator's profile, wedding, household or mailbox tag, or two of them: emails sent, or saves made | with the next guest email or owner notice counted after the day, an alert not delivered 3 days later; the rows that name a profile also with its account's erasure |
 
 The database refuses a `result`, `kind` or suppression reason outside its set, and an `account_email` with no notice version (CHECKs and triggers in the `guest_comms` migration). [[retention]] and [[data-map]] carry all five.
-
-The database also has an `email_confirmations` table and a `guests.email_confirm_after` column that nothing reads or writes. englishstreetventures/osn#2872 drops them.
 
 ## Tests
 

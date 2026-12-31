@@ -244,6 +244,7 @@ export function appSpecs(cireArc?: CireArcKey, stripeTestMode?: StripeTestModeSe
         CIRE_E2E_RSVP_DEADLINE: CIRE_RSVP_DEADLINE,
         CIRE_E2E_REGISTRY: "1",
         CIRE_E2E_CLIENT_ADDRESS: "1",
+        CIRE_E2E_UNMETERED_CHANGES: "1",
         CIRE_E2E_ORGANISER: "1",
         WEB_ORIGIN: CIRE_WEB_ORIGINS,
         OSN_ISSUER_URL: ORIGINS.osnApi,
