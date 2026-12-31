@@ -160,7 +160,7 @@ operation that reaches it throws.
 The repository's own code needed no edit for 4.2.2. These are the ones a model
 still writes from 4.1 memory:
 
-- **`Yaml.parse` returns a `Result`** and no longer throws; a `try` around it
+- **`Yaml.parse` returns a `Result`** and never throws; a `try` around it
   catches nothing.
 - **`Cookies` identifies a cookie by name, domain and path**, and
   `cookies.cookies` is an array. `cookies.cookies[name]` is `undefined` and
