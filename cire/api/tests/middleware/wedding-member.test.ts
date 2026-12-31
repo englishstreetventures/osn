@@ -31,6 +31,7 @@ function buildDb(): Db {
       weddingId: WEDDING_ID,
       osnProfileId: COHOST,
       addedByOsnProfileId: OWNER,
+      role: "editor",
       createdAt: now,
     })
     .run();

@@ -17,7 +17,7 @@ const ORNAMENT: readonly { file: string; line: string; why: string }[] = [
   },
   {
     file: "cire/host/src/components/DatePicker.tsx",
-    line: 'class="text-gold-dim h-4 w-4 shrink-0"',
+    line: 'class="text-gold-dim h-4 w-4 shrink-0 forced-colors:text-current"',
     why: "the calendar icon in the date field, beside the date",
   },
   {

@@ -1,9 +1,9 @@
 import { cleanup, render } from "@tools/solid-testing";
 import { Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
 
 import "../../../src/styles/page.css";
+import { readAfterEscape } from "../../../../ui/tests/test-support/read-after-escape";
 import { ConsentPreferences } from "../../../src/components/consent/ConsentPreferences";
 import { readConsentFromDocument } from "../../../src/lib/consent/cookie";
 import { consentPreferencesOpen, openConsentPreferences } from "../../../src/lib/consent/store";
@@ -33,9 +33,7 @@ describe("the consent dialog's dismissal gestures", () => {
   it("closes on Escape, and saves nothing", async () => {
     const dialog = open();
 
-    await userEvent.keyboard("{Escape}");
-    await afterTheCloseEvent();
-    expect(dialog.hasAttribute("data-closing")).toBe(true);
+    expect(await readAfterEscape(() => dialog.hasAttribute("data-closing"))).toBe(true);
 
     await vi.waitFor(() => expect(dialog.isConnected).toBe(false));
     expect(dialog.open).toBe(false);

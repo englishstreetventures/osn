@@ -1,9 +1,11 @@
 import Disclosure from "@cire/ui/disclosure";
 import { cleanup, render } from "@tools/solid-testing";
-import { afterEach, describe, expect, it, onTestFinished } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands } from "vitest/browser";
 
 import "../../src/styles/global.css";
+
+import { expectMovement, holdOpening } from "../test-support/movement";
 
 const body = (el: Element) => getComputedStyle(el, "::details-content");
 const height = (el: Element) => el.getBoundingClientRect().height;
@@ -15,23 +17,31 @@ interface Frame {
   overflow: string;
 }
 
-async function openAndWatch(details: HTMLDetailsElement, boxes: Element[]): Promise<Frame[]> {
-  details.open = true;
-  const seconds = (list: string) => list.split(",").map((s) => Number.parseFloat(s));
-  const durations = seconds(body(details).transitionDuration);
-  const delays = seconds(body(details).transitionDelay);
-  const longest = Math.max(...durations.map((d, i) => d + (delays[i] ?? 0)));
-  const until = performance.now() + longest * 1000 + 100;
+async function openAndWatch(details: HTMLDetailsElement, boxes: Element[]) {
   const frames: Frame[] = [];
-  while (performance.now() < until) {
-    await nextFrame();
-    frames.push({
-      boxes: boxes.map(height),
-      opacity: Number(body(details).opacity),
-      overflow: body(details).overflow,
-    });
-  }
-  return frames;
+  const read = (): Frame => ({
+    boxes: boxes.map(height),
+    opacity: Number(body(details).opacity),
+    overflow: body(details).overflow,
+  });
+  let running = true;
+  const look = () => {
+    if (!running) return;
+    frames.push(read());
+    requestAnimationFrame(look);
+  };
+  const { passed, replay } = await holdOpening(() => {
+    details.open = true;
+    requestAnimationFrame(look);
+  }, read);
+  await replay();
+  await vi.waitFor(() => expect(body(details).overflow, "at rest").toBe("visible"), {
+    timeout: 10_000,
+  });
+  await nextFrame();
+  await nextFrame();
+  running = false;
+  return { passed, frames };
 }
 
 function slowMotion() {
@@ -66,16 +76,20 @@ describe("the Disclosure part opening", () => {
     const details = container.querySelector("details")!;
     const closed = height(details);
 
-    const frames = await openAndWatch(details, [details]);
+    const { passed, frames } = await openAndWatch(details, [details]);
     const full = height(details);
     expect(full).toBeGreaterThan(closed + 40);
     const share = (frame: Frame) => (frame.boxes[0]! - closed) / (full - closed);
 
-    expect(frames.filter((f) => share(f) > 0.1 && share(f) < 0.9).length).toBeGreaterThan(2);
-    for (const frame of frames) {
+    expectMovement(
+      closed,
+      passed.map((f) => f.boxes[0]!),
+      full,
+    );
+    for (const frame of [...passed, ...frames]) {
       expect(Math.abs(frame.opacity - share(frame))).toBeLessThanOrEqual(0.05);
     }
-    expect(frames.find((f) => share(f) < 0.5)?.overflow).toBe("clip");
+    expect(passed.map((f) => f.overflow)).toEqual(passed.map(() => "clip"));
     expect(body(details).overflow).toBe("visible");
     expect(frames.at(-1)!.boxes[0]).toBe(full);
   });
@@ -94,13 +108,18 @@ describe("the Disclosure part opening", () => {
     const [outer, inner] = container.querySelectorAll("details");
     const start = [height(outer!), height(inner!)];
 
-    const frames = await openAndWatch(inner!, [outer!, inner!]);
+    const { passed, frames } = await openAndWatch(inner!, [outer!, inner!]);
     const end = [height(outer!), height(inner!)];
     expect(end[1]! - start[1]!).toBeGreaterThan(40);
 
-    const partway = (f: Frame) => f.boxes.every((h, i) => h > start[i]! + 1 && h < end[i]! - 1);
-    expect(frames.some(partway)).toBe(true);
-    for (const frame of frames) {
+    for (const i of [0, 1]) {
+      expectMovement(
+        start[i]!,
+        passed.map((f) => f.boxes[i]!),
+        end[i]!,
+      );
+    }
+    for (const frame of [...passed, ...frames]) {
       expect(frame.boxes[0]! - start[0]!).toBeCloseTo(frame.boxes[1]! - start[1]!, 0);
     }
   });

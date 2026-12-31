@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
+import { readAfterEscape } from "../../../ui/tests/test-support/read-after-escape";
 
 const { haptic } = vi.hoisted(() => ({ haptic: vi.fn() }));
 vi.mock("../../src/lib/touch-feedback", () => ({ haptic }));
@@ -737,11 +738,12 @@ describe("ImageCropModal in Chromium", () => {
     await boxOpened();
     haptic.mockClear();
 
-    await userEvent.keyboard("{Escape}");
-    await new Promise(requestAnimationFrame);
-    expect(dialog.open).toBe(true);
-    expect(dialog.hasAttribute("data-closing")).toBe(true);
-    expect(onClose).not.toHaveBeenCalled();
+    const midExit = await readAfterEscape(() => ({
+      open: dialog.open,
+      closing: dialog.hasAttribute("data-closing"),
+      told: onClose.mock.calls.length,
+    }));
+    expect(midExit).toEqual({ open: true, closing: true, told: 0 });
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(dialog.open).toBe(false);

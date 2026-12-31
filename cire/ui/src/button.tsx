@@ -57,6 +57,13 @@ import { GLASS_CHOICE, GLASS_WORD } from "./lib/glass";
  * weight of `base:hover:`; one already gated on a state adds the lock to that
  * gate, ahead of `hover:base:`, at no weight.
  *
+ * ## Chosen, in a contrast theme
+ *
+ * A contrast theme drops every fill, tint and ring, so a button passed
+ * `aria-pressed` or `aria-checked` carries an outline drawn there alone, while
+ * it is chosen. Only those buttons carry the classes: they are long, and the
+ * guest site's first page of HTML pays for each class of each button.
+ *
  * ## No haptic here
  *
  * Tempting, and wrong. The vocabulary in `lib/haptics.ts` is deliberately five
@@ -101,6 +108,12 @@ export type ButtonSize = "sm" | "md" | "lg" | "form" | "swatch" | "icon";
 const PRESS =
   "motion-safe:active:not-disabled:not-aria-disabled:not-aria-busy:base:scale-97 " +
   "motion-safe:data-enter-press:not-disabled:not-aria-disabled:not-aria-busy:base:scale-97";
+
+const CHOSEN_IN_CONTRAST =
+  "base:forced-colors:[&:is([aria-pressed=true],[aria-checked=true])]:outline-1 " +
+  "base:forced-colors:[&:is([aria-pressed=true],[aria-checked=true])]:focus-visible:outline-5 " +
+  "base:forced-colors:[&:is([aria-pressed=true],[aria-checked=true])]:focus-visible:-outline-offset-1 " +
+  "base:forced-colors:[&:is([aria-pressed=true],[aria-checked=true])]:focus-visible:outline-double";
 
 const BASE =
   "base:font-ui-body base:inline-flex base:items-center base:justify-center base:gap-2 " +
@@ -276,7 +289,8 @@ export function buttonLook(options: { variant: ButtonVariant; size: ButtonSize }
  * The classes on their own, for a call site that needs a different element — an
  * `<a>` that looks like a button, or the `<button>` a menu's trigger draws.
  * Reaching for this instead of `<button role="link">` is the right trade every
- * time.
+ * time. It has no mark for a chosen state in a contrast theme: a control with
+ * `aria-pressed` or `aria-checked` is a `Button`.
  */
 export function buttonClass(options: { variant?: ButtonVariant; size?: ButtonSize } = {}): string {
   const variant = options.variant ?? "quiet";
@@ -390,6 +404,8 @@ export default function Button<
     setEnterHeld(true);
   }
 
+  const canBeChosen = () => "aria-pressed" in props || "aria-checked" in props;
+
   const inert = () => props["aria-disabled"] === "true";
 
   return (
@@ -402,8 +418,8 @@ export default function Button<
       }
       {...rest}
       class={`${buttonClass({ variant: props.variant, size: props.size })}${
-        props.class ? ` ${props.class}` : ""
-      }`}
+        canBeChosen() ? ` ${CHOSEN_IN_CONTRAST}` : ""
+      }${props.class ? ` ${props.class}` : ""}`}
       onClick={(event) => {
         if (inert()) {
           event.preventDefault();

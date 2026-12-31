@@ -1,5 +1,37 @@
 # @cire/host
 
+## 0.106.28
+
+### Patch Changes
+
+- ad0ec80: Steady three tests of the replies' order: two jump to a guest instead of paging down 600 rows, and one that opened five editors in a row is now a test for each guest.
+
+## 0.106.27
+
+### Patch Changes
+
+- a1a93f8: Three browser tests no longer fail when the machine is busy. The realtime test ends by waiting until its page's socket has gone, and the crop dialog's and household menu's tests read the closing panel inside the page.
+- Updated dependencies [a1a93f8]
+  - @cire/ui@0.21.9
+
+## 0.106.26
+
+### Patch Changes
+
+- ebf7bb2: Under a contrast theme the portal draws an edge, an underline or a solid dot for what is open or current: the open enquiry and gift, today in the date picker, the page in the rail and in the phone's bar and menu, and the folded rail's counts. Module icons and the date field's calendar take the colour of the text around them there.
+- Updated dependencies [ebf7bb2]
+  - @cire/ui@0.21.8
+
+## 0.106.25
+
+### Patch Changes
+
+- 56928dd: Seven more browser tests of moving panels, rows, bars and fades read each movement at set points of its own length, not by counting the frames drawn.
+
+  Where the checklist has one column, Later now moves down smoothly as the first task due soon is added above it, where it first jumped by the space between the two. When the last of those tasks goes, that space closes smoothly too.
+
+  On a slow device, a row added to the budget or the checklist no longer shows at its full height for one frame before it opens.
+
 ## 0.106.24
 
 ### Patch Changes

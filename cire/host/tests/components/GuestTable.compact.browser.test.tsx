@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
+import { readAfterEscape } from "../../../ui/tests/test-support/read-after-escape";
 import { expectCopyGlyph } from "../test-support/copy-glyph";
 import { lettersOf, lettersShown } from "../test-support/cut-text";
 
@@ -414,9 +415,12 @@ describe("the one household menu", () => {
     try {
       await mount(true, { guests: [ACTIVE, ...houses] });
       await menuOf("Sharma");
-      await userEvent.keyboard("{Escape}");
-      expect(document.querySelector('[role="menu"][data-ending-style]')).not.toBeNull();
-      actions("House 03").click();
+      const stillLeaving = await readAfterEscape(() => {
+        const menu = document.querySelector('[role="menu"][data-ending-style]');
+        actions("House 03").click();
+        return menu !== null;
+      });
+      expect(stillLeaving).toBe(true);
       await screen.findByRole("menu", { name: "Actions for House 03" });
       window.scrollTo(0, document.documentElement.scrollHeight);
       await vi.waitFor(() =>
