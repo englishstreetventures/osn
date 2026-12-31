@@ -5,26 +5,29 @@ import { commands } from "vitest/browser";
 const realtime = vi.hoisted(() => ({ base: "" }));
 const reportFallback = vi.hoisted(() => vi.fn());
 const authFetchMock = vi.hoisted(() => vi.fn());
-const listReads = vi.hoisted(() => {
-  let sent = 0;
-  let waiting: { count: number; reached: () => void }[] = [];
-  return {
-    sent: () => sent,
-    note(url: unknown) {
-      if (!String(url).endsWith("/organiser/weddings")) return;
-      sent += 1;
-      for (const one of waiting) if (one.count <= sent) one.reached();
-    },
-    reach: (count: number) =>
-      new Promise<void>((reached) => {
-        if (count <= sent) reached();
-        else waiting.push({ count, reached });
-      }),
-    reset() {
-      sent = 0;
-      waiting = [];
-    },
+const { listReads, sheetReads } = vi.hoisted(() => {
+  const readsOf = (path: string) => {
+    let sent = 0;
+    let waiting: { count: number; reached: () => void }[] = [];
+    return {
+      sent: () => sent,
+      note(url: unknown) {
+        if (!String(url).endsWith(path)) return;
+        sent += 1;
+        for (const one of waiting) if (one.count <= sent) one.reached();
+      },
+      reach: (count: number) =>
+        new Promise<void>((reached) => {
+          if (count <= sent) reached();
+          else waiting.push({ count, reached });
+        }),
+      reset() {
+        sent = 0;
+        waiting = [];
+      },
+    };
   };
+  return { listReads: readsOf("/organiser/weddings"), sheetReads: readsOf("/run-sheet") };
 });
 
 vi.mock("@shared/rp-auth/solid", async () => {
@@ -33,6 +36,7 @@ vi.mock("@shared/rp-auth/solid", async () => {
     authFetch: (...args: unknown[]) => {
       const answer: unknown = authFetchMock(...args);
       listReads.note(args[0]);
+      sheetReads.note(args[0]);
       return answer;
     },
     logout: async () => {},
@@ -93,7 +97,7 @@ vi.mock("../../src/components/PreviewInviteButton", () => ({ default: () => null
 vi.mock("../../src/components/SecurityPanel", () => ({ default: () => null }));
 
 import OrganiserApp from "../../src/components/OrganiserApp";
-import { __resetRunSheetCache } from "../../src/lib/run-sheet-store";
+import { __resetRunSheetCache, runSheetAccessor } from "../../src/lib/run-sheet-store";
 import {
   __resetVendorsCache,
   peekCachedVendors,
@@ -147,6 +151,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   authFetchMock.mockReset();
   listReads.reset();
+  sheetReads.reset();
   reportFallback.mockReset();
   __resetWeddingScope();
   __resetVendorsCache();
@@ -322,12 +327,10 @@ describe("OrganiserApp — a connection the hub refuses", () => {
 
   it("reads the list once for ten weddings opened one after another", async () => {
     await commands.gateRealtime("refuse");
-    const allGaveUp = new Promise<void>((resolve) => {
-      reportFallback.mockImplementation(() => {
-        if (reportFallback.mock.calls.length === 10) resolve();
-      });
-    });
     const ids = Array.from({ length: 10 }, (_, n) => `wed_${n}`);
+    const reported: (() => void)[] = [];
+    const gaveUp = ids.map((_, n) => new Promise<void>((resolve) => (reported[n] = resolve)));
+    reportFallback.mockImplementation(() => reported[reportFallback.mock.calls.length - 1]?.());
     authFetchMock.mockImplementation(async () => listResponse(ids.map((id) => ({ id }))));
     history.replaceState(null, "", "#/w/wed_0");
     render(() => <OrganiserApp />);
@@ -339,9 +342,9 @@ describe("OrganiserApp — a connection the hub refuses", () => {
       window.location.hash = `#/w/${id}`;
       await waitFor(() => expect(screen.getByTestId("module-shell").textContent).toBe(id));
       await expect.poll(() => commands.realtimeRefusals()).toBe(6 + n);
+      await gaveUp[n];
     }
 
-    await allGaveUp;
     await settle(1_500);
     expect(listReads.sent()).toBe(2);
   });
@@ -350,6 +353,7 @@ describe("OrganiserApp — a connection the hub refuses", () => {
 describe("OrganiserApp — how much of the run sheet a helper reads", () => {
   async function showSheet() {
     let scope = "full";
+    let failing = false;
     const item = (id: string, title: string) => ({ kind: "task", id, title, status: "open" });
     authFetchMock.mockImplementation(async (url: string) =>
       String(url).endsWith("/run-sheet")
@@ -362,12 +366,14 @@ describe("OrganiserApp — how much of the run sheet a helper reads", () => {
             ],
             people: [],
           })
-        : listResponse([{ id: "wed_a", role: "helper", tier: "gold" }]),
+        : failing
+          ? new Response(null, { status: 500 })
+          : listResponse([{ id: "wed_a", role: "helper", tier: "gold" }]),
     );
     history.replaceState(null, "", "#/w/wed_a");
     render(() => <OrganiserApp />);
     await screen.findByText("Set up the cake table");
-    return { narrow: () => (scope = "own") };
+    return { narrow: () => (scope = "own"), failTheList: () => (failing = true) };
   }
 
   const showsOwnOnly = async () => {
@@ -397,13 +403,102 @@ describe("OrganiserApp — how much of the run sheet a helper reads", () => {
   });
 
   it("follows what they may read when the hub closes the connection for good", async () => {
+    await commands.gateRealtime("hold");
     const sheet = await showSheet();
-    await expect.poll(() => commands.realtimeSocketCount()).toBe(1);
-    await listReads.reach(2);
-    await settle(300);
+    await commands.gateRealtime("admit");
+    await sheetReads.reach(2);
     sheet.narrow();
     await commands.dropRealtime(1008);
     await showsOwnOnly();
     expect(reportFallback).toHaveBeenCalledWith("refused");
+  });
+
+  it("keeps the sheet on screen, and reads it no more, when the list read fails", async () => {
+    await commands.gateRealtime("hold");
+    const sheet = await showSheet();
+    sheet.failTheList();
+    await commands.gateRealtime("admit");
+    await listReads.reach(2);
+    await settle(200);
+    expect(sheetReads.sent()).toBe(1);
+    expect(screen.getByText("Set up the cake table")).toBeTruthy();
+  });
+});
+
+describe("OrganiserApp — a role that changes while the wedding is open", () => {
+  async function openAs(startAs: string) {
+    let role = startAs;
+    const item = (id: string, title: string) => ({ kind: "task", id, title, status: "open" });
+    authFetchMock.mockImplementation(async (url: string) =>
+      String(url).endsWith("/run-sheet")
+        ? Response.json({
+            scope: "own",
+            viewerHostId: "whost_h",
+            items: [item("mine", "Bring the rings")],
+            people: [],
+          })
+        : listResponse([{ id: "wed_a", role, tier: "gold" }]),
+    );
+    history.replaceState(null, "", "#/w/wed_a");
+    render(() => <OrganiserApp />);
+    await screen.findByTestId(startAs === "helper" ? "run-sheet-seat" : "module-shell");
+    await expect.poll(() => commands.realtimeSocketCount()).toBe(1);
+    await listReads.reach(2);
+    return { become: (next: string) => (role = next) };
+  }
+
+  it("shows the run sheet's rows to an editor who becomes a helper", async () => {
+    const seat = await openAs("editor");
+    setCachedVendors("wed_a", [vendorRow("wed_a")]);
+
+    seat.become("helper");
+    await commands.pushRealtime(SIGNAL);
+
+    await screen.findByTestId("run-sheet-seat");
+    expect(await screen.findByText("Bring the rings")).toBeTruthy();
+    expect(peekCachedVendors("wed_a")).toBeNull();
+  });
+
+  it("opens a dashboard whose stores take a write to a helper who becomes an editor", async () => {
+    const seat = await openAs("helper");
+    await screen.findByText("Bring the rings");
+
+    seat.become("editor");
+    await commands.pushRealtime(SIGNAL);
+
+    await screen.findByTestId("module-shell");
+    expect(runSheetAccessor("wed_a")()).toBeNull();
+    setCachedVendors("wed_a", [vendorRow("wed_a")]);
+    expect(peekCachedVendors("wed_a")).toHaveLength(1);
+  });
+
+  it("shows the rows again to a helper who becomes an editor and then a helper", async () => {
+    const seat = await openAs("helper");
+    await screen.findByText("Bring the rings");
+    seat.become("editor");
+    await commands.pushRealtime(SIGNAL);
+    await screen.findByTestId("module-shell");
+
+    seat.become("helper");
+    await expect.poll(() => commands.realtimeSocketCount()).toBe(1);
+    await commands.pushRealtime(SIGNAL);
+
+    expect(await screen.findByText("Bring the rings")).toBeTruthy();
+  });
+
+  it("empties the stores once the wedding is left after the change", async () => {
+    const seat = await openAs("helper");
+    seat.become("editor");
+    await commands.pushRealtime(SIGNAL);
+    await screen.findByTestId("module-shell");
+    setCachedVendors("wed_a", [vendorRow("wed_a")]);
+    expect(peekCachedVendors("wed_a")).toHaveLength(1);
+
+    window.location.hash = "#/weddings";
+
+    await screen.findByTestId("wedding-list");
+    expect(peekCachedVendors("wed_a")).toBeNull();
+    setCachedVendors("wed_a", [vendorRow("wed_a")]);
+    expect(peekCachedVendors("wed_a")).toBeNull();
   });
 });
