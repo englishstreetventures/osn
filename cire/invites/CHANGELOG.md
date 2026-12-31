@@ -1,5 +1,13 @@
 # @cire/invites
 
+## 0.48.5
+
+### Patch Changes
+
+- ebf7bb2: Under a contrast theme the gift page fills the circle of the fund a guest is giving to.
+- Updated dependencies [ebf7bb2]
+  - @cire/ui@0.21.8
+
 ## 0.48.4
 
 ### Patch Changes
