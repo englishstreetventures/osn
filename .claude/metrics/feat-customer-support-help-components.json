@@ -1,0 +1,172 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "feat/customer-support-help-components",
+    "base_sha": "47e69e9c2c74f6c78c6ddb2e96b587f8627e62b5",
+    "head_sha": "61f4b5acf2b40aa44b39dc222364ee276ef29f2c",
+    "generated_at": "2026-12-31T16:57:10.360Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 3363,
+    "type": null,
+    "labels": [
+      "product:cire",
+      "complexity:5"
+    ]
+  },
+  "complexity": {
+    "declared": 5,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-31T14:07:46.382Z",
+    "last_ts": "2026-12-31T16:55:00.453Z",
+    "span_seconds": 10034,
+    "active_seconds": 4628,
+    "compactions": 2
+  },
+  "spend": {
+    "usd_equivalent": 22.1894642,
+    "tokens": {
+      "input": 292,
+      "output": 280509,
+      "thinking": 91772,
+      "cache_write_5m": 2165903,
+      "cache_write_1h": 0,
+      "cache_read": 28743006
+    },
+    "by_model": {
+      "claude-opus-5-6": {
+        "tokens": {
+          "input": 292,
+          "output": 280509,
+          "thinking": 91772,
+          "cache_write_5m": 2165903,
+          "cache_write_1h": 0,
+          "cache_read": 28743006
+        },
+        "usd_equivalent": 22.1894642,
+        "messages": 133
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 292,
+          "output": 280509,
+          "thinking": 91772,
+          "cache_write_5m": 2165903,
+          "cache_write_1h": 0,
+          "cache_read": 28743006
+        },
+        "usd_equivalent": 22.1894642,
+        "messages": 133
+      }
+    },
+    "effort": {
+      "high": 114,
+      "xhigh": 19
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 2,
+      "test": 7,
+      "docs": 6,
+      "config": 3,
+      "source": 31
+    },
+    "loc": {
+      "generated": {
+        "added": 11,
+        "deleted": 0
+      },
+      "test": {
+        "added": 1272,
+        "deleted": 0
+      },
+      "docs": {
+        "added": 77,
+        "deleted": 12
+      },
+      "config": {
+        "added": 17,
+        "deleted": 8
+      },
+      "source": {
+        "added": 1568,
+        "deleted": 13
+      }
+    },
+    "packages": [
+      "cire/host",
+      "cire/invites",
+      "cire/landing",
+      "cire/ui",
+      "tools/lab",
+      "tools/local-support"
+    ],
+    "touches_migration": false,
+    "commits": 45
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 249,
+      "Read": 27,
+      "Skill": 11,
+      "SubagentHandback": 4,
+      "ToolSearch": 3,
+      "TaskStop": 2,
+      "WebFetch": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 0
+    },
+    "skills": {
+      "design-system": 1,
+      "new-feat": 1,
+      "emil-design-eng": 1,
+      "apple-design": 1,
+      "write-wiki": 1,
+      "find-animation-opportunities": 1,
+      "web-design-guidelines": 1,
+      "review-tests": 1,
+      "review-security": 1,
+      "review-performance": 1,
+      "review-design": 1
+    },
+    "subagents": {},
+    "requests": {
+      "main": 0,
+      "subagent": 133,
+      "with_tools": 132,
+      "with_one_tool": 56,
+      "context_median": 240701,
+      "context_p90": 340711
+    }
+  },
+  "review": null
+}
