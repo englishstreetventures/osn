@@ -687,8 +687,8 @@ describe("a WithJoy file's preview, laid out", () => {
 
   it("keeps room at the page's end for a WithJoy preview alone", async () => {
     await preview(nothingOpen, 390);
-    const page = panel().closest("[class*='has-data-bar-room']")!;
-    const room = () => Number.parseFloat(getComputedStyle(page).paddingBottom);
+    const shell = panel().closest("[class*='has-data-bar-room']")!;
+    const room = () => Number.parseFloat(getComputedStyle(shell).paddingBottom);
     expect(room()).toBe(144);
     screen.getByRole("button", { name: "Reset" }).click();
     await expect.poll(room).toBe(0);
