@@ -2738,16 +2738,60 @@ describe("OrganiserApp Dashboard", () => {
       expect(listCalls()).toBe(2);
     });
 
-    it("reads on a reconnect ten seconds after the return, the wall clock set back meanwhile", async () => {
-      await openWedding();
+    it.each([
+      ["fails", () => Promise.resolve(failed()), 60_000],
+      ["is never answered", () => new Promise<Response>(() => {}), 90_000],
+    ] as const)("reads again when a reconnect's read %s", async (_how, bad, wait) => {
+      await openWedding((read) => (read === 2 ? bad() : onGold()));
+      await returnAfter(RETURN);
+      await reconnect();
+      await pass(wait - 1);
+      expect(listCalls()).toBe(2);
+      await pass(1);
+      expect(listCalls()).toBe(3);
+      expect(tier()).toBe("gold");
+      await pass(5 * 60_000);
+      expect(listCalls()).toBe(3);
+    });
+
+    it.each([
+      ["fails", () => Promise.resolve(failed()), 60_000],
+      ["is never answered", () => new Promise<Response>(() => {}), 90_000],
+    ] as const)("reads again when a signal's read %s", async (_how, bad, wait) => {
+      await openWedding((read) => (read === 2 ? bad() : onGold()));
+      topic.onSignal?.(message("members-changed"));
+      await pass(wait - 1);
+      expect(listCalls()).toBe(2);
+      await pass(1);
+      expect(listCalls()).toBe(3);
+      expect(tier()).toBe("gold");
+    });
+
+    it("reads again when the return's own read fails and no socket opens", async () => {
+      await openWedding((read) => (read === 2 ? Promise.resolve(failed()) : onGold()));
       await returnAfter(RETURN);
       await pass(1_000);
-      expect(tier()).toBe("gold");
-      await pass(9_000);
-      vi.setSystemTime(epochMilliseconds() - 9_500);
       expect(listCalls()).toBe(2);
-      await reconnect();
+      await pass(60_000);
       expect(listCalls()).toBe(3);
+      expect(tier()).toBe("gold");
+    });
+
+    it("tells a helper's run sheet once on a reconnect, and not on a return's own read", async () => {
+      await openWedding(() => Promise.resolve(listResponse(wedding({ role: "helper" }))));
+      await reconnect();
+      const sheet = await vi.waitFor(() => screen.getByTestId("run-sheet"));
+      const told = Number(sheet.dataset.membersChanged);
+      await reconnect();
+      await pass(1_000);
+      expect(sheet.dataset.membersChanged).toBe(String(told + 1));
+
+      hide();
+      await pass(RETURN);
+      show();
+      await pass(1_000);
+      expect(listCalls()).toBe(4);
+      expect(sheet.dataset.membersChanged).toBe(String(told + 1));
     });
 
     it("reads on a reconnect when the read in flight started before the return", async () => {
@@ -2839,7 +2883,7 @@ describe("OrganiserApp Dashboard", () => {
         await reconnect();
         await pass(1_000);
         expect(listCalls()).toBe(3);
-        await pass(MINUTE - 1);
+        await pass(MINUTE - 1_001);
         expect(listCalls()).toBe(3);
         await pass(1);
         expect(listCalls()).toBe(4);
@@ -2853,6 +2897,18 @@ describe("OrganiserApp Dashboard", () => {
         await pass(10_000);
         show();
         await pass(MINUTE - 20_001);
+        expect(listCalls()).toBe(2);
+        await pass(1);
+        expect(listCalls()).toBe(3);
+      });
+
+      it("keeps it to the minute when the wall clock is set back an hour", async () => {
+        await owedWhileFailing(onGold);
+        await pass(10_000);
+        hide();
+        vi.setSystemTime(epochMilliseconds() - 60 * MINUTE);
+        show();
+        await pass(MINUTE - 10_001);
         expect(listCalls()).toBe(2);
         await pass(1);
         expect(listCalls()).toBe(3);

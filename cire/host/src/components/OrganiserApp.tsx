@@ -367,7 +367,13 @@ function Dashboard(props: {
   }
 
   function recheckIfDue(): void {
-    if (epochMilliseconds() - lastRecheckedAt >= RECHECK_AFTER_MS) void recheckWeddings();
+    if (epochMilliseconds() - lastRecheckedAt < RECHECK_AFTER_MS) return;
+    void followReads(sendRecheck());
+  }
+
+  function sendRecheck(changedAt?: number): number {
+    void recheckWeddings(changedAt);
+    return recheckSeq - 1;
   }
 
   async function readsSince(seq: number): Promise<void> {
@@ -425,18 +431,21 @@ function Dashboard(props: {
   }
 
   function rereadAccess(): Promise<void> {
-    void recheckWeddings(epochMilliseconds());
-    return followReads(recheckSeq - 1);
+    return followAccess(sendRecheck(epochMilliseconds()));
   }
 
-  async function followReads(since: number): Promise<void> {
-    const wedding = untrack(selected);
+  async function followReads(since: number): Promise<boolean> {
     await readsSince(since);
-    if (appliedSeq <= since) {
-      lastRereadAt = performance.now();
-      return rereadSoon();
-    }
-    if (wedding && !surfacesFor(wedding.role).canOpenDashboard) {
+    if (appliedSeq > since) return true;
+    lastRereadAt = performance.now();
+    rereadSoon();
+    return false;
+  }
+
+  async function followAccess(since: number): Promise<void> {
+    const wedding = untrack(selected);
+    const applied = await followReads(since);
+    if (applied && wedding && !surfacesFor(wedding.role).canOpenDashboard) {
       setMembersChanged((count) => count + 1);
     }
   }
@@ -457,7 +466,7 @@ function Dashboard(props: {
       return recheckIfDue();
     }
     takeOwedReread();
-    void (recheckSeq > since ? followReads(since) : rereadAccess());
+    void (recheckSeq > since ? followAccess(since) : rereadAccess());
   }
 
   onSettled(() => {
@@ -670,7 +679,7 @@ function Dashboard(props: {
   const [membersChanged, setMembersChanged] = createSignal(0);
   const [tasksChanged, setTasksChanged] = createSignal(0);
   const seatsChanged = (wedding: WeddingSummary | null) => {
-    void recheckWeddings(epochMilliseconds());
+    void followReads(sendRecheck(epochMilliseconds()));
     if (wedding && surfacesFor(wedding.role).canOpenDashboard) invalidateHosts(wedding.id);
     if (wedding && surfacesFor(wedding.role).canListen) markRunSheetStale(wedding.id);
     setMembersChanged((count) => count + 1);
