@@ -451,14 +451,16 @@ test("a purged wedding is taken off each ticket that names it, which stays", asy
     .toBe(true);
 });
 
-test("what cire-api and the Musubi support Worker logged holds no words, address, name, reference or ticket, and no line about support holds an id", () => {
+test("what cire-api and the Musubi support Worker logged holds no words, address, name, reference, ticket or person, and no entry about support holds a wedding", () => {
   const logs = stripVTControlCharacters(booted.logs.join(""));
-  expect(logs).toContain("musubi_support: call refused");
-  const kept = [...Object.keys(names), WED_NAME, PAST_NAME, WORDS, MORE, ADDRESS];
-  expect(kept.length).toBeGreaterThan(9);
+  const entries = logs.match(/^\{$[\s\S]*?^\}$/gm) ?? [];
+  expect(entries).toHaveLength(logs.match(/^ {2}message:/gm)?.length ?? 0);
+  const aboutSupport = entries.filter((entry) => /\bsupport\b|musubi_support/i.test(entry));
+  expect(aboutSupport.join("\n")).toContain("musubi_support: call refused");
+
+  const kept = [...Object.keys(names), WED_NAME, PAST_NAME, WORDS, MORE, ADDRESS, HOST, COHOST];
+  expect(kept.length).toBeGreaterThan(11);
   expect(kept.filter((value) => logs.includes(value))).toEqual([]);
-  const ids = [HOST, COHOST, WED, PAST_WED, NEW_WED];
-  const lines = logs.split("\n").filter((line) => /musubi.support/i.test(line));
-  expect(lines.length).toBeGreaterThan(0);
-  expect(lines.filter((line) => ids.some((id) => line.includes(id)))).toEqual([]);
+  const ids = [WED, PAST_WED, NEW_WED];
+  expect(aboutSupport.filter((entry) => ids.some((id) => entry.includes(id)))).toEqual([]);
 });

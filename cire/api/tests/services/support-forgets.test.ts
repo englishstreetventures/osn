@@ -493,6 +493,15 @@ describe("a replay after a restore", () => {
     ]);
   });
 
+  it("takes the later end of two records, though the one that began later ended first", async () => {
+    const db = createDb(":memory:");
+    await replay(db, [
+      record("cire_data_erased", at(1), "acc_1", [P], { doneAt: at(9) }),
+      record("cire_data_erased", at(3), "acc_1", [P], { doneAt: at(4) }),
+    ]);
+    expect(rowsOf(db).map(({ id, askedAt }) => [id, askedAt])).toEqual([[P, at(9)]]);
+  });
+
   it("queues an account's deletion with its own time too, and one with no time of its end with the time it began", async () => {
     const db = createDb(":memory:");
     await replay(db, [
@@ -709,6 +718,21 @@ describe("drainSupportForgets", () => {
     expect(queued(db)).toEqual(["person_bad"]);
   });
 
+  it("two refused people, first and last by id among rows of one time, hold back no one else for good", async () => {
+    const db = createDb(":memory:");
+    queue(db, "person", "a_bad");
+    queueMany(db, "person", 60);
+    queue(db, "person", "z_bad");
+    const support = fakeForgetWorker(refusing("a_bad", "z_bad"));
+    await captureLogs(async () => {
+      for (let day = 0; day < 100 && queued(db).length > 2; day += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one run a day
+        await drain(db, support.binding, { nowMs: NOW_MS + day * DAY_MS });
+      }
+    });
+    expect(queued(db)).toEqual(["a_bad", "z_bad"]);
+  });
+
   it("a wedding the Worker refuses holds back no person", async () => {
     const db = twoRows();
     const { binding } = fakeForgetWorker(({ method }) =>
@@ -809,6 +833,21 @@ describe("drainSupportForgets", () => {
     await drain(db, support.binding);
     expect(support.calls.map(forgetSizeOf)).toEqual([FORGETS_PER_PASS, 1]);
     expect(peopleOf(support.calls.slice(1))).toEqual([{ profile: "person_failed", before: 1 }]);
+  });
+
+  it("sends rows asked long ago but answered since behind rows asked in between", async () => {
+    const db = createDb(":memory:");
+    queueMany(db, "person", FORGETS_PER_PASS, {
+      askedAt: NOW_MS - 10 * HOUR_MS,
+      answeredAt: NOW_MS - 2 * HOUR_MS,
+    });
+    const between = ["usr_between_1", "usr_between_2", "usr_between_3"];
+    for (const id of between) queue(db, "person", id, { askedAt: NOW_MS - 5 * HOUR_MS });
+    const support = fakeForgetWorker();
+    await drain(db, support.binding, { mayRun: once() });
+    const sent = peopleOf(support.calls).map(({ profile }) => profile);
+    expect(sent).toHaveLength(FORGETS_PER_PASS);
+    expect(sent.slice(0, between.length).toSorted()).toEqual(between);
   });
 
   it("stops at 2 passes: at most 8 statements and 12 calls, whatever fails", async () => {

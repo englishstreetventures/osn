@@ -31,9 +31,9 @@ export const FORGETS_PER_PASS = 200;
 /**
  * Passes one run makes at most. A pass is 4 statements and 6 calls to the
  * Worker at most, so a run is 8 and 12, beside the hand-back's 20 statements
- * and the Musubi AI endings' 15 statements and 15 calls: 43 of the 50
- * statements an invocation may send, and 28 of the 32 Workers it may start with
- * its own.
+ * and the Musubi AI endings' 15 statements and 15 calls. That bounds the
+ * invocation at 43 of the 50 statements it may send, and 28 of the 32 Workers
+ * it may start with its own; the costliest run its test builds sends 42.
  */
 export const FORGET_PASSES = 2;
 

@@ -207,7 +207,7 @@ it("a removal and a purge queue on D1, and two answers an hour apart end each ro
   expect(await rows()).toEqual([]);
 });
 
-it("the whole hand-back run, each of its three queues at its costliest, sends 42 of the 50 D1 statements and starts 28 of the 32 Workers", async () => {
+it("the whole hand-back run, each of its three queues at the costliest built here, sends 42 D1 statements, inside its bound of 43 of 50, and starts 28 of the 32 Workers", async () => {
   const now = Temporal.Now.instant();
   const longAgo = now.subtract({ seconds: RETIRED_HAND_BACK_AFTER_S + 86_400 });
   await wedding("wed_accounts", COHOST);

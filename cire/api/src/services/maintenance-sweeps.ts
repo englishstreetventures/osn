@@ -358,8 +358,9 @@ export const RETIRED_HAND_BACK_AFTER_S = 120 * 24 * 60 * 60;
  * at the cap. Two queues share its cron trigger: the Musubi AI endings
  * (`services/ai-endings.ts`) add at most 15 statements, 15 calls to their Worker
  * and 5 R2 reads, and the support forgets (`services/support-forgets.ts`) 8, 12
- * and 2. All together that is 43 of the 50 statements an invocation may send,
- * and 28 of the 32 Workers it may start with its own.
+ * and 2. All together that bounds the invocation at 43 of the 50 statements it
+ * may send, and 28 of the 32 Workers it may start with its own; the costliest
+ * run its test builds sends 42.
  */
 export const HAND_BACKS_PER_RUN = 3;
 
