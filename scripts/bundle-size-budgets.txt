@@ -444,10 +444,10 @@ cire/invites   worker  243314 15900   # measured shared 243714, atelier 14430, g
 # cire/host is then raised by 285 B for the focus marks on popover panels and the command palette (2026-12-31): the ring
 # and outline classes, and the palette's record of whether the pointer picked its row. It adds no dependency. The
 # increase is against the threshold above, 857056; main was not built again. The threshold is the measured total.
-# cire/host is then raised by 17478 B for Help (englishstreetventures/osn#3363, 2027-01-01): the Help page and the form,
-# each its own chunk, 8130 B and 6385 B, and the ways in with what they draw while a chunk is on its way or did not
-# come, which add 5062 B to the first load of `/`. It adds no dependency. The increase is against the threshold above. The threshold is the measured total.
-cire/host      static  874819   # measured 874819
+# cire/host is then raised by 17499 B for Help (englishstreetventures/osn#3363, 2027-01-01): the Help page and the form,
+# each its own chunk, 8135 B and 6397 B, and the ways in with what they draw while a chunk is on its way or did not
+# come, which add 4977 B to the first load of `/`. It adds no dependency. The increase is against the threshold above. The threshold is the measured total.
+cire/host      static  874840   # measured 874840
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -530,11 +530,11 @@ cire/host      static  874819   # measured 874819
 # dependency added. The threshold is the measured total.
 # cire/vendor is then raised by 112 B (englishstreetventures/osn#3259, 2026-12-30): a currency's decimals come from the
 # list in @cire/places/amount, not from the browser. It adds no dependency. The threshold is the measured total.
-# cire/vendor is then raised by 21333 B for Help (englishstreetventures/osn#3363, 2027-01-01): the Help page, 9990 B, the card
+# cire/vendor is then raised by 21356 B for Help (englishstreetventures/osn#3363, 2027-01-01): the Help page, 9996 B, the card
 # the form opens in, 1908 B, and the form, each its own chunk; the ways in, what stands for a chunk on its way or one
-# that did not come, and the text fields the form shares with Billing and Listing add 9063 B to the first load of `/`.
+# that did not come, and the text fields the form shares with Billing and Listing add 9064 B to the first load of `/`.
 # It adds no dependency but @shared/legal's one address. The increase is against the threshold above. The threshold is the measured total.
-cire/vendor    static  247455   # measured 247455
+cire/vendor    static  247478   # measured 247478
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
