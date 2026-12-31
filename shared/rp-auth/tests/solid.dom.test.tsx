@@ -1,5 +1,5 @@
 import { cleanup, render, waitFor } from "@tools/solid-testing";
-import { Errored, Show } from "solid-js";
+import { createEffect, Errored, flush, Show } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AuthExpiredError, clearAccountSelection, createAuthFetch } from "../src/index";
@@ -472,6 +472,124 @@ describe("an outage after a sign-out", () => {
     await waitFor(() => expect(getByTestId("err").textContent).toBe("server"));
     expect(getByTestId("state").textContent).toBe("out");
     expect(auth.session()).toBeNull();
+  });
+});
+
+describe("a sign-out in another tab", () => {
+  afterEach(() => {
+    cleanup();
+    sessionStorage.clear();
+    clearAccountSelection();
+  });
+
+  const flagged = (newValue: string | null, key = "rp-auth.select-account") =>
+    window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+
+  function open(session: () => Response | Promise<Response>) {
+    const stub = routedFetch({
+      "/api/auth/session": session,
+      "/api/auth/signout": () => json({ ok: true }),
+    });
+    const seen: string[] = [];
+    let auth!: ReturnType<typeof useAuth>;
+    function Reader() {
+      auth = useAuth();
+      createEffect(
+        () => `${auth.session()?.osnProfileId ?? "out"} ${auth.sessionError() ?? "none"}`,
+        (now) => void seen.push(now),
+      );
+      return <Probe />;
+    }
+    const view = render(() => (
+      <AuthProvider config={{ apiBase: API_BASE, fetch: stub.fetch }}>
+        <Reader />
+      </AuthProvider>
+    ));
+    const state = () => view.getByTestId("state").textContent;
+    return { auth, seen, state, calls: stub.seen, unmount: view.unmount };
+  }
+
+  it("drops the session here, and asks no server", async () => {
+    const { state, calls } = open(() => json(SIGNED_IN));
+    await waitFor(() => expect(state()).toBe("in"));
+    flagged("1");
+    flush();
+    expect(state()).toBe("out");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("does not take the first probe's answer when that was asked before it", async () => {
+    let answer!: (response: Response) => void;
+    const { state } = open(() => new Promise((resolve) => (answer = resolve)));
+    expect(state()).toBe("loading");
+    flagged("1");
+    const late = json(SIGNED_IN);
+    answer(late);
+    await waitFor(() => expect(late.bodyUsed).toBe(true));
+    await waitFor(() => expect(state()).toBe("out"));
+    flush();
+    expect(state()).toBe("out");
+  });
+
+  it.each([
+    ["a sign-in there, which clears the flag", null, undefined],
+    ["another key", "1", "theme"],
+  ])("keeps the session through %s", async (_what, value, key) => {
+    const { state } = open(() => json(SIGNED_IN));
+    await waitFor(() => expect(state()).toBe("in"));
+    flagged(value, key);
+    flush();
+    expect(state()).toBe("in");
+  });
+
+  it.each([
+    ["has no session", async () => {}],
+    ["is the one that signed out", (auth: ReturnType<typeof useAuth>) => auth.logout()],
+  ] as const)("changes nothing in a tab that %s", async (_what, leave) => {
+    let answer = () => json(_what === "has no session" ? { signedIn: false } : SIGNED_IN);
+    const { auth, seen, state, calls } = open(() => answer());
+    await waitFor(() => expect(state()).not.toBe("loading"));
+    answer = () => json({ error: "down" }, 503);
+    await leave(auth);
+    await auth.refresh();
+    await waitFor(() => expect(seen.at(-1)).toBe("out server"));
+    const before = [seen.length, calls.length];
+    flagged("1");
+    flush();
+    expect([seen.length, calls.length]).toEqual(before);
+  });
+
+  it("is not listened for once the provider has gone", async () => {
+    const { state, unmount } = open(() => json(SIGNED_IN));
+    await waitFor(() => expect(state()).toBe("in"));
+    const stopped = vi.spyOn(window, "removeEventListener");
+    unmount();
+    expect(stopped.mock.calls.map(([type]) => type)).toContain("storage");
+    stopped.mockRestore();
+  });
+});
+
+describe("dropSession", () => {
+  it("drops the session on this page, asks no server, and lets a later refresh bring it back", async () => {
+    const stub = routedFetch({ "/api/auth/session": () => json(SIGNED_IN) });
+    let auth!: ReturnType<typeof useAuth>;
+    function Reader() {
+      auth = useAuth();
+      return <Probe />;
+    }
+    const { getByTestId } = render(() => (
+      <AuthProvider config={{ apiBase: API_BASE, fetch: stub.fetch }}>
+        <Reader />
+      </AuthProvider>
+    ));
+    await waitFor(() => expect(getByTestId("state").textContent).toBe("in"));
+    auth.dropSession();
+    flush();
+    expect(getByTestId("state").textContent).toBe("out");
+    expect(stub.seen).toHaveLength(1);
+    await auth.refresh();
+    await waitFor(() => expect(getByTestId("state").textContent).toBe("in"));
+    cleanup();
   });
 });
 

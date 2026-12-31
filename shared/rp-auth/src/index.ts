@@ -180,6 +180,19 @@ function markSignedOut(): void {
 }
 
 /**
+ * Calls `listener` when another tab of this browser signs out. The tab that
+ * signed out never hears of itself, and neither does one where storage is
+ * blocked. Answers with what stops it.
+ */
+export function onSignedOutElsewhere(listener: () => void): () => void {
+  const heard = (event: StorageEvent) => {
+    if (event.key === SELECT_ACCOUNT_KEY && event.newValue === "1") listener();
+  };
+  window.addEventListener("storage", heard);
+  return () => window.removeEventListener("storage", heard);
+}
+
+/**
  * Probes `GET {basePath}/session`, distinguishing a genuine signed-out answer
  * (`401` or `{ signedIn: false }`) from a transient network, rate-limit, or
  * server outage so protected routes can offer retry instead of bouncing to
