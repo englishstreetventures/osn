@@ -10,7 +10,7 @@ related:
   - "[[cire-rsvp-table]]"
   - "[[cire-rsvp-questions]]"
   - "[[browser-tests]]"
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 
 # Host Portal Layout System
@@ -1036,23 +1036,34 @@ drops the rows. The re-read runs on:
 - **a push signal for the open wedding.** `Dashboard` listens on
   `cire:wedding:<id>` with `useTopic` (`@shared/realtime/solid`) while a
   wedding is open, for every role — a helper's seat included
-  (`surfacesFor().canListen`). A `members-changed` signal, a dropped socket, a
-  reconnect and a stop each re-read the list at once, outside the
-  once-a-minute limit, except a reconnect just after a return to the tab
-  (below); a `tasks-changed` signal does not, since no task
+  (`surfacesFor().canListen`). The socket's first open, a `members-changed`
+  signal, a dropped socket, a reconnect and a stop each re-read the list at
+  once, outside the once-a-minute limit, except a reconnect just after a
+  return to the tab (below). A socket that gives up with no open re-reads it
+  at once too, and again at the end of the minute if another wedding's gave up
+  meanwhile, so ten weddings opened in a row on a tier with no hub cost two
+  reads. A `tasks-changed` signal does not, since no task
   changes who may open the wedding. A member removed or who left, and every
   member of a deleted wedding, gets the signal and then a 1008 close, so their
   tab re-reads and stops listening. A member narrowed to `helper` keeps the
   socket: the re-read swaps in the helper's seat, which goes on listening.
   Either kind of signal, and a reconnect, also marks the run sheet stale for
-  every listening seat, a helper's included. See [[realtime]].
+  every listening seat, a helper's included. How much of the run sheet a
+  helper reads is not in the list, so in a helper's seat the first open and a
+  stop or give-up mark it stale as well, once the list read has been applied:
+  a run-sheet read that fails blanks the sheet, so none is sent on a
+  connection that has not just answered. If the read a first open, a stop or a
+  give-up sent is not applied, it goes again a minute later, until one is. See
+  [[realtime]].
 - **a 403 from a wedding route.** `Dashboard` provides its own `AuthContext`
   whose `authFetch` is wrapped by `watchForbidden` (`lib/forbidden-watch.ts`).
   Every request below it is watched.
 - **the tab coming back into view, or a move within the dashboard** (module,
   sub-view or wedding). Either one runs at most once a minute
-  (`RECHECK_AFTER_MS`). A module already loaded answers from its cache and
-  sends no request, so without the move trigger a tab in use could go from
+  (`RECHECK_AFTER_MS`). A move that opens a wedding waits up to a second for
+  its socket (`RESUME_REOPEN_MS`): the first open's read is then the only one,
+  and the move sends its own if no socket has opened. A module already loaded
+  answers from its cache and sends no request, so without the move trigger a tab in use could go from
   module to module and never be refused. A 401 on the re-read signs the tab
   out, and that full page load discards the heap.
 - **a change of the events' times this tab commits** — a save or a delete on the
@@ -1070,8 +1081,8 @@ drops the rows. The re-read runs on:
   its rule is [[retention]]'s three years from creation.
 
 Concurrent triggers share one request. The exceptions are a 403 on a request
-sent after the shared request started, and a push signal, reconnect, stop or
-schedule change that arrives after it started: the answer may predate the
+sent after the shared request started, and a push signal, first open, reconnect,
+stop or schedule change that arrives after it started: the answer may predate the
 change they report, so a new request goes out. A dropped socket reports no change of its own, so
 it joins a request in flight. A request unanswered after 30 s is
 abandoned, and only the newest request's answer is applied. A failed answer,
@@ -1112,6 +1123,7 @@ contexts:
 | `members-changed` | the seats (`hosts-store`) | `MembersChangedContext` ([members-changed.ts](../../cire/host/src/lib/members-changed.ts)) | the co-host panel; the checklist, for its holder faces |
 | `tasks-changed`   | the tasks (`tasks-store`) | `TasksChangedContext` ([tasks-changed.ts](../../cire/host/src/lib/tasks-changed.ts))       | the checklist; Overview's checklist card               |
 | a reconnect       | both                      | both                                                                                       | all of the above                                       |
+| a first open, a stop or a give-up, in a helper's seat | the run sheet | `MembersChangedContext` | the run sheet |
 
 Marking a cache stale sends nothing and leaves a read in flight alone: a view
 that is not on screen reads again when it next mounts. A view that is on

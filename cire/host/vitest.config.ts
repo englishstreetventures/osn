@@ -7,7 +7,9 @@ import { cancelButton } from "../../shared/ui/tests/test-support/browser-command
 import {
   dropRealtime,
   emulateMedia,
+  gateRealtime,
   pushRealtime,
+  realtimeRefusals,
   realtimeSocketCount,
   servePhotos,
   startRealtimeServer,
@@ -79,6 +81,8 @@ function browserProject(
           emulateMedia,
           servePhotos,
           startRealtimeServer,
+          gateRealtime,
+          realtimeRefusals,
           pushRealtime,
           dropRealtime,
           realtimeSocketCount,

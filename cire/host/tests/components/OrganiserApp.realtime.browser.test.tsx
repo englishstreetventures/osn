@@ -1,15 +1,40 @@
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands } from "vitest/browser";
 
 const realtime = vi.hoisted(() => ({ base: "" }));
 const reportFallback = vi.hoisted(() => vi.fn());
 const authFetchMock = vi.hoisted(() => vi.fn());
+const listReads = vi.hoisted(() => {
+  let sent = 0;
+  let waiting: { count: number; reached: () => void }[] = [];
+  return {
+    sent: () => sent,
+    note(url: unknown) {
+      if (!String(url).endsWith("/organiser/weddings")) return;
+      sent += 1;
+      for (const one of waiting) if (one.count <= sent) one.reached();
+    },
+    reach: (count: number) =>
+      new Promise<void>((reached) => {
+        if (count <= sent) reached();
+        else waiting.push({ count, reached });
+      }),
+    reset() {
+      sent = 0;
+      waiting = [];
+    },
+  };
+});
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { createContext, useContext } = await import("solid-js");
   const base = {
-    authFetch: (...args: unknown[]) => authFetchMock(...args),
+    authFetch: (...args: unknown[]) => {
+      const answer: unknown = authFetchMock(...args);
+      listReads.note(args[0]);
+      return answer;
+    },
     logout: async () => {},
     sessionError: () => null,
     refresh: async () => null,
@@ -68,6 +93,7 @@ vi.mock("../../src/components/PreviewInviteButton", () => ({ default: () => null
 vi.mock("../../src/components/SecurityPanel", () => ({ default: () => null }));
 
 import OrganiserApp from "../../src/components/OrganiserApp";
+import { __resetRunSheetCache } from "../../src/lib/run-sheet-store";
 import {
   __resetVendorsCache,
   peekCachedVendors,
@@ -93,7 +119,7 @@ const vendorRow = (weddingId: string): VendorRow => ({
   updatedAt: 1,
 });
 
-function listResponse(weddings: { id: string; role?: string }[]) {
+function listResponse(weddings: { id: string; role?: string; tier?: string }[]) {
   return new Response(
     JSON.stringify({
       weddings: weddings.map((w) => ({
@@ -111,31 +137,44 @@ function listResponse(weddings: { id: string; role?: string }[]) {
 
 const SIGNAL = JSON.stringify({ topic: "cire:wedding:wed_a", kind: "members-changed", at: 1 });
 
-beforeAll(async () => {
+beforeEach(async () => {
   const { port } = await commands.startRealtimeServer();
   realtime.base = `ws://127.0.0.1:${port}`;
 });
 
-afterAll(async () => {
-  await commands.stopRealtimeServer();
-});
-
 afterEach(async () => {
   cleanup();
+  vi.restoreAllMocks();
   authFetchMock.mockReset();
+  listReads.reset();
   reportFallback.mockReset();
   __resetWeddingScope();
   __resetVendorsCache();
+  __resetRunSheetCache();
   history.replaceState(null, "", window.location.pathname + window.location.search);
   await vi.waitFor(async () => {
     const open = await commands.realtimeSocketCount();
     if (open > 0) throw new Error(`the closed page left ${open} socket(s) open`);
   });
+  await commands.stopRealtimeServer();
 });
 
-async function openRemovableWedding(
-  startAs = "editor",
-): Promise<{ remove: () => void; narrow: () => void }> {
+const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+interface OpenWedding {
+  remove: () => void;
+  narrow: () => void;
+}
+
+async function openRemovableWedding(startAs = "editor"): Promise<OpenWedding> {
+  const wedding = await showRemovableWedding(startAs);
+  await expect.poll(() => commands.realtimeSocketCount()).toBe(1);
+  await listReads.reach(2);
+  await settle(0);
+  return wedding;
+}
+
+async function showRemovableWedding(startAs = "editor"): Promise<OpenWedding> {
   history.replaceState(null, "", "#/w/wed_a");
   let removed = false;
   let role = startAs;
@@ -149,7 +188,6 @@ async function openRemovableWedding(
     ).toBeTruthy(),
   );
   if (startAs !== "helper") setCachedVendors("wed_a", [vendorRow("wed_a")]);
-  await expect.poll(() => commands.realtimeSocketCount()).toBe(1);
   return { remove: () => (removed = true), narrow: () => (role = "helper") };
 }
 
@@ -217,5 +255,155 @@ describe("OrganiserApp — push, in a real browser", () => {
 
     await waitFor(() => expect(screen.getByTestId("wedding-list")).toBeTruthy());
     expect(peekCachedVendors("wed_a")).toBeNull();
+  });
+});
+
+describe("OrganiserApp — the live connection's first open", () => {
+  it("reads the list once more when the connection first opens, and no more after", async () => {
+    await showRemovableWedding();
+    await expect.poll(() => commands.realtimeSocketCount()).toBe(1);
+    await listReads.reach(2);
+    await settle(1_500);
+    expect(listReads.sent()).toBe(2);
+    expect(screen.getByTestId("module-shell").textContent).toContain("wed_a");
+  });
+
+  it("shows the list when the wedding has left it by the first open", async () => {
+    await commands.gateRealtime("hold");
+    const wedding = await showRemovableWedding();
+
+    wedding.remove();
+    await settle(300);
+    expect(listReads.sent()).toBe(1);
+    await commands.gateRealtime("admit");
+
+    await waitFor(() => expect(screen.getByTestId("wedding-list")).toBeTruthy());
+    expect(peekCachedVendors("wed_a")).toBeNull();
+    expect(listReads.sent()).toBe(2);
+  });
+
+  it("shows the helper's seat when the role is helper by the first open", async () => {
+    await commands.gateRealtime("hold");
+    const wedding = await showRemovableWedding();
+
+    wedding.narrow();
+    await settle(300);
+    expect(listReads.sent()).toBe(1);
+    await commands.gateRealtime("admit");
+
+    await waitFor(() => expect(screen.getByTestId("run-sheet-seat")).toBeTruthy());
+    expect(screen.queryByTestId("module-shell")).toBeNull();
+    expect(peekCachedVendors("wed_a")).toBeNull();
+  });
+});
+
+describe("OrganiserApp — a connection the hub refuses", () => {
+  beforeEach(() => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+  });
+
+  it("reads the list when the connection gives up, after six attempts", async () => {
+    await commands.gateRealtime("hold");
+    const wedding = await showRemovableWedding();
+
+    wedding.remove();
+    await settle(300);
+    expect(listReads.sent()).toBe(1);
+    await commands.gateRealtime("refuse");
+
+    await waitFor(() => expect(screen.getByTestId("wedding-list")).toBeTruthy(), {
+      timeout: 10_000,
+    });
+    expect(await commands.realtimeRefusals()).toBe(6);
+    expect(reportFallback.mock.calls).toEqual([["exhausted"]]);
+    expect(peekCachedVendors("wed_a")).toBeNull();
+    expect(listReads.sent()).toBe(2);
+  });
+
+  it("reads the list once for ten weddings opened one after another", async () => {
+    await commands.gateRealtime("refuse");
+    const allGaveUp = new Promise<void>((resolve) => {
+      reportFallback.mockImplementation(() => {
+        if (reportFallback.mock.calls.length === 10) resolve();
+      });
+    });
+    const ids = Array.from({ length: 10 }, (_, n) => `wed_${n}`);
+    authFetchMock.mockImplementation(async () => listResponse(ids.map((id) => ({ id }))));
+    history.replaceState(null, "", "#/w/wed_0");
+    render(() => <OrganiserApp />);
+    await expect.poll(() => commands.realtimeRefusals(), { timeout: 10_000 }).toBe(6);
+    await listReads.reach(2);
+
+    for (const [n, id] of ids.entries()) {
+      if (n === 0) continue;
+      window.location.hash = `#/w/${id}`;
+      await waitFor(() => expect(screen.getByTestId("module-shell").textContent).toBe(id));
+      await expect.poll(() => commands.realtimeRefusals()).toBe(6 + n);
+    }
+
+    await allGaveUp;
+    await settle(1_500);
+    expect(listReads.sent()).toBe(2);
+  });
+});
+
+describe("OrganiserApp — how much of the run sheet a helper reads", () => {
+  async function showSheet() {
+    let scope = "full";
+    const item = (id: string, title: string) => ({ kind: "task", id, title, status: "open" });
+    authFetchMock.mockImplementation(async (url: string) =>
+      String(url).endsWith("/run-sheet")
+        ? Response.json({
+            scope,
+            viewerHostId: "whost_h",
+            items: [
+              item("mine", "Bring the rings"),
+              ...(scope === "full" ? [item("other", "Set up the cake table")] : []),
+            ],
+            people: [],
+          })
+        : listResponse([{ id: "wed_a", role: "helper", tier: "gold" }]),
+    );
+    history.replaceState(null, "", "#/w/wed_a");
+    render(() => <OrganiserApp />);
+    await screen.findByText("Set up the cake table");
+    return { narrow: () => (scope = "own") };
+  }
+
+  const showsOwnOnly = async () => {
+    await waitFor(() => expect(screen.queryByText("Set up the cake table")).toBeNull(), {
+      timeout: 10_000,
+    });
+    expect(screen.getByText("Bring the rings")).toBeTruthy();
+  };
+
+  it("follows what they may read by the connection's first open", async () => {
+    await commands.gateRealtime("hold");
+    const sheet = await showSheet();
+    sheet.narrow();
+    await commands.gateRealtime("admit");
+    await showsOwnOnly();
+    expect(await commands.realtimeSocketCount()).toBe(1);
+  });
+
+  it("follows what they may read when the connection gives up", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    await commands.gateRealtime("hold");
+    const sheet = await showSheet();
+    sheet.narrow();
+    await commands.gateRealtime("refuse");
+    await showsOwnOnly();
+    expect(await commands.realtimeRefusals()).toBe(6);
+  });
+
+  it("follows what they may read when the hub closes the connection for good", async () => {
+    const sheet = await showSheet();
+    await expect.poll(() => commands.realtimeSocketCount()).toBe(1);
+    await listReads.reach(2);
+    await settle(300);
+    sheet.narrow();
+    await commands.dropRealtime(1008);
+    await showsOwnOnly();
+    expect(reportFallback).toHaveBeenCalledWith("refused");
   });
 });

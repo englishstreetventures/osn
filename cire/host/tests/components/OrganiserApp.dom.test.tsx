@@ -2340,6 +2340,122 @@ describe("OrganiserApp Dashboard", () => {
     });
   });
 
+  describe("when the live connection first opens, or never does", () => {
+    const wedA = { id: "wed_a", slug: "a", displayName: "Alice & Bob" };
+    const MINUTE = 60_000;
+    let listed: (typeof wedA)[];
+    let failing: boolean;
+
+    beforeEach(() => {
+      listed = [wedA];
+      failing = false;
+      authFetchMock.mockImplementation(async () =>
+        failing ? new Response(null, { status: 500 }) : listResponse(listed),
+      );
+    });
+    afterEach(() => vi.useRealTimers());
+
+    const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+    const say = async (reason: "opened" | "unreachable") => {
+      topic.onSignal?.({ reason });
+      await pass(0);
+    };
+
+    async function show(hash: string, shown: string) {
+      history.replaceState(null, "", hash);
+      const page = render(() => <OrganiserApp />);
+      await waitFor(() => expect(screen.getByTestId(shown)).toBeTruthy());
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout", "Date", "Temporal", "performance"],
+      });
+      expect(listCalls()).toBe(1);
+      return page;
+    }
+
+    async function openFromAnOldList() {
+      await show("#/weddings", "wedding-list");
+      await pass(MINUTE);
+      window.location.hash = "#/w/wed_a";
+      fireEvent(window, new HashChangeEvent("hashchange"));
+      await pass(100);
+      expect(shell().textContent).toContain("wed_a");
+    }
+
+    it("reads the list on the first open, and tells the dashboard's views nothing", async () => {
+      await show("#/w/wed_a", "module-shell");
+      await say("opened");
+      expect(listCalls()).toBe(2);
+      await pass(2 * MINUTE);
+      expect(listCalls()).toBe(2);
+      expect(shell().dataset.membersChanged).toBe("0");
+      expect(shell().dataset.tasksChanged).toBe("0");
+    });
+
+    it("reads at once when the connection gives up, then once a minute however many more do", async () => {
+      await show("#/w/wed_a", "module-shell");
+      await say("unreachable");
+      expect(listCalls()).toBe(2);
+      for (let n = 1; n < 10; n += 1) {
+        await pass(1_000);
+        await say("unreachable");
+      }
+      expect(listCalls()).toBe(2);
+
+      listed = [];
+      await pass(MINUTE - 9_000 - 1);
+      expect(listCalls()).toBe(2);
+      await pass(1);
+      expect(listCalls()).toBe(3);
+      expect(screen.getByTestId("wedding-list")).toBeTruthy();
+      await pass(2 * MINUTE);
+      expect(listCalls()).toBe(3);
+    });
+
+    it("reads once for a wedding opened from a list over a minute old", async () => {
+      await openFromAnOldList();
+      expect(listCalls()).toBe(1);
+      await say("opened");
+      expect(listCalls()).toBe(2);
+      await pass(2 * MINUTE);
+      expect(listCalls()).toBe(2);
+    });
+
+    it("reads a second after such a wedding is opened when no connection has", async () => {
+      await openFromAnOldList();
+      await pass(899);
+      expect(listCalls()).toBe(1);
+      await pass(1);
+      expect(listCalls()).toBe(2);
+    });
+
+    it("reads again each minute until the first open's read is answered", async () => {
+      await show("#/w/wed_a", "module-shell");
+      failing = true;
+      await say("opened");
+      expect(listCalls()).toBe(2);
+      await pass(MINUTE);
+      expect(listCalls()).toBe(3);
+      failing = false;
+      listed = [];
+      await pass(MINUTE);
+      expect(listCalls()).toBe(4);
+      expect(screen.getByTestId("wedding-list")).toBeTruthy();
+      await pass(2 * MINUTE);
+      expect(listCalls()).toBe(4);
+    });
+
+    it("sends nothing once the page has gone", async () => {
+      const page = await show("#/w/wed_a", "module-shell");
+      await say("unreachable");
+      await say("unreachable");
+      failing = true;
+      topic.onSignal?.({ reason: "opened" });
+      page.unmount();
+      await pass(2 * MINUTE);
+      expect(listCalls()).toBe(3);
+    });
+  });
+
   describe("returning to the tab", () => {
     const start = 1_900_000_000_000;
     const RETURN = 70_000;

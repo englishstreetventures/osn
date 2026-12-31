@@ -11,17 +11,22 @@ import {
 } from "../protocol";
 
 /**
- * Why the subscriber should read again: a signal arrived; an open socket was
- * lost (a change may land while it is down); a socket reopened after a loss or
- * a pause (a change may have landed meanwhile); or the subscription gave up
+ * Why the subscriber should read again: the subscription's first socket opened
+ * (signals arrive from now on); a signal arrived; an open socket was lost (a
+ * change may land while it is down); a socket reopened after a loss, or opened
+ * after a pause (a change may have landed meanwhile); the subscription gave up
  * after having been open (a member removed while their socket was down is
- * refused on every reconnect, and this is their last prompt to re-read).
+ * refused on every reconnect, and this is their last prompt to re-read); or it
+ * gave up with no socket ever open, so no signal will come. At most one of
+ * `stopped` and `unreachable` is sent, and it is the last event.
  */
 export type SignalEvent =
+  | { readonly reason: "opened" }
   | { readonly reason: "message"; readonly signal: Signal }
   | { readonly reason: "dropped" }
   | { readonly reason: "reconnected" }
-  | { readonly reason: "stopped" };
+  | { readonly reason: "stopped" }
+  | { readonly reason: "unreachable" };
 
 /** The slice of `document` the subscription reads to pause in a hidden tab. */
 export type VisibilitySource = Pick<
@@ -96,8 +101,9 @@ function originOf(url: string): string {
  * so a socket that opens and is then cut before answering anything still
  * counts against the limit. After `maxAttempts` consecutive failed attempts
  * it stops and calls `onFallback("exhausted")`; a 1008 close stops it at once
- * with `onFallback("refused")`. Either way the product's own refetch triggers
- * are left as the only ones; if no socket had opened, later subscriptions to
+ * with `onFallback("refused")`. Either way it emits one last event, `stopped`
+ * or `unreachable`, and the product's own refetch triggers are left as the
+ * only ones; if no socket had opened, later subscriptions to
  * the same origin in this page make one attempt for `fallbackMemoryMs`. In a
  * hidden tab it pauses without counting a failure. It never throws and never
  * logs: a browser that cannot hold the socket behaves exactly as one without
@@ -177,8 +183,10 @@ export function createTopicSubscription(
 
   function fallBack(outcome: FallbackOutcome): void {
     stop();
-    if (everOpened) emit({ reason: "stopped" });
-    else memory.set(origin, epochMilliseconds() + SUBSCRIPTION_DEFAULTS.fallbackMemoryMs);
+    if (!everOpened) {
+      memory.set(origin, epochMilliseconds() + SUBSCRIPTION_DEFAULTS.fallbackMemoryMs);
+    }
+    emit({ reason: everOpened ? "stopped" : "unreachable" });
     try {
       options.onFallback?.(outcome);
     } catch {}
@@ -264,7 +272,7 @@ export function createTopicSubscription(
           ws.send(PING);
         } catch {}
       }, pingIntervalMs);
-      if (reconnected) emit({ reason: "reconnected" });
+      emit({ reason: reconnected ? "reconnected" : "opened" });
     });
 
     ws.addEventListener("message", (event: MessageEvent) => {

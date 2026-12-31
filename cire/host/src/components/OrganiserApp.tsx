@@ -393,6 +393,40 @@ function Dashboard(props: {
     await readsSince(newest);
   }
 
+  let promptedAt = Number.NEGATIVE_INFINITY;
+  let promptTimer: ReturnType<typeof setTimeout> | undefined;
+  let openingTimer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => {
+    clearTimeout(promptTimer);
+    clearTimeout(openingTimer);
+  });
+
+  function rereadSoon(): void {
+    if (promptTimer !== undefined || stop.signal.aborted) return;
+    promptTimer = setTimeout(
+      () => {
+        promptTimer = undefined;
+        promptedAt = performance.now();
+        void rereadAccess();
+      },
+      Math.max(0, promptedAt + RECHECK_AFTER_MS - performance.now()),
+    );
+  }
+
+  async function rereadAccess(): Promise<void> {
+    const wedding = untrack(selected);
+    const since = recheckSeq;
+    await recheckWeddings(epochMilliseconds());
+    if (appliedSeq <= since) {
+      promptedAt = performance.now();
+      return rereadSoon();
+    }
+    if (wedding && !surfacesFor(wedding.role).canOpenDashboard) {
+      markRunSheetStale(wedding.id);
+      setMembersChanged((count) => count + 1);
+    }
+  }
+
   onSettled(() => {
     const onVisibility = () => {
       if (document.visibilityState !== "visible") return;
@@ -491,14 +525,6 @@ function Dashboard(props: {
   });
 
   const view = () => route().view;
-
-  createEffect(
-    route,
-    () => {
-      recheckIfDue();
-    },
-    { defer: true },
-  );
 
   function selectView(next: "weddings" | "security" | "remove-data") {
     if (next === "weddings") setRoute(LIST_ROUTE, "push");
@@ -628,6 +654,11 @@ function Dashboard(props: {
   const onWeddingSignal = (event: SignalEvent) => {
     const wedding = untrack(selected);
     switch (event.reason) {
+      case "opened":
+      case "stopped":
+        return void rereadAccess();
+      case "unreachable":
+        return rereadSoon();
       case "message":
         return signalled(event.signal.kind, wedding);
       case "reconnected":
@@ -635,9 +666,9 @@ function Dashboard(props: {
         return checklistChanged(wedding);
       case "dropped":
         return void recheckWeddings(undefined);
-      case "stopped":
-        return void recheckWeddings(epochMilliseconds());
     }
+    const _exhaustive: never = event;
+    return _exhaustive;
   };
   const signalled = (kind: SignalKind, wedding: WeddingSummary | null) => {
     switch (kind) {
@@ -649,13 +680,24 @@ function Dashboard(props: {
     const _exhaustive: never = kind;
     return _exhaustive;
   };
-  useTopic(
-    () => {
-      const wedding = selected();
-      return wedding && surfacesFor(wedding.role).canListen ? weddingTopicUrl(wedding.id) : null;
+  const topicUrl = createMemo(() => {
+    const wedding = selected();
+    return wedding && surfacesFor(wedding.role).canListen ? weddingTopicUrl(wedding.id) : null;
+  });
+  useTopic(topicUrl, onWeddingSignal, { onFallback: reportRealtimeFallback });
+
+  createEffect(
+    () => ({ at: route(), url: topicUrl() }),
+    (now, before) => {
+      if (before === undefined || now.at === before.at) return;
+      if (now.url !== null && now.url !== before.url) {
+        clearTimeout(openingTimer);
+        openingTimer = setTimeout(() => {
+          openingTimer = undefined;
+          recheckIfDue();
+        }, RESUME_REOPEN_MS);
+      } else if (now.url === null || openingTimer === undefined) recheckIfDue();
     },
-    onWeddingSignal,
-    { onFallback: reportRealtimeFallback },
   );
 
   createEffect(
