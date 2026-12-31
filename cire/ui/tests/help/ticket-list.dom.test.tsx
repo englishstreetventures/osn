@@ -51,7 +51,8 @@ it("keeps each row, and focus on it, when the same list is read again", () => {
   render(() => <TicketList tickets={tickets()} onOpen={vi.fn()} />);
   const [guests, budget] = screen.getAllByRole("button");
   budget?.focus();
-  setTickets(TICKETS.map((ticket) => ({ ...ticket, about: { ...ticket.about }, unread: false })));
+  const [first, second] = structuredClone(TICKETS);
+  setTickets([{ ...first!, unread: false }, second!]);
   flush();
   expect(screen.getAllByRole("button")[0]).toBe(guests);
   expect(screen.getAllByRole("button")[1]).toBe(budget);

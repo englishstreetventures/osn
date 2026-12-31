@@ -333,7 +333,7 @@ it("keeps each message's element when the same request is read again", () => {
   const { setMessages } = ticket("answered");
   const before = screen.getAllByRole("listitem");
   setMessages([
-    ...MESSAGES.map((message) => ({ ...message })),
+    ...structuredClone(MESSAGES),
     { id: "c", author: "customer", text: TEXT, createdAt: 2 },
   ]);
   flush();
