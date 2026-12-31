@@ -37,7 +37,7 @@ import { rsvpExportService, toCsv } from "../services/rsvp-export";
 import { seatingExportService } from "../services/seating-export";
 import { downloadFidelity, stateExportService } from "../services/state-export";
 import { tableExportService } from "../services/table-export";
-import { legacyEntitlementKeys, tierService } from "../services/tiers";
+import { listedEntitlements, tierService } from "../services/tiers";
 import { weddingsService } from "../services/weddings";
 import { claimRefused } from "./organiser-changes";
 
@@ -101,7 +101,7 @@ export const createOrganiserWeddingsRoutes = (db: Db, osnAuthOptions: OsnAuthOpt
             { concurrency: "unbounded" },
           );
           for (const w of list.weddings) {
-            w.entitlements = legacyEntitlementKeys(w.tier, premium.has(w.id));
+            w.entitlements = listedEntitlements(w.tier, premium.has(w.id));
             const named = undated.get(w.id);
             if (w.guestDataBound && named) {
               w.guestDataBound = {

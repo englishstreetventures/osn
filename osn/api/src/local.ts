@@ -79,7 +79,8 @@ export function startBunServer(
   const { observabilityLayer, jwtEphemeral, envNonLocal, trustedProxyCountUnconfigured } = built;
 
   const hostname = process.env.OSN_LOCAL_HOSTNAME || undefined;
-  app.listen({ hostname, port, reusePort: false });
+  // WARNING: Bun closes a connection idle for ten seconds by default, and a client that reuses one as it closes gets ECONNRESET; 255 is the longest it allows.
+  app.listen({ hostname, port, reusePort: false, idleTimeout: 255 });
   const keepSentAddress = process.env.OSN_E2E_CLIENT_ADDRESS === "1" && !envNonLocal;
   if (keepSentAddress && app.server) {
     const server = app.server;

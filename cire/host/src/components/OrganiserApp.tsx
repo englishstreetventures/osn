@@ -15,7 +15,6 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  lazy,
   Loading as LoadingBoundary,
   onCleanup,
   onSettled,
@@ -80,6 +79,7 @@ import { TipLayer } from "./ActionTip";
 import FinishSetupLink from "./FinishSetupLink";
 import { GuestDataBoundBanner } from "./GuestDataBoundNotice";
 import HelpWithPage from "./HelpWithPage";
+import lazyPart, { lazyDialog } from "./lazy-part";
 import LeaveWedding from "./LeaveWedding";
 import ModuleShell, { warmPanel } from "./ModuleShell";
 import ModuleSidebar, { BESIDE_RAIL } from "./ModuleSidebar";
@@ -94,16 +94,23 @@ import TopBar from "./TopBar";
 import { OwnerOnlyNote } from "./WeddingExport";
 import WeddingList from "./WeddingList";
 
-const CommandPalette = lazy(() => import("./CommandPalette"));
+const CommandPalette = lazyDialog(() => import("./CommandPalette"), {
+  what: "Search",
+  isOpen: (props) => props.open,
+  close: (props) => props.onOpenChange(false),
+});
 
-const RunSheetView = lazy(() => import("./RunSheetView"));
+const RunSheetView = lazyPart(() => import("./RunSheetView"));
 
-const RemoveCireData = lazy(() => import("./RemoveCireData"));
+const RemoveCireData = lazyPart(() => import("./RemoveCireData"));
 
-const HelpView = lazy(() => import("./HelpView"));
+const HelpView = lazyPart(() => import("./HelpView"));
 
-const loadHelpDialog = () => import("./HelpDialog");
-const HelpDialog = lazy(loadHelpDialog);
+const HelpDialog = lazyDialog(() => import("./HelpDialog"), {
+  what: "The Help form",
+  isOpen: (props) => props.open,
+  close: (props) => props.onClose(),
+});
 
 const HELPER_MODULES: readonly Module[] = ["run-sheet"];
 
@@ -450,7 +457,7 @@ function Dashboard(props: {
   });
 
   onSettled(() => {
-    const warm = () => void import("./CommandPalette");
+    const warm = () => CommandPalette.warm();
     if (typeof requestIdleCallback === "function") {
       const id = requestIdleCallback(warm, { timeout: 4000 });
       return () => cancelIdleCallback(id);
@@ -545,7 +552,7 @@ function Dashboard(props: {
       setHelpPlace(place);
       setHelpOpen(true);
     },
-    warm: () => void loadHelpDialog().catch(() => {}),
+    warm: () => HelpDialog.warm(),
   };
   const ticketId = () => {
     const r = route();
@@ -946,32 +953,28 @@ function Dashboard(props: {
               />
 
               <Show when={paletteSummoned()}>
-                <LoadingBoundary>
-                  <CommandPalette
-                    open={paletteOpen()}
-                    onOpenChange={setPalette}
-                    wedding={selected()}
-                    weddings={weddings() ?? []}
-                    onModule={selectModule}
-                    onWedding={selectWedding}
-                    onAll={backToList}
-                    onHelp={openHelp()}
-                    onSecurity={() => selectView("security")}
-                    onSignOut={() => void signOut()}
-                  />
-                </LoadingBoundary>
+                <CommandPalette
+                  open={paletteOpen()}
+                  onOpenChange={setPalette}
+                  wedding={selected()}
+                  weddings={weddings() ?? []}
+                  onModule={selectModule}
+                  onWedding={selectWedding}
+                  onAll={backToList}
+                  onHelp={openHelp()}
+                  onSecurity={() => selectView("security")}
+                  onSignOut={() => void signOut()}
+                />
               </Show>
 
               <Show when={helpPlace()}>
                 {(place) => (
-                  <LoadingBoundary>
-                    <HelpDialog
-                      open={helpOpen()}
-                      place={place()}
-                      send={support.send}
-                      onClose={() => setHelpOpen(false)}
-                    />
-                  </LoadingBoundary>
+                  <HelpDialog
+                    open={helpOpen()}
+                    place={place()}
+                    send={support.send}
+                    onClose={() => setHelpOpen(false)}
+                  />
                 )}
               </Show>
 

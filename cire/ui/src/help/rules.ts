@@ -20,7 +20,8 @@ export function textProblem(text: string): "empty" | "long" | null {
 /**
  * Whether the support Worker takes `address` as one to answer: one address, no
  * name and no list. A copy of `replyToProblem` (`@shared/email`) and the
- * Worker's length limit, held to both by tests. Trim what was typed first.
+ * Worker's length limit, held to both by tests in `tools/local-support`. Trim
+ * what was typed first.
  */
 export function isReplyAddress(address: string): boolean {
   return address.length <= ADDRESS_LIMIT && ADDRESS.test(address);

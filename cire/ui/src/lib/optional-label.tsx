@@ -13,7 +13,7 @@ import type { JSX } from "@solidjs/web";
 export function optionalLabel(name: string): JSX.Element {
   return (
     <>
-      {name} <span class="tracking-ui-normal normal-case">(optional)</span>
+      {name} <span class="base:tracking-ui-normal base:normal-case">(optional)</span>
     </>
   );
 }

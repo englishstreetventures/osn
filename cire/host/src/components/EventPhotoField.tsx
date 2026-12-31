@@ -1,7 +1,7 @@
 import Button from "@cire/ui/button";
 import FileInput from "@cire/ui/file-input";
 import { Fieldset } from "@shared/ui/ui/field";
-import { createSignal, createUniqueId, lazy, Loading, Show } from "solid-js";
+import { createSignal, createUniqueId, Show } from "solid-js";
 
 import {
   CROP_ASPECT,
@@ -9,8 +9,13 @@ import {
   cropBackgroundStyle,
   type ImageCrop,
 } from "../lib/image-crop";
+import { lazyDialog } from "./lazy-part";
 
-const ImageCropModal = lazy(() => import("./ImageCropModal"));
+const ImageCropModal = lazyDialog(() => import("./ImageCropModal"), {
+  what: "The crop tool",
+  isOpen: () => true,
+  close: (props) => props.onClose(),
+});
 
 /** The photo as the form shows it: the chosen one, or the stored one. */
 export interface ShownPhoto {
@@ -109,16 +114,14 @@ export default function EventPhotoField(props: {
         </Show>
         <Show when={cropping() && props.photo}>
           {(photo) => (
-            <Loading>
-              <ImageCropModal
-                imageUrl={photo().src}
-                slot="event"
-                initialCrop={photo().crop}
-                onSave={props.onSaveCrop}
-                onReset={() => props.onSaveCrop(null)}
-                onClose={() => setCropping(false)}
-              />
-            </Loading>
+            <ImageCropModal
+              imageUrl={photo().src}
+              slot="event"
+              initialCrop={photo().crop}
+              onSave={props.onSaveCrop}
+              onReset={() => props.onSaveCrop(null)}
+              onClose={() => setCropping(false)}
+            />
           )}
         </Show>
       </Fieldset>

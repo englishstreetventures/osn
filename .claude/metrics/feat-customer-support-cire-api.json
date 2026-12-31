@@ -1,0 +1,190 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "feat/customer-support-cire-api",
+    "base_sha": "0384ce60281939999127e223760d71edee86962f",
+    "head_sha": "0586ce3bd0dff1257eb4f55a1720beba06a2fc9d",
+    "generated_at": "2026-12-31T16:17:49.851Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 3362,
+    "type": null,
+    "labels": [
+      "product:cire",
+      "complexity:5"
+    ]
+  },
+  "complexity": {
+    "declared": 5,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-31T08:53:52.228Z",
+    "last_ts": "2026-12-31T16:03:21.211Z",
+    "span_seconds": 25769,
+    "active_seconds": 19047,
+    "compactions": 10
+  },
+  "spend": {
+    "usd_equivalent": 97.13490330000009,
+    "tokens": {
+      "input": 1288,
+      "output": 1084555,
+      "thinking": 355992,
+      "cache_write_5m": 10628591,
+      "cache_write_1h": 0,
+      "cache_read": 113008656
+    },
+    "by_model": {
+      "claude-opus-5-6": {
+        "tokens": {
+          "input": 1268,
+          "output": 1077373,
+          "thinking": 353169,
+          "cache_write_5m": 10556765,
+          "cache_write_1h": 0,
+          "cache_read": 112462557
+        },
+        "usd_equivalent": 96.8288684000001,
+        "messages": 607
+      },
+      "claude-sonnet-5-6": {
+        "tokens": {
+          "input": 20,
+          "output": 7182,
+          "thinking": 2823,
+          "cache_write_5m": 71826,
+          "cache_write_1h": 0,
+          "cache_read": 546099
+        },
+        "usd_equivalent": 0.30603490000000005,
+        "messages": 10
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 1288,
+          "output": 1084555,
+          "thinking": 355992,
+          "cache_write_5m": 10628591,
+          "cache_write_1h": 0,
+          "cache_read": 113008656
+        },
+        "usd_equivalent": 97.13490330000009,
+        "messages": 617
+      }
+    },
+    "effort": {
+      "high": 595,
+      "xhigh": 22
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 2,
+      "test": 98,
+      "docs": 27,
+      "config": 6,
+      "source": 63
+    },
+    "loc": {
+      "generated": {
+        "added": 22,
+        "deleted": 0
+      },
+      "test": {
+        "added": 7552,
+        "deleted": 729
+      },
+      "docs": {
+        "added": 572,
+        "deleted": 131
+      },
+      "config": {
+        "added": 86,
+        "deleted": 16
+      },
+      "source": {
+        "added": 2423,
+        "deleted": 243
+      }
+    },
+    "packages": [
+      "cire/api",
+      "cire/db",
+      "cire/infra",
+      "musubi/infra",
+      "musubi/support",
+      "osn/api",
+      "osn/db",
+      "shared/dev-urls",
+      "shared/infra",
+      "tools/e2e",
+      "tools/local-ai",
+      "tools/local-support"
+    ],
+    "touches_migration": true,
+    "commits": 37
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 1282,
+      "Write": 35,
+      "SubagentHandback": 26,
+      "Read": 13,
+      "Skill": 10,
+      "ToolSearch": 6,
+      "Agent": 5,
+      "Edit": 4,
+      "TaskStop": 4
+    },
+    "edit_churn": {
+      "files_edited_3plus": 1,
+      "max_edits_one_file": 4
+    },
+    "skills": {
+      "write-wiki": 5,
+      "review-tests": 1,
+      "review-security": 1,
+      "review-state": 1,
+      "review-performance": 1,
+      "review-docs": 1
+    },
+    "subagents": {
+      "implementer": 3,
+      "reviewer": 2
+    },
+    "requests": {
+      "main": 0,
+      "subagent": 617,
+      "with_tools": 603,
+      "with_one_tool": 249,
+      "context_median": 199873,
+      "context_p90": 332552
+    }
+  },
+  "review": null
+}

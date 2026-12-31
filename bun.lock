@@ -313,7 +313,6 @@
         "web-haptics": "0.0.6",
       },
       "devDependencies": {
-        "@shared/email": "workspace:*",
         "@shared/typescript-config": "workspace:*",
         "@solidjs/vite-plugin": "^3.0.1",
         "@solidjs/web": "^2.0.5",
@@ -1208,6 +1207,7 @@
         "@opentelemetry/api": "^1.10.0",
         "@opentelemetry/sdk-metrics": "2.12.1",
         "@shared/dev-urls": "workspace:*",
+        "@shared/email": "workspace:*",
         "@shared/temporal": "workspace:*",
         "@shared/typescript-config": "workspace:*",
         "jsdom": "^31.0.1",

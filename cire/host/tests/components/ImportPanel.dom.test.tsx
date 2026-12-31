@@ -508,7 +508,6 @@ describe("ImportPanel — surfacing import failures", () => {
         jsonResponse(
           {
             error: "payment_required",
-            entitlement: "capacity",
             tier: "gold",
             limit: 100,
             current: 100,

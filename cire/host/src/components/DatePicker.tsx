@@ -1,4 +1,5 @@
 import Button from "@cire/ui/button";
+import { optionalLabel } from "@cire/ui/lib/optional-label";
 import { epochMilliseconds } from "@shared/temporal/now";
 import { controlClass } from "@shared/ui/ui/control";
 import { Field } from "@shared/ui/ui/field";
@@ -8,7 +9,6 @@ import type { SafeProps } from "@shared/ui/ui/props";
 import { createMemo, createSignal, For, Show, untrack } from "solid-js";
 
 import { countedDay, DAY_MS, dayText, localDay, realDay } from "../lib/days";
-import { optionalLabel } from "../lib/optional-label";
 
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] as const;
 
@@ -258,7 +258,6 @@ export default function DatePicker(props: {
             flipAlign={false}
             sideOffset={8}
             initialFocus="none"
-            focusRing={false}
             motion="menu-pop"
             variant="accent"
             padding="loose"

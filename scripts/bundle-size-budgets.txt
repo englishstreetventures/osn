@@ -437,6 +437,13 @@ cire/invites   worker  243314 15900   # measured shared 243714, atelier 14430, g
 # offered after a re-mint nobody answered. It adds no dependency. The increase is against the threshold above, 853692;
 # main was not built again, so any change main made since that was measured is in it. The threshold is the measured
 # total.
+# cire/host is then raised by 1280 B for parts whose code did not load (englishstreetventures/osn#2586, 2026-12-31): the
+# notice and the dialog that say so, with "Try again" and a reload, in the first chunk with every place that uses them.
+# It adds no dependency. The increase is against the threshold above; main was not built again. The threshold is the
+# measured total.
+# cire/host is then raised by 285 B for the focus marks on popover panels and the command palette (2026-12-31): the ring
+# and outline classes, and the palette's record of whether the pointer picked its row. It adds no dependency. The
+# increase is against the threshold above, 857056; main was not built again. The threshold is the measured total.
 # cire/host is then raised by 12398 B for Help (englishstreetventures/osn#3363, 2027-01-01): the Help page and the form,
 # each its own chunk, 7402 B and 5018 B, and the ways in, which add 2760 B to the first load of `/`. It adds no
 # dependency. The increase is against the threshold above. The threshold is the measured total.

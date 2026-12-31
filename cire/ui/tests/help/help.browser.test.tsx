@@ -3,38 +3,46 @@ import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 
+import { cardClass } from "../../src/card";
 import HelpForm, { type SendOutcome } from "../../src/help/help-form";
 import type { HelpStatus } from "../../src/help/status-chip";
-import TicketEntry from "../../src/help/ticket-entry";
+import TicketEntry, {
+  type TicketEntryProps,
+  type WriteAgainOutcome,
+} from "../../src/help/ticket-entry";
 import TicketList from "../../src/help/ticket-list";
 import UnreadDot from "../../src/help/unread-dot";
 
 import "../test-support/tailwind.css";
+import { setBrowserText } from "../test-support/browser-text";
+import { deferred } from "../test-support/deferred";
 import { backdropLayers, composite, inkRatio, ratio } from "../test-support/paint";
 
 const RAMPS = ["dark", "light"] as const;
 const FRAMES = [
-  { width: 320, text: "16px" },
-  { width: 390, text: "16px" },
-  { width: 390, text: "32px" },
-  { width: 1440, text: "16px" },
+  { width: 320, text: 16 },
+  { width: 320, text: 32 },
+  { width: 390, text: 16 },
+  { width: 390, text: 32 },
+  { width: 1440, text: 16 },
 ] as const;
 
 // WARNING: `Reveal` reaches a quarter rem past its content on each side, for the focus ring.
-const revealRoom = (text: string) => Number.parseFloat(text) / 4;
+const revealRoom = (text: number) => text / 4;
 
 const SUPPORT = "a-support-address-with-no-space-to-break-at@example.test";
 const WORD = "Wolfeschlegelsteinhausenbergerdorff".repeat(3);
 const ABOUT = { page: "Guests", subject: WORD, reason: "You have used all your plan holds" };
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
-  document.documentElement.style.fontSize = "";
+  await setBrowserText(16);
 });
 
 const type = (label: string | RegExp, value: string) =>
   fireEvent.input(screen.getByLabelText(label), { target: { value } });
-const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const button = (name: string) => screen.getByRole("button", { name });
+const press = (name: string) => fireEvent.click(button(name));
 
 const form = (outcome: SendOutcome) => (
   <HelpForm
@@ -52,7 +60,7 @@ async function sendIt() {
   await expect.poll(() => document.activeElement?.tagName).toMatch(/^(DIV|SECTION)$/);
 }
 
-const entry = () => (
+const entry = (onWriteAgain?: TicketEntryProps["onWriteAgain"]) => (
   <TicketEntry
     about={ABOUT}
     reference="CS-7K4M2Q"
@@ -62,13 +70,28 @@ const entry = () => (
       { id: "b", author: "support", text: `https://example.test/${WORD}`, createdAt: 0 },
     ]}
     supportEmail={SUPPORT}
-    onWriteAgain={async () => ({ ok: false, reason: "ticket_full" })}
+    onWriteAgain={onWriteAgain ?? (async () => ({ ok: false, reason: "ticket_full" }))}
     onClose={async () => ({ ok: false, reason: "failed" })}
   />
 );
 
 const TAKEN: SendOutcome = { ok: true, reference: "CS-7K4M2Q" };
 const STATUSES: readonly HelpStatus[] = ["new", "answered", "closed"];
+
+const list = () => (
+  <div class={cardClass({ padding: "lg" })}>
+    <TicketList
+      tickets={STATUSES.map((status) => ({
+        id: status,
+        about: ABOUT,
+        status,
+        date: 0,
+        unread: status === "answered",
+      }))}
+      onOpen={() => {}}
+    />
+  </div>
+);
 
 interface Screen {
   readonly name: string;
@@ -98,25 +121,11 @@ const SCREENS: readonly Screen[] = [
       press("Send");
     },
   },
-  {
-    name: "the list",
-    children: () => (
-      <TicketList
-        tickets={STATUSES.map((status) => ({
-          id: status,
-          about: ABOUT,
-          status,
-          date: 0,
-          unread: status === "answered",
-        }))}
-        onOpen={() => {}}
-      />
-    ),
-  },
+  { name: "the list", children: list },
   { name: "an empty list", children: () => <TicketList tickets={[]} onOpen={() => {}} /> },
   {
     name: "a request that did not close",
-    children: entry,
+    children: () => entry(),
     act: async () => {
       press("That fixed it");
       await screen.findByRole("alert");
@@ -124,7 +133,7 @@ const SCREENS: readonly Screen[] = [
   },
   {
     name: "a message that did not go",
-    children: entry,
+    children: () => entry(),
     act: async () => {
       press("Write again");
       type("Your message", WORD);
@@ -148,7 +157,7 @@ function draw(ramp: (typeof RAMPS)[number], children: () => JSX.Element): HTMLEl
   const { container } = render(() => (
     <div
       data-ramp={ramp === "light" ? "light" : undefined}
-      class="bg-ui-ground text-ui-ink font-ui-body p-4"
+      class="bg-ui-ground text-ui-ink font-ui-body p-4 max-[20rem]:p-2"
     >
       {children()}
     </div>
@@ -156,10 +165,13 @@ function draw(ramp: (typeof RAMPS)[number], children: () => JSX.Element): HTMLEl
   return container.firstElementChild as HTMLElement;
 }
 
+const settled = (frame: HTMLElement) =>
+  Promise.all(frame.getAnimations({ subtree: true }).map((motion) => motion.finished));
+
 describe.each(SCREENS)("$name", ({ children, act }) => {
-  it.each(FRAMES)("keeps every word in its box at $width px, text at $text", async (at) => {
+  it.each(FRAMES)("keeps every word in its box at $width px, text at $text px", async (at) => {
     await page.viewport(at.width, 900);
-    document.documentElement.style.fontSize = at.text;
+    await setBrowserText(at.text);
     const frame = draw("dark", children);
     await act?.();
     const { left, right } = frame.getBoundingClientRect();
@@ -178,9 +190,87 @@ describe.each(SCREENS)("$name", ({ children, act }) => {
     await page.viewport(390, 900);
     const frame = draw(ramp, children);
     await act?.();
-    await Promise.all(frame.getAnimations({ subtree: true }).map((motion) => motion.finished));
+    await settled(frame);
     const faint = shown(frame).filter((el) => holdsWords(el) && inkRatio(el) < 4.5);
     expect(faint.map((el) => `${nameOf(el)} ${inkRatio(el)}`)).toEqual([]);
+  });
+});
+
+it.each(FRAMES)(
+  "keeps a row's words inside its padding at $width px, text at $text px",
+  async (at) => {
+    await page.viewport(at.width, 900);
+    await setBrowserText(at.text);
+    const frame = draw("dark", list);
+    const past = [...frame.querySelectorAll("button")].flatMap((row) => {
+      const { paddingRight, borderRightWidth } = getComputedStyle(row);
+      const edge =
+        row.getBoundingClientRect().right -
+        Number.parseFloat(paddingRight) -
+        Number.parseFloat(borderRightWidth);
+      return shown(row).filter((el) => el.getBoundingClientRect().right > edge + 0.5);
+    });
+    expect(past.map(nameOf)).toEqual([]);
+  },
+);
+
+describe("Write again", () => {
+  it("brings the box it opens onto the screen, from a button at its foot", async () => {
+    await page.viewport(390, 640);
+    const frame = draw("dark", () => (
+      <>
+        <div style={{ height: "900px" }} />
+        {entry()}
+      </>
+    ));
+    button("Write again").scrollIntoView({ block: "end" });
+    press("Write again");
+    await settled(frame);
+    const foot = () => button("Send").getBoundingClientRect().bottom;
+    await expect.poll(foot).toBeLessThanOrEqual(innerHeight + 1);
+    expect(screen.getByLabelText("Your message").getBoundingClientRect().top).toBeGreaterThan(0);
+  });
+
+  it("scrolls nothing under someone who has gone on to another control", async () => {
+    await page.viewport(390, 640);
+    const frame = draw("dark", () => (
+      <>
+        <div style={{ height: "900px" }}>
+          <button type="button">Elsewhere</button>
+        </div>
+        {entry()}
+      </>
+    ));
+    button("Write again").scrollIntoView({ block: "end" });
+    press("Write again");
+    button("Elsewhere").focus({ preventScroll: true });
+    const place = scrollY;
+    await settled(frame);
+    await new Promise((done) => requestAnimationFrame(done));
+    expect(scrollY).toBe(place);
+  });
+
+  it("sits as far under the messages as they sit under the heading", () => {
+    const frame = draw("dark", () => entry());
+    const [header, messages] = ["header", "ol"].map((tag) =>
+      frame.querySelector(tag)!.getBoundingClientRect(),
+    );
+    const over = messages!.top - header!.bottom;
+    expect(over).toBeGreaterThan(0);
+    expect(button("Write again").getBoundingClientRect().top - messages!.bottom).toBe(over);
+  });
+
+  it("leaves Cancel where it was while a message is sent", async () => {
+    const answer = deferred<WriteAgainOutcome>();
+    draw("dark", () => entry(() => answer.promise));
+    press("Write again");
+    type("Your message", "It happened again.");
+    const rest = button("Cancel").getBoundingClientRect().left;
+    press("Send");
+    expect(button("Sending…").getAttribute("aria-busy")).toBe("true");
+    expect(button("Cancel").getBoundingClientRect().left).toBe(rest);
+    answer.resolve({ ok: true });
+    await screen.findByRole("button", { name: "Write again" });
   });
 });
 

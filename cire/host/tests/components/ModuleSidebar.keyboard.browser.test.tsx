@@ -16,6 +16,7 @@ import ModuleSidebar, { BESIDE_RAIL } from "../../src/components/ModuleSidebar";
 import { __resetModuleRowsStore } from "../../src/lib/module-rows-store";
 import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
 import { __resetUpgradeStore } from "../../src/lib/upgrade-store";
+import { focusInk } from "../test-support/focus-ink";
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
@@ -563,7 +564,7 @@ describe("on the rail", () => {
     expect(Math.round(preview.getBoundingClientRect().top)).toBe(8);
   });
 
-  it("draws no outline on the card under a contrast theme after a press on a blank part of it and a key", async () => {
+  it("outlines the card under a contrast theme after a press on a blank part of it and a key", async () => {
     await commands.emulateMedia({ forcedColors: "active" });
     try {
       await page.viewport(1280, 900);
@@ -576,10 +577,62 @@ describe("on the rail", () => {
       expect(focused()).toBe(card);
       await userEvent.keyboard("x");
       expect(card.matches(":focus-visible")).toBe(true);
-      expect(getComputedStyle(card).outlineStyle).toBe("none");
+      const style = getComputedStyle(card);
+      expect([style.outlineStyle, style.outlineWidth, style.outlineOffset]).toEqual([
+        "solid",
+        "2px",
+        "2px",
+      ]);
     } finally {
       await commands.emulateMedia({ forcedColors: "none" });
     }
+  });
+
+  const ringShadow = () => `${focusInk()} 0px 0px 0px 2px`;
+
+  const openByPointer = async (canManage: boolean) => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200, { canManage });
+    await userEvent.click(lockedRow(container, "Checklist"));
+    const title = await screen.findByText("Planning checklist");
+    const card = title.closest<HTMLElement>("[role='dialog']")!;
+    if (canManage) await expect.poll(focused).toBe(upgradeButton());
+    else await expect.poll(focused).toBe(card);
+    await Promise.all(card.getAnimations().map((a) => a.finished));
+    return card;
+  };
+
+  it("rings an owner's card only once the card itself holds keyboard focus", async () => {
+    const card = await openByPointer(true);
+    expect(card.contains(focused())).toBe(true);
+    expect(getComputedStyle(card).boxShadow).not.toContain(ringShadow());
+
+    await userEvent.click(card, { position: { x: 4, y: 4 } });
+    expect(focused()).toBe(card);
+    await userEvent.keyboard("x");
+    expect(card.matches(":focus-visible")).toBe(true);
+    expect(getComputedStyle(card).boxShadow).toContain(ringShadow());
+  });
+
+  it("rings a co-host's card, which holds no control, on a key and not as a pointer opens it", async () => {
+    const card = await openByPointer(false);
+    expect(getComputedStyle(card).boxShadow).not.toContain(ringShadow());
+
+    await userEvent.keyboard("x");
+    expect(card.matches(":focus-visible")).toBe(true);
+    expect(getComputedStyle(card).boxShadow).toContain(ringShadow());
+  });
+
+  it("rings a co-host's card at once when the keyboard opens it", async () => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200, { canManage: false });
+    await tabTo(lockedRow(container, "Checklist"));
+    await userEvent.keyboard("{Enter}");
+    const title = await screen.findByText("Planning checklist");
+    const card = title.closest<HTMLElement>("[role='dialog']")!;
+    await expect.poll(focused).toBe(card);
+    await Promise.all(card.getAnimations().map((a) => a.finished));
+    expect(getComputedStyle(card).boxShadow).toContain(ringShadow());
   });
 
   it("leaves in one frame with a transition running inside it", async () => {

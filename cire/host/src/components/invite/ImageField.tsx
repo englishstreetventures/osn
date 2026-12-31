@@ -1,7 +1,7 @@
 import Button from "@cire/ui/button";
 import FileInput from "@cire/ui/file-input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createEffect, createSignal, lazy, Loading, Show } from "solid-js";
+import { createEffect, createSignal, Show } from "solid-js";
 
 import {
   CROP_ASPECT,
@@ -11,9 +11,14 @@ import {
   type ImageCrop,
 } from "../../lib/image-crop";
 import { inviteImageSrc } from "../../lib/invite-image";
+import { lazyDialog } from "../lazy-part";
 import { InstantBadge } from "./fields";
 
-const ImageCropModal = lazy(() => import("../ImageCropModal"));
+const ImageCropModal = lazyDialog(() => import("../ImageCropModal"), {
+  what: "The crop tool",
+  isOpen: () => true,
+  close: (props) => props.onClose(),
+});
 
 export default function ImageField(props: {
   label: string;
@@ -171,30 +176,26 @@ export default function ImageField(props: {
       </Show>
       <Show when={cropping() === "desktop" && absoluteUrl()}>
         {(url) => (
-          <Loading>
-            <ImageCropModal
-              imageUrl={url()}
-              slot={props.slot}
-              initialCrop={props.crop}
-              onSave={props.onSaveCrop}
-              onReset={() => props.onSaveCrop(null)}
-              onClose={() => setCropping(null)}
-            />
-          </Loading>
+          <ImageCropModal
+            imageUrl={url()}
+            slot={props.slot}
+            initialCrop={props.crop}
+            onSave={props.onSaveCrop}
+            onReset={() => props.onSaveCrop(null)}
+            onClose={() => setCropping(null)}
+          />
         )}
       </Show>
       <Show when={cropping() === "mobile" && absoluteUrl()}>
         {(url) => (
-          <Loading>
-            <ImageCropModal
-              imageUrl={url()}
-              slot="hero-mobile"
-              initialCrop={props.cropMobile ?? null}
-              onSave={(c) => props.onSaveCropMobile!(c)}
-              onReset={() => props.onSaveCropMobile!(null)}
-              onClose={() => setCropping(null)}
-            />
-          </Loading>
+          <ImageCropModal
+            imageUrl={url()}
+            slot="hero-mobile"
+            initialCrop={props.cropMobile ?? null}
+            onSave={(c) => props.onSaveCropMobile!(c)}
+            onReset={() => props.onSaveCropMobile!(null)}
+            onClose={() => setCropping(null)}
+          />
         )}
       </Show>
     </div>

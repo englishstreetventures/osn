@@ -1,5 +1,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 
+import { replyToProblem } from "@shared/email";
+
 import {
   ADDRESS_LIMIT,
   isReplyAddress,
@@ -46,3 +48,16 @@ test("the Help form's rules take and refuse what the Worker does", () =>
       expect({ replyTo, taken: answer.ok }).toEqual({ replyTo, taken: isReplyAddress(replyTo) });
     }
   }));
+
+test("the Help form's address rule is replyToProblem's, for each character up to U+FFFF", () => {
+  const apart: string[] = [];
+  for (let code = 0; code <= 0xffff; code++) {
+    const c = String.fromCharCode(code);
+    for (const address of [`a${c}@b.c`, `a@b${c}.c`]) {
+      if (isReplyAddress(address) !== (replyToProblem(address) === null)) {
+        apart.push(`U+${code.toString(16)} in ${JSON.stringify(address)}`);
+      }
+    }
+  }
+  expect(apart).toEqual([]);
+});
