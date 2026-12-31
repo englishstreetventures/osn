@@ -20,7 +20,7 @@ import { type AiBinding, aiExpected } from "./lib/ai-worker";
 import { type OpsAlertChannel, opsAlertChannel } from "./lib/guest-mail-alert";
 import { oidcConfigFromEnv } from "./lib/oidc";
 import { ownerNoticeMarkersFor, workerMarkSecret } from "./lib/owner-notice-markers";
-import { registryOutboundLimiters } from "./lib/registry-limiters";
+import { registryOutboundLimiters, supportLimiters } from "./lib/registry-limiters";
 import { otherEmailConfig, resendEmailConfig, workerEmailLayer } from "./lib/resend-email";
 import { runSecretOf } from "./lib/run-secret";
 import { type SupportBinding, supportExpected, supportOpen } from "./lib/support-worker";
@@ -92,6 +92,7 @@ export interface Env {
   REGISTRY_IMAGE_RATE_LIMITER?: WorkersRateLimitBinding;
   REGISTRY_THUMB_RATE_LIMITER?: WorkersRateLimitBinding;
   REGISTRY_GUEST_RATE_LIMITER?: WorkersRateLimitBinding;
+  SUPPORT_RATE_LIMITER?: WorkersRateLimitBinding;
   REALTIME_HUB?: DurableObjectNamespace<TopicHub>;
   TURNSTILE_SECRET_KEY?: string;
   STRIPE_SECRET_KEY?: string;
@@ -327,7 +328,7 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
     stripeConnectOAuth: oauth.oauth,
     stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET ?? null,
     weddingUpgradesEnabled: sellsWeddingUpgrades(env),
-    settleFromPrimary: (read) => runInD1Session(d1, read),
+    fromPrimary: (read) => runInD1Session(d1, read),
     stripeAccountCountry: env.STRIPE_ACCOUNT_COUNTRY,
     flags,
     orgMembership,
@@ -350,7 +351,7 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
   };
   Object.assign(appOptions, siteOriginOptions(origins));
   if (sessionEdgeLimiter) appOptions.claimSessionLimiter = sessionEdgeLimiter;
-  Object.assign(appOptions, registryLimiters);
+  Object.assign(appOptions, registryLimiters, supportLimiters(env, isDeployedTier(env)));
   if (registryGuestEdgeLimiter) appOptions.registryGuestLimiter = registryGuestEdgeLimiter;
   if (env.REALTIME_HUB) appOptions.realtimeHub = env.REALTIME_HUB;
   if (!env.REALTIME_HUB && isDeployedTier(env)) {

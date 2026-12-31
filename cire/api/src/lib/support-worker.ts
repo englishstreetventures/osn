@@ -1,9 +1,10 @@
 import { Schema } from "effect";
 
-const SENDERS = ["host", "vendor"] as const;
+/** The two portals a person asks from. */
+export const SUPPORT_SENDERS = ["host", "vendor"] as const;
 
 /** Which portal a person asks from. A ticket is listed in that portal alone. */
-export type SupportSender = (typeof SENDERS)[number];
+export type SupportSender = (typeof SUPPORT_SENDERS)[number];
 
 /** Someone signed in to a portal, checked by the caller: the Worker takes the profile it is given. */
 export interface SupportAsker {
@@ -68,12 +69,15 @@ const Refused = Schema.Struct({
   ]),
 });
 
+/** Why the Musubi support Worker did not do what it was asked, in its own words. */
+export type SupportRefusal = (typeof Refused)["Type"]["error"];
+
 const Milliseconds = Schema.Number.check(Schema.isInt());
 
 const TICKET = {
   id: Schema.String,
   reference: Schema.String,
-  sender: Schema.Literals(SENDERS),
+  sender: Schema.Literals(SUPPORT_SENDERS),
   status: Schema.Literals(["new", "answered", "closed"]),
   about: Schema.Struct({
     page: Schema.String,

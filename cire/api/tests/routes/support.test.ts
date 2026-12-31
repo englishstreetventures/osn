@@ -294,7 +294,7 @@ const WAYS_TO_FAIL: readonly [string, () => unknown][] = [
     },
   ],
   ["answers nothing", () => null],
-  ["answers outside its contract", () => ({ ok: true, words: WORDS })],
+  ["answers outside its contract", () => ({ ok: "yes", words: WORDS })],
   ["refuses in words of its own", () => ({ ok: false, error: `${ASKER} may not` })],
   ["says it is unavailable", () => ({ ok: false, error: "unavailable" })],
 ];
@@ -663,15 +663,18 @@ describe("a person's own tickets", () => {
     ]);
   });
 
-  it.each([{ text: WORDS }, { sendKey: "key_more" }, { ...MORE, text: 4 }, [], "not json"])(
-    "take no message shaped as %j",
-    async (body) => {
-      const { worker, as } = await withTickets();
-      const res = await as(ASKER, "POST", `${TICKETS}/ticket_1/messages`, body);
-      expect(await answered(res)).toEqual({ status: 400, body: { error: "bad_request" } });
-      expect(worker.calls).toEqual([]);
-    },
-  );
+  it.each([
+    ["without its key", { text: WORDS }],
+    ["without its text", { sendKey: "key_more" }],
+    ["whose text is a number", { ...MORE, text: 4 }],
+    ["that is a list", "[]"],
+    ["that is no JSON", "not json"],
+  ])("take no message %s", async (_what, body) => {
+    const { worker, as } = await withTickets();
+    const res = await as(ASKER, "POST", `${TICKETS}/ticket_1/messages`, body);
+    expect(await answered(res)).toEqual({ status: 400, body: { error: "bad_request" } });
+    expect(worker.calls).toEqual([]);
+  });
 
   it("are not in a co-host's list, nor in their count", async () => {
     const { as } = await withTickets();

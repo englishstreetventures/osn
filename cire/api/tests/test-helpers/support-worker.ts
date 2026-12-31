@@ -16,9 +16,6 @@ interface Held {
   readonly messages: readonly Readonly<Record<string, unknown>>[];
 }
 
-/** When the first ticket the stand-in holds was begun, in Unix milliseconds. */
-export const BEGUN = 1_800_000_000_000;
-
 /**
  * A stand-in for the Musubi support Worker that keeps its contract: a ticket is
  * its writer's alone, listed under the portal it was sent from, and one that is
