@@ -620,6 +620,46 @@ describe.skipIf(!TIER)(
       }
     });
 
+    test("C3b cire-db: a ledger that stops inside the archive is refused by the release check, and Alchemy's run of the next archived file fails on its placeholder, leaving the data and the ledger as they were", async () => {
+      const dir = join(root, "cire-db-short-archive");
+      const archive = join(dir, "archive");
+      mkdirSync(archive, { recursive: true });
+      const archived = readdirSync(CIRE.history[0]!)
+        .filter((file) => file.endsWith(".sql"))
+        .toSorted();
+      const stop = archived.indexOf("0040_vendors.sql") + 1;
+      for (const file of archived.slice(0, stop)) {
+        copyFileSync(join(CIRE.history[0]!, file), join(archive, file));
+      }
+      const db: LocalDb = { target: CIRE, dir, persist: join(dir, "persist") };
+      const applied = wranglerApply(db, archive);
+      if (applied.exitCode !== 0)
+        throw new Error(`wrangler could not apply it:\n${applied.output}`);
+      const local = await open(db);
+      try {
+        const { DB } = local.env;
+        const before = await snapshot(DB);
+        const { ledger, judged } = await counted(DB, CIRE);
+        record(CIRE, "countsWithAShortArchive", ledger);
+        expect(judged.refusals.join("\n")).toContain(
+          "migration files of cire-db are missing from its ledger",
+        );
+        const api = cloudflare(DB, CIRE);
+        const refusal = failure(
+          await reconcile(
+            api.fetch,
+            productionProps(CIRE, flattened(CIRE, join(dir, "stack"))),
+            await adoptedState(api.fetch, CIRE),
+          ),
+        );
+        expect(refusal).toContain(`${archived[stop]} was never applied to this database`);
+        expect(await names(DB, "__alchemy_migrations")).toEqual(archived.slice(0, stop));
+        expect(withoutAlchemy(await snapshot(DB))).toEqual(before);
+      } finally {
+        await local.dispose();
+      }
+    });
+
     test("C4 zap-db-prod: a first contact that cannot read Wrangler's ledger changes no data and leaves the mark the release check refuses", async () => {
       const db = copyOfHistory(ZAP, "unread-ledger");
       const local = await open(db);
