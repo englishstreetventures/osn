@@ -133,7 +133,7 @@ describe("ColorPicker's panel", () => {
       .toBe(screen.getByLabelText("Accent saturation and brightness"));
   });
 
-  it("draws no outline on its panel under a contrast theme after a press on a blank part of it and a key", async () => {
+  it("outlines its panel under a contrast theme after a press on a blank part of it and a key", async () => {
     await commands.emulateMedia({ forcedColors: "active" });
     const trigger = mount();
     await userEvent.click(trigger);
@@ -143,7 +143,12 @@ describe("ColorPicker's panel", () => {
     expect(document.activeElement).toBe(panel);
     await userEvent.keyboard("x");
     expect(panel.matches(":focus-visible")).toBe(true);
-    expect(getComputedStyle(panel).outlineStyle).toBe("none");
+    const style = getComputedStyle(panel);
+    expect([style.outlineStyle, style.outlineWidth, style.outlineOffset]).toEqual([
+      "solid",
+      "2px",
+      "2px",
+    ]);
   });
 
   it("leaves in one frame with a transition running inside it", async () => {

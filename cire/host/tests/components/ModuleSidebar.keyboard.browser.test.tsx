@@ -563,7 +563,7 @@ describe("on the rail", () => {
     expect(Math.round(preview.getBoundingClientRect().top)).toBe(8);
   });
 
-  it("draws no outline on the card under a contrast theme after a press on a blank part of it and a key", async () => {
+  it("outlines the card under a contrast theme after a press on a blank part of it and a key", async () => {
     await commands.emulateMedia({ forcedColors: "active" });
     try {
       await page.viewport(1280, 900);
@@ -576,7 +576,12 @@ describe("on the rail", () => {
       expect(focused()).toBe(card);
       await userEvent.keyboard("x");
       expect(card.matches(":focus-visible")).toBe(true);
-      expect(getComputedStyle(card).outlineStyle).toBe("none");
+      const style = getComputedStyle(card);
+      expect([style.outlineStyle, style.outlineWidth, style.outlineOffset]).toEqual([
+        "solid",
+        "2px",
+        "2px",
+      ]);
     } finally {
       await commands.emulateMedia({ forcedColors: "none" });
     }

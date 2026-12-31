@@ -279,26 +279,35 @@ describe("DatePicker, the calendar", () => {
     expect(at.right).toBeGreaterThan(trigger.getBoundingClientRect().right + 1);
   });
 
-  it("draws no ring on its panel after a press on a blank part of it and a key", async () => {
-    const popover = await openOnTheTwentieth();
-    const rest = getComputedStyle(popover).boxShadow;
-    await userEvent.click(screen.getByText("March 2027"));
-    expect(document.activeElement).toBe(popover);
-    await userEvent.keyboard("{Shift>}{/Shift}x");
-    expect(popover.matches(":focus-visible")).toBe(true);
-    const style = getComputedStyle(popover);
-    expect(style.boxShadow).toBe(rest);
-    expect(style.outlineStyle).toBe("none");
-  });
+  for (const scheme of ["light", "dark"] as const) {
+    it(`rings its panel after a press on a blank part of it and a key, in the ${scheme} theme`, async () => {
+      await commands.emulateMedia({ colorScheme: scheme });
+      const popover = await openOnTheTwentieth();
+      const rest = getComputedStyle(popover).boxShadow;
+      await userEvent.click(screen.getByText("March 2027"));
+      expect(document.activeElement).toBe(popover);
+      await userEvent.keyboard("{Shift>}{/Shift}x");
+      expect(popover.matches(":focus-visible")).toBe(true);
+      const shadow = getComputedStyle(popover).boxShadow;
+      expect(shadow).not.toBe(rest);
+      expect(shadow).toContain(`${focusInk()} 0px 0px 0px 2px`);
+      await page.screenshot({ element: popover, path: `${SHOTS}/panel-ring-${scheme}.png` });
+    });
+  }
 
-  it("draws no outline on its panel under a contrast theme after a press on a blank part of it and a key", async () => {
+  it("outlines its panel under a contrast theme after a press on a blank part of it and a key", async () => {
     await commands.emulateMedia({ forcedColors: "active" });
     const popover = await openOnTheTwentieth();
     await userEvent.click(screen.getByText("March 2027"));
     expect(document.activeElement).toBe(popover);
     await userEvent.keyboard("x");
     expect(popover.matches(":focus-visible")).toBe(true);
-    expect(getComputedStyle(popover).outlineStyle).toBe("none");
+    const style = getComputedStyle(popover);
+    expect([style.outlineStyle, style.outlineWidth, style.outlineOffset]).toEqual([
+      "solid",
+      "2px",
+      "2px",
+    ]);
   });
 
   it("leaves in one frame with a transition running inside it", async () => {

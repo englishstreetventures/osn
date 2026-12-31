@@ -184,7 +184,6 @@ export default function ColorPicker(props: {
             flipAlign={false}
             sideOffset={8}
             initialFocus="auto"
-            focusRing={false}
             motion="menu-pop"
             variant="accent"
             padding="loose"

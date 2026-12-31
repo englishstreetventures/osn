@@ -835,7 +835,6 @@ function LockedRow(props: {
         sideOffset={8}
         initialFocus={preview() ? "none" : CARD_CONTROLS}
         finalFocus={leaving() ? "none" : "trigger"}
-        focusRing={!props.canUpgrade}
         motion="menu-pop"
         variant="accent"
         padding="loose"

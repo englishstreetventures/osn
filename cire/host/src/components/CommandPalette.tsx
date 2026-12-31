@@ -36,6 +36,13 @@ interface Command {
 
 const GROUPS = ["Go to", "Weddings", "Account"] as const;
 
+const MOVES_HIGHLIGHT = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"]);
+
+const ROW =
+  "font-body transition-ui-colors text-text-muted data-highlighted:bg-gold/10 data-highlighted:text-gold-ink flex cursor-pointer items-center gap-3 rounded-sm px-3 py-2 duration-(--dur-fast) ease-(--ease-out)";
+const KEYED_ROW =
+  "data-highlighted:outline-ui-focus data-highlighted:outline-2 data-highlighted:-outline-offset-2 data-highlighted:outline-solid";
+
 function matches(command: Command, query: string): boolean {
   if (!query) return true;
   const haystack = `${command.label} ${command.hint ?? ""} ${command.keywords} ${command.group}`;
@@ -77,6 +84,7 @@ export default function CommandPalette(props: {
 }) {
   const [query, setQuery] = createSignal("");
   const highlight = createCommandController();
+  const [pointed, setPointed] = createSignal(false);
 
   const commands = createMemo((): Command[] => {
     const list: Command[] = [];
@@ -170,6 +178,7 @@ export default function CommandPalette(props: {
   }
 
   function onKeyDown(event: KeyboardEvent) {
+    if (MOVES_HIGHLIGHT.has(event.key)) setPointed(false);
     if (event.key !== "Home" && event.key !== "End") return;
     const rows = results();
     const row = event.key === "Home" ? rows[0] : rows.at(-1);
@@ -182,6 +191,7 @@ export default function CommandPalette(props: {
     () => props.open,
     (open) => {
       setQuery("");
+      setPointed(false);
       if (open) warmSetupIn(untrack(() => props.weddings));
     },
   );
@@ -202,7 +212,10 @@ export default function CommandPalette(props: {
           query={query()}
           onQueryChange={(next, details) => {
             if (details.reason === "escape-key") close();
-            else setQuery(next);
+            else {
+              setPointed(false);
+              setQuery(next);
+            }
           }}
           filter={(item, text) => {
             const command = byId().get(item.value);
@@ -223,7 +236,7 @@ export default function CommandPalette(props: {
               spellcheck="false"
               placeholder="Jump to…"
               onKeyDown={onKeyDown}
-              class="font-body text-text placeholder:text-text-muted text-ui-base min-w-0 flex-1 bg-transparent py-3.5 outline-none"
+              class="font-body text-text placeholder:text-text-muted text-ui-base min-w-0 flex-1 bg-transparent py-3.5 focus-visible:outline-hidden"
             />
             <kbd class="font-body text-text-muted border-border text-ui-xs tracking-ui-wider hidden shrink-0 rounded-sm border px-1.5 py-0.5 uppercase sm:block">
               Esc
@@ -232,6 +245,7 @@ export default function CommandPalette(props: {
 
           <CommandList
             aria-label="Commands"
+            onMouseLeave={() => setPointed(false)}
             class="flex max-h-[min(22rem,52vh)] min-h-0 flex-col overflow-y-auto p-1.5"
           >
             <For each={groups()}>
@@ -247,7 +261,10 @@ export default function CommandPalette(props: {
                       <CommandItem
                         value={command.id}
                         label={command.label}
-                        class="font-body transition-ui-colors text-text-muted data-highlighted:bg-gold/10 data-highlighted:text-gold-ink flex cursor-pointer items-center gap-3 rounded-sm px-3 py-2 duration-(--dur-fast) ease-(--ease-out)"
+                        onPointerMove={(event: PointerEvent) => {
+                          if (event.pointerType !== "touch") setPointed(true);
+                        }}
+                        class={pointed() ? ROW : `${ROW} ${KEYED_ROW}`}
                       >
                         <ModuleIcon icon={command.icon} />
                         <span class="text-ui-sm min-w-0 flex-1 truncate max-[20rem]:whitespace-normal">
