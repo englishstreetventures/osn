@@ -28,7 +28,7 @@ import {
   TOKEN_HEADER,
 } from "../../src/runner";
 import { ownerAt, ROUTES, TEXT_FIELD } from "./support/inbox";
-import { NOT_FOUND, OK } from "./support/scenario";
+import { OK } from "./support/scenario";
 import { now } from "./support/time";
 
 setDefaultTimeout(120_000);
@@ -253,14 +253,14 @@ describe("cire-api's local binding, over the bridge", () => {
       about: { page: "guests", subject: WEDDING, reason: "plan_full" },
       createdAt: begunAt,
       lastMessageAt: expect.any(Number),
-    };
-    const message = (author: string, text: string) => ({
+    } as const;
+    const message = (author: "customer" | "support", text: string) => ({
       id: expect.any(String),
       author,
       text,
       createdAt: expect.any(Number),
     });
-    const without = { page: "guests", reason: "plan_full" };
+    const without = { page: "guests", reason: "plan_full" } as const;
     expect(answered).toEqual({ ok: true, tickets: [{ ...ticket, unread: true }] });
     expect(unread).toEqual({ ok: true, count: 1 });
     expect(read).toEqual({
@@ -277,7 +277,10 @@ describe("cire-api's local binding, over the bridge", () => {
       tickets: [{ ...ticket, status: "closed", about: without, unread: false }],
     });
     expect(await list()).toEqual({ ok: true, tickets: [] });
-    expect(await decoded(() => cire.read(mine), SupportReadAnswer)).toEqual(NOT_FOUND);
+    expect(await decoded(() => cire.read(mine), SupportReadAnswer)).toEqual({
+      ok: false,
+      error: "not_found",
+    });
   });
 });
 

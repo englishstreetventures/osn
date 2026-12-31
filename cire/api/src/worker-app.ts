@@ -23,6 +23,7 @@ import { ownerNoticeMarkersFor, workerMarkSecret } from "./lib/owner-notice-mark
 import { registryOutboundLimiters } from "./lib/registry-limiters";
 import { otherEmailConfig, resendEmailConfig, workerEmailLayer } from "./lib/resend-email";
 import { runSecretOf } from "./lib/run-secret";
+import { type SupportBinding, supportExpected, supportOpen } from "./lib/support-worker";
 import { siteOriginOptions } from "./lib/web-origin";
 import { runCire } from "./observability";
 import { createRealtimeRoute, type RealtimeRoute } from "./routes/realtime";
@@ -76,6 +77,12 @@ export interface Env {
   AI?: AiBinding;
   /** `"true"` where the tier runs that Worker, so a dropped binding keeps its queue (`lib/ai-worker.ts`). */
   AI_EXPECTED?: string;
+  /** The Musubi support Worker's `CireSupport`. */
+  SUPPORT?: SupportBinding;
+  /** `"true"` where the tier runs that Worker, so a dropped binding keeps its queue (`lib/support-worker.ts`). */
+  SUPPORT_EXPECTED?: string;
+  /** `"true"` lets a person ask for help (`lib/support-worker.ts`). */
+  SUPPORT_OPEN?: string;
   VENDOR_BILLING_CHECKOUT_ENABLED?: string;
   VENDOR_BILLING_ENFORCED?: string;
   VENDOR_BILLING_INR_ENABLED?: string;
@@ -331,6 +338,11 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
     enquiryEmailLayer: emailLayer,
     billingBinding: env.BILLING,
     ai: { binding: env.AI ?? null, expected: aiExpected(env) },
+    support: {
+      binding: env.SUPPORT ?? null,
+      expected: supportExpected(env),
+      open: supportOpen(env),
+    },
     deployedTier: isDeployedTier(env),
     vendorBillingCheckoutEnabled: billingFlags.checkoutEnabled,
     vendorBillingEnforced: billingFlags.enforced,

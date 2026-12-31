@@ -4,7 +4,8 @@ import { and, eq, ne, notExists, or, sql, type SQL } from "drizzle-orm";
 import { type Cause, Effect } from "effect";
 
 import { bound, commitBatch, type Db, DbService } from "../db";
-import { AiDone, askAi, type AiBinding } from "../lib/ai-worker";
+import type { AiBinding } from "../lib/ai-worker";
+import { askWorker, WorkerDone } from "../lib/ask-worker";
 import { type AiEndingOutcome, metricAiEndings } from "../metrics";
 
 /** The Worker's `endAccess`, as cire-api calls it over the binding. */
@@ -121,7 +122,7 @@ const send = (
     .filter((row) => !isGroup(row))
     .map((row) => ({ group: row.weddingId, profile: row.profileId }));
   const groups = rows.filter(isGroup).map((row) => row.weddingId);
-  return askAi(() => ai.endAccess({ loans, groups }), AiDone, timeoutMs).pipe(
+  return askWorker(() => ai.endAccess({ loans, groups }), WorkerDone, timeoutMs).pipe(
     Effect.map((answer): Failure | null =>
       answer.ok
         ? null

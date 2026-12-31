@@ -1,13 +1,7 @@
 import { Data, Effect, Schema } from "effect";
 
-import {
-  type AiBinding,
-  type AiCallFailure,
-  type AiPaidBy,
-  type AiRunInput,
-  type AiWhoPaysInput,
-  askAi,
-} from "../lib/ai-worker";
+import type { AiBinding, AiPaidBy, AiRunInput, AiWhoPaysInput } from "../lib/ai-worker";
+import { askWorker, type WorkerCallFailure } from "../lib/ask-worker";
 import { metricAiCall } from "../metrics";
 
 /** How long a call may take: the Worker gives the model 25 seconds of it. */
@@ -70,9 +64,9 @@ const calling = <Ok, Raw>(
   answer: Schema.Codec<Answer<Ok>>,
   timeoutMs: number,
 ): Effect.Effect<Ok & { readonly ok: true }, AiRefused> => {
-  const asked: Effect.Effect<Answer<Ok>, AiCallFailure | "not_bound"> = call === null
+  const asked: Effect.Effect<Answer<Ok>, WorkerCallFailure | "not_bound"> = call === null
     ? Effect.fail("not_bound")
-    : askAi(call, answer, timeoutMs);
+    : askWorker(call, answer, timeoutMs);
   return asked.pipe(
     Effect.catch((reason) =>
       Effect.logError("Musubi AI call failed", { method, reason }).pipe(

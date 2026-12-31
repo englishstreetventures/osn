@@ -29,6 +29,7 @@ import { createOwnerNotices } from "./lib/owner-notice-email";
 import type { OwnerNoticeMarkerStore } from "./lib/owner-notice-markers";
 import { rsvpBasisKeyFor } from "./lib/rsvp-basis";
 import type { RunSecret } from "./lib/run-secret";
+import type { SupportConfig } from "./lib/support-worker";
 import { vendorInviteTagsFor } from "./lib/vendor-invite-tags";
 import { DEFAULT_VENDOR_PORTAL_ORIGIN } from "./lib/web-origin";
 import type { OsnAuthOptions } from "./middleware/osn-auth";
@@ -719,6 +720,12 @@ export interface AppOptions {
    * production, no seat or wedding that goes is queued for it.
    */
   ai?: AiConfig;
+  /**
+   * The `SUPPORT` service binding to the Musubi support Worker, whether this
+   * tier runs that Worker (`supportExpected` of `lib/support-worker.ts`), and
+   * whether a person may ask through it (`supportOpen` there).
+   */
+  support?: SupportConfig;
   /**
    * A deployed tier (`isDeployedTier` of `worker-app.ts`). There a missing
    * `deletionRecordBucket` reads as a restore's stop that stands, so a removed

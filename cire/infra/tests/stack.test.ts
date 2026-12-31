@@ -1128,9 +1128,9 @@ describe("cire-api's binding to the billing Worker", () => {
         worker: billing,
         entrypoint: "BillingService",
       });
-      const inMusubi = [MUSUBI_AI_CIRE.entrypoint, MUSUBI_SUPPORT_CIRE.entrypoint];
+      const inMusubi = new Set([MUSUBI_AI_CIRE.entrypoint, MUSUBI_SUPPORT_CIRE.entrypoint]);
       const [binding, ...others] = serviceBindings(evaluation).filter(
-        ({ entrypoint }) => !inMusubi.includes(entrypoint ?? ""),
+        ({ entrypoint }) => !inMusubi.has(entrypoint ?? ""),
       );
       expect(others).toEqual([]);
       expect(binding).toMatchObject({
