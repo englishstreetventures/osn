@@ -283,7 +283,7 @@ export default function ImportPanel(props: {
     if (file() !== asked) return;
     if (!res.ok) {
       const body = (await res.json().catch(() => ({}))) as ImportErrorBody;
-      throw refused(res.status, body);
+      throw new Error(formatImportError(res.status, body));
     }
     const next = (await res.json()) as PreviewResponse;
     if (file() !== asked) return;

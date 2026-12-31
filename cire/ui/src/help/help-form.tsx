@@ -72,7 +72,7 @@ function Sent(props: SentRequest & { ref: (line: HTMLElement) => void }): JSX.El
       <Notice tone="success" class="wrap-anywhere">
         <p id={id}>
           Your message is sent. Your reference is{" "}
-          <span translate="no" class="base:font-ui-mono base:select-all">
+          <span translate="no" class="base:font-ui-mono base:whitespace-nowrap base:select-all">
             {props.reference}
           </span>
         </p>

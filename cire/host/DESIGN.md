@@ -573,8 +573,8 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   dialog takes it, and gives it back to the button that opened it. A chunk
   fetched early that fails says nothing. An error thrown by a view that did load is never worded this way.
   The Help page and the Help form also give the support address under the
-  notice, or over the dialog's buttons ("You can also write to
-  help@…", `supportEmail`): the part that would carry it is the part that did
+  notice, or over the dialog's buttons ("You can also write to"
+  and the address, `supportEmail`): the part that would carry it is the part that did
   not come. Both are `@cire/ui`'s (`lazy-part.tsx`), and the vendor portal
   draws its Help from the same.
 - **No wait for content shows words** (the owner's choice, 2026-12-24: "yes it
