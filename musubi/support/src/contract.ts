@@ -101,11 +101,10 @@ export interface OpenSignedIn<S extends SignedInSender = SignedInSender> {
 /** A ticket from one of Cire's two portals. */
 export interface OpenFromPortal extends OpenSignedIn<"host" | "vendor"> {
   /**
-   * When the caller checked that the person is signed in. The ticket is as old
-   * as this for `forgetPeople`, and never newer than the Worker's own time. More
-   * than 5 minutes back or 1 minute ahead of that time is a `bad_request`. Where
-   * the caller's clock runs ahead of the Worker's, a ticket begun within that gap
-   * after a removal counts as begun before it.
+   * When the caller checked that the person is signed in, by the clock it reads
+   * a removal's time from. It is the ticket's `createdAt`, so `forgetPeople`
+   * compares two readings of that one clock. More than 5 minutes back or 1
+   * minute ahead of the Worker's own time is a `bad_request`.
    */
   readonly begunAt: EpochMilliseconds;
 }
@@ -155,7 +154,7 @@ export interface Ticket {
   readonly sender: Sender;
   readonly status: TicketStatus;
   readonly about: About;
-  /** When it was begun: from a portal, up to 5 minutes before its first message. */
+  /** When it was begun: from a portal, up to 5 minutes before its first message or 1 minute after it. */
   readonly createdAt: EpochMilliseconds;
   readonly lastMessageAt: EpochMilliseconds;
 }
@@ -279,7 +278,7 @@ export interface ExportedTicket {
   readonly replyTo: string | null;
   readonly status: TicketStatus;
   readonly about: About;
-  /** When it was begun: from a portal, up to 5 minutes before its first message. */
+  /** When it was begun: from a portal, up to 5 minutes before its first message or 1 minute after it. */
   readonly createdAt: EpochMilliseconds;
   readonly lastMessageAt: EpochMilliseconds;
   readonly readAt: EpochMilliseconds | null;

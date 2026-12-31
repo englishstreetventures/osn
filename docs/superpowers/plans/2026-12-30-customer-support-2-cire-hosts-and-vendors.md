@@ -40,7 +40,7 @@ Cire holds no mark that says a deletion has begun, so the outline's check is mad
 2. Before it calls the Worker, the route makes **one D1 statement** that returns the database's own clock in milliseconds, only while that session's row still exists, with the wedding's name and the seat in the same statement. No row: 401, and no ticket.
 3. The erasure's batch queues the person with the **same database clock**, read in the statement that writes the row.
 4. D1 runs the two one after the other. So a check that passed before the removal carries a time at or before the removal's, and one that passed after it belongs to a new sign-in and carries a later time.
-5. The route sends that time as `begunAt`. The Worker stores `min(begunAt, its own now)` as the ticket's `created_at`, and refuses one more than 5 minutes old or 1 minute ahead as `bad_request`.
+5. The route sends that time as `begunAt`. The Worker refuses one more than 5 minutes old or 1 minute ahead of its own clock as `bad_request`, and stores any other as the ticket's `created_at`, unchanged. Step 6 then compares two readings of cire's database clock, and the Worker's clock takes no part.
 6. `forgetPeople` deletes the profile's Cire tickets with `created_at` at or before the queued time.
 
 **An account's deletion.** The sign-out sent to cire when it is requested is best effort (`osn/api/src/routes/account-erasure.ts:605`), so nothing rests on it: a session it missed can still write in the days before the deletion. What holds is the order at the end. Cire's erasure call deletes the sessions, a pending account cannot sign in again, and the hard delete queues for `forget` only once every app is done (`allAppsDone()`, `osn/api/src/services/account-erasure.ts:1578`). So every ticket there will ever be is there before the first ask.
@@ -109,7 +109,7 @@ The cire and musubi dev deploys run side by side. An older support Worker ignore
   - a ticket opened with `begunAt` before the removal but written after the first `forgetPeople` goes at the second, and one begun later stays through both;
   - a message written later on a ticket begun before the time goes with it;
   - `begunAt` missing, 6 minutes old or 2 minutes ahead answers `bad_request`, and a repeated `sendKey` still answers the first ticket;
-  - `created_at` is never later than the Worker's own time, and `last_message_at`, `waiting_since` and the message's time stay the Worker's own, so a send across midnight counts on the right day.
+  - `created_at` is `begunAt`, behind the Worker's own time or ahead of it: a ticket begun 1 ms after `before` stays though both are ahead of that time. `last_message_at`, `waiting_since` and the message's time stay the Worker's own, so a send across midnight counts on the right day.
 - [ ] Rename the three settings everywhere `git grep -lE 'SUPPORT_(HOST|VENDOR|ACCOUNT)_ORIGIN'` finds. The email case expects the link to end in `/#/help`. The inbox's foreign-origin case (`tools/local-support/tests/d1/inbox.test.ts:248`) reads one of them as an `Origin`: give it the host portal's bare origin, or it stops proving anything.
 - [ ] Every caller of `open` sends `begunAt`: `tools/e2e/src/support.ts`, `tools/local-support/tests/d1/{limits,logs,open,ticket}.test.ts`, and the `curl` in `wiki/musubi/support.md` §Running it locally.
 - [ ] No migration: `created_at` exists.

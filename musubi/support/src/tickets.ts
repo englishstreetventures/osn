@@ -195,7 +195,7 @@ const insertTicket = (
     const id = crypto.randomUUID();
     const message = crypto.randomUUID();
     const subjectKind = about.subject === undefined ? null : SUBJECT_OF[sender];
-    const createdAt = Math.min(begunAt ?? at, at);
+    const createdAt = begunAt ?? at;
     return batch<[never, never, never, OpenedRow]>(db, [
       sql`INSERT INTO tickets (id, reference, product, sender, profile_id, reply_to, send_key, page,
           subject_kind, subject_id, subject_name, reason, limit_kind, limit_day, status, created_at, last_message_at, waiting_since)
