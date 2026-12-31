@@ -53,8 +53,6 @@ export type EpochMilliseconds = number;
  *   signed-out and guest tickets have arrived in it.
  * - `ticket_full`: the person has written 500 messages in this ticket, and can
  *   open another. Support's answers do not count.
- * - `stale`: a later message arrived than the one being answered, closed or
- *   deleted. Only the inbox gets it.
  * - `unavailable`: the Worker or its database failed. Sending again with the
  *   same `sendKey` is safe.
  */
@@ -64,7 +62,6 @@ export type SupportError =
   | "not_found"
   | "too_many"
   | "ticket_full"
-  | "stale"
   | "unavailable";
 
 export interface Refused {
@@ -148,10 +145,10 @@ export interface WriteAgainInput extends TicketInput {
 }
 
 /** A ticket as the person who sent it sees it. */
-export interface Ticket {
+export interface Ticket<S extends SignedInSender = SignedInSender> {
   readonly id: string;
   readonly reference: string;
-  readonly sender: Sender;
+  readonly sender: S;
   readonly status: TicketStatus;
   readonly about: About;
   /** When it was begun: from a portal, up to 5 minutes before its first message or 1 minute after it. */
@@ -159,11 +156,13 @@ export interface Ticket {
   readonly lastMessageAt: EpochMilliseconds;
 }
 
-export interface ListedTicket extends Ticket {
+export interface ListedTicket<S extends SignedInSender = SignedInSender> extends Ticket<S> {
   readonly unread: boolean;
 }
 
-export type ListAnswer = { readonly ok: true; readonly tickets: readonly ListedTicket[] } | Refused;
+export type ListAnswer<S extends SignedInSender = SignedInSender> =
+  | { readonly ok: true; readonly tickets: readonly ListedTicket<S>[] }
+  | Refused;
 
 export interface Message {
   readonly id: string;
@@ -172,8 +171,8 @@ export interface Message {
   readonly createdAt: EpochMilliseconds;
 }
 
-export type ReadAnswer =
-  | { readonly ok: true; readonly ticket: Ticket; readonly messages: readonly Message[] }
+export type ReadAnswer<S extends SignedInSender = SignedInSender> =
+  | { readonly ok: true; readonly ticket: Ticket<S>; readonly messages: readonly Message[] }
   | Refused;
 
 export type UnreadAnswer = { readonly ok: true; readonly count: number } | Refused;
@@ -191,9 +190,9 @@ export interface SupportCalls<
   open(input: Opening): Promise<OpenAnswer>;
   openSignedOut(input: OpenSignedOut<Out>): Promise<OpenSignedOutAnswer>;
   /** The newest 50 of the asker's tickets. */
-  list(input: Asker): Promise<ListAnswer>;
+  list(input: Asker): Promise<ListAnswer<In>>;
   /** One ticket with its messages. It marks the answer read. */
-  read(input: TicketInput): Promise<ReadAnswer>;
+  read(input: TicketInput): Promise<ReadAnswer<In>>;
   /** Adds a message, and puts the ticket back in the owner's list. */
   writeAgain(input: WriteAgainInput): Promise<Done>;
   /** Closing twice changes nothing. */

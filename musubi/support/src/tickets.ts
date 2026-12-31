@@ -62,6 +62,8 @@ export const TAKEN = {
   >
 >;
 
+type SignedInTo<P extends Product> = (typeof TAKEN)[P]["in"][number];
+
 const SUBJECT_OF = {
   host: "wedding",
   guest: "wedding",
@@ -135,16 +137,16 @@ const aboutOf = (row: AboutRow): About => ({
   ...limitOf(row),
 });
 
-type TicketRow = AboutRow & {
+type TicketRow<S extends SignedInSender> = AboutRow & {
   readonly id: string;
   readonly reference: string;
-  readonly sender: Sender;
+  readonly sender: S;
   readonly status: TicketStatus;
   readonly created_at: number;
   readonly last_message_at: number;
 };
 
-const ticketOf = (row: TicketRow): Ticket => ({
+const ticketOf = <S extends SignedInSender>(row: TicketRow<S>): Ticket<S> => ({
   id: row.id,
   reference: row.reference,
   sender: row.sender,
@@ -385,21 +387,21 @@ const forAsker = <A extends { readonly ok: true }>(
   );
 
 /** The newest 50 tickets a profile sent in one product; in Cire, those it sent as a host or as a vendor. */
-export const list = (
+export const list = <P extends Product>(
   env: Env,
   db: Db,
-  product: Product,
+  product: P,
   input: unknown,
-): Effect.Effect<ListAnswer, StorageFailed> =>
+): Effect.Effect<ListAnswer<SignedInTo<P>>, StorageFailed> =>
   forAsker(env, product, input, (theirs) =>
-    query<TicketRow & { readonly unread: number }>(
+    query<TicketRow<SignedInTo<P>> & { readonly unread: number }>(
       db,
       sql`SELECT ${TICKET_COLUMNS}, ${IS_UNREAD} AS unread FROM tickets t
         WHERE ${theirs} ORDER BY t.last_message_at DESC, t.id LIMIT ${LISTED}`,
     ).pipe(
       Effect.map((rows) => ({
         ok: true as const,
-        tickets: rows.map((row): ListedTicket => ({
+        tickets: rows.map((row): ListedTicket<SignedInTo<P>> => ({
           ...ticketOf(row),
           unread: row.unread === 1,
         })),
@@ -423,17 +425,17 @@ const messageOf = (row: MessageRow): Message => ({
 
 // WARNING: mark it read in the batch that reads it; an answer that lands between two calls would be marked without being shown.
 /** One ticket of a profile with its messages, and marks its answer read. */
-export const read = (
+export const read = <P extends Product>(
   env: Env,
   db: Db,
-  product: Product,
+  product: P,
   input: unknown,
-): Effect.Effect<ReadAnswer, StorageFailed> =>
+): Effect.Effect<ReadAnswer<SignedInTo<P>>, StorageFailed> =>
   whileOn(
     env,
     decoding(Mine, input, ({ profile, ticket }) => {
       const mine = sql`t.id = ${ticket} AND t.product = ${product} AND t.profile_id = ${profile}`;
-      return batch<[TicketRow, MessageRow, never]>(db, [
+      return batch<[TicketRow<SignedInTo<P>>, MessageRow, never]>(db, [
         sql`SELECT ${TICKET_COLUMNS} FROM tickets t WHERE ${mine}`,
         sql`SELECT m.id, m.author, m.body, m.created_at FROM tickets t JOIN messages m ON m.ticket_id = t.id
           WHERE ${mine} ORDER BY m.seq`,
@@ -604,7 +606,7 @@ export const forgetSubjects = (db: Db, input: unknown): Effect.Effect<Done, Stor
     ).pipe(Effect.as(OK)),
   );
 
-type ExportedRow = TicketRow & {
+type ExportedRow = TicketRow<SignedInSender> & {
   readonly product: Product;
   readonly profile_id: string;
   readonly reply_to: string | null;

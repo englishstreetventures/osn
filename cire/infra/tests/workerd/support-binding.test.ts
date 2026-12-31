@@ -136,9 +136,10 @@ const held = async () => {
 };
 
 let ticket = "";
+let begun = 0;
 
 test("a ticket a host opens through cire-api is in the Musubi support Worker's database, with the wedding's name from cire's", async () => {
-  expectTypeOf<CireSupportCalls>().toExtend<Pick<SupportBinding, "list" | "read" | "open">>();
+  expectTypeOf<CireSupportCalls>().toExtend<SupportBinding>();
   const before = epochMilliseconds();
   const opening = {
     as: "host",
@@ -184,10 +185,11 @@ test("a ticket a host opens through cire-api is in the Musubi support Worker's d
       body: WORDS,
     },
   ]);
-  const [begun, written] = [Number(rows[0]?.created_at), Number(rows[0]?.last_message_at)];
-  expect(before).toBeLessThanOrEqual(begun);
-  expect(begun).toBeLessThanOrEqual(written);
-  expect(written).toBeLessThanOrEqual(after);
+  begun = Number(rows[0]?.created_at);
+  for (const at of [begun, Number(rows[0]?.last_message_at)]) {
+    expect(at).toBeGreaterThanOrEqual(before);
+    expect(at).toBeLessThanOrEqual(after);
+  }
 });
 
 test("its writer lists it, reads it, writes on it and closes it", async () => {
@@ -212,7 +214,7 @@ test("its writer lists it, reads it, writes on it and closes it", async () => {
     id: ticket,
     reference: expect.any(String),
     about,
-    createdAt: expect.any(Number),
+    createdAt: begun,
     lastMessageAt: expect.any(Number),
   };
   const message = { id: expect.any(String), author: "customer", createdAt: expect.any(Number) };

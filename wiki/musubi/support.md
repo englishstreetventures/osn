@@ -69,7 +69,6 @@ Every method answers `{ ok: true, … }` or `{ ok: false, error }`, and none thr
 | `not_found` | No such ticket, or one that is not this profile's in this product. The two answer the same |
 | `too_many` | The profile has written 10 messages this UTC day, or 200 signed-out and guest tickets have arrived in it |
 | `ticket_full` | The person has written 500 messages in this ticket. They can open another |
-| `stale` | A later message arrived than the one being answered, closed or deleted. Only the inbox gets it |
 | `unavailable` | The Worker or its database failed. Sending again with the same `sendKey` is safe |
 
 While support is off, `open`, `openSignedOut`, `list`, `read`, `writeAgain`, `close`, `unread`, `status` and `limit` answer `off`. `raiseLimit`, `forgetPeople`, `forgetSubjects`, `forget`, `exportRows`, `tidy`, `health` and the inbox work either way.
