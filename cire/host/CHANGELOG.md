@@ -1,5 +1,13 @@
 # @cire/host
 
+## 0.106.27
+
+### Patch Changes
+
+- a1a93f8: Three browser tests no longer fail when the machine is busy. The realtime test ends by waiting until its page's socket has gone, and the crop dialog's and household menu's tests read the closing panel inside the page.
+- Updated dependencies [a1a93f8]
+  - @cire/ui@0.21.9
+
 ## 0.106.26
 
 ### Patch Changes

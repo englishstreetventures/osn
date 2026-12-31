@@ -1,5 +1,11 @@
 # @cire/ui
 
+## 0.21.9
+
+### Patch Changes
+
+- a1a93f8: A test helper, `readAfterEscape`, presses Escape and has the page read a closing dialog or menu, so a slow key press cannot miss it.
+
 ## 0.21.8
 
 ### Patch Changes
