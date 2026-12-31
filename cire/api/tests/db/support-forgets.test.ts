@@ -314,5 +314,5 @@ it("the whole hand-back run, each of its three queues at its costliest, sends 42
   expect({ endings, forgets: support.calls.length }).toEqual({ endings: 15, forgets: 12 });
   expect(Math.max(...support.calls.map(forgetSizeOf))).toBeLessThanOrEqual(200);
   expect(1 + endings + support.calls.length).toBe(28);
-  expect(tally.statements).toBe(1 + 6 * HAND_BACKS_PER_RUN + 15 + 8);
+  expect(tally.statements).toBe(42);
 });

@@ -726,8 +726,9 @@ export interface AppOptions {
   /**
    * The `SUPPORT` service binding to the Musubi support Worker, whether this
    * tier runs that Worker (`supportExpected` of `lib/support-worker.ts`), and
-   * whether a person may ask through it (`supportOpen` there). Absent, as on
-   * production, `/api/support` says it is off.
+   * whether a person may ask through it (`supportOpen` there). A deletion asks
+   * it to forget the person, open or not. Absent, as on production,
+   * `/api/support` says it is off and a deletion queues no one.
    */
   support?: SupportConfig;
   /** Override the support routes' per-profile limiter (useful for testing). */
@@ -1078,6 +1079,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         deletionRecords,
         signals: weddingSignals,
         aiExpected: ai.expected,
+        support,
       }),
     )
     .use(
@@ -1086,6 +1088,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         bucket: deletionRecordBucket,
         limiter: deletionReplayLimiter,
         aiExpected: ai.expected,
+        supportExpected: support.expected,
       }),
     )
     .use(
@@ -1104,6 +1107,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         deletionRecords,
         ownerNoticeMarkers,
         aiExpected: ai.expected,
+        support,
       }),
     )
     .use(
@@ -1454,6 +1458,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         secureCookies,
         deletionRecords,
         aiExpected: ai.expected,
+        support,
       }),
     )
     .use(createUnlockCodeRoutes(db, osnAuthOptions, unlockCodeLimiter))

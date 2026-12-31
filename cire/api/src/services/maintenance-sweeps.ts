@@ -55,6 +55,7 @@ import { reapR2Objects } from "./r2-cleanup";
 import { registryService } from "./registry";
 import { dropSpentConsent, NO_HOST_RECORD } from "./rsvp-answers";
 import type { StripeError } from "./stripe";
+import { forgetAtOnce, queueWeddingForget, type SupportForgetting } from "./support-forgets";
 import { changeClaimLive } from "./wedding-lifecycle";
 
 class MaintenanceSweepError extends Data.TaggedError("MaintenanceSweepError")<{
@@ -186,7 +187,7 @@ function purgeOne(
   cutoffS: number,
   reapTo: { sheets?: DeletableBucket; assets?: DeletableBucket },
   stripe: PurgeStripe,
-  { aiExpected }: PurgeOptions,
+  { aiExpected, support }: PurgeOptions,
 ): Effect.Effect<"ok" | "held", MaintenanceSweepError, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
@@ -244,6 +245,7 @@ function purgeOne(
               registryRetiredAccounts.stripeAccountId,
             ),
           ...(aiExpected ? [queueGroupEnding(db, weddingGoes, nowMs)] : []),
+          ...(support.expected ? [queueWeddingForget(db, weddingGoes)] : []),
           db.delete(weddings).where(weddingGoes).returning({ id: weddings.id }),
         ]),
       catch: (e) => new MaintenanceSweepError({ op: "purge_deleted_weddings", reason: String(e) }),
@@ -286,6 +288,8 @@ function purgeOne(
 export interface PurgeOptions {
   /** Whether the Musubi AI Worker is expected here (`aiExpected`), so each wedding that goes is queued for it. */
   readonly aiExpected: boolean;
+  /** The Musubi support Worker: each wedding that goes is queued for it where it is expected, and asked for once at the end of the run. */
+  readonly support: SupportForgetting;
 }
 
 /** How the purge hands a Standard account back; absent where OAuth is not configured. */
@@ -351,8 +355,11 @@ export const RETIRED_HAND_BACK_AFTER_S = 120 * 24 * 60 * 60;
  * at most two Stripe calls and six D1 statements (its re-check, the release
  * batch, the read for a late connect and that connect's clear), the run one
  * read more, and a control read and call once a run: 20 queries and 7 calls
- * at the cap. The Musubi AI endings (`services/ai-endings.ts`) share its cron
- * trigger and add at most 15 statements, 15 calls to the Worker and 5 R2 reads.
+ * at the cap. Two queues share its cron trigger: the Musubi AI endings
+ * (`services/ai-endings.ts`) add at most 15 statements, 15 calls to their Worker
+ * and 5 R2 reads, and the support forgets (`services/support-forgets.ts`) 8, 12
+ * and 2. All together that is 43 of the 50 statements an invocation may send,
+ * and 28 of the 32 Workers it may start with its own.
  */
 export const HAND_BACKS_PER_RUN = 3;
 
@@ -549,7 +556,9 @@ export const maintenanceSweeps = {
    * best-effort: a failure is logged and counted, never a reason to fail the
    * sweep — the rows are already gone.
    *
-   * A failure on one wedding is logged and counted, and the run goes on.
+   * A failure on one wedding is logged and counted, and the run goes on. Its
+   * last act is to ask the support Worker, in one call, to forget the weddings
+   * it deleted; the queue asks again whatever comes of it.
    */
   purgeDeletedWeddings(
     now: Temporal.Instant = Temporal.Now.instant(),
@@ -639,7 +648,7 @@ export const maintenanceSweeps = {
         });
       }
 
-      let purged = 0;
+      const gone: string[] = [];
       let errors = 0;
       for (const candidate of candidates) {
         const outcome = yield* purgeOne(
@@ -658,11 +667,16 @@ export const maintenanceSweeps = {
             }).pipe(Effect.as("error" as const)),
           ),
         );
-        if (outcome === "ok") purged += 1;
+        if (outcome === "ok") gone.push(candidate.id);
         else if (outcome === "held") held += 1;
         else errors += 1;
       }
 
+      if (options.support.expected) {
+        yield* forgetAtOnce(options.support.binding, { weddings: gone });
+      }
+
+      const purged = gone.length;
       const backlog = Math.max(0, unheld - candidates.length);
       yield* Effect.sync(() => {
         metricWeddingPurged("ok", purged);

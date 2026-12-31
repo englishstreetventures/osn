@@ -1941,3 +1941,32 @@ export const aiEndings = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.weddingId, t.profileId] })],
 );
+
+/**
+ * People and weddings whose data is gone from here, for the Musubi support
+ * Worker to forget: a person's tickets, or a wedding's name on the tickets of
+ * others. Written in the batch that ends the data, and deleted once the Worker
+ * has answered `ok: true` twice, at least an hour apart. No foreign key: the
+ * row outlives what it names.
+ */
+export const supportForgets = sqliteTable(
+  "support_forgets",
+  {
+    kind: text("kind", { enum: ["person", "wedding"] }).notNull(),
+    /** A profile's id, or a wedding's. */
+    id: text("id").notNull(),
+    /**
+     * Unix milliseconds, by this database's clock: when the data went. A
+     * person's tickets begun by then go, and later ones stay.
+     */
+    askedAt: integer("asked_at").notNull(),
+    /** Unix milliseconds: the Worker's first `ok: true`. NULL until then. */
+    answeredAt: integer("answered_at"),
+    /** Unix milliseconds: the last call that did not answer `ok: true`. NULL until one fails, and after the first answer. */
+    failedAt: integer("failed_at"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.kind, t.id] }),
+    check("support_forgets_kind_ck", sql`kind in ('person','wedding')`),
+  ],
+);

@@ -1668,27 +1668,30 @@ describe("D1 session routing at the entry points", () => {
     });
 
     it.each([
-      ["bound", true, ["wed_cron_support"]],
-      ["not expected", false, []],
-    ])("the daily purge with the Worker %s queues and asks there alone", async (_, on, gone) => {
-      for (const statement of fullWeddingStatements("wed_cron_support", {
-        deletedAt: Temporal.Now.instant().subtract({ hours: 9 * 24 }),
-      })) {
-        // oxlint-disable-next-line no-await-in-loop -- in order
-        await drizzle(DB).run(statement);
-      }
-      const support = fakeForgetWorker();
-      await runCron(on ? { SUPPORT: support.binding } : {});
-      expect(
-        await DB.prepare("SELECT id FROM weddings WHERE id = 'wed_cron_support'").first(),
-      ).toBeNull();
-      expect(support.calls).toEqual(
-        gone.length > 0 ? [{ method: "forgetSubjects", input: { ids: gone } }] : [],
-      );
-      expect((await waiting()).map(([id]) => id)).toEqual(
-        ["usr_cron_gone", "wed_cron_gone", ...gone].toSorted(),
-      );
-    });
+      ["bound", true, "wed_cron_support_on", ["wed_cron_support_on"]],
+      ["not expected", false, "wed_cron_support_off", []],
+    ])(
+      "the daily purge with the Worker %s: a purged wedding is queued and asked for only where it is",
+      async (_, on, id, gone) => {
+        for (const statement of fullWeddingStatements(id, {
+          deletedAt: Temporal.Now.instant().subtract({ hours: 9 * 24 }),
+        })) {
+          // oxlint-disable-next-line no-await-in-loop -- in order
+          await drizzle(DB).run(statement);
+        }
+        const support = fakeForgetWorker();
+        await runCron(on ? { SUPPORT: support.binding } : {});
+        expect(
+          await DB.prepare("SELECT id FROM weddings WHERE id = ?").bind(id).first(),
+        ).toBeNull();
+        expect(support.calls).toEqual(
+          gone.length > 0 ? [{ method: "forgetSubjects", input: { ids: gone } }] : [],
+        );
+        expect((await waiting()).map(([name]) => name)).toEqual(
+          ["usr_cron_gone", "wed_cron_gone", ...gone].toSorted(),
+        );
+      },
+    );
   });
 
   describe("the Musubi AI endings on the hand-back trigger", () => {

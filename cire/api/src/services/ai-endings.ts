@@ -17,7 +17,9 @@ export const ENDINGS_PER_PASS = 200;
 /**
  * Passes one run makes at most. A pass is 3 statements and 3 calls to the
  * Worker at most, so a run is 15 and 15, in an invocation where the hand-back
- * may spend 20 of the 50 statements, and that may start 32 Workers with its own.
+ * may spend 20 of the 50 statements and the support forgets
+ * (`services/support-forgets.ts`) 8, with 12 calls to their Worker, and that
+ * may start 32 Workers with its own.
  * The daily run also reads the restore's stop before each pass, 5 R2 reads.
  */
 export const ENDING_PASSES = 5;

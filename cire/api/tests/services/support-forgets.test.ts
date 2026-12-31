@@ -450,12 +450,8 @@ describe("a replay after a restore", () => {
     {
       expected = true,
       dryRun = false,
-      budget,
-    }: {
-      expected?: boolean;
-      dryRun?: boolean;
-      budget?: number;
-    } = {},
+      budget = 100,
+    }: { expected?: boolean; dryRun?: boolean; budget?: number } = {},
   ) {
     const bucket = memoryDeletionRecordBucket();
     await bucket.put(SWEEP_STOP_KEY, "restore");
@@ -464,7 +460,7 @@ describe("a replay after a restore", () => {
       // oxlint-disable-next-line no-await-in-loop -- in order
       await Effect.runPromise(store.write(one));
     }
-    return run(
+    const result = await run(
       db,
       replayCireRecords({
         bucket,
@@ -476,19 +472,20 @@ describe("a replay after a restore", () => {
         nowMs: NOW_MS,
         aiExpected: false,
         supportExpected: expected,
-        ...(budget === undefined ? {} : { statementBudget: budget }),
+        statementBudget: budget,
       }),
     );
+    expect(result.done).toBe(true);
+    return result;
   }
 
   it("queues each finished record's profiles with that record's own time, and the later of two", async () => {
     const db = createDb(":memory:");
-    const result = await replay(db, [
+    await replay(db, [
       record("organiser_data_removed", at(1), "acc_1", ["usr_1a", "usr_1b"], { doneAt: at(2) }),
       record("cire_data_erased", at(3), "acc_1", ["usr_1b", "usr_1c"], { doneAt: at(4) }),
       record("cire_data_erased", at(5), "acc_2", ["usr_2"]),
     ]);
-    expect(result.done).toBe(true);
     expect(rowsOf(db).map(({ kind, id, askedAt }) => [kind, id, askedAt])).toEqual([
       ["person", "usr_1a", at(2)],
       ["person", "usr_1b", at(4)],
@@ -818,7 +815,7 @@ describe("drainSupportForgets", () => {
     const db = createDb(":memory:");
     for (const [kind, answeredAt] of [
       ["person", null],
-      ["wedding", NOW_MS - DAY_MS],
+      ["wedding", NOW_MS - HOUR_MS],
     ] as const) {
       queueMany(db, kind, 300, { answeredAt });
     }

@@ -983,6 +983,15 @@ CREATE TABLE IF NOT EXISTS ai_endings (
   failed_at INTEGER,
   PRIMARY KEY (wedding_id, profile_id)
 );
+CREATE TABLE IF NOT EXISTS support_forgets (
+  kind TEXT NOT NULL,
+  id TEXT NOT NULL,
+  asked_at INTEGER NOT NULL,
+  answered_at INTEGER,
+  failed_at INTEGER,
+  PRIMARY KEY (kind, id),
+  CONSTRAINT support_forgets_kind_ck CHECK (kind in ('person','wedding'))
+);
 CREATE TRIGGER IF NOT EXISTS seating_tables_adopt_plan AFTER INSERT ON seating_tables
 WHEN NEW.plan_id IS NULL
 BEGIN

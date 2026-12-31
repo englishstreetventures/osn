@@ -2367,8 +2367,16 @@ const aiCalls = createCounter<{ method: AiCallMethod; outcome: AiCallOutcome }>(
 export const metricAiCall = (method: AiCallMethod, outcome: AiCallOutcome): void =>
   aiCalls.inc({ method, outcome });
 
-/** What cire-api asks the Musubi support Worker for a person. It names the call's span too. */
-export type SupportOperation = "unread" | "list" | "open" | "read" | "write_again" | "close";
+/** What cire-api asks the Musubi support Worker, for a person or once their data or a wedding is gone. It names the call's span too. */
+export type SupportOperation =
+  | "unread"
+  | "list"
+  | "open"
+  | "read"
+  | "write_again"
+  | "close"
+  | "forget_people"
+  | "forget_subjects";
 /** `ok`, or why the call came to nothing. */
 export type SupportCallOutcome = "ok" | SupportRefusal;
 

@@ -38,33 +38,60 @@ export class SupportRefused extends Data.TaggedError("SupportRefused")<{
 
 type Refused = { readonly ok: false; readonly error: SupportRefusal };
 
+type Unanswered = WorkerCallFailure | "not_bound";
+
+/** Why a call to the Worker came to nothing: its own refusal, or why there was no answer to read. */
+export type SupportFailure = SupportRefusal | Unanswered;
+
+/**
+ * Makes one call to the Musubi support Worker and counts it, with its outcome
+ * on the caller's span. Never fails: an answer no one could read, or a Worker
+ * that is not bound, answers as `unavailable`, with the true reason in
+ * `failure`, which is null where the Worker did what it was asked.
+ */
+export const askSupport = <Ok extends { readonly ok: true }, Raw>(
+  operation: SupportOperation,
+  call: (() => Promise<Raw>) | null,
+  answer: Schema.Codec<Ok | Refused>,
+  timeoutMs: number,
+): Effect.Effect<{
+  readonly answered: Ok | Refused;
+  readonly failure: SupportFailure | null;
+}> => {
+  const asked: Effect.Effect<Ok | Refused, Unanswered> =
+    call === null ? Effect.fail("not_bound") : askWorker(call, answer, timeoutMs);
+  return asked.pipe(
+    Effect.map((answered) => ({ answered, failure: answered.ok ? null : answered.error })),
+    Effect.catch((failure) =>
+      Effect.succeed({ answered: { ok: false, error: "unavailable" } as const, failure }),
+    ),
+    Effect.tap(({ answered }) => {
+      const outcome = answered.ok ? "ok" : answered.error;
+      metricSupportCall(operation, outcome);
+      return Effect.annotateCurrentSpan({ outcome });
+    }),
+  );
+};
+
 const calling = <Ok extends { readonly ok: true }, Raw>(
   operation: SupportOperation,
   call: (() => Promise<Raw>) | null,
   answer: Schema.Codec<Ok | Refused>,
   timeoutMs: number = CALL_TIMEOUT_MS,
-): Effect.Effect<Ok, SupportRefused> => {
-  const asked: Effect.Effect<Ok | Refused, WorkerCallFailure | "not_bound"> =
-    call === null ? Effect.fail("not_bound") : askWorker(call, answer, timeoutMs);
-  return asked.pipe(
-    Effect.catch((reason) =>
-      Effect.logError("Musubi support call failed", { operation, reason }).pipe(
-        Effect.as({ ok: false, error: "unavailable" } as const),
-      ),
+): Effect.Effect<Ok, SupportRefused> =>
+  askSupport(operation, call, answer, timeoutMs).pipe(
+    Effect.tap(({ answered, failure }) =>
+      answered.ok || failure === answered.error
+        ? Effect.void
+        : Effect.logError("Musubi support call failed", { operation, reason: failure }),
     ),
-    Effect.tap((answered) => {
-      const outcome = answered.ok ? "ok" : answered.error;
-      metricSupportCall(operation, outcome);
-      return Effect.annotateCurrentSpan({ outcome });
-    }),
-    Effect.flatMap((answered) =>
+    Effect.flatMap(({ answered }) =>
       answered.ok
         ? Effect.succeed(answered)
         : Effect.fail(new SupportRefused({ reason: answered.error })),
     ),
     Effect.withSpan(`cire.support.${operation}`),
   );
-};
 
 /**
  * cire-api's calls to the Musubi support Worker for one person, who the caller

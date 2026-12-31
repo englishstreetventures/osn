@@ -70,7 +70,6 @@ async function applyToCode(db: TestDb, w: W, e: WEv): Promise<boolean | null> {
           weddingId: WEDDING,
           osnProfileId: `usr_${e.profile}`,
           aiExpected: false,
-          supportExpected: false,
         }),
       );
       return true;
