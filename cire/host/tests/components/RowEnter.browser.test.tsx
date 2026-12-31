@@ -20,7 +20,7 @@ import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import { createChecklistServer, seat, taskRow, WEDDING } from "../test-support/checklist-server";
 import { dateButton, pickDay } from "../test-support/date-picker";
-import { expectMovement, readHeld } from "../test-support/movement";
+import { expectMovement, ranToEnd, readHeld } from "../test-support/movement";
 import { PanelShell } from "../test-support/panel-shell";
 import { pictureViewport, settle } from "../test-support/picture-each";
 import { createVendorBudgetServer, lineRow } from "../test-support/vendor-budget-server";
@@ -138,9 +138,12 @@ async function firstFrameOf(name: string): Promise<HTMLElement> {
 }
 
 const atRest = (row: HTMLElement) =>
-  waitFor(() => {
-    if (getComputedStyle(row).animationName !== "none") throw new Error("still opening");
-  });
+  waitFor(
+    () => {
+      if (getComputedStyle(row).animationName !== "none") throw new Error("still opening");
+    },
+    { timeout: 5000 },
+  );
 
 interface Frame {
   height: number;
@@ -170,11 +173,14 @@ async function sample({ press, name, above, below }: Added) {
   };
   const look = () => frames.push(read());
   look();
-  const passed = readHeld(li.getAnimations(), read);
+  const runs = li.getAnimations();
+  const passed = readHeld(runs, read);
+  const wholeOpening = ranToEnd(runs);
   while (li.getAnimations().length > 0) {
     await nextFrame();
     look();
   }
+  expect(await wholeOpening, "the opening reaches its end").toBe(true);
   await settle();
   look();
   return { li, passed, frames };
@@ -556,8 +562,10 @@ describe("a line added while the page is scrolled, under the portal's top bar", 
     const budget = where === "Budget";
     const press = budget ? await fillItem("Marquee") : await fillTask("Choose the rings", 10);
     const above = line(budget ? "chapel" : "cake");
-    window.scrollBy({ top: above.getBoundingClientRect().bottom - 12, behavior: "instant" });
-    expect(above.getBoundingClientRect().bottom).toBeCloseTo(12, 0);
+    const foot = above.getBoundingClientRect().bottom;
+    const down = Math.floor(foot) - 12;
+    window.scrollBy({ top: down, behavior: "instant" });
+    expect(above.getBoundingClientRect().bottom).toBeCloseTo(foot - down, 1);
     press.click();
     const name = budget ? "Marquee" : "Choose the rings";
     const li = await firstFrameOf(name);

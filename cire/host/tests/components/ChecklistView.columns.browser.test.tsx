@@ -15,7 +15,7 @@ import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { createChecklistServer, seat, taskRow, WEDDING } from "../test-support/checklist-server";
 import { dateButton, pickDay } from "../test-support/date-picker";
 import { deferred } from "../test-support/deferred";
-import { EASE_IN_OUT_PARTS, expectMovement, readHeld } from "../test-support/movement";
+import { EASE_IN_OUT_PARTS, expectMovement, heldInTime, readHeld } from "../test-support/movement";
 import { PanelShell } from "../test-support/panel-shell";
 import { personIn } from "../test-support/people-picker";
 import { pictureViewport, settle } from "../test-support/picture-each";
@@ -252,7 +252,7 @@ describe("the first column", () => {
     });
     (await screen.findByRole("button", { name: "Delete task" })).click();
     const undo = await screen.findByRole("button", { name: /^Undo deleting/ });
-    await held.promise;
+    await heldInTime(held.promise, "the slide shut");
     expect(document.querySelector("[data-moving]"), "still sliding").not.toBeNull();
     const turn = width();
     expect(turn).toBeGreaterThan(open * 0.05);
@@ -335,6 +335,25 @@ describe("the first column", () => {
       expect(one, `frame ${i + 1} of ${said}`).toBeGreaterThanOrEqual(gaps[i]! - 0.05);
     });
     expectMovement(from, passed, gap());
+  });
+
+  it("closes the space above Later as its last task is deleted, where the page has one column", async () => {
+    server.state.tasks.push(taskRow({ id: "soon", title: "Ring the caterer", dueAt: inDays(4) }));
+    await show(390, 844);
+    await userEvent.click(screen.getByRole("button", { name: "Ring the caterer" }));
+    await settle();
+    const list = later().parentElement!;
+    const gap = () => later().getBoundingClientRect().top - list.getBoundingClientRect().top;
+    const space = Number.parseFloat(getComputedStyle(list).rowGap);
+    expect(space).toBeGreaterThan(20);
+    let passed: number[] = [];
+    onSlide((runs) => {
+      passed = readHeld(runs, gap);
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Delete task" }));
+    await waitFor(() => expect(gap(), "Later's place at the end").toBe(0), { timeout: 10_000 });
+    expect(screen.queryByRole("button", { name: "Ring the caterer" })).toBeNull();
+    expectMovement(space, passed, 0);
   });
 
   it("does not slide as the window crosses into two columns", async () => {

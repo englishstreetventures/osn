@@ -9,7 +9,9 @@ export const EASE_IN_OUT_PARTS: readonly number[] = [0, 0.3, 0.4, 0.5, 0.6];
 
 const LEAST_STEP = 0.05;
 const MOST_STEP = 0.5;
-const START_SLACK = 0.02;
+const START_SLACK = 0.002;
+const HELD_BY_MS = 10_000;
+const EASING = " (if the easing changed, choose new parts)";
 
 const nextFrame = () => new Promise<number>((done) => requestAnimationFrame(done));
 
@@ -17,16 +19,16 @@ const nextFrame = () => new Promise<number>((done) => requestAnimationFrame(done
  * Reads a movement at `parts` of its own length, held still at each, then
  * plays it from its start. It all happens in one task, so no frame or timer
  * comes between. Call it in the task that starts the movement, or on the first
- * frame that shows it.
+ * frame that shows it. With no runs to hold it reads nothing.
  */
 export function readHeld<T>(
   runs: readonly Animation[],
   read: () => T,
   parts: readonly number[] = EASE_OUT_PARTS,
 ): T[] {
+  if (runs.length === 0) return [];
   for (const run of runs) run.pause();
   const lasts = Math.max(
-    0,
     ...runs.map((run) => Number(run.effect?.getComputedTiming().endTime ?? 0)),
   );
   const readings = parts.map((part) => {
@@ -41,25 +43,53 @@ export function readHeld<T>(
 }
 
 /**
+ * Whether every one of `runs` reaches its end, and none is cancelled on the
+ * way. Call it before any can end: a run cancelled after its end, as one is
+ * when its class goes, has a new promise that never settles.
+ */
+export async function ranToEnd(runs: readonly Animation[]): Promise<boolean> {
+  const ends = await Promise.allSettled(runs.map((run) => run.finished));
+  return ends.every((end) => end.status === "fulfilled");
+}
+
+/** Waits for a movement to be held, and fails by its name when none is in ten seconds. */
+export async function heldInTime(held: Promise<void>, what: string): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`${what}: no transition was held in ${HELD_BY_MS / 1000} s`)),
+      HELD_BY_MS,
+    );
+  });
+  try {
+    await Promise.race([held, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * What stops `passed`, read at set points between `from` and `to`, being a
  * movement and not a jump, or null when nothing does. It judges shares of the
  * way, not pixels: the first reading is at the start, and each one after it,
  * `to` included, is further on by a twentieth to a half of the way.
  */
 export function movementFault(from: number, passed: readonly number[], to: number): string | null {
+  if (passed.length === 0) return `no transition was held, from ${from} to ${to}`;
   const said = `from ${from} through ${passed.join(", ")} to ${to}`;
-  if (from === to || passed.length < 3) return `no movement ${said}`;
+  if (from === to) return `ends where it began, ${said}`;
   const shares = [...passed, to].map((at) => (at - from) / (to - from));
   if (Math.abs(shares[0]!) > START_SLACK) return `not at the start first, ${said}`;
   const steps = shares.slice(1).map((share, i) => share - shares[i]!);
-  if (Math.min(...steps) < LEAST_STEP) return `stands still or turns back, ${said}`;
-  if (Math.max(...steps) > MOST_STEP) return `jumps, ${said}`;
+  if (Math.min(...steps) < LEAST_STEP) return `stands still or turns back, ${said}${EASING}`;
+  if (Math.max(...steps) > MOST_STEP) return `jumps, ${said}${EASING}`;
   return null;
 }
 
 /** Fails unless `passed` is a movement from `from` to `to`, by {@link movementFault}. */
 export function expectMovement(from: number, passed: readonly number[], to: number): void {
-  expect(movementFault(from, passed, to), "what stops this being a movement").toBeNull();
+  const fault = movementFault(from, passed, to);
+  if (fault !== null) expect.fail(fault);
 }
 
 interface Started {

@@ -14,7 +14,7 @@ packages:
   - "@musubi/social"
   - "@pulse/web"
   - "@shared/ui"
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 
 # Browser Tests
@@ -1205,7 +1205,7 @@ Locally, `bun run test:browser` still runs every package, one after another.
 | `@cire/host`     | `tests/components/popover-depth.browser.test.tsx`       | The two panels that once drew `shadow-md`, the guest editor's cut-short event name and an RSVP's dietary picker (`@cire/ui`), open in both themes (`cire/host/DESIGN.md` §Shape, depth, motion, Depth): each casts `--elev-2` with the inner lip, at `text-ui-sm` (13.12px on 19.68px) with `overflow-wrap: break-word`. Red with either panel on the default variant. |
 | `@cire/host`     | `tests/components/ChecklistStarter.list.browser.test.tsx` | The starter list and the link that opens it. "Start from a list" stands under the Add task form's button and nowhere else, on an empty checklist too. At 390×844, 1280×800 and 1280×1000, with the read held back by hand, every frame the dialog is drawn on has one height, and it opens on none before the read lands. The form reads the list once, as it opens; a press on the link does not send the form; the focus goes back to the link after an add; the dialog stays as the page turns from two columns to one; a failed read says so under the link and the next press reads again; a form closed before the read lands opens nothing. Writes `add-task-*` and `start-from-a-list-*` to `e2e-artifacts/cire-host/checklist/` |
 | `@cire/host`     | `tests/components/ChecklistRun.browser.test.tsx` | Tasks by month: a press opens a month in the list, in the window and with the focus, and a second closes it; a finished month opens Done at its first task and closes it on a second press; a month whose tasks stand above Later is gone to and has no `aria-expanded`; a month with only an event is not a button. Writes `tasks-by-month-*` to `e2e-artifacts/cire-host/checklist/` |
-| `@cire/host`     | `tests/components/ChecklistView.columns.browser.test.tsx` | Later alone and beside the first column. With nothing overdue, due soon or undated, Later is as wide as the list and the shut column holds nothing. A task due in ten days slides the column open, held and read at set points of the slide, with every line of text keeping its wrap there and on every frame drawn; a date changed under an open task does too and leaves its details and focus alone; it slides shut as its last task is deleted and open on Undo, and from where it is when Undo is pressed with the slide shut held partway; it is at rest on the first frame under reduced motion and when another person is chosen; in one column it opens downwards. Writes `later-*` to `e2e-artifacts/cire-host/checklist/` |
+| `@cire/host`     | `tests/components/ChecklistView.columns.browser.test.tsx` | Later alone and beside the first column. With nothing overdue, due soon or undated, Later is as wide as the list and the shut column holds nothing. A task due in ten days slides the column open, held and read at set points of the slide, with every line of text keeping its wrap there and on every frame drawn; a date changed under an open task does too and leaves its details and focus alone; it slides shut as its last task is deleted and open on Undo, and from where it is when Undo is pressed with the slide shut held partway; it is at rest on the first frame under reduced motion and when another person is chosen; in one column it opens downwards, and the space above Later closes as its last task is deleted. Writes `later-*` to `e2e-artifacts/cire-host/checklist/` |
 | `@cire/host`     | `tests/components/PeoplePicker.browser.test.tsx` | The people picker, for one person and for several, at 390 and 1280px: the button says its label, the choice and the open tasks; a search field from eight people up, which ignores case and accents; a filter closes on its choice and hands the focus back, and the list for a task's holders stays open and takes another pick while one is out; Escape closes it; twenty people scroll inside the list and never the page; the button keeps to one line inside its row; opened on a phone that then unfolds, the list stays open beside its button with the focus in it. Writes `people-*` to `e2e-artifacts/cire-host/checklist/` |
 | `@cire/host`     | `tests/components/DatePicker.fields.browser.test.tsx` | Every field of the Checklist, the Budget and the registry that takes a day, through the calendar with the mouse and with the keys, against what the server was sent; Clear date; a refusal under the field; the calendar inside a run time's popover, where Escape closes the calendar alone; the short date, said in full to a screen reader; and the calendar on a phone that unfolds, which stays in the top layer beside its button, and in a window 440px high, where it scrolls inside itself |
 | `@cire/host`     | `tests/components/RowEnter.browser.test.tsx` | A line added to the Budget and to the Checklist, its opening held and read at set points, then on every frame, at 390 and 1280px: no height and one line on the first frame, heights between at the set points, the lower line moving down and never up, the words still against the upper line, one line each side at rest counted in pixels; whole on the first frame under reduced motion; the lower line drawn by the row itself with nothing after it; two adds at once; a row outside the window brought to its middle; a service, a month and the first column opening as one; the first of all with no motion; Undo still fading. Writes `*-half-open-*` to `e2e-artifacts/cire-host/new-line/` |
@@ -1479,13 +1479,17 @@ Apple-silicon Mac_
   shares of the way, so another font's line height moves no limit. The first
   reading must be at the start, or a jump part of the way passes. Choose the
   points by the curve: `--ease-out` has gone 84% of the way at 0.3 of its
-  length, and `--ease-in-out` has hardly moved at 0.1.
+  length, and `--ease-in-out` has hardly moved at 0.1. Held readings do not show
+  that the movement then ran to its end: check that with `ranToEnd`, where no
+  timer by the wall clock can cancel it.
 - **Catch a movement in the task that starts it.** A frame later may be too
   late on a busy machine. A `MutationObserver` on the attribute, style or child
   that starts it runs before any timer or frame, and `getAnimations()` called
   there starts the transition: `ChecklistView.columns`, `ModuleShell.disclosure`
-  and `ModuleShell.view-arrive` do this. A height that `createAutoSize` set
-  needs it, being let go when its transition ends or after 800 ms of wall time.
+  and `ModuleShell.view-arrive` do this. Hold a height that `createAutoSize` set
+  before the next frame: it is let go when its transition ends or after 800 ms
+  of wall time. Give a wait for the hold a limit, as `heldInTime` does, so a
+  jump fails with a reason.
   To read what the page's own `ResizeObserver`s wrote for the same change, use
   one made after them, as `GuestsStack.browser.test.tsx` does for `--bar-h`.
 - **A `::details-content` transition is held through DevTools.**

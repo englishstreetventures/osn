@@ -666,14 +666,14 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 1fr;
     overflow: clip;
-    animation: row-open var(--dur-slow) var(--ease-out);
+    animation: row-open var(--dur-slow) var(--ease-out) backwards;
     > * {
       min-height: 0;
     }
     &:last-child {
       animation:
-        row-open var(--dur-slow) var(--ease-out),
-        row-open-line var(--dur-slow) var(--ease-out);
+        row-open var(--dur-slow) var(--ease-out) backwards,
+        row-open-line var(--dur-slow) var(--ease-out) backwards;
     }
   }
 }

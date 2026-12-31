@@ -1,7 +1,7 @@
 import { flush } from "solid-js";
-import { onTestFinished } from "vitest";
+import { expect, onTestFinished } from "vitest";
 
-import { readHeld } from "./movement";
+import { ranToEnd, readHeld } from "./movement";
 
 const AFTER_END = 6;
 const MOST_FRAMES = 600;
@@ -29,12 +29,11 @@ export async function watchArrival(press: () => void, find: () => HTMLElement) {
   flush();
   const bar = find();
   const height = bar.getBoundingClientRect().height;
-  const span = Math.max(
-    0,
-    ...bar.getAnimations().map((a) => Number(a.effect?.getComputedTiming().endTime)),
-  );
+  const runs = bar.getAnimations();
+  const span = Math.max(0, ...runs.map((a) => Number(a.effect?.getComputedTiming().endTime)));
   const drop = () => bar.getBoundingClientRect().bottom - window.innerHeight;
-  const passed = readHeld(bar.getAnimations(), drop);
+  const passed = readHeld(runs, drop);
+  const wholeRise = ranToEnd(runs);
   const drops: number[] = [];
   let ended = -1;
   while (ended < 0 || drops.length < ended + AFTER_END) {
@@ -44,5 +43,6 @@ export async function watchArrival(press: () => void, find: () => HTMLElement) {
     if (ended < 0 && bar.getAnimations().length === 0) ended = drops.length;
     drops.push(drop());
   }
+  expect(await wholeRise, "the bar's transition reaches its end").toBe(true);
   return { bar, height, passed, drops, ended, span };
 }
