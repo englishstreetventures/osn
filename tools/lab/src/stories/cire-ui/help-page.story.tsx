@@ -1,4 +1,5 @@
 import Button from "@cire/ui/button";
+import { HelpOutline, HelpWait } from "@cire/ui/help/help-outline";
 import HelpPage, { type HelpPageProps } from "@cire/ui/help/help-page";
 import type { SupportTicket } from "@cire/ui/lib/support-requests";
 import type { JSX } from "@solidjs/web";
@@ -57,6 +58,7 @@ function Page(props: {
 
   const support: HelpPageProps["support"] = {
     tickets,
+    sent: () => 0,
     readTickets: async () => {
       if (props.readTickets) return props.readTickets();
       await later();
@@ -100,7 +102,6 @@ function Page(props: {
       pageWords={(key) => PAGES.get(key) ?? "Another page"}
       supportEmail={SUPPORT}
       ask={<Button size="sm">Ask for help</Button>}
-      wait={(says) => <output>{says}</output>}
     />
   );
 }
@@ -119,8 +120,24 @@ export const Empty = helpStory({
 
 export const Waiting = helpStory({
   title: "HelpPage — loading",
-  intro: "The portal's own wait stands under the heading.",
+  intro: "The outline of three requests, under the heading, after 300ms.",
   draw: () => <Page readTickets={never} />,
+});
+
+export const WaitingForOne = helpStory({
+  title: "HelpPage — loading one request",
+  intro: "The outline of a request, under the way back to the list.",
+  draw: () => <Page startAt="guests" readTicket={never} />,
+});
+
+export const CodeOnItsWay = helpStory({
+  title: "HelpPage — its code on the way",
+  intro: "HelpOutline, drawn with none of the page's own code.",
+  draw: () => (
+    <HelpWait says="Opening Help…">
+      <HelpOutline />
+    </HelpWait>
+  ),
 });
 
 export const ListFailed = helpStory({

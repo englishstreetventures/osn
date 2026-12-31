@@ -45,8 +45,7 @@ function state(
     drive,
     draw: () => (
       <HelpForm
-        about={{ page: "Guests", subject: "Rosa & Viktor", reason: "Your plan is full" }}
-        onRemoveAbout={() => {}}
+        about={{ page: "Guests", subject: "Rosa & Viktor", reason: "Our plan is full" }}
         address="optional"
         supportEmail={SUPPORT}
         onSend={sent}

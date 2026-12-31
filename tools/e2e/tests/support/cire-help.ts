@@ -19,6 +19,7 @@ const HOST_AGAIN = "Found it, thank you. Does the invite change too?";
 const HOST_ANSWER =
   "Open Events, then the ceremony, and change its start time there.\n\nThe checklist follows it.";
 const VENDOR_TEXT = "A couple asked for our winter rates. Can a listing hold two price guides?";
+const GENERAL_TEXT = "Can two of us share one sign-in?";
 
 const SIZES = [
   { device: "laptop", width: 1280, height: 800 },
@@ -73,6 +74,11 @@ export async function deleteInInbox(owner: Page, ticketId: string): Promise<void
   await expect(owner.getByRole("heading", { name: "Waiting", exact: true })).toBeVisible();
 }
 
+async function deleteAll(owner: Page, tickets: Iterable<string>): Promise<void> {
+  // oxlint-disable-next-line no-await-in-loop -- one page deletes them, one at a time
+  for (const id of tickets) await deleteInInbox(owner, id);
+}
+
 interface Opened {
   readonly id: string;
   readonly reference: string;
@@ -84,7 +90,12 @@ const requestRow = (page: Page, name: RegExp) =>
   page.getByRole("region", { name: "Help", exact: true }).getByRole("button", { name });
 const askHere = (page: Page) => page.getByRole("button", { name: "Help with this page" });
 
-async function askInGeneral(flow: Flow, page: Page, view: string): Promise<void> {
+async function askInGeneral(
+  flow: Flow,
+  page: Page,
+  view: string,
+  fill?: () => Promise<void>,
+): Promise<void> {
   const boxes = await flow.step(`${view}: ask for help from the Help page`, async () => {
     await page
       .getByRole("region", { name: "Help", exact: true })
@@ -95,6 +106,7 @@ async function askInGeneral(flow: Flow, page: Page, view: string): Promise<void>
   });
   flow.check(`${view}: the form names no page it is about`, 0, boxes);
   await shootHelp(flow, page, view);
+  await fill?.();
   await flow.step(`${view}: close the form`, async () => {
     await page.getByRole("button", { name: "Close", exact: true }).click();
     await expect(helpBox(page)).toBeHidden();
@@ -104,11 +116,14 @@ async function askInGeneral(flow: Flow, page: Page, view: string): Promise<void>
 const HOST_FORM = (url: URL): boolean =>
   url.origin === ORIGINS.cireHost && url.pathname.endsWith("/components/HelpDialog.tsx");
 
+const VENDOR_FORM = (url: URL): boolean =>
+  url.origin === ORIGINS.cireVendor && url.pathname.endsWith("/help/help-form.tsx");
+
 const isNewTicket = (url: string, method: string) => method === "POST" && url === TICKETS;
 
-async function sendUnreached(page: Page) {
+async function sendUnanswered(page: Page, meet: (route: Route) => Promise<void>) {
   const refuse = (route: Route) =>
-    route.request().method() === "POST" ? route.abort("failed") : route.fallback();
+    route.request().method() === "POST" ? meet(route) : route.fallback();
   await page.route(TICKETS, refuse);
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.locator(":focus")).toContainText("We couldn't send this.");
@@ -120,12 +135,15 @@ async function sendUnreached(page: Page) {
   };
 }
 
-async function sendRequest(page: Page) {
+type Note = (ticket: Opened) => void;
+
+async function sendRequest(page: Page, note: Note) {
   const answered = page.waitForResponse((r) => isNewTicket(r.url(), r.request().method()));
   await page.getByRole("button", { name: "Send", exact: true }).click();
   const response = await answered;
   const asked = response.request().postDataJSON() as Record<string, string | undefined>;
   const ticket = (await response.json()) as Opened;
+  note(ticket);
   await expect(page.getByRole("region", { name: /^Your message is sent\./ })).toBeFocused();
   await expect(page.getByText(ticket.reference, { exact: true })).toBeVisible();
   return { status: response.status(), asked, ticket };
@@ -145,7 +163,7 @@ async function waysToHelp(
   await page.goto("about:blank");
   await page.goto(url);
   await expect(page.getByText(ready).first()).toBeVisible({ timeout: 60_000 });
-  await asked;
+  await (await asked).response();
   await openMenu(page, "Account menu");
   const ways = await page.getByRole("button", { name: /help/i }).count();
   const rows = await page.getByRole("menuitem", { name: /help/i }).count();
@@ -176,7 +194,8 @@ export async function hostAsksForHelp(
   const ownerContext = await browser.newContext();
   const theirs = await browser.newContext();
   const owner = await flow.newPage(ownerContext);
-  let ticket: Opened | undefined;
+  const opened = new Set<string>();
+  const note: Note = ({ id }) => opened.add(id);
   try {
     await flow.step("find Help at the foot of the checklist", async () => {
       await page.goto(checklist);
@@ -203,7 +222,7 @@ export async function hostAsksForHelp(
     const kept = await flow.step("send while cire-api cannot be reached", async () => {
       await helpBox(page).fill(HOST_TEXT);
       await addressBox(page).fill("sam@example.com");
-      return sendUnreached(page);
+      return sendUnanswered(page, (route) => route.abort("failed"));
     });
     flow.check("the message stays in its box", HOST_TEXT, kept.text);
     flow.check("the address stays in its box", "sam@example.com", kept.address);
@@ -212,9 +231,7 @@ export async function hostAsksForHelp(
 
     const sent = await flow.step("send again, with no address", async () => {
       await addressBox(page).fill("");
-      const made = await sendRequest(page);
-      ticket = made.ticket;
-      return made;
+      return sendRequest(page, note);
     });
     flow.check("cire-api opens the ticket", 201, sent.status);
     flow.check(
@@ -312,7 +329,7 @@ export async function hostAsksForHelp(
     flow.check("ways to Help while support does not answer", 0, ways);
     await shootHelp(flow, other, "host-off");
   } finally {
-    if (ticket) await deleteInInbox(owner, ticket.id);
+    await deleteAll(owner, opened);
     await theirs.close();
     await ownerContext.close();
   }
@@ -331,31 +348,50 @@ export async function vendorAsksForHelp(
   const ownerContext = await browser.newContext();
   const page = await flow.newPage(theirs);
   const card = page.getByRole("region", { name: "Ask for help" });
-  let ticket: Opened | undefined;
+  const opened = new Set<string>();
+  const note: Note = ({ id }) => opened.add(id);
   try {
-    await flow.step("vendor portal: open Help under the listing", async () => {
+    await flow.step("vendor portal: open Help with the form's code blocked", async () => {
+      await page.route(VENDOR_FORM, (route) => route.abort("internetdisconnected"));
       await page.goto(`${ORIGINS.cireVendor}/#/orgs/${orgId}`);
       await askHere(page).click({ timeout: 60_000 });
+      await expect(card.getByText(/^The Help form didn't load/)).toBeVisible();
+    });
+    flow.check(
+      "with no form, there is an address to write to",
+      true,
+      /^mailto:.+@/.test((await card.getByRole("link", { name: /@/ }).getAttribute("href")) ?? ""),
+    );
+    await shootHelp(flow, page, "vendor-not-loaded", card);
+    await flow.step("try again, unblocked", async () => {
+      await page.unroute(VENDOR_FORM);
+      await card.getByRole("button", { name: "Try again" }).click();
       await expect(helpBox(page)).toBeVisible();
+      await expect(card).toContainText(listing);
+      await card.getByRole("button", { name: "Close", exact: true }).click();
+      await askHere(page).click();
       await expect(page.getByRole("heading", { name: "Ask for help" })).toBeFocused();
       await expect(page.getByRole("button", { name: "Send", exact: true })).toBeInViewport();
     });
     flow.check("the vendor's address is not filled in", "", await addressBox(page).inputValue());
     await shootHelp(flow, page, "vendor-form", card);
 
-    const kept = await flow.step("send while cire-api cannot be reached", async () => {
+    let lost = "none";
+    const kept = await flow.step("send, and lose the answer on its way back", async () => {
       await helpBox(page).fill(VENDOR_TEXT);
-      return sendUnreached(page);
+      return sendUnanswered(page, async (route) => {
+        const ticket = (await (await route.fetch()).json()) as Opened;
+        note(ticket);
+        lost = ticket.id;
+        await route.abort("failed");
+      });
     });
     flow.check("the vendor's message stays in its box", VENDOR_TEXT, kept.text);
     await shootHelp(flow, page, "vendor-not-sent", card);
 
-    const sent = await flow.step("send it again", async () => {
-      const made = await sendRequest(page);
-      ticket = made.ticket;
-      return made;
-    });
-    flow.check("cire-api opens the vendor's ticket", 201, sent.status);
+    const sent = await flow.step("send it again", () => sendRequest(page, note));
+    flow.check("cire-api answers with a ticket", 201, sent.status);
+    flow.check("it is the ticket the lost answer named", true, sent.ticket.id === lost);
     flow.check(
       "it is asked about the page and the organisation, and sent no address",
       `vendor/listing ${orgId} none`,
@@ -369,8 +405,20 @@ export async function vendorAsksForHelp(
       await expect(page).toHaveURL(/#\/help$/);
       await expect(requestRow(page, /^Listing/)).toContainText(listing);
     });
+    flow.check("two sends made one request", 1, await requestRow(page, /^Listing/).count());
     await shootHelp(flow, page, "vendor-list");
-    await askInGeneral(flow, page, "vendor-general");
+    await askInGeneral(flow, page, "vendor-general", () =>
+      flow.step("send a general request: it joins the list with no reload", async () => {
+        await helpBox(page).fill(GENERAL_TEXT);
+        const { asked } = await sendRequest(page, note);
+        flow.check(
+          "it is asked about no page and no organisation",
+          "vendor/help none",
+          `${asked["page"]} ${asked["orgId"] ?? "none"}`,
+        );
+        await expect(requestRow(page, /^A general question/)).toBeVisible();
+      }),
+    );
     await flow.step("open it", async () => {
       await requestRow(page, /^Listing/).click();
       await expect(page.getByText(VENDOR_TEXT)).toBeVisible();
@@ -394,7 +442,7 @@ export async function vendorAsksForHelp(
     flow.check("the vendor's ways to Help while support is off", 0, ways);
     await shootHelp(flow, page, "vendor-off");
   } finally {
-    if (ticket) await deleteInInbox(await flow.newPage(ownerContext), ticket.id);
+    await deleteAll(await flow.newPage(ownerContext), opened);
     await page.close();
     await ownerContext.close();
   }
