@@ -52,6 +52,7 @@ import {
   PlanCounts,
 } from "./ChangePreview";
 import EmailAttestationCheck from "./EmailAttestationCheck";
+import { PlanFullHelp } from "./HelpWithPage";
 import ImportColumn from "./ImportColumn";
 import SectionIntro from "./SectionIntro";
 import WithJoyReport, {
@@ -223,6 +224,7 @@ export default function ImportPanel(props: {
   const [busy, setBusy] = createSignal(false);
   const [exporting, setExporting] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  const [planFull, setPlanFull] = createSignal<string | null>(null);
   const [preview, setPreview] = createSignal<PreviewResponse | null>(null);
   const [applied, setApplied] = createSignal<Applied | null>(null);
   const [removeLinked, setRemoveLinked] = createSignal(false);
@@ -269,6 +271,12 @@ export default function ImportPanel(props: {
     return longest(lines);
   });
 
+  function refused(status: number, body: ImportErrorBody): Error {
+    const message = formatImportError(status, body);
+    setPlanFull(body.error === "payment_required" ? message : null);
+    return new Error(message);
+  }
+
   async function requestPreview(asked: File) {
     const res = await authFetch(importUrl("preview"), {
       method: "POST",
@@ -278,7 +286,7 @@ export default function ImportPanel(props: {
     if (file() !== asked) return;
     if (!res.ok) {
       const body = (await res.json().catch(() => ({}))) as ImportErrorBody;
-      throw new Error(formatImportError(res.status, body));
+      throw refused(res.status, body);
     }
     const next = (await res.json()) as PreviewResponse;
     if (file() !== asked) return;
@@ -381,7 +389,7 @@ export default function ImportPanel(props: {
           invalidateHouseholds(props.weddingId);
           guestListChanged(props.weddingId);
         }
-        throw new Error(formatImportError(res.status, body));
+        throw refused(res.status, body);
       }
       const data = (await res.json()) as ApplyResponse;
       haptic("commit");
@@ -538,7 +546,15 @@ export default function ImportPanel(props: {
       </form>
 
       <Show when={error()}>
-        <Notice tone="danger" alert>
+        <Notice
+          tone="danger"
+          alert
+          action={
+            <Show when={error() === planFull()}>
+              <PlanFullHelp look="line" />
+            </Show>
+          }
+        >
           {error()}
         </Notice>
       </Show>

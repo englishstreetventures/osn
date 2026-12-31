@@ -27,6 +27,7 @@
     "./eyebrow": "./src/eyebrow.tsx",
     "./file-input": "./src/file-input.tsx",
     "./guest-privacy-notice.astro": "./src/guest-privacy-notice.astro",
+    "./help/avatar-dot": "./src/help/avatar-dot.tsx",
     "./help/help-form": "./src/help/help-form.tsx",
     "./help/help-page": "./src/help/help-page.tsx",
     "./help/ticket-entry": "./src/help/ticket-entry.tsx",

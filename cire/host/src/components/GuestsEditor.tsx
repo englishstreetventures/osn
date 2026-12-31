@@ -85,6 +85,7 @@ import ChangePreview, {
   type ChangePlan,
   type RemovalCounts,
 } from "./ChangePreview";
+import { PlanFullHelp } from "./HelpWithPage";
 import { Minus, Plus } from "./icons";
 import SectionIntro from "./SectionIntro";
 import { StatusDot, StatusMark } from "./StatusMark";
@@ -327,6 +328,8 @@ export default function GuestsEditor(props: {
     },
   );
   const [saveError, setSaveError] = createSignal<string | null>(null);
+  const [planFull, setPlanFull] = createSignal<string | null>(null);
+  const isPlanFull = () => saveError() !== null && saveError() === planFull();
   const [busy, setBusy] = createSignal(false);
   const [stale, setStale] = createSignal(false);
   const [replayNotes, setReplayNotes] = createSignal<string[]>([]);
@@ -765,7 +768,9 @@ export default function GuestsEditor(props: {
             invalidateHouseholds(props.weddingId);
             guestListChanged(props.weddingId);
           }
-          throw new Error(capacityMessage(body, "editor"));
+          const message = capacityMessage(body, "editor");
+          setPlanFull(message);
+          throw new Error(message);
         }
         if (res.status === 429) throw new Error(tooManySaves("save again"));
         throw new Error(body.error ?? `Apply failed (${res.status})`);
@@ -955,7 +960,16 @@ export default function GuestsEditor(props: {
                 onCancel={() => setPreview(null)}
               />
               <Show when={saveError()}>
-                <Notice tone="danger" alert class="mt-4">
+                <Notice
+                  tone="danger"
+                  alert
+                  class="mt-4"
+                  action={
+                    <Show when={isPlanFull()}>
+                      <PlanFullHelp look="line" />
+                    </Show>
+                  }
+                >
                   {saveError()}
                 </Notice>
               </Show>
@@ -1036,17 +1050,21 @@ export default function GuestsEditor(props: {
                       tone="danger"
                       alert
                       action={
-                        <Show when={stale()}>
-                          <Button
-                            class="mt-3"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => void handleKeepEdits()}
-                            disabled={busy()}
-                          >
-                            Reload and keep my edits
-                          </Button>
-                        </Show>
+                        <div class="mt-3 flex flex-wrap gap-2 empty:hidden">
+                          <Show when={stale()}>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => void handleKeepEdits()}
+                              disabled={busy()}
+                            >
+                              Reload and keep my edits
+                            </Button>
+                          </Show>
+                          <Show when={isPlanFull()}>
+                            <PlanFullHelp look="button" />
+                          </Show>
+                        </div>
                       }
                     >
                       <p>{saveError()}</p>

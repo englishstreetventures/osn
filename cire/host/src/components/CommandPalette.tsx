@@ -19,7 +19,7 @@ import { tierOf } from "../lib/tiers";
 import { haptic } from "../lib/touch-feedback";
 import { normaliseWeddingRole, surfacesFor } from "../lib/wedding-roles";
 import type { WeddingSummary } from "../lib/wedding-summary";
-import { Heart, KeyRound, List, LogOut, Moon, Sun } from "./icons";
+import { Heart, KeyRound, LifeBuoy, List, LogOut, Moon, Sun } from "./icons";
 import type { LucideIcon } from "./lucide-icon";
 import ModuleIcon from "./ModuleIcon";
 import { warmSetupIn } from "./setup/setup-host";
@@ -72,6 +72,8 @@ export default function CommandPalette(props: {
   onModule: (module: Module) => void;
   onWedding: (wedding: WeddingSummary) => void;
   onAll: () => void;
+  /** Opens Help. Absent while Help is closed. */
+  onHelp?: (() => void) | undefined;
   onSecurity: () => void;
   onSignOut: () => void;
 }) {
@@ -127,6 +129,18 @@ export default function CommandPalette(props: {
         keywords: "theme dark light appearance mode",
         run: () => setThemePreference(theme() === "dark" ? "light" : "dark"),
       },
+      ...(props.onHelp
+        ? [
+            {
+              id: "account:help",
+              group: "Account" as const,
+              label: "Help",
+              icon: LifeBuoy,
+              keywords: "support contact question problem request answer",
+              run: () => props.onHelp?.(),
+            },
+          ]
+        : []),
       {
         id: "account:security",
         group: "Account",

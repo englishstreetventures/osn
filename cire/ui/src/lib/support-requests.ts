@@ -36,6 +36,13 @@ const REASON_WORDS = { plan_full: "Our plan is full" } as const satisfies Record
 /** A reason in the words of the person it sends. Empty for one it does not know. */
 export const supportReasonWords = (reason: SupportReason): string => REASON_WORDS[reason] ?? "";
 
+const unreadAnswers = (count: number): string =>
+  count === 1 ? "1 unread answer" : `${count} unread answers`;
+
+/** The name of an account menu's button, with the answers that wait behind it. */
+export const accountMenuName = (unread: number): string =>
+  unread > 0 ? `Account menu, ${unreadAnswers(unread)}` : "Account menu";
+
 /** What a request is about, in keys and ids. A name is cire-api's to look up. */
 export interface SupportPlace {
   readonly page: string;
@@ -232,6 +239,7 @@ export function createSupportRequests(options: {
   }
 
   async function readTicket(id: string): Promise<TicketRead> {
+    if (id === "." || id === "..") return { ok: false, reason: "not_found" };
     const answer = await read(ticketUrl(id));
     if (answer === null) return { ok: false, reason: "failed" };
     const { ticket, messages, error } = answer.body;
