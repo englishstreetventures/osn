@@ -1,5 +1,11 @@
 # @shared/dev-urls
 
+## 0.5.1
+
+### Patch Changes
+
+- 2abc668: Adds @tools/local-support: https://support.musubi.localhost, or port 8792 without portless.
+
 ## 0.5.0
 
 ### Minor Changes

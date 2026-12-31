@@ -1,5 +1,13 @@
 # @tools/e2e
 
+## 0.3.90
+
+### Patch Changes
+
+- 2abc668: The end-to-end suite runs the support Worker and drives its inbox in a browser.
+- Updated dependencies [2abc668]
+  - @shared/dev-urls@0.5.1
+
 ## 0.3.89
 
 ### Patch Changes

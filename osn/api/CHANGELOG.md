@@ -1,5 +1,16 @@
 # @osn/osn
 
+## 3.71.7
+
+### Patch Changes
+
+- 2abc668: GET /health/support says whether the Musubi support Worker reads its database, and the six-hourly run has it delete old tickets and send waiting emails. GET /health/ai and GET /health/support log the reason `defect` for a fault in osn-api's own code.
+- Updated dependencies [2abc668]
+- Updated dependencies [2abc668]
+  - @shared/email@0.30.0
+  - @shared/observability@0.30.10
+  - @shared/crypto@0.20.11
+
 ## 3.71.6
 
 ### Patch Changes

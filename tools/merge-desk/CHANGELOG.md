@@ -1,5 +1,11 @@
 # @tools/merge-desk
 
+## 1.2.1
+
+### Patch Changes
+
+- 2abc668: The desk takes .local-support, the local support Worker's database, for a generated folder and does not archive it.
+
 ## 1.2.0
 
 ### Minor Changes

@@ -1,5 +1,16 @@
 # @shared/email
 
+## 0.30.0
+
+### Minor Changes
+
+- 2abc668: Four support email templates (support-answer, support-answer-waiting, support-owner-tickets and support-owner-limit), and replyToProblem is exported.
+
+### Patch Changes
+
+- Updated dependencies [2abc668]
+  - @shared/observability@0.30.10
+
 ## 0.29.0
 
 ### Minor Changes
