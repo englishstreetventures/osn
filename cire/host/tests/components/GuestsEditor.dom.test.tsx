@@ -629,7 +629,11 @@ describe("GuestsEditor", () => {
 
   it("keeps the preview modal open on a failed apply and says why", async () => {
     primeLoad();
-    render(() => <GuestsEditor weddingId="wed_a" />);
+    render(() => (
+      <WithHelp ask={() => {}}>
+        <GuestsEditor weddingId="wed_a" />
+      </WithHelp>
+    ));
     await waitFor(() => expect(screen.getByDisplayValue("Ada")).toBeTruthy());
     fireEvent.input(screen.getByDisplayValue("Ada"), { target: { value: "Adaeze" } });
     await waitFor(() => expect(screen.getByRole("button", { name: /Save changes/i })).toBeTruthy());
@@ -668,6 +672,7 @@ describe("GuestsEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: /Confirm & save/i }));
 
     await waitFor(() => expect(screen.getByRole("dialog").textContent).toMatch(/Apply failed/i));
+    expect(screen.queryByRole("button", { name: "Ask for help" })).toBeNull();
   });
 
   it("guards in-app navigation while the draft is dirty", async () => {

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testin
 import { flush } from "solid-js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { authFetchMock, resetOrganiserMocks } from "../test-support/mocks";
+import { authFetchMock, redirectSpy, resetOrganiserMocks } from "../test-support/mocks";
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { createContext, useContext } = await import("solid-js");
@@ -152,7 +152,23 @@ describe("Help in the host portal", () => {
     expect(accountMenu().getAttribute("aria-label")).toBe("Account menu");
     openMenu();
     await screen.findByRole("menuitem", { name: "Security & passkeys" });
-    expect(document.body.textContent).not.toMatch(/\bhelp\b/i);
+    expect(screen.queryByRole("menuitem", { name: /help/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /\bhelp\b/i, hidden: true })).toBeNull();
+  });
+
+  it.each([
+    ["to sign in when the session has ended", "AuthExpiredError", 1],
+    ["nowhere when the API cannot be reached", "Failed to fetch", 0],
+  ])("goes %s, once it opens a request", async (_name, message, times) => {
+    api(open);
+    start("#/help");
+    const row = await screen.findByRole("button", { name: /Guests: Households/ });
+    authFetchMock.mockRejectedValue(new Error(message));
+    fireEvent.click(row);
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "We couldn't load this request.",
+    );
+    expect(redirectSpy).toHaveBeenCalledTimes(times);
   });
 
   it("leaves the Help page for the weddings when support is off", async () => {

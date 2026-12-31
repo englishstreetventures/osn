@@ -253,6 +253,19 @@ describe("the list and one request", () => {
     expect(support.tickets()).toEqual([TICKET]);
   });
 
+  it("keeps the newest list when an older one lands late", async () => {
+    const support = requests();
+    let late: (res: Response) => void = () => {};
+    authFetch.mockImplementationOnce(() => new Promise((resolve) => (late = resolve)));
+    const first = support.readTickets();
+    authFetch.mockResolvedValueOnce(answer({ tickets: [TICKET] }));
+    await support.readTickets();
+    late(answer({ tickets: [] }));
+    expect(await first).toBe(true);
+    flush();
+    expect(support.tickets()).toEqual([TICKET]);
+  });
+
   it("marks a request read once it is opened, and asks for the count again", async () => {
     const support = requests();
     const other = { ...TICKET, id: "t2" };
@@ -307,6 +320,16 @@ describe("the list and one request", () => {
     expect(bodyOf(0)).toEqual({ sendKey: expect.any(String), text: "Still broken" });
     expect(bodyOf(2)["sendKey"]).toBe(bodyOf(0)["sendKey"]);
     expect(bodyOf(3)["sendKey"]).not.toBe(bodyOf(0)["sendKey"]);
+  });
+
+  it("writes again under a new key for other words, and for the same words once sent", async () => {
+    const support = requests();
+    written.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await support.writeAgain("t1", "Still broken");
+    written.mockImplementation(async () => answer({ ok: true }));
+    await support.writeAgain("t1", "Still broken, on my phone too");
+    await support.writeAgain("t1", "Still broken, on my phone too");
+    expect(new Set([0, 1, 2].map((call) => bodyOf(call)["sendKey"])).size).toBe(3);
   });
 
   it("says when a request is full, and when it is not there", async () => {

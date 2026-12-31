@@ -394,11 +394,16 @@ describe("ImportPanel — surfacing import failures", () => {
         { status: 422, headers: { "Content-Type": "application/json" } },
       ),
     );
-    render(() => <ImportPanel weddingId="wed_a" kind="events" />);
+    render(() => (
+      <WithHelp ask={() => {}}>
+        <ImportPanel weddingId="wed_a" kind="events" />
+      </WithHelp>
+    ));
     choose(csvFile("events_export.csv", "Event Name,Start,Timezone\r\n"));
     fireEvent.click(previewButton());
 
     await waitFor(() => expect(document.body.textContent).toMatch(/row 4/i));
+    expect(screen.queryByRole("button", { name: "Ask for help" })).toBeNull();
     const body = document.body.textContent ?? "";
     expect(body).toContain("column 2");
     expect(body).toContain("events sheet");

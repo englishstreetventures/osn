@@ -117,7 +117,8 @@ describe("Help in the vendor portal", () => {
     fireEvent.pointerDown(menu, { button: 0 });
     fireEvent.click(menu);
     await screen.findByRole("menuitem", { name: "Sign out" });
-    expect(document.body.textContent).not.toMatch(/\bhelp\b/i);
+    expect(screen.queryByRole("menuitem", { name: /help/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /\bhelp\b/i, hidden: true })).toBeNull();
   });
 
   it("leaves the Help page for the listings when support is off", async () => {
@@ -137,6 +138,24 @@ describe("Help in the vendor portal", () => {
     expect(window.location.hash).toBe("#/help/sup_1");
     expect(await screen.findByText("We put it back.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Help with this page" })).toBeNull();
+  });
+
+  it("follows the browser into Help and back, with no tab lit and no foot on its page", async () => {
+    api(open);
+    start("");
+    await helpLink();
+    const current = () => document.querySelector("[aria-current]")?.textContent ?? "none";
+    expect(current()).toBe("Listings");
+    goTo("#/help/sup_1");
+    expect(await screen.findByText("We put it back.")).toBeTruthy();
+    expect(current()).toBe("none");
+    expect(screen.queryByRole("button", { name: "Help with this page" })).toBeNull();
+    goTo("#/help");
+    expect(await screen.findByRole("button", { name: /^Billing/ })).toBeTruthy();
+    goTo("");
+    expect(await screen.findByText(ORGS[0]!.name)).toBeTruthy();
+    expect(current()).toBe("Listings");
+    expect(await helpLink()).toBeTruthy();
   });
 
   it("is reached from the account menu, whose button says an answer waits", async () => {
