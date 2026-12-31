@@ -1,7 +1,7 @@
 import { Notice } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
 
-import { proseLinkClass } from "../button";
+import WriteToUs from "./write-to-us";
 
 /** The house focus ring, for a line of words focus is put on. */
 export const LINE_RING =
@@ -42,19 +42,6 @@ export async function attempt<Outcome>(
   } catch {
     return { ok: false, reason: "failed" };
   }
-}
-
-/** The way round Help: the support address, which each failure ends on. */
-export function WriteToUs(props: { supportEmail: string }): JSX.Element {
-  return (
-    <>
-      You can also write to{" "}
-      <a href={`mailto:${props.supportEmail}`} class={`${proseLinkClass()} base:wrap-anywhere`}>
-        {props.supportEmail}
-      </a>
-      .
-    </>
-  );
 }
 
 /**

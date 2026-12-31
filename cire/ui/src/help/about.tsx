@@ -7,7 +7,7 @@ export interface HelpAbout {
   readonly page: string;
   /** The one thing on it: a wedding's or a listing's name. */
   readonly subject?: string | undefined;
-  /** Why they were sent here, when a screen sent them: "Your plan is full". */
+  /** Why they were sent here, when a screen sent them: "Our plan is full". */
   readonly reason?: string | undefined;
 }
 

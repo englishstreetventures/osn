@@ -2,16 +2,27 @@ import { epochMilliseconds } from "@shared/temporal/now";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createMemo, createSignal, flush, onFlush, Show, untrack } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  flush,
+  onFlush,
+  Show,
+  untrack,
+} from "solid-js";
 
 import Button from "../button";
 import { cardClass } from "../card";
 import { type SupportRequests, supportReasonWords, type TicketRead } from "../lib/support-requests";
 import { RetryAction } from "../session-outage";
 import type { HelpAbout } from "./about";
-import { WriteToUs } from "./failure";
+import { LINE_RING } from "./failure";
+import { HelpWait } from "./help-outline";
 import TicketEntry from "./ticket-entry";
-import TicketList from "./ticket-list";
+import TicketList, { type HelpTicket } from "./ticket-list";
+import WriteToUs from "./write-to-us";
 
 type Found = Extract<TicketRead, { ok: true }>;
 
@@ -20,8 +31,38 @@ const COULD_NOT = {
   ticket: "We couldn't load this request.",
 } as const;
 
+const SAMPLE_ABOUT: HelpAbout = { page: "Guests", subject: "Linden and Ash" };
+
+const SAMPLE_ROWS: readonly HelpTicket[] = ["one", "two", "three"].map((id) => ({
+  id,
+  about: SAMPLE_ABOUT,
+  status: "answered",
+  date: 0,
+  unread: false,
+}));
+
+const SampleRequest = () => (
+  <div class={cardClass({ padding: "lg" })}>
+    <TicketEntry
+      about={SAMPLE_ABOUT}
+      reference="CS-000000"
+      status="answered"
+      messages={[
+        { id: "asked", author: "customer", text: "What was asked, on a line.", createdAt: 0 },
+        { id: "said", author: "support", text: "And the answer, about as long.", createdAt: 0 },
+      ]}
+      supportEmail=""
+      onWriteAgain={async () => ({ ok: true })}
+      onClose={async () => ({ ok: true })}
+    />
+  </div>
+);
+
 export interface HelpPageProps {
-  support: Pick<SupportRequests, "tickets" | "readTickets" | "readTicket" | "writeAgain" | "close">;
+  support: Pick<
+    SupportRequests,
+    "tickets" | "sent" | "readTickets" | "readTicket" | "writeAgain" | "close"
+  >;
   /** The request the address names. None shows the list. */
   ticketId: string | undefined;
   onOpen: (id: string) => void;
@@ -32,8 +73,6 @@ export interface HelpPageProps {
   supportEmail: string;
   /** How the portal has a person start a request here. */
   ask: JSX.Element;
-  /** The portal's own wait. `says` is the status a screen reader finds. */
-  wait: (says: string) => JSX.Element;
 }
 
 /**
@@ -43,7 +82,11 @@ export interface HelpPageProps {
  * Opening a request puts focus on it, and leaving it gives focus back to its
  * row, by its own button or the browser's Back. Neither takes focus from
  * somewhere the person has since moved it. A request that is not theirs reads
- * as one that cannot be found, with nothing of it shown.
+ * as one that cannot be found, with nothing of it shown, and those words take
+ * focus as a request would.
+ *
+ * A request sent from this page while it shows the list is in the list as soon
+ * as it is read again, which the page does by itself.
  *
  * What a person writes again is drawn from what they sent, not read again, so
  * it is on the page before the box closes.
@@ -52,6 +95,7 @@ export default function HelpPage(props: HelpPageProps): JSX.Element {
   const [listFailed, setListFailed] = createSignal(false);
   const [opened, setOpened] = createSignal<{ readonly id: string; readonly read: TicketRead }>();
   const [checking, setChecking] = createSignal(false);
+  const headingId = createUniqueId();
   let root: HTMLElement | undefined;
   let leftId: string | undefined;
   let takesFocus = false;
@@ -97,7 +141,9 @@ export default function HelpPage(props: HelpPageProps): JSX.Element {
     const to =
       untrack(() => props.ticketId) === undefined
         ? root.querySelectorAll<HTMLElement>("li > button")[index]
-        : root.querySelector<HTMLElement>("article");
+        : [...root.querySelectorAll<HTMLElement>("article, [data-not-found]")].find(
+            (part) => !part.closest("[inert]"),
+          );
     if (to) takesFocus = false;
     (to ?? root).focus();
   }
@@ -134,6 +180,14 @@ export default function HelpPage(props: HelpPageProps): JSX.Element {
       moveFocus();
       void load(id);
     },
+  );
+
+  createEffect(
+    () => props.support.sent(),
+    () => {
+      if (untrack(() => props.ticketId) === undefined) void readList();
+    },
+    { defer: true },
   );
 
   function retry() {
@@ -197,9 +251,10 @@ export default function HelpPage(props: HelpPageProps): JSX.Element {
         root = el;
       }}
       tabindex="-1"
-      aria-label="Help"
+      aria-label={props.ticketId === undefined ? undefined : "Help"}
+      aria-labelledby={props.ticketId === undefined ? headingId : undefined}
       data-help-page
-      class="base:flex base:w-full base:max-w-3xl base:flex-col base:gap-6 base:outline-none"
+      class={`base:flex base:w-full base:max-w-3xl base:flex-col base:gap-6 base:rounded-ui-sm ${LINE_RING}`}
     >
       <Show
         when={props.ticketId}
@@ -208,7 +263,10 @@ export default function HelpPage(props: HelpPageProps): JSX.Element {
           <>
             <header class="base:flex base:flex-wrap base:items-end base:justify-between base:gap-x-6 base:gap-y-4">
               <div class="base:flex base:min-w-0 base:flex-1 base:basis-60 base:flex-col base:gap-1.5">
-                <h2 class="base:font-ui-display base:text-ui-lg base:leading-ui-tight base:font-light base:text-ui-ink">
+                <h2
+                  id={headingId}
+                  class="base:font-ui-display base:text-ui-lg base:leading-ui-tight base:font-light base:text-ui-ink"
+                >
                   Help
                 </h2>
                 <p class="base:max-w-prose base:font-ui-body base:text-ui-base base:leading-ui-normal base:text-ui-ink-secondary">
@@ -220,7 +278,14 @@ export default function HelpPage(props: HelpPageProps): JSX.Element {
             <Show
               when={rows()}
               fallback={
-                <Show when={listFailed()} fallback={props.wait("Loading your requests…")}>
+                <Show
+                  when={listFailed()}
+                  fallback={
+                    <HelpWait says="Loading your requests…">
+                      <TicketList tickets={SAMPLE_ROWS} onOpen={() => {}} />
+                    </HelpWait>
+                  }
+                >
                   <Failed what="list" />
                 </Show>
               }
@@ -233,9 +298,16 @@ export default function HelpPage(props: HelpPageProps): JSX.Element {
         {(id) => (
           <>
             <Button variant="quiet" size="sm" class="self-start" onClick={() => props.onBack()}>
-              ← All requests
+              <span aria-hidden="true">← </span>All requests
             </Button>
-            <Show when={read()} fallback={props.wait("Loading this request…")}>
+            <Show
+              when={read()}
+              fallback={
+                <HelpWait says="Loading this request…">
+                  <SampleRequest />
+                </HelpWait>
+              }
+            >
               <Show when={found()}>
                 {(shown) => (
                   <div class={cardClass({ padding: "lg" })}>
@@ -252,10 +324,12 @@ export default function HelpPage(props: HelpPageProps): JSX.Element {
                 )}
               </Show>
               <Show when={refusal() === "not_found"}>
-                <EmptyState
-                  title="We can't find this request"
-                  description="Only the account a request was sent from can open it. Check which account you're signed in with."
-                />
+                <div tabindex="-1" data-not-found class={`base:rounded-ui-sm ${LINE_RING}`}>
+                  <EmptyState
+                    title="We can't find this request"
+                    description="Only the account a request was sent from can open it. Check which account you're signed in with."
+                  />
+                </div>
               </Show>
               <Show when={refusal() === "failed"}>
                 <Failed what="ticket" />

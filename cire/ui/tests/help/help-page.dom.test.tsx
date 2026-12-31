@@ -39,9 +39,11 @@ const opened = ({ unread: _unread, ...rest }: SupportTicket): TicketRead => ({
 function page(options: { at?: string; list?: readonly SupportTicket[] | null } = {}) {
   const [at, setAt] = createSignal(options.at);
   const [tickets, setTickets] = createSignal<readonly SupportTicket[] | null>(null);
+  const [sent, setSent] = createSignal(0);
   const answer = options.list === undefined ? [FIRST, SECOND] : options.list;
   const support = {
     tickets,
+    sent,
     readTickets: vi.fn<SupportRequests["readTickets"]>(async () => {
       await Promise.resolve();
       if (answer) setTickets(answer.map((each) => ({ ...each })));
@@ -62,11 +64,14 @@ function page(options: { at?: string; list?: readonly SupportTicket[] | null } =
       pageWords={(key) => `Words for ${key}`}
       supportEmail={EMAIL}
       ask={<button type="button">Ask for help</button>}
-      wait={(says) => <output>{says}</output>}
     />
   ));
   flush();
-  return { support, setAt };
+  const send = () => {
+    setSent((count) => count + 1);
+    flush();
+  };
+  return { support, setAt, setTickets, send };
 }
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
@@ -82,7 +87,37 @@ describe("the list", () => {
     expect((await row("second")).textContent).toContain("Our plan is full");
     expect((await row("second")).textContent).toContain("New answer");
     expect(screen.queryByRole("status")).toBeNull();
+    expect(document.querySelector("[aria-busy]")).toBeNull();
     expect(button("Ask for help")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Help" })).toBeTruthy();
+  });
+
+  it("reads the list again for a request sent from it, and not while one is open", async () => {
+    const { support, setAt, setTickets, send } = page();
+    await row("first");
+    support.readTickets.mockImplementationOnce(async () => {
+      setTickets([ticket("third"), FIRST, SECOND]);
+      return true;
+    });
+    send();
+    expect(await row("third")).toBeTruthy();
+    expect(support.readTickets).toHaveBeenCalledTimes(2);
+    setAt("first");
+    flush();
+    await entry();
+    send();
+    expect(support.readTickets).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the list, and says nothing, when reading it again fails", async () => {
+    const { support, send } = page();
+    await row("first");
+    support.readTickets.mockResolvedValueOnce(false);
+    send();
+    await support.readTickets.mock.results[1]!.value;
+    flush();
+    expect(await row("first")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("says when it could not load, with the support address and one press to try again", async () => {
@@ -122,6 +157,21 @@ describe("one request", () => {
     button(/All requests/).focus();
     fireEvent.click(button(/All requests/));
     await waitFor(async () => expect(document.activeElement).toBe(await row("second")));
+  });
+
+  it("waits in words, with focus on nothing of the outline", async () => {
+    const { support } = page();
+    const first = await row("first");
+    const read = deferred<TicketRead>();
+    support.readTicket.mockReturnValueOnce(read.promise);
+    first.focus();
+    fireEvent.click(first);
+    flush();
+    expect(screen.getByText("Loading this request…").tagName).toBe("OUTPUT");
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "Help" }));
+    read.resolve(opened(FIRST));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("article")));
+    expect(screen.queryByText("Loading this request…")).toBeNull();
   });
 
   it("does not take focus from where the person has moved it", async () => {
@@ -215,7 +265,9 @@ describe("a request that does not open", () => {
 
   it("says it is not there for this account, and shows nothing of it", async () => {
     refused("not_found");
-    expect(await screen.findByText("We can't find this request")).toBeTruthy();
+    const words = await screen.findByText("We can't find this request");
+    expect(document.activeElement?.contains(words)).toBe(true);
+    expect(document.activeElement?.contains(button(/All requests/))).toBe(false);
     expect(screen.queryByRole("article")).toBeNull();
     expect(document.body.textContent).not.toContain("theirs");
     fireEvent.click(button(/All requests/));

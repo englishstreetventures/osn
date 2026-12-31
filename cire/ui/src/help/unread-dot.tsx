@@ -1,5 +1,7 @@
 import { Show } from "solid-js";
 
+import { unreadAnswers } from "../lib/support-requests";
+
 /** The mark alone, for a row that says it in words of its own. */
 export function Dot() {
   return (
@@ -19,9 +21,7 @@ export default function UnreadDot(props: { count: number }) {
     <Show when={props.count > 0}>
       <span class="base:relative base:inline-flex">
         <Dot />
-        <span class="base:sr-only">
-          {props.count === 1 ? "1 unread answer" : `${props.count} unread answers`}
-        </span>
+        <span class="base:sr-only">{unreadAnswers(props.count)}</span>
       </span>
     </Show>
   );

@@ -2,18 +2,19 @@ import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
-import { createSignal, createUniqueId, flush, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, flush, Show } from "solid-js";
 
 import Button from "../button";
 import { cardBoxClass } from "../card";
 import Eyebrow from "../eyebrow";
 import { optionalLabel } from "../lib/optional-label";
 import { aboutLead, AboutRest, type HelpAbout } from "./about";
-import { attempt, FailureLine, LINE_RING, type SendFailure, WriteToUs } from "./failure";
+import { attempt, FailureLine, LINE_RING, type SendFailure } from "./failure";
 import { focusIsIn } from "./focus";
 import MessageField, { messageError } from "./message-field";
 import { isReplyAddress } from "./rules";
 import TwoWords from "./two-words";
+import WriteToUs from "./write-to-us";
 
 /** What the caller answers once a request has been sent, or has not. */
 export type SendOutcome =
@@ -24,9 +25,13 @@ export type SendOutcome =
     };
 
 export interface HelpFormProps {
-  /** Shown, and sent unless the person removes it. Left out for a request about nothing in particular. */
+  /**
+   * Shown, and sent unless the person removes it. Left out for a request about
+   * nothing in particular. Another page, reason or subject is a new ask: it is
+   * shown, and sent, though the last one was removed. A subject that arrives
+   * late, for a page that had none, is the same ask.
+   */
   about?: HelpAbout | undefined;
-  onRemoveAbout: () => void;
   /** `required` for someone signed out, whose answer goes to the address alone. */
   address: "optional" | "required";
   /** Where to write when Help itself fails. */
@@ -37,6 +42,11 @@ export interface HelpFormProps {
     replyTo: string | undefined;
     withAbout: boolean;
   }) => Promise<SendOutcome>;
+}
+
+function isNewAsk(now: HelpAbout | undefined, before: HelpAbout | undefined): boolean {
+  if (now?.page !== before?.page || now?.reason !== before?.reason) return true;
+  return Boolean(now?.subject && before?.subject && now.subject !== before.subject);
 }
 
 const MISSING_ADDRESS = "Enter your email address, so we can answer you.";
@@ -92,8 +102,8 @@ function Sent(props: SentRequest & { ref: (line: HTMLElement) => void }): JSX.El
  * address for the answer. It draws no card and no page heading; the caller sets
  * it in one.
  *
- * What it is about is shown before it is sent, and one press leaves it out. The
- * address always starts empty and is never filled in, since a guess there would
+ * What it is about is shown before it is sent, and one press leaves it out, for
+ * as long as it is about the same thing. The address always starts empty and is never filled in, since a guess there would
  * send a person's answer to someone else.
  *
  * A failure of any kind keeps every word: it takes focus, says why, and gives
@@ -123,10 +133,16 @@ export default function HelpForm(props: HelpFormProps): JSX.Element {
   function removeAbout() {
     if (busy) return;
     setWithAbout(false);
-    props.onRemoveAbout();
     flush();
     box?.focus();
   }
+
+  createEffect(
+    () => props.about && { ...props.about },
+    (now, before) => {
+      if (isNewAsk(now, before)) setWithAbout(true);
+    },
+  );
 
   function wrongAddress(replyTo: string): string | undefined {
     if (replyTo === "") return props.address === "required" ? MISSING_ADDRESS : undefined;

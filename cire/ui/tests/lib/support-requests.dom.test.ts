@@ -15,8 +15,10 @@ const answer = (body: unknown, status = 200) =>
 const authFetch = vi.fn<(input: string, init?: RequestInit) => Promise<Response>>();
 const written = vi.fn<(input: string, init: RequestInit) => Promise<Response>>();
 
+const onOtherPerson = vi.fn<() => void>();
+
 const requests = (as: "host" | "vendor" = "host") =>
-  createSupportRequests({ as, apiBase: API, authFetch });
+  createSupportRequests({ as, apiBase: API, authFetch, profile: "usr_anna", onOtherPerson });
 
 const TICKET: SupportTicket = {
   id: "t/1",
@@ -37,6 +39,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: 1_000_000 });
   vi.stubGlobal("requestIdleCallback", undefined);
   vi.stubGlobal("fetch", written);
+  onOtherPerson.mockReset();
   authFetch.mockReset().mockImplementation(async () => answer({ on: true, unread: 0 }));
   written.mockReset().mockImplementation(async () => answer({ id: "t1", reference: "CS-1" }, 201));
 });
@@ -121,6 +124,58 @@ describe("when it asks", () => {
     expect(authFetch).toHaveBeenCalledTimes(3);
   });
 
+  const off = async () => answer({ on: false, unread: 0 });
+
+  it("waits 15 minutes after an answer that says support is off", async () => {
+    authFetch.mockImplementation(off);
+    const support = requests();
+    stop = support.watch({ now: true });
+    await vi.waitFor(() => expect(support.on()).toBe(false));
+    vi.setSystemTime(1_000_000 + 15 * MINUTE - 1);
+    refocus();
+    expect(authFetch).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(1_000_000 + 15 * MINUTE);
+    authFetch.mockImplementation(async () => answer({ on: true, unread: 0 }));
+    refocus();
+    expect(authFetch).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(support.on()).toBe(true));
+    vi.setSystemTime(1_000_000 + 16 * MINUTE);
+    refocus();
+    expect(authFetch).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    ["a 503 that says off", async () => answer({ on: false }, 503)],
+    ["another shape", async () => answer({})],
+    ["no answer", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ] as const)("asks again a minute after %s", async (_name, call) => {
+    authFetch.mockImplementation(call);
+    const support = requests();
+    stop = support.watch({ now: true });
+    await vi.waitFor(() => expect(support.on()).toBe(false));
+    vi.setSystemTime(1_000_000 + MINUTE);
+    refocus();
+    expect(authFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks nothing while a message waits on a sign-in, and again once it is sent", async () => {
+    const support = requests();
+    stop = support.watch({ now: true });
+    const message = { text: "Half a thought", replyTo: undefined, about: undefined };
+    written.mockResolvedValueOnce(answer({ error: "unauthorised" }, 401));
+    await support.send(message);
+    expect(support.signedOut()).toBe(true);
+    vi.advanceTimersByTime(MINUTE);
+    written.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await support.send(message);
+    refocus();
+    expect(authFetch).toHaveBeenCalledTimes(1);
+    await support.send(message);
+    expect(support.signedOut()).toBe(false);
+    refocus();
+    expect(authFetch).toHaveBeenCalledTimes(2);
+  });
+
   it("asks nothing for a hidden page, on a timer, or once stopped", () => {
     stop = requests().watch({ now: true });
     vi.advanceTimersByTime(MINUTE * 5);
@@ -165,6 +220,7 @@ describe("sending", () => {
       page: "host/guests/edit",
       weddingId: "wed_1",
       reason: "plan_full",
+      expectedProfile: "usr_anna",
     });
   });
 
@@ -177,25 +233,49 @@ describe("sending", () => {
         sendKey: expect.any(String),
         text: "The import stopped.",
         page: `${as}/help`,
+        expectedProfile: "usr_anna",
       });
     },
   );
 
-  it("keeps one key for one message until it is sent, and makes a new one for any other", async () => {
+  const LOST = [
+    ["no answer comes", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["cire-api is unavailable", async () => answer({ error: "support_unavailable" }, 503)],
+    ["cire-api fails", async () => answer({}, 500)],
+    ["the answer is no JSON", async () => new Response("<html>", { status: 201 })],
+    ["the answer has no reference", async () => answer({ id: "t1" }, 201)],
+    ["the day's limit is reached", async () => answer({ error: "too_many" }, 429)],
+  ] as const;
+
+  it.each(LOST)("sends a message again under its key when %s", async (_when, call) => {
     const support = requests();
-    written.mockRejectedValue(new TypeError("Failed to fetch"));
+    written.mockImplementationOnce(call);
+    expect((await support.send(MESSAGE)).ok).toBe(false);
+    expect((await support.send({ ...MESSAGE, about: { ...MESSAGE.about } })).ok).toBe(true);
+    expect(bodyOf(1)).toEqual(bodyOf(0));
+  });
+
+  it.each([
+    ["the words", { text: "Other words" }],
+    ["the address", { replyTo: "a@b.test" }],
+    ["what it is about", { about: undefined }],
+    ["the page", { about: { ...MESSAGE.about, page: "host/guests/list" } }],
+    ["the wedding", { about: { ...MESSAGE.about, weddingId: "wed_2" } }],
+    ["the organisation", { about: { ...MESSAGE.about, orgId: "org_2" } }],
+    ["the reason", { about: { ...MESSAGE.about, reason: undefined } }],
+  ])("makes a new key when only %s changes", async (_what, change) => {
+    const support = requests();
+    written.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await support.send(MESSAGE);
+    await support.send({ ...MESSAGE, ...change });
+    expect(bodyOf(1)["sendKey"]).not.toBe(bodyOf(0)["sendKey"]);
+  });
+
+  it("makes a new key for the same message once it is sent", async () => {
+    const support = requests();
     await support.send(MESSAGE);
     await support.send(MESSAGE);
-    await support.send({ ...MESSAGE, text: "Other words" });
-    await support.send({ ...MESSAGE, replyTo: "a@b.test" });
-    await support.send({ ...MESSAGE, about: undefined });
-    written.mockImplementation(async () => answer({ id: "t1", reference: "CS-1" }, 201));
-    await support.send({ ...MESSAGE, about: undefined });
-    await support.send({ ...MESSAGE, about: undefined });
-    const keys = [0, 1, 2, 3, 4, 5, 6].map((call) => bodyOf(call)["sendKey"]);
-    expect(keys[1]).toBe(keys[0]);
-    expect(keys[5]).toBe(keys[4]);
-    expect(new Set(keys).size).toBe(5);
+    expect(bodyOf(1)["sendKey"]).not.toBe(bodyOf(0)["sendKey"]);
   });
 
   it.each([
@@ -225,14 +305,53 @@ describe("sending", () => {
     expect(await requests().send(MESSAGE)).toEqual({ ok: false, reason: "failed" });
   });
 
-  it("reads the list again once it has one", async () => {
+  it("counts what it opens, for a page that shows the list, and reads nothing itself", async () => {
     const support = requests();
-    await support.send(MESSAGE);
-    expect(authFetch).not.toHaveBeenCalled();
-    authFetch.mockImplementation(async () => answer({ tickets: [TICKET] }));
     await support.readTickets();
+    written.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     await support.send(MESSAGE);
-    expect(authFetch).toHaveBeenCalledTimes(2);
+    flush();
+    expect(support.sent()).toBe(0);
+    await support.send(MESSAGE);
+    flush();
+    expect(support.sent()).toBe(1);
+    expect(authFetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a session that is another person's", () => {
+  const other = async () => answer({ error: "other_profile" }, 401);
+
+  it.each([
+    [
+      "send",
+      (support: ReturnType<typeof requests>) =>
+        support.send({ text: "A", replyTo: undefined, about: undefined }),
+    ],
+    ["writeAgain", (support: ReturnType<typeof requests>) => support.writeAgain("t1", "A")],
+    ["close", (support: ReturnType<typeof requests>) => support.close("t1")],
+  ] as const)("drops all it holds and says so, on %s", async (_name, act) => {
+    const support = requests();
+    authFetch.mockImplementation(async () => answer({ on: true, unread: 2, tickets: [TICKET] }));
+    await support.readSummary();
+    await support.readTickets();
+    let late: (res: Response) => void = () => {};
+    authFetch.mockImplementation(() => new Promise((resolve) => (late = resolve)));
+    const reading = support.readTickets();
+    written.mockImplementation(other);
+    expect(await act(support)).toEqual({ ok: false, reason: "signed_out" });
+    expect(onOtherPerson).toHaveBeenCalledTimes(1);
+    late(answer({ tickets: [TICKET] }));
+    await reading;
+    flush();
+    expect([support.on(), support.unread(), support.tickets()]).toEqual([null, 0, null]);
+    expect(bodyOf(0)["expectedProfile"]).toBe("usr_anna");
+  });
+
+  it("is not any other refusal", async () => {
+    written.mockImplementation(async () => answer({ error: "unauthorised" }, 401));
+    await requests().close("t1");
+    expect(onOtherPerson).not.toHaveBeenCalled();
   });
 });
 
@@ -271,6 +390,8 @@ describe("the list and one request", () => {
     const other = { ...TICKET, id: "t2" };
     authFetch.mockResolvedValueOnce(answer({ tickets: [TICKET, other] }));
     await support.readTickets();
+    authFetch.mockResolvedValueOnce(answer({ on: true, unread: 2 }));
+    await support.readSummary();
     const { unread: _unread, ...ticket } = TICKET;
     authFetch.mockResolvedValueOnce(answer({ ticket, messages: [] }));
     authFetch.mockResolvedValueOnce(answer({ on: true, unread: 1 }));
@@ -282,9 +403,32 @@ describe("the list and one request", () => {
     expect(support.tickets()?.map(({ unread }) => unread)).toEqual([false, true]);
     expect(authFetch.mock.calls.map(([url]) => url)).toEqual([
       `${API}/api/support/tickets?as=host`,
+      `${API}/api/support?as=host`,
       `${API}/api/support/tickets/t%2F1`,
       `${API}/api/support?as=host`,
     ]);
+  });
+
+  it("asks for the count again only where one may stand: unread, or on its way", async () => {
+    const { unread: _unread, ...ticket } = TICKET;
+    const support = requests();
+    await support.readSummary();
+    authFetch.mockImplementation(async () => answer({ ticket, messages: [] }));
+    await support.readTicket(TICKET.id);
+    expect(authFetch).toHaveBeenCalledTimes(2);
+
+    let late: (res: Response) => void = () => {};
+    authFetch.mockImplementationOnce(() => new Promise((resolve) => (late = resolve)));
+    const first = support.readSummary();
+    authFetch.mockImplementation(async (input) =>
+      answer(input.includes("?as=") ? { on: true, unread: 0 } : { ticket, messages: [] }),
+    );
+    await support.readTicket(TICKET.id);
+    expect(authFetch).toHaveBeenCalledTimes(5);
+    late(answer({ on: true, unread: 1 }));
+    await first;
+    flush();
+    expect(support.unread()).toBe(0);
   });
 
   it.each([
@@ -304,9 +448,12 @@ describe("the list and one request", () => {
     expect(authFetch).not.toHaveBeenCalled();
   });
 
-  it("writes again under a key of that request, kept while no answer came", async () => {
+  it.each([
+    ["no answer came", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["cire-api was unavailable", async () => answer({ error: "support_unavailable" }, 503)],
+  ] as const)("writes again under a key of that request, kept while %s", async (_when, call) => {
     const support = requests();
-    written.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    written.mockImplementationOnce(call);
     expect(await support.writeAgain("t/1", "Still broken")).toEqual({
       ok: false,
       reason: "failed",
@@ -317,7 +464,11 @@ describe("the list and one request", () => {
     await support.writeAgain("t2", "Still broken");
     expect(written.mock.calls[0]![0]).toBe(`${API}/api/support/tickets/t%2F1/messages`);
     expect(written.mock.calls[0]![1]).toMatchObject({ method: "POST", credentials: "include" });
-    expect(bodyOf(0)).toEqual({ sendKey: expect.any(String), text: "Still broken" });
+    expect(bodyOf(0)).toEqual({
+      sendKey: expect.any(String),
+      text: "Still broken",
+      expectedProfile: "usr_anna",
+    });
     expect(bodyOf(2)["sendKey"]).toBe(bodyOf(0)["sendKey"]);
     expect(bodyOf(3)["sendKey"]).not.toBe(bodyOf(0)["sendKey"]);
   });
@@ -350,5 +501,6 @@ describe("the list and one request", () => {
     expect(await requests().close("t/1")).toEqual(outcome);
     expect(written.mock.calls[0]![0]).toBe(`${API}/api/support/tickets/t%2F1/close`);
     expect(written.mock.calls[0]![1]).toMatchObject({ method: "POST", credentials: "include" });
+    expect(bodyOf(0)).toEqual({ expectedProfile: "usr_anna" });
   });
 });

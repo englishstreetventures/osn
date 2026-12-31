@@ -3,8 +3,13 @@ import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 
+import { avatarTriggerClass } from "../../src/avatar-trigger-class";
+import Button from "../../src/button";
 import { cardClass } from "../../src/card";
+import AvatarDot from "../../src/help/avatar-dot";
 import HelpForm, { type SendOutcome } from "../../src/help/help-form";
+import { HelpOutline, HelpWait } from "../../src/help/help-outline";
+import HelpPage, { type HelpPageProps } from "../../src/help/help-page";
 import type { HelpStatus } from "../../src/help/status-chip";
 import TicketEntry, {
   type TicketEntryProps,
@@ -45,13 +50,7 @@ const button = (name: string) => screen.getByRole("button", { name });
 const press = (name: string) => fireEvent.click(button(name));
 
 const form = (outcome: SendOutcome) => (
-  <HelpForm
-    about={ABOUT}
-    onRemoveAbout={() => {}}
-    address="optional"
-    supportEmail={SUPPORT}
-    onSend={async () => outcome}
-  />
+  <HelpForm about={ABOUT} address="optional" supportEmail={SUPPORT} onSend={async () => outcome} />
 );
 async function sendIt() {
   type("How can we help?", WORD.repeat(35));
@@ -93,6 +92,45 @@ const list = () => (
   </div>
 );
 
+const NEVER = new Promise<never>(() => {});
+
+const TICKET = {
+  id: "t1",
+  reference: "CS-7K4M2Q",
+  status: "answered",
+  about: { page: "guests", subject: { id: "w1", name: WORD }, reason: "plan_full" },
+  createdAt: 0,
+  lastMessageAt: 0,
+  unread: true,
+} as const;
+
+function helpPage(at?: string, over: Partial<HelpPageProps["support"]> = {}) {
+  const support: HelpPageProps["support"] = {
+    tickets: () => [TICKET, { ...TICKET, id: "t2", unread: false }],
+    sent: () => 0,
+    readTickets: async () => true,
+    readTicket: async () => ({
+      ok: true,
+      ticket: TICKET,
+      messages: [{ id: "a", author: "customer", text: WORD, createdAt: 0 }],
+    }),
+    writeAgain: async () => ({ ok: true }),
+    close: async () => ({ ok: true }),
+    ...over,
+  };
+  return (
+    <HelpPage
+      support={support}
+      ticketId={at}
+      onOpen={() => {}}
+      onBack={() => {}}
+      pageWords={() => "Guests"}
+      supportEmail={SUPPORT}
+      ask={<Button size="sm">Ask for help</Button>}
+    />
+  );
+}
+
 interface Screen {
   readonly name: string;
   readonly children: () => JSX.Element;
@@ -122,6 +160,23 @@ const SCREENS: readonly Screen[] = [
     },
   },
   { name: "the list", children: list },
+  { name: "the Help page", children: () => helpPage() },
+  {
+    name: "a Help page that did not load",
+    children: () => helpPage(undefined, { tickets: () => null, readTickets: async () => false }),
+    act: async () => void (await screen.findByRole("alert")),
+  },
+  {
+    name: "one request on the Help page",
+    children: () => helpPage("t1"),
+    act: async () => void (await screen.findByRole("article")),
+  },
+  {
+    name: "a request that cannot be found",
+    children: () =>
+      helpPage("t1", { readTicket: async () => ({ ok: false, reason: "not_found" }) }),
+    act: async () => void (await screen.findByText("We can't find this request")),
+  },
   { name: "an empty list", children: () => <TicketList tickets={[]} onOpen={() => {}} /> },
   {
     name: "a request that did not close",
@@ -280,4 +335,77 @@ it.each(RAMPS)("draws the dot at 3:1, %s", (ramp) => {
   expect(dot.getBoundingClientRect().width).toBe(8);
   const layers = backdropLayers(dot);
   expect(ratio(composite(layers), composite(layers.slice(0, -1)))).toBeGreaterThanOrEqual(3);
+});
+
+describe.each(RAMPS)("the mark on an account menu, %s", (ramp) => {
+  const menu = (count: number) =>
+    draw(ramp, () => (
+      <button type="button" class={`${avatarTriggerClass} relative`}>
+        <AvatarDot count={count} />
+      </button>
+    )).querySelector("button")!;
+
+  it("is not drawn at zero", () => {
+    expect(menu(0).childElementCount).toBe(0);
+  });
+
+  it.each([1, 3])("is an 8px dot at the avatar's top corner, cut out at 3:1, for %i", (count) => {
+    const avatar = menu(count);
+    const dot = avatar.querySelector("[aria-hidden]")!;
+    const box = dot.getBoundingClientRect();
+    const edge = avatar.getBoundingClientRect();
+    expect([box.width, box.height]).toEqual([8, 8]);
+    expect([edge.right - box.right, box.top - edge.top]).toEqual([2, 2]);
+    const layers = backdropLayers(dot);
+    expect(ratio(composite(layers), composite(layers.slice(0, -1)))).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("a wait for Help", () => {
+  const SHORT = { ...TICKET, about: { page: "guests", subject: { id: "w1", name: "Rosa" } } };
+  const heights = (rows: Iterable<Element>) =>
+    [...rows].map((row) => Math.round(row.getBoundingClientRect().height));
+  const within1px = (row: number) =>
+    [1, 2, 3].map(() => expect.toSatisfy((height: number) => Math.abs(height - row) <= 1));
+
+  it.each([390, 1280])(
+    "stands as tall as the rows that take its place, at %i px",
+    async (width) => {
+      await page.viewport(width, 900);
+      const loaded = draw("dark", () =>
+        helpPage(undefined, { tickets: () => [{ ...SHORT, unread: false }] }),
+      );
+      const [row] = heights(loaded.querySelectorAll("li"));
+      const top = loaded.querySelector("li")!.getBoundingClientRect().top;
+      cleanup();
+      const reading = draw("dark", () =>
+        helpPage(undefined, { tickets: () => null, readTickets: () => NEVER }),
+      );
+      expect(heights(reading.querySelectorAll("li"))).toEqual(within1px(row!));
+      cleanup();
+      const fetching = draw("dark", () => (
+        <HelpWait says="Opening Help…">
+          <HelpOutline />
+        </HelpWait>
+      ));
+      expect(heights(fetching.querySelectorAll("li"))).toEqual(within1px(row!));
+      expect(
+        Math.abs(fetching.querySelector("li")!.getBoundingClientRect().top - top),
+      ).toBeLessThan(8);
+    },
+  );
+
+  it("paints no word of its sample, and cannot be pressed", async () => {
+    await page.viewport(390, 900);
+    const frame = draw("dark", () => helpPage("t1", { readTicket: () => NEVER }));
+    const outline = frame.querySelector<HTMLElement>("[data-skeleton-outline]")!;
+    expect(outline.inert).toBe(true);
+    const inked = [...outline.querySelectorAll<HTMLElement>("*")].filter(
+      (el) =>
+        holdsWords(el) &&
+        getComputedStyle(el).visibility !== "hidden" &&
+        getComputedStyle(el).getPropertyValue("-webkit-text-fill-color") !== "rgba(0, 0, 0, 0)",
+    );
+    expect(inked.map(nameOf)).toEqual([]);
+  });
 });

@@ -1,9 +1,10 @@
 import { epochMilliseconds } from "@shared/temporal/now";
-import { type Accessor, createSignal } from "solid-js";
+import { type Accessor, createSignal, untrack } from "solid-js";
 
 import type { SendOutcome } from "../help/help-form";
 import type { HelpStatus } from "../help/status-chip";
 import type { CloseOutcome, HelpMessage, WriteAgainOutcome } from "../help/ticket-entry";
+import { whenIdle } from "./when-idle";
 
 /** One request for help, as cire-api's support routes give it. */
 export interface SupportTicket {
@@ -36,7 +37,8 @@ const REASON_WORDS = { plan_full: "Our plan is full" } as const satisfies Record
 /** A reason in the words of the person it sends. Empty for one it does not know. */
 export const supportReasonWords = (reason: SupportReason): string => REASON_WORDS[reason] ?? "";
 
-const unreadAnswers = (count: number): string =>
+/** How many answers wait, in words. */
+export const unreadAnswers = (count: number): string =>
   count === 1 ? "1 unread answer" : `${count} unread answers`;
 
 /** The name of an account menu's button, with the answers that wait behind it. */
@@ -74,10 +76,19 @@ export interface SupportRequests {
   readonly unread: Accessor<number>;
   /** The person's own requests, newest first, once read. */
   readonly tickets: Accessor<readonly SupportTicket[] | null>;
+  /** How many requests this page has opened. */
+  readonly sent: Accessor<number>;
+  /**
+   * Whether the last write was refused because the session has ended. The words
+   * are still on the page then, so ask cire-api nothing whose 401 would take
+   * the page away.
+   */
+  readonly signedOut: () => boolean;
   /**
    * Asks whether support is on once the page is idle, or at once with `now`,
-   * and again when the window is come back to a minute or more after the last
-   * ask. Answers with what stops it.
+   * and again when the window is come back to: a minute or more after the last
+   * ask, or 15 minutes where that one said support is off. It asks nothing
+   * while {@link SupportRequests.signedOut}. Answers with what stops it.
    */
   readonly watch: (when?: { readonly now?: boolean }) => () => void;
   readonly readSummary: () => Promise<void>;
@@ -92,15 +103,27 @@ export interface SupportRequests {
 
 const ASK_AGAIN_AFTER_MS = 60_000;
 
+const ASK_AGAIN_WHILE_OFF_MS = 15 * 60_000;
+
+const OTHER_PROFILE = "other_profile";
+
 const REFUSED = {
   too_many: "too_many",
   support_off: "off",
   ticket_full: "ticket_full",
   unauthorised: "signed_out",
   session_required: "signed_out",
+  [OTHER_PROFILE]: "signed_out",
 } as const;
 
 type Refusal = (typeof REFUSED)[keyof typeof REFUSED] | "failed";
+
+interface WrittenFields extends Partial<SupportPlace> {
+  readonly text: string;
+  readonly sendKey: string;
+  readonly as?: "host" | "vendor";
+  readonly replyTo?: string | undefined;
+}
 
 interface AnswerBody {
   readonly on?: unknown;
@@ -134,15 +157,6 @@ const refusalOf = ({ body }: Answer): Refusal => {
 
 const isOk = ({ status }: Answer): boolean => status >= 200 && status < 300;
 
-function whenIdle(work: () => void): () => void {
-  if (typeof requestIdleCallback === "function") {
-    const id = requestIdleCallback(work, { timeout: 2000 });
-    return () => cancelIdleCallback(id);
-  }
-  const id = setTimeout(work, 200);
-  return () => clearTimeout(id);
-}
-
 function createSendKey() {
   let held: { readonly message: string; readonly key: string } | null = null;
   return {
@@ -150,7 +164,7 @@ function createSendKey() {
       if (held?.message !== message) held = { message, key: crypto.randomUUID() };
       return held.key;
     },
-    sent: (): void => {
+    drop: (): void => {
       held = null;
     },
   };
@@ -170,6 +184,10 @@ function createSendKey() {
  *   one key until they are sent, so a second try after a lost answer opens no
  *   second request. Any change makes a new one, since the Worker answers a key
  *   it knows with the first request it opened.
+ * - **A page is one person's.** Each write names the `profile` the page was
+ *   opened for. When cire-api answers that the session is another's, everything
+ *   held here is dropped and `onOtherPerson` runs, which must take the page off
+ *   the screen: the words on it are the first person's.
  *
  * Nothing a person writes is stored or logged here.
  */
@@ -177,6 +195,9 @@ export function createSupportRequests(options: {
   readonly as: "host" | "vendor";
   readonly apiBase: string;
   readonly authFetch: (input: string, init?: RequestInit) => Promise<Response>;
+  /** Whose page this is: the session's profile as the page opened. */
+  readonly profile: string;
+  readonly onOtherPerson: () => void;
 }): SupportRequests {
   const { as, authFetch } = options;
   const url = (rest = "") => `${options.apiBase}/api/support${rest}`;
@@ -186,10 +207,17 @@ export function createSupportRequests(options: {
   const [unread, setUnread] = createSignal(0);
   const [tickets, setTickets] = createSignal<readonly SupportTicket[] | null>(null);
 
+  const [sent, setSent] = createSignal(0);
+
+  const opening = createSendKey();
+  const writing = createSendKey();
+
   let asked = Number.NEGATIVE_INFINITY;
+  let gap = ASK_AGAIN_AFTER_MS;
   let summaries = 0;
+  let landed = 0;
   let lists = 0;
-  let hasList = false;
+  let isSignedOut = false;
 
   const read = async (from: string): Promise<Answer | null> => {
     try {
@@ -199,19 +227,37 @@ export function createSupportRequests(options: {
     }
   };
 
-  const write = async (to: string, body?: unknown): Promise<Answer | null> => {
+  function forget(): void {
+    summaries += 1;
+    landed = summaries;
+    lists += 1;
+    opening.drop();
+    writing.drop();
+    setTickets(null);
+    setUnread(0);
+    setOn(null);
+  }
+
+  const write = async (to: string, body?: WrittenFields): Promise<Answer | null> => {
+    let answer: Answer;
     try {
-      return await answerOf(
+      answer = await answerOf(
         await fetch(to, {
           method: "POST",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body ?? {}),
+          body: JSON.stringify({ ...body, expectedProfile: options.profile }),
         }),
       );
     } catch {
       return null;
     }
+    isSignedOut = !isOk(answer) && refusalOf(answer) === "signed_out";
+    if (answer.body.error === OTHER_PROFILE) {
+      forget();
+      options.onOtherPerson();
+    }
+    return answer;
   };
 
   async function readSummary(): Promise<void> {
@@ -220,8 +266,13 @@ export function createSupportRequests(options: {
     const mine = summaries;
     const answer = await read(url(`?as=${as}`));
     if (mine !== summaries) return;
+    landed = mine;
     const isOn = answer?.status === 200 && answer.body.on === true;
     const count = answer?.body.unread;
+    gap =
+      answer?.status === 200 && answer.body.on === false
+        ? ASK_AGAIN_WHILE_OFF_MS
+        : ASK_AGAIN_AFTER_MS;
     setOn(isOn);
     setUnread(isOn && typeof count === "number" ? count : 0);
   }
@@ -231,10 +282,7 @@ export function createSupportRequests(options: {
     const mine = lists;
     const answer = await read(url(`/tickets?as=${as}`));
     if (answer?.status !== 200 || !Array.isArray(answer.body.tickets)) return false;
-    if (mine === lists) {
-      hasList = true;
-      setTickets(answer.body.tickets as readonly SupportTicket[]);
-    }
+    if (mine === lists) setTickets(answer.body.tickets as readonly SupportTicket[]);
     return true;
   }
 
@@ -251,16 +299,13 @@ export function createSupportRequests(options: {
         ? list
         : list.map((each) => (each.id === id && each.unread ? { ...each, unread: false } : each)),
     );
-    void readSummary();
+    if (landed !== summaries || untrack(unread) > 0) void readSummary();
     return {
       ok: true,
       ticket: ticket as Omit<SupportTicket, "unread">,
       messages: messages as readonly HelpMessage[],
     };
   }
-
-  const opening = createSendKey();
-  const writing = createSendKey();
 
   async function send(request: NewSupportRequest): Promise<SendOutcome> {
     const { text, replyTo, about = { page: `${as}/help` } } = request;
@@ -276,8 +321,8 @@ export function createSupportRequests(options: {
     }
     const { reference } = answer.body;
     if (typeof reference !== "string") return { ok: false, reason: "failed" };
-    opening.sent();
-    if (hasList) void readTickets();
+    opening.drop();
+    setSent((count) => count + 1);
     return { ok: true, reference };
   }
 
@@ -288,7 +333,7 @@ export function createSupportRequests(options: {
     });
     if (answer === null) return { ok: false, reason: "failed" };
     if (!isOk(answer)) return { ok: false, reason: refusalOf(answer) };
-    writing.sent();
+    writing.drop();
     return { ok: true };
   }
 
@@ -302,8 +347,8 @@ export function createSupportRequests(options: {
 
   function watch({ now = false }: { readonly now?: boolean } = {}): () => void {
     const due = () => {
-      if (document.visibilityState !== "visible") return;
-      if (epochMilliseconds() - asked >= ASK_AGAIN_AFTER_MS) void readSummary();
+      if (document.visibilityState !== "visible" || isSignedOut) return;
+      if (epochMilliseconds() - asked >= gap) void readSummary();
     };
     let cancel = () => {};
     if (now) void readSummary();
@@ -321,6 +366,8 @@ export function createSupportRequests(options: {
     on,
     unread,
     tickets,
+    sent,
+    signedOut: () => isSignedOut,
     watch,
     readSummary,
     readTickets,

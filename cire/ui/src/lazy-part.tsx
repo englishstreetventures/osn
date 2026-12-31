@@ -1,4 +1,3 @@
-import Button from "@cire/ui/button";
 import { Modal } from "@shared/ui/ui/modal";
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import {
@@ -14,11 +13,13 @@ import {
   untrack,
 } from "solid-js";
 
-import { focusAround, keepFocusThrough } from "../lib/panel-focus";
+import Button from "./button";
+import WriteToUs from "./help/write-to-us";
+import { focusAround, keepFocusThrough } from "./lib/panel-focus";
 
 type Load<P extends object> = () => Promise<{ readonly default: Component<P> }>;
 
-/** A part of the portal whose code is a file of its own. */
+/** A part of a portal whose code is a file of its own. */
 export type LazyPart<P extends object> = Component<P> & {
   /** Fetches the code now. Rejects when it does not come. */
   preload: () => Promise<void>;
@@ -83,10 +84,23 @@ type Tries = ReturnType<typeof createTries>;
 
 const reload = () => window.location.reload();
 
+function WayRound(props: { supportEmail: string | undefined }) {
+  return (
+    <Show when={props.supportEmail}>
+      {(address) => (
+        <p class="base:font-ui-body base:text-ui-sm base:leading-ui-normal base:text-ui-ink-secondary">
+          <WriteToUs supportEmail={address()} />
+        </p>
+      )}
+    </Show>
+  );
+}
+
 function NotLoaded(props: {
   what: string;
   size?: "sm";
   besideForm?: boolean;
+  supportEmail?: string;
   load: () => Promise<void>;
   onLoad: () => void;
 }) {
@@ -107,7 +121,7 @@ function NotLoaded(props: {
     () => box?.querySelector("button") ?? undefined,
   );
   return (
-    <div ref={box}>
+    <div ref={box} class="base:flex base:flex-col base:gap-3">
       <Notice
         tone="danger"
         size={props.size}
@@ -135,12 +149,14 @@ function NotLoaded(props: {
           )}
         </Show>
       </Notice>
+      <WayRound supportEmail={props.supportEmail} />
     </div>
   );
 }
 
 function NotLoadedDialog(props: {
   what: string;
+  supportEmail: string | undefined;
   open: boolean;
   tries: Tries;
   onClosed: () => void;
@@ -162,10 +178,10 @@ function NotLoadedDialog(props: {
       labelledBy={titleId}
       class="w-full max-w-md"
     >
-      <div ref={body} class="flex flex-col gap-4">
+      <div ref={body} class="base:flex base:flex-col base:gap-4">
         <h2
           id={titleId}
-          class="font-display text-text text-ui-md leading-ui-tight font-light wrap-anywhere"
+          class="base:font-ui-display base:text-ui-md base:leading-ui-tight base:font-light base:text-ui-ink base:wrap-anywhere"
         >
           {props.what} didn't load
         </h2>
@@ -173,7 +189,7 @@ function NotLoadedDialog(props: {
           when={props.tries.failures() > 1 && props.tries.failures()}
           keyed
           fallback={
-            <p class="font-body text-text-muted text-ui-sm leading-ui-normal">
+            <p class="base:font-ui-body base:text-ui-sm base:leading-ui-normal base:text-ui-ink-secondary">
               Check your connection, then try again.
             </p>
           }
@@ -196,7 +212,8 @@ function NotLoadedDialog(props: {
             </Notice>
           )}
         </Show>
-        <div class="flex flex-wrap justify-end gap-2">
+        <WayRound supportEmail={props.supportEmail} />
+        <div class="base:flex base:flex-wrap base:justify-end base:gap-2">
           <Button variant="quiet" type="button" onClick={leave}>
             Close
           </Button>
@@ -227,11 +244,13 @@ function NotLoadedDialog(props: {
  *
  * `what` starts the notice's sentence: "This page", "The floor plan". Set
  * `besideForm` for a part drawn next to a form it does not replace: the offer
- * to reload then says what a reload loses.
+ * to reload then says what a reload loses. Set `supportEmail` for a part that is
+ * the way to support: the code that failed held the address, so the notice gives
+ * it.
  */
 export default function lazyPart<P extends object>(
   load: Load<P>,
-  words: { what?: string; size?: "sm"; besideForm?: boolean } = {},
+  words: { what?: string; size?: "sm"; besideForm?: boolean; supportEmail?: string } = {},
 ): LazyPart<P> {
   const chunk = createChunk(load);
   const Part = (props: P) => {
@@ -252,6 +271,7 @@ export default function lazyPart<P extends object>(
             what={words.what ?? "This page"}
             size={words.size}
             besideForm={words.besideForm}
+            supportEmail={words.supportEmail}
             load={chunk.preload}
             onLoad={() => setRetried(true)}
           />
@@ -280,6 +300,8 @@ export function lazyDialog<P extends object>(
     isOpen: (props: P) => boolean;
     /** Tells the page the dialog is closed, as the dialog itself would. */
     close: (props: P) => void;
+    /** Given for a dialog that is the way to support: the words then end on it. */
+    supportEmail?: string;
   },
 ): LazyPart<P> {
   const chunk = createChunk(load);
@@ -309,6 +331,7 @@ export function lazyDialog<P extends object>(
         <Show when={said()}>
           <NotLoadedDialog
             what={dialog.what}
+            supportEmail={dialog.supportEmail}
             open={asked()}
             tries={tries}
             onClosed={() => {
