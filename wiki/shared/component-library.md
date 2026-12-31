@@ -2657,7 +2657,7 @@ store.
 
 | Part | Draws | Asks its caller |
 |---|---|---|
-| `HelpForm` | What the request is about, with "Remove"; the message; the address for the answer, `optional` or `required`; then the reference in the form's place | `onSend`, `onRemoveAbout` |
+| `HelpForm` | What the request is about, with "Remove", or no such box where `about` is left out; the message; the address for the answer, `optional` or `required`; then the reference in the form's place | `onSend`, `onRemoveAbout` |
 | `TicketList` | A row for each request, in the order given: its first line, status, date, and "New answer" beside a dot; or the empty state | `onOpen(id)` |
 | `TicketEntry` | One request: what it was about, its status and reference, and each message under its date, with "Answer from support" over the answers | `onWriteAgain`, `onClose` |
 | `UnreadDot` | An 8px dot, and "2 unread answers" for a screen reader; nothing at zero | nothing |

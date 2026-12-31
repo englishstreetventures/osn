@@ -104,6 +104,15 @@ describe("sending", () => {
     expect(onSend).toHaveBeenCalledWith(expect.objectContaining({ withAbout: false }));
   });
 
+  it("says nothing of what it is about when it is about nothing, and sends that", () => {
+    const { onSend } = form({ about: undefined });
+    expect(screen.queryByText("What this is about")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+    type(box(), TEXT);
+    fireEvent.click(sendButton());
+    expect(onSend).toHaveBeenCalledWith({ text: TEXT, replyTo: undefined, withAbout: false });
+  });
+
   it("holds what is being sent still until the answer comes", async () => {
     const first = deferred<SendOutcome>();
     const { onRemoveAbout } = form({ onSend: () => first.promise });

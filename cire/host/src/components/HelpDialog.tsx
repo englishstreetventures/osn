@@ -5,7 +5,7 @@ import { LEGAL_ENTITY } from "@shared/legal";
 import { Modal } from "@shared/ui/ui/modal";
 import { createMemo, createSignal, createUniqueId, untrack } from "solid-js";
 
-import type { HelpPlace } from "../lib/help";
+import { HELP_PAGE, type HelpPlace } from "../lib/help";
 import { helpPageWords } from "../lib/help-words";
 
 /**
@@ -42,11 +42,15 @@ export default function HelpDialog(props: {
     round();
     return untrack(() => (
       <HelpForm
-        about={{
-          page: helpPageWords(props.place.page),
-          subject: props.place.weddingName,
-          reason: props.place.reason && supportReasonWords(props.place.reason),
-        }}
+        about={
+          props.place.page === HELP_PAGE
+            ? undefined
+            : {
+                page: helpPageWords(props.place.page),
+                subject: props.place.weddingName,
+                reason: props.place.reason && supportReasonWords(props.place.reason),
+              }
+        }
         onRemoveAbout={() => {}}
         address="optional"
         supportEmail={LEGAL_ENTITY.supportEmail}

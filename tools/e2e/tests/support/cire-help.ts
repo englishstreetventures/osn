@@ -84,6 +84,26 @@ const requestRow = (page: Page, name: RegExp) =>
   page.getByRole("region", { name: "Help", exact: true }).getByRole("button", { name });
 const askHere = (page: Page) => page.getByRole("button", { name: "Help with this page" });
 
+async function askInGeneral(flow: Flow, page: Page, view: string): Promise<void> {
+  const boxes = await flow.step(`${view}: ask for help from the Help page`, async () => {
+    await page
+      .getByRole("region", { name: "Help", exact: true })
+      .getByRole("button", { name: "Ask for help", exact: true })
+      .click();
+    await expect(helpBox(page)).toBeVisible();
+    return page.getByText("What this is about", { exact: true }).count();
+  });
+  flow.check(`${view}: the form names no page it is about`, 0, boxes);
+  await shootHelp(flow, page, view);
+  await flow.step(`${view}: close the form`, async () => {
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(helpBox(page)).toBeHidden();
+  });
+}
+
+const HOST_FORM = (url: URL): boolean =>
+  url.origin === ORIGINS.cireHost && url.pathname.endsWith("/components/HelpDialog.tsx");
+
 const isNewTicket = (url: string, method: string) => method === "POST" && url === TICKETS;
 
 async function sendUnreached(page: Page) {
@@ -163,8 +183,17 @@ export async function hostAsksForHelp(
       await expect(askHere(page)).toBeVisible();
     });
     await shootHelp(flow, page, "host-foot", askHere(page));
-    await flow.step("open it", async () => {
+    await flow.step("open it with the form's code blocked: a dialog says so", async () => {
+      await page.route(HOST_FORM, (route) => route.abort("internetdisconnected"));
       await askHere(page).click();
+      await expect(
+        page.getByRole("dialog", { name: "The Help form didn't load", exact: true }),
+      ).toBeVisible();
+    });
+    await shootHelp(flow, page, "host-not-loaded");
+    await flow.step("try again, unblocked", async () => {
+      await page.unroute(HOST_FORM);
+      await page.getByRole("button", { name: "Try again" }).click();
       await expect(page.getByRole("dialog", { name: "Ask for help" })).toBeVisible();
       await expect(helpBox(page)).toBeVisible();
     });
@@ -265,6 +294,7 @@ export async function hostAsksForHelp(
       await expect(other.getByText("Holders Wedding")).toHaveCount(0);
     });
     await shootHelp(flow, other, "host-empty");
+    await askInGeneral(flow, other, "host-general");
     await flow.step("nor is it at its own address", async () => {
       await other.goto(`${ORIGINS.cireHost}/#/help/${id}`);
       await expect(other.getByText("We can't find this request")).toBeVisible();
@@ -340,6 +370,7 @@ export async function vendorAsksForHelp(
       await expect(requestRow(page, /^Listing/)).toContainText(listing);
     });
     await shootHelp(flow, page, "vendor-list");
+    await askInGeneral(flow, page, "vendor-general");
     await flow.step("open it", async () => {
       await requestRow(page, /^Listing/).click();
       await expect(page.getByText(VENDOR_TEXT)).toBeVisible();

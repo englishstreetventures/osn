@@ -5,7 +5,7 @@ import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import HelpDialog from "../../src/components/HelpDialog";
-import type { HelpPlace } from "../../src/lib/help";
+import { HELP_PAGE, type HelpPlace } from "../../src/lib/help";
 
 afterEach(cleanup);
 
@@ -65,6 +65,17 @@ describe("asking for help", () => {
       replyTo: undefined,
       about: undefined,
     });
+  });
+
+  it("sends no page and no wedding from the Help page, and names neither", async () => {
+    const { send, ask } = dialog();
+    press("Close");
+    await ask({ page: HELP_PAGE });
+    expect(screen.queryByText("What this is about")).toBeNull();
+    type("How do I share this?");
+    press("Send");
+    await screen.findByText("CS-7K4M2Q");
+    expect(send.mock.calls[0]![0].about).toBeUndefined();
   });
 
   it("says a full plan is what it is about, and sends the reason", async () => {

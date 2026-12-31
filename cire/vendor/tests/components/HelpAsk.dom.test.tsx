@@ -80,6 +80,17 @@ describe("asking for help", () => {
     });
   });
 
+  it("sends no page and no organisation from the Help page, and names neither", async () => {
+    const { send, move } = ask();
+    move({ page: "vendor/help" });
+    await open();
+    expect(screen.queryByText("What this is about")).toBeNull();
+    type("How do I share this?");
+    press("Send");
+    await screen.findByText("CS-7K4M2Q");
+    expect(send.mock.calls[0]![0].about).toBeUndefined();
+  });
+
   it("stays about the page it was opened on, and keeps the words through a close", async () => {
     const { move } = ask();
     await open();

@@ -1,5 +1,5 @@
 import { epochMilliseconds } from "@shared/temporal/now";
-import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { flush } from "solid-js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -228,6 +228,7 @@ describe("Help in the host portal", () => {
     start("#/help");
     fireEvent.click(await screen.findByRole("button", { name: "Ask for help" }));
     const dialog = await screen.findByRole("dialog", { name: "Ask for help" });
-    expect(dialog.textContent).toContain("A general question");
+    expect(within(dialog).getByLabelText("How can we help?")).toBeTruthy();
+    expect(dialog.textContent).not.toContain("What this is about");
   });
 });

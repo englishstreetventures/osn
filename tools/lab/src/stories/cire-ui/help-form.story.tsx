@@ -67,6 +67,12 @@ export const SignedOut = state(
   { address: "required", about: { page: "Sign in" } },
 );
 
+export const AboutNothing = state(
+  "about nothing in particular",
+  "Asked from the Help page itself, so there is no box to say what it is about, and nothing to remove.",
+  { about: undefined },
+);
+
 export const NearTheLimit = state(
   "near the limit",
   "The count shows over the last 400 characters, and turns red past 4,000.",

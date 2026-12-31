@@ -139,7 +139,11 @@ export default function HelpAsk(props: {
                   {(_round) => (
                     <Arrived onArrive={intoView}>
                       <HelpForm
-                        about={{ page: helpPageWords(place().page), subject: place().name }}
+                        about={
+                          place().page === "vendor/help"
+                            ? undefined
+                            : { page: helpPageWords(place().page), subject: place().name }
+                        }
                         onRemoveAbout={() => {}}
                         address="optional"
                         supportEmail={LEGAL_ENTITY.supportEmail}

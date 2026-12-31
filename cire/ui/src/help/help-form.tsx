@@ -24,8 +24,8 @@ export type SendOutcome =
     };
 
 export interface HelpFormProps {
-  /** Shown, and sent unless the person removes it. */
-  about: HelpAbout;
+  /** Shown, and sent unless the person removes it. Left out for a request about nothing in particular. */
+  about?: HelpAbout | undefined;
   onRemoveAbout: () => void;
   /** `required` for someone signed out, whose answer goes to the address alone. */
   address: "optional" | "required";
@@ -146,7 +146,7 @@ export default function HelpForm(props: HelpFormProps): JSX.Element {
     const message = {
       text: text().trim(),
       replyTo: address().trim() || undefined,
-      withAbout: withAbout(),
+      withAbout: withAbout() && props.about !== undefined,
     };
     const sentFrom = props.address;
     const wrongText = messageError(message.text);
@@ -206,34 +206,36 @@ export default function HelpForm(props: HelpFormProps): JSX.Element {
               void send();
             }}
           >
-            <Show when={withAbout()}>
-              <div
-                class={`${cardBoxClass({ fill: "well", nested: true })} base:flex base:flex-wrap base:items-start base:gap-3 base:px-3 base:py-2.5`}
-              >
+            <Show when={withAbout() && props.about}>
+              {(about) => (
                 <div
-                  id={aboutId}
-                  class="base:flex base:min-w-0 base:flex-1 base:basis-40 base:flex-col base:gap-1"
+                  class={`${cardBoxClass({ fill: "well", nested: true })} base:flex base:flex-wrap base:items-start base:gap-3 base:px-3 base:py-2.5`}
                 >
-                  <Eyebrow tone="muted">What this is about</Eyebrow>
-                  <span
-                    dir="auto"
-                    class="base:font-ui-body base:text-ui-base base:leading-ui-snug base:text-ui-ink base:wrap-anywhere"
+                  <div
+                    id={aboutId}
+                    class="base:flex base:min-w-0 base:flex-1 base:basis-40 base:flex-col base:gap-1"
                   >
-                    {aboutLead(props.about)}
-                  </span>
-                  <AboutRest about={props.about} />
+                    <Eyebrow tone="muted">What this is about</Eyebrow>
+                    <span
+                      dir="auto"
+                      class="base:font-ui-body base:text-ui-base base:leading-ui-snug base:text-ui-ink base:wrap-anywhere"
+                    >
+                      {aboutLead(about())}
+                    </span>
+                    <AboutRest about={about()} />
+                  </div>
+                  <Button
+                    variant="quiet"
+                    size="sm"
+                    class="shrink-0"
+                    aria-describedby={aboutId}
+                    aria-disabled={sending() ? "true" : undefined}
+                    onClick={removeAbout}
+                  >
+                    Remove
+                  </Button>
                 </div>
-                <Button
-                  variant="quiet"
-                  size="sm"
-                  class="shrink-0"
-                  aria-describedby={aboutId}
-                  aria-disabled={sending() ? "true" : undefined}
-                  onClick={removeAbout}
-                >
-                  Remove
-                </Button>
-              </div>
+              )}
             </Show>
 
             <MessageField

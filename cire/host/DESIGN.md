@@ -3900,12 +3900,14 @@ is not known, or is no, nothing of it is drawn: no row, no foot, no hairline.
   dot is 8px at any count. The button's name says the number, "Account menu, 2
   unread answers", so colour never carries it alone.
 - **The Help page's own "Ask for help"**, `primary`, `sm`, beside the heading.
+  Nobody chose a subject there, so its form has no "What this is about" box.
 
 **The form is a `Modal`** at `max-w-lg`, 7.5vh from the top, over the page the
 host is on, so the thing they are describing stays behind it. A press outside
 does not close it, since it holds typed words; Escape and ✕ do, and the words
 and the address are there when it opens again, until they are sent. It is
-fetched when the pointer or focus reaches a way in.
+fetched when the pointer or focus reaches a way in, and where its code does not
+load, "The Help form didn't load" says so in its stead (§4).
 
 **The Help page** is `max-w-3xl`, one column. Its list and one request share
 the place: a request opens where the list stood, with "← All requests" above
