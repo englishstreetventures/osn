@@ -1,5 +1,11 @@
 # @cire/host
 
+## 0.106.23
+
+### Patch Changes
+
+- 9bd8652: The date picker, colour picker and locked-module panels use the shared panel's focus look. The command palette draws the focus ring on the command Enter runs, unless the pointer picked it, and its search row takes an outline under a contrast theme.
+
 ## 0.106.22
 
 ### Patch Changes

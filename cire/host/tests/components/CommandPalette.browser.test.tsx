@@ -1,3 +1,4 @@
+import { contrastRatio, WCAG_UI_MIN } from "@cire/theme";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +14,8 @@ vi.mock("../../src/lib/touch-feedback", () => ({
 
 import CommandPalette from "../../src/components/CommandPalette";
 import type { WeddingSummary } from "../../src/lib/wedding-summary";
+import { focusInk } from "../test-support/focus-ink";
+import { backdrop, over } from "../test-support/painted";
 
 const RUTH: WeddingSummary = {
   id: "wed_1",
@@ -28,7 +31,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   cleanup();
   setThemePreference("system");
-  await commands.emulateMedia({ reducedMotion: "no-preference" });
+  await commands.emulateMedia({ reducedMotion: "no-preference", forcedColors: "none" });
 });
 
 function mount(wedding: WeddingSummary | null = RUTH) {
@@ -296,5 +299,179 @@ describe("the command palette's theme row", () => {
     expect(open()).toBe(false);
     expect(start).not.toHaveBeenCalled();
     expect(document.documentElement.dataset.theme).toBe("light");
+  });
+});
+
+const rows = () => screen.getAllByRole("option");
+const ringed = () =>
+  rows().flatMap((row, i) => (getComputedStyle(row).outlineStyle === "none" ? [] : [i]));
+
+async function openSettled() {
+  mount();
+  const { panel } = await parts();
+  const field = await focusedField();
+  await Promise.all(panel.getAnimations().map((a) => a.finished));
+  return { panel, field };
+}
+
+describe("the command palette's keyboard row", () => {
+  it.each(["light", "dark"] as const)(
+    "draws an inset focus ring at 3:1 or more on the panel and on its wash, %s",
+    async (ramp) => {
+      setThemePreference(ramp);
+      const { panel } = await openSettled();
+      await userEvent.keyboard("{ArrowDown}");
+      expect(ringed()).toEqual([1]);
+      const row = rows()[1]!;
+      await Promise.all(row.getAnimations().map((a) => a.finished));
+      const style = getComputedStyle(row);
+      expect([style.outlineStyle, style.outlineWidth, style.outlineOffset]).toEqual([
+        "solid",
+        "2px",
+        "-2px",
+      ]);
+      expect(style.outlineColor).toBe(focusInk());
+      const ground = backdrop(panel);
+      const washed = backdrop(row);
+      expect(washed).not.toBe(ground);
+      for (const behind of [ground, washed]) {
+        const ratio = contrastRatio(over(style.outlineColor, behind), behind)!;
+        expect(ratio, `the ring on ${behind}`).toBeGreaterThanOrEqual(WCAG_UI_MIN);
+      }
+    },
+  );
+
+  it("rings the row Enter runs, on opening and after typing", async () => {
+    await openSettled();
+    expect(ringed()).toEqual([0]);
+    await userEvent.keyboard("{ArrowDown}");
+    await userEvent.keyboard("e");
+    expect(ringed()).toEqual([0]);
+  });
+
+  it("drops the ring under the pointer and takes it back with the keys or as the pointer leaves", async () => {
+    const { field } = await openSettled();
+    await userEvent.hover(rows()[2]!);
+    expect(rows()[2]!.hasAttribute("data-highlighted")).toBe(true);
+    await userEvent.keyboard("{Shift}");
+    expect(ringed()).toEqual([]);
+
+    await userEvent.keyboard("{ArrowDown}");
+    expect(ringed()).toEqual([3]);
+
+    await userEvent.hover(rows()[1]!);
+    expect(ringed()).toEqual([]);
+    await userEvent.keyboard("{Home}");
+    expect(ringed()).toEqual([0]);
+
+    await userEvent.hover(rows()[1]!);
+    await userEvent.hover(field);
+    expect(rows()[1]!.hasAttribute("data-highlighted")).toBe(true);
+    expect(ringed()).toEqual([1]);
+  });
+});
+
+const highlighted = () => rows().findIndex((row) => row.hasAttribute("data-highlighted"));
+
+describe("the command palette's row after the pointer", () => {
+  it("takes the ring back on every key that steps the highlight", async () => {
+    const steps = new Map(
+      /Mac/.test(navigator.platform)
+        ? [
+            ["{Control>}n{/Control}", 3],
+            ["{Control>}p{/Control}", 1],
+          ]
+        : [],
+    );
+    const { field } = await openSettled();
+    for (const key of [
+      "{ArrowDown}",
+      "{ArrowUp}",
+      "{PageDown}",
+      "{PageUp}",
+      "{Home}",
+      "{End}",
+      "{Control>}n{/Control}",
+      "{Control>}p{/Control}",
+    ]) {
+      await userEvent.hover(field);
+      await userEvent.hover(rows()[2]!);
+      expect(ringed(), `under the pointer, before ${key}`).toEqual([]);
+      await userEvent.keyboard(key);
+      expect(ringed(), `after ${key}`).toEqual([highlighted()]);
+      expect(highlighted(), `the row ${key} reaches`).toBe(steps.get(key) ?? highlighted());
+    }
+  });
+
+  it("rings the first row once a letter is typed", async () => {
+    await openSettled();
+    await userEvent.hover(rows()[2]!);
+    expect(ringed()).toEqual([]);
+    await userEvent.keyboard("e");
+    expect(ringed()).toEqual([0]);
+  });
+
+  it("rings the first row on opening again", async () => {
+    const { setOpen } = mount();
+    await focusedField();
+    await userEvent.hover(rows()[2]!);
+    expect(ringed()).toEqual([]);
+    setOpen(false);
+    await vi.waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    setOpen(true);
+    await focusedField();
+    expect(ringed()).toEqual([0]);
+  });
+
+  it("keeps the ring where it was as a finger moves over another row", async () => {
+    await openSettled();
+    const move = new PointerEvent("pointermove", { pointerType: "touch", bubbles: true });
+    rows()[2]!.dispatchEvent(move);
+    flush();
+    expect(ringed()).toEqual([0]);
+  });
+
+  it("outlines the row the pointer lit under a contrast theme", async () => {
+    await commands.emulateMedia({ forcedColors: "active" });
+    await openSettled();
+    await userEvent.hover(rows()[2]!);
+    const style = getComputedStyle(rows()[2]!);
+    expect([style.outlineStyle, style.outlineWidth, style.outlineOffset]).toEqual([
+      "solid",
+      "2px",
+      "-2px",
+    ]);
+    expect(ringed()).toEqual([2]);
+  });
+});
+
+describe("the command palette's search row", () => {
+  it("draws a solid 2px outline inside the panel, and none on the input, under a contrast theme", async () => {
+    await commands.emulateMedia({ forcedColors: "active" });
+    const { panel, field } = await openSettled();
+    expect(field.matches(":focus-visible")).toBe(true);
+    const row = field.parentElement!;
+    const style = getComputedStyle(row);
+    expect([style.outlineStyle, style.outlineWidth, style.outlineOffset]).toEqual([
+      "solid",
+      "2px",
+      "-2px",
+    ]);
+    expect(getComputedStyle(field).outlineStyle).toBe("none");
+    const box = row.getBoundingClientRect();
+    const around = panel.getBoundingClientRect();
+    expect(box.top).toBeGreaterThanOrEqual(around.top);
+    expect(box.left).toBeGreaterThanOrEqual(around.left);
+    expect(box.right).toBeLessThanOrEqual(around.right);
+    expect(box.bottom).toBeLessThanOrEqual(around.bottom);
+    expect(Number.parseFloat(style.borderTopLeftRadius)).toBeGreaterThanOrEqual(
+      Number.parseFloat(getComputedStyle(panel).borderTopLeftRadius),
+    );
+  });
+
+  it("draws no outline outside a contrast theme", async () => {
+    const { field } = await openSettled();
+    expect(getComputedStyle(field.parentElement!).outlineStyle).toBe("none");
+    expect(getComputedStyle(field).outlineStyle).toBe("none");
   });
 });

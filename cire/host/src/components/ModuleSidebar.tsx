@@ -39,6 +39,7 @@ import {
   moduleDef,
   type ModuleSection,
 } from "../lib/module-nav";
+import { PANEL_FOCUS_RING } from "../lib/panel-ring";
 import { createPointerDwell } from "../lib/pointer-dwell";
 import type { RailCard } from "../lib/rail-card";
 import { type RailCounts, repliesWords } from "../lib/rail-counts";
@@ -835,7 +836,6 @@ function LockedRow(props: {
         sideOffset={8}
         initialFocus={preview() ? "none" : CARD_CONTROLS}
         finalFocus={leaving() ? "none" : "trigger"}
-        focusRing={!props.canUpgrade}
         motion="menu-pop"
         variant="accent"
         padding="loose"
@@ -847,7 +847,7 @@ function LockedRow(props: {
         onPointerLeave={(event: PointerEvent) => {
           if (props.dwell) dwell.leave(event);
         }}
-        class="flex w-64 flex-col gap-2"
+        class={`flex w-64 flex-col gap-2 ${PANEL_FOCUS_RING}`}
       >
         <Eyebrow>Included with {TIER_LABEL[lock().tier]}</Eyebrow>
         <PopoverTitle render={(attrs) => <LockTitle {...attrs} />}>{lock().title}</PopoverTitle>
