@@ -6,6 +6,8 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/musubi/ai/src/**",
+        "$TURBO_ROOT$/musubi/support/src/**",
+        "$TURBO_ROOT$/cire/api/src/lib/**",
         "$TURBO_ROOT$/musubi/infra/src/**",
         "$TURBO_ROOT$/musubi/infra/tests/**",
         "$TURBO_ROOT$/shared/infra/tests/support/**",
@@ -58,6 +60,9 @@
         "$TURBO_ROOT$/musubi/ai/src/**",
         "$TURBO_ROOT$/musubi/ai/migrations/**",
         "$TURBO_ROOT$/musubi/ai/package.json",
+        "$TURBO_ROOT$/musubi/support/src/**",
+        "$TURBO_ROOT$/musubi/support/migrations/**",
+        "$TURBO_ROOT$/musubi/support/package.json",
         "$TURBO_ROOT$/musubi/infra/alchemy.run.ts",
         "$TURBO_ROOT$/musubi/infra/src/**",
         "$TURBO_ROOT$/musubi/infra/tests/evaluate.ts",
@@ -81,7 +86,8 @@
       ],
       "outputs": [
         "e2e-artifacts/k11.json",
-        "$TURBO_ROOT$/e2e-artifacts/musubi-ai-connect/cire.json"
+        "$TURBO_ROOT$/e2e-artifacts/musubi-ai-connect/cire.json",
+        "$TURBO_ROOT$/e2e-artifacts/support-connect/cire.json"
       ]
     }
   }

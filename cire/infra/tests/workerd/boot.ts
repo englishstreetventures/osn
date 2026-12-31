@@ -3,7 +3,12 @@ import { join, resolve } from "node:path";
 import type { Readable } from "node:stream";
 
 import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto/jwk";
-import { PRODUCTION_STAGE_HOSTS, stageHosts, tierSecrets } from "@shared/infra/no-alchemy";
+import {
+  PRODUCTION_STAGE_HOSTS,
+  type ServiceTarget,
+  stageHosts,
+  tierSecrets,
+} from "@shared/infra/no-alchemy";
 import { Miniflare, Response as MiniflareResponse } from "miniflare";
 
 import {
@@ -12,6 +17,12 @@ import {
   migrateAi,
   type BuiltAi,
 } from "../../../../musubi/infra/tests/workerd/ai-worker";
+import {
+  migrateSupport,
+  SUPPORT_WORKER,
+  supportWorkerOptions,
+  type BuiltSupport,
+} from "../../../../musubi/infra/tests/workerd/support-worker";
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 import { cireDeclaration, cireProductionApis } from "../../src/declaration";
 import { modulesOf, type BuiltWorker } from "./build";
@@ -86,39 +97,55 @@ export default {
 /** The Worker that calls the Musubi AI Worker's two classes for a test: `POST { binding: "CIRE" | "ACCOUNT", method, input }`. */
 export const AI_CALLER_WORKER = "ai-caller";
 
-/** A Musubi AI Worker for cire-api's `AI` to reach, and the secrets a person sets by hand, which the inventory does not list. */
-export interface BesideAi {
-  readonly ai: BuiltAi;
-  readonly extraSecrets: Readonly<Record<string, string>>;
+/** The Musubi Workers for cire-api's bindings to reach, and what a test sets that the declaration does not. */
+export interface Beside {
+  /** For `AI`. */
+  readonly ai?: BuiltAi;
+  /** For `SUPPORT`. */
+  readonly support?: BuiltSupport;
+  /** The secrets a person sets by hand, which the inventory does not list. */
+  readonly extraSecrets?: Readonly<Record<string, string>>;
+  /** The vars no tier declares yet. */
+  readonly extraVars?: Readonly<Record<string, string>>;
 }
 
 /**
  * Boots a built cire-api in Miniflare with every binding and var the
  * declaration gives it and the named secrets; an outbound call answers 502 and
- * a service binding 503. Given `beside`, the binding the declaration points at
- * the Musubi AI Worker reaches that one instead, on a migrated database, and
- * {@link AI_CALLER_WORKER} runs beside them.
+ * a service binding 503. A binding the declaration points at a Musubi Worker
+ * that `beside` holds reaches that one instead, on a migrated database, and
+ * {@link AI_CALLER_WORKER} runs beside Musubi AI's.
  */
 export async function bootCireApi(
   outdir: string,
   built: BuiltWorker,
   stage: Stage,
   secretNames: readonly string[] = secretNamesOf(stage),
-  beside?: BesideAi,
+  { ai, support, extraSecrets, extraVars }: Beside = {},
 ): Promise<Booted> {
   const api = cireApiOf(stage);
-  const secrets = { ...(await secretsOf(secretNames)), ...beside?.extraSecrets };
+  const secrets = { ...(await secretsOf(secretNames)), ...extraSecrets };
   const bindings = Object.entries(api.bindings);
   const named = (kind: string) => bindings.filter(([, binding]) => binding.kind === kind);
   const [images] = named("images");
   const logs: string[] = [];
+  const bound: Readonly<Record<string, string | undefined>> = {
+    MusubiAi: ai && AI_WORKER,
+    MusubiSupport: support && SUPPORT_WORKER,
+  };
+  const reached = ({ worker, entrypoint }: ServiceTarget) => {
+    const name = bound[worker];
+    return name === undefined
+      ? () => new MiniflareResponse(null, { status: 503 })
+      : { name, entrypoint };
+  };
   const cireApi = {
     name: "cire-api",
     modules: modulesOf(outdir, built),
     modulesRoot: outdir,
     compatibilityDate: built.compatibility.date,
     compatibilityFlags: [...built.compatibility.flags],
-    bindings: { ...api.vars, ...secrets },
+    bindings: { ...api.vars, ...extraVars, ...secrets },
     d1Databases: Object.fromEntries(named("d1").map(([name]) => [name, ":memory:"])),
     r2Buckets: named("r2").map(([name]) => name),
     ...(images === undefined ? {} : { images: { binding: images[0] } }),
@@ -146,27 +173,18 @@ export async function bootCireApi(
     ),
     serviceBindings: Object.fromEntries(
       bindings.flatMap(([name, binding]) =>
-        binding.kind === "service"
-          ? [
-              [
-                name,
-                beside !== undefined && binding.target.worker === "MusubiAi"
-                  ? { name: AI_WORKER, entrypoint: binding.target.entrypoint }
-                  : () => new MiniflareResponse(null, { status: 503 }),
-              ],
-            ]
-          : [],
+        binding.kind === "service" ? [[name, reached(binding.target)]] : [],
       ),
     ),
     outboundService: () => new MiniflareResponse("not served", { status: 502 }),
   };
   const mf = new Miniflare({
-    workers:
-      beside === undefined
-        ? [cireApi]
+    workers: [
+      cireApi,
+      ...(ai === undefined
+        ? []
         : [
-            cireApi,
-            aiWorkerOptions(beside.ai),
+            aiWorkerOptions(ai),
             {
               name: AI_CALLER_WORKER,
               modules: true,
@@ -177,13 +195,16 @@ export async function bootCireApi(
                 ACCOUNT: { name: AI_WORKER, entrypoint: "AiAccount" },
               },
             },
-          ],
+          ]),
+      ...(support === undefined ? [] : [supportWorkerOptions(support)]),
+    ],
     handleRuntimeStdio: (stdout: Readable, stderr: Readable) => {
       for (const stream of [stdout, stderr])
         stream.on("data", (chunk: Buffer) => logs.push(String(chunk)));
     },
   });
-  if (beside !== undefined) await migrateAi(mf);
+  if (ai !== undefined) await migrateAi(mf);
+  if (support !== undefined) await migrateSupport(mf);
   for (const [name] of named("d1")) {
     const database = await mf.getD1Database(name);
     for (const file of listMigrations(MIGRATIONS)) {
@@ -193,7 +214,10 @@ export async function bootCireApi(
   }
   return {
     mf,
-    served: [...Object.keys(api.vars), ...Object.keys(secrets), ...bindings.map(([name]) => name)],
+    served: [
+      ...Object.keys({ ...api.vars, ...extraVars, ...secrets }),
+      ...bindings.map(([name]) => name),
+    ],
     secrets,
     logs,
   };

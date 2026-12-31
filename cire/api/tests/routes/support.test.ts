@@ -1,0 +1,783 @@
+import { beforeAll, describe, expect, it } from "bun:test";
+
+import { directoryVendors, organiserSessions, weddingHosts } from "@cire/db";
+import { createRateLimiter, type RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
+import { eq } from "drizzle-orm";
+
+import { type AppOptions, createApp } from "../../src/app";
+import { createDb, type TestDb } from "../../src/db/setup";
+import type { SupportConfig } from "../../src/lib/support-worker";
+import { CIRE_METRICS } from "../../src/metrics";
+import { RateLimiterUnbound } from "../../src/middleware/rate-limit";
+import type { OsnOrgMembershipResolver } from "../../src/services/osn-bridge";
+import { appRequest, failStatements, jsonBody, recordStatements } from "../test-helpers";
+import { captureLogs } from "../test-helpers/capture-logs";
+import { captureSpans } from "../test-helpers/capture-spans";
+import { counterValue } from "../test-helpers/metrics-harness";
+import { seedOrganiserSession } from "../test-helpers/organiser-session";
+import { makeOsnTestAuth, type OsnTestAuth } from "../test-helpers/osn-token";
+import { fakeSupportWorker, type SupportMethod } from "../test-helpers/support-worker";
+import { insertWedding, ownerSeat } from "../test-helpers/wedding";
+
+const ASKER = "usr_asker";
+const COHOST = "usr_cohost";
+const HELPER = "usr_helper";
+const STRANGER = "usr_stranger";
+const WED = "wed_mine";
+const WED_GONE = "wed_gone";
+const WED_NAME = "Ana and Ben";
+const ORG = "org_flowers";
+const ORG_UNLISTED = "org_unlisted";
+const ORG_ELSEWHERE = "org_elsewhere";
+const LISTING = "dv_flowers";
+const LISTING_NAME = "Hillside Blooms";
+const WORDS = "The guest list will not load";
+const ADDRESS = "ana@example.test";
+const MAX_BODY = 32 * 1024;
+
+let auth: OsnTestAuth;
+beforeAll(async () => {
+  auth = await makeOsnTestAuth();
+});
+
+const memberOf: OsnOrgMembershipResolver = async (orgId, profileId) =>
+  profileId === ASKER && (orgId === ORG || orgId === ORG_UNLISTED) ? "member" : null;
+
+function seeded(): TestDb {
+  const db = createDb(":memory:");
+  insertWedding(db, { id: WED, slug: "mine", displayName: WED_NAME, owners: [ASKER, COHOST] });
+  db.insert(weddingHosts)
+    .values({ ...ownerSeat(WED, HELPER), role: "helper" })
+    .run();
+  insertWedding(db, {
+    id: WED_GONE,
+    slug: "gone",
+    displayName: "A deleted wedding",
+    owners: [ASKER],
+    deletedAt: Temporal.Now.instant(),
+  });
+  const now = Temporal.Now.instant();
+  db.insert(directoryVendors)
+    .values({ id: LISTING, ownerOrgId: ORG, name: LISTING_NAME, createdAt: now, updatedAt: now })
+    .run();
+  return db;
+}
+
+const plenty = () => createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 });
+
+type Worker = ReturnType<typeof fakeSupportWorker>;
+
+function setUp({
+  worker = fakeSupportWorker(),
+  support,
+  ...options
+}: { worker?: Worker; support?: Partial<SupportConfig> } & Omit<AppOptions, "support"> = {}) {
+  const db = seeded();
+  const app = createApp(db, {
+    osnTestKey: auth.key,
+    orgMembership: memberOf,
+    supportLimiter: plenty(),
+    support: { binding: worker.binding, expected: true, open: true, ...support },
+    ...options,
+  });
+  const send = async (
+    method: string,
+    path: string,
+    { headers = {}, body }: { headers?: Record<string, string>; body?: unknown } = {},
+  ) =>
+    appRequest(app, path, {
+      method,
+      headers: { "content-type": "application/json", ...headers },
+      ...(body === undefined
+        ? {}
+        : { body: typeof body === "string" ? body : JSON.stringify(body) }),
+    });
+  const cookies = new Map<string, string>();
+  const cookieOf = async (profile: string): Promise<string> => {
+    const held = cookies.get(profile);
+    if (held !== undefined) return held;
+    const cookie = `cire_org_session=${await seedOrganiserSession(db, profile)}`;
+    cookies.set(profile, cookie);
+    return cookie;
+  };
+  const as = async (profile: string, method: string, path: string, body?: unknown) =>
+    send(method, path, { headers: { cookie: await cookieOf(profile) }, body });
+  return { db, app, worker, send, as, cookieOf };
+}
+
+type SetUp = ReturnType<typeof setUp>;
+
+const TICKETS = "/api/support/tickets";
+const FROM_HOST = { as: "host", sendKey: "key_host", text: WORDS, page: "guests" };
+const FROM_VENDOR = { as: "vendor", sendKey: "key_vendor", text: WORDS, page: "listing" };
+const MORE = { sendKey: "key_more", text: WORDS };
+
+const SUMMARY = ["GET", "/api/support?as=host", undefined] as const;
+const OTHERS = [
+  ["GET", `${TICKETS}?as=host`, undefined],
+  ["POST", TICKETS, FROM_HOST],
+  ["GET", `${TICKETS}/ticket_1`, undefined],
+  ["POST", `${TICKETS}/ticket_1/messages`, MORE],
+  ["POST", `${TICKETS}/ticket_1/close`, {}],
+] as const;
+const ROUTES = [SUMMARY, ...OTHERS] as const;
+
+const whole = async (res: Response) => ({
+  status: res.status,
+  headers: Object.fromEntries(res.headers),
+  body: await res.text(),
+});
+
+const answered = async (res: Response) => ({ status: res.status, body: await jsonBody(res) });
+
+const opened = (calls: Worker["calls"]) =>
+  calls.filter(({ method }) => method === "open").map(({ input }) => input);
+
+describe("who may reach /api/support", () => {
+  it.each(ROUTES)("%s %s is 401 with no credential, open or shut", async (method, path, body) => {
+    for (const open of [true, false]) {
+      const { worker, send } = setUp({ support: { open } });
+      // oxlint-disable-next-line no-await-in-loop -- one app at a time
+      const res = await send(method, path, { body });
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      expect(await answered(res)).toEqual({ status: 401, body: { error: "unauthorised" } });
+      expect(worker.calls).toEqual([]);
+    }
+  });
+
+  it("refuses each write from a foreign Origin, and calls no Worker", async () => {
+    const { worker, send, cookieOf } = setUp();
+    const cookie = await cookieOf(ASKER);
+    for (const [method, path, body] of OTHERS.filter(([verb]) => verb === "POST")) {
+      // oxlint-disable-next-line no-await-in-loop -- one request at a time
+      const res = await send(method, path, {
+        headers: { cookie, origin: "https://elsewhere.example" },
+        body,
+      });
+      expect(res.status).toBe(403);
+    }
+    expect(worker.calls).toEqual([]);
+  });
+
+  it("answers a caller with an access token everywhere but where a ticket is opened", async () => {
+    const { worker, send } = setUp();
+    const headers = { authorization: `Bearer ${await auth.sign(ASKER)}` };
+    const open = await send("POST", TICKETS, { headers, body: FROM_HOST });
+    expect(await answered(open)).toEqual({ status: 403, body: { error: "session_required" } });
+    expect(worker.calls).toEqual([]);
+
+    const list = await send("GET", `${TICKETS}?as=host`, { headers });
+    expect(await answered(list)).toEqual({ status: 200, body: { tickets: [] } });
+    expect(worker.calls).toEqual([{ method: "list", input: { profile: ASKER, sender: "host" } }]);
+  });
+
+  it("is no-store on every route, answered or refused", async () => {
+    const { send, as } = setUp();
+    for (const [method, path, body] of ROUTES) {
+      // oxlint-disable-next-line no-await-in-loop -- one request at a time
+      const kept = [await send(method, path, { body }), await as(ASKER, method, path, body)];
+      expect(kept.map((res) => res.headers.get("cache-control"))).toEqual(["no-store", "no-store"]);
+    }
+  });
+});
+
+describe("while support is off", () => {
+  const unbound: RateLimiterBackend = {
+    check: () => {
+      throw new RateLimiterUnbound("SUPPORT_RATE_LIMITER");
+    },
+  };
+
+  const shut: readonly [string, Partial<SupportConfig>][] = [
+    ["SUPPORT_OPEN is not true", { open: false }],
+    ["nothing is bound where nothing is expected", { binding: null, expected: false }],
+  ];
+
+  it.each(shut)(
+    "when %s, the summary says so and every other route is 404 support_off, with no Worker called and no limiter asked",
+    async (_when, support) => {
+      const { worker, as } = setUp({ support, supportLimiter: unbound });
+      expect(await answered(await as(ASKER, ...SUMMARY))).toEqual({
+        status: 200,
+        body: { on: false, unread: 0 },
+      });
+      for (const [method, path, body] of OTHERS) {
+        // oxlint-disable-next-line no-await-in-loop -- one request at a time
+        const res = await as(ASKER, method, path, body);
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        expect(await answered(res)).toEqual({ status: 404, body: { error: "support_off" } });
+      }
+      expect(worker.calls).toEqual([]);
+    },
+  );
+
+  it("is off in an app given no support config", async () => {
+    const db = seeded();
+    const app = createApp(db);
+    const headers = { cookie: `cire_org_session=${await seedOrganiserSession(db, ASKER)}` };
+    const [summary, list] = [
+      await appRequest(app, "/api/support?as=host", { headers }),
+      await appRequest(app, `${TICKETS}?as=host`, { headers }),
+    ];
+    expect(await jsonBody(summary)).toEqual({ on: false, unread: 0 });
+    expect(list.status).toBe(404);
+  });
+});
+
+describe("the limiter", () => {
+  it("charges the person who asks, and refuses with 429 before a body is read or a Worker is called", async () => {
+    const asked: string[] = [];
+    const { worker, as } = setUp({
+      supportLimiter: {
+        check: async (key) => {
+          asked.push(key);
+          return false;
+        },
+      },
+    });
+    for (const [method, path] of ROUTES) {
+      // oxlint-disable-next-line no-await-in-loop -- one request at a time
+      const res = await as(ASKER, method, path, method === "POST" ? "not json" : undefined);
+      expect(res.headers.get("retry-after")).toBe("60");
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      expect(await answered(res)).toEqual({ status: 429, body: { error: "Too many requests" } });
+    }
+    expect(asked).toEqual(ROUTES.map(() => ASKER));
+    expect(worker.calls).toEqual([]);
+  });
+
+  it("with no counter to ask, says off on the summary and 503 everywhere else", async () => {
+    const { worker, as } = setUp({
+      supportLimiter: {
+        check: async () => {
+          throw new RateLimiterUnbound("SUPPORT_RATE_LIMITER");
+        },
+      },
+    });
+    expect(await answered(await as(ASKER, ...SUMMARY))).toEqual({
+      status: 200,
+      body: { on: false, unread: 0 },
+    });
+    for (const [method, path, body] of OTHERS) {
+      // oxlint-disable-next-line no-await-in-loop -- one request at a time
+      expect(await answered(await as(ASKER, method, path, body))).toEqual({
+        status: 503,
+        body: { error: "rate_limiter_unavailable" },
+      });
+    }
+    expect(worker.calls).toEqual([]);
+  });
+
+  it("lets one person make 60 requests a minute where nothing native is bound, and another person their own", async () => {
+    const db = seeded();
+    const { binding } = fakeSupportWorker();
+    const app = createApp(db, { support: { binding, expected: true, open: true } });
+    const ask = async (cookie: string) =>
+      (await appRequest(app, `${TICKETS}?as=host`, { headers: { cookie } })).status;
+    const sixty = `cire_org_session=${await seedOrganiserSession(db, "usr_sixty")}`;
+    const statuses: number[] = [];
+    for (let sent = 0; sent < 61; sent += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- the limiter counts them in order
+      statuses.push(await ask(sixty));
+    }
+    expect(statuses).toEqual([...Array.from({ length: 60 }, () => 200), 429]);
+    expect(await ask(`cire_org_session=${await seedOrganiserSession(db, "usr_other")}`)).toBe(200);
+  });
+});
+
+const WAYS_TO_FAIL: readonly [string, () => unknown][] = [
+  [
+    "throws",
+    () => {
+      throw new Error(`${ASKER} wrote ${WORDS}`);
+    },
+  ],
+  ["answers nothing", () => null],
+  ["answers outside its contract", () => ({ ok: true, words: WORDS })],
+  ["refuses in words of its own", () => ({ ok: false, error: `${ASKER} may not` })],
+  ["says it is unavailable", () => ({ ok: false, error: "unavailable" })],
+];
+
+describe("GET /api/support", () => {
+  it("says support is on, with how many answers wait unread in the portal asked about", async () => {
+    const { worker, as } = setUp();
+    await as(ASKER, "POST", TICKETS, FROM_HOST);
+    worker.calls.length = 0;
+    const [host, vendor] = [
+      await as(ASKER, "GET", "/api/support?as=host"),
+      await as(ASKER, "GET", "/api/support?as=vendor"),
+    ];
+    expect(await answered(host)).toEqual({ status: 200, body: { on: true, unread: 1 } });
+    expect(await answered(vendor)).toEqual({ status: 200, body: { on: true, unread: 0 } });
+    expect(worker.calls).toEqual([
+      { method: "unread", input: { profile: ASKER, sender: "host" } },
+      { method: "unread", input: { profile: ASKER, sender: "vendor" } },
+    ]);
+  });
+
+  it.each([...WAYS_TO_FAIL, ["is switched off", () => ({ ok: false, error: "off" })] as const])(
+    "says off, never a 5xx, when the Worker %s",
+    async (_what, unread) => {
+      const { as } = setUp({ worker: fakeSupportWorker({ unread }) });
+      expect(await answered(await as(ASKER, ...SUMMARY))).toEqual({
+        status: 200,
+        body: { on: false, unread: 0 },
+      });
+    },
+  );
+
+  it("says off when a Worker is expected and none is bound", async () => {
+    const { as } = setUp({ support: { binding: null } });
+    expect(await answered(await as(ASKER, ...SUMMARY))).toEqual({
+      status: 200,
+      body: { on: false, unread: 0 },
+    });
+  });
+
+  it.each(["/api/support", "/api/support?as=guest", TICKETS, `${TICKETS}?as=account`])(
+    "%s is 400 without a portal it knows",
+    async (path) => {
+      const { worker, as } = setUp();
+      expect(await answered(await as(ASKER, "GET", path))).toEqual({
+        status: 400,
+        body: { error: "bad_request" },
+      });
+      expect(worker.calls).toEqual([]);
+    },
+  );
+});
+
+describe("POST /api/support/tickets", () => {
+  it.each([ASKER, HELPER])(
+    "opens a ticket about a wedding %s holds a seat on, with its name from the database and the database's clock",
+    async (profile) => {
+      const { worker, as } = setUp();
+      const before = Temporal.Now.instant().epochMilliseconds;
+      const res = await as(profile, "POST", TICKETS, {
+        ...FROM_HOST,
+        weddingId: WED,
+        weddingName: "A name from the browser",
+        name: "Another",
+        subject: { id: WED_GONE, name: "A third" },
+        profile: STRANGER,
+        begunAt: 1,
+      });
+      const after = Temporal.Now.instant().epochMilliseconds;
+      expect(await answered(res)).toEqual({
+        status: 201,
+        body: { id: "ticket_1", reference: "CS-222222" },
+      });
+      expect(worker.calls).toEqual([
+        {
+          method: "open",
+          input: {
+            profile,
+            sender: "host",
+            sendKey: "key_host",
+            text: WORDS,
+            about: { page: "guests", subject: { id: WED, name: WED_NAME } },
+            begunAt: expect.any(Number),
+          },
+        },
+      ]);
+      const [{ begunAt }] = opened(worker.calls) as [{ begunAt: number }];
+      expect(Number.isInteger(begunAt)).toBe(true);
+      expect(begunAt).toBeGreaterThanOrEqual(before);
+      expect(begunAt).toBeLessThanOrEqual(after);
+    },
+  );
+
+  it("passes on why and where to answer when they are given", async () => {
+    const { worker, as } = setUp();
+    const body = { ...FROM_HOST, reason: "plan_full", replyTo: ADDRESS };
+    expect((await as(ASKER, "POST", TICKETS, body)).status).toBe(201);
+    expect(opened(worker.calls)).toEqual([
+      expect.objectContaining({
+        about: { page: "guests", reason: "plan_full" },
+        replyTo: ADDRESS,
+      }),
+    ]);
+  });
+
+  it("names a vendor's listing for any member of its organisation, and no subject where it has none", async () => {
+    const { worker, as } = setUp();
+    for (const orgId of [ORG, ORG_UNLISTED, undefined]) {
+      // oxlint-disable-next-line no-await-in-loop -- one request at a time
+      const res = await as(ASKER, "POST", TICKETS, { ...FROM_VENDOR, orgId });
+      expect(res.status).toBe(201);
+    }
+    expect(opened(worker.calls)).toEqual([
+      expect.objectContaining({
+        sender: "vendor",
+        about: { page: "listing", subject: { id: LISTING, name: LISTING_NAME } },
+      }),
+      expect.objectContaining({ sender: "vendor", about: { page: "listing" } }),
+      expect.objectContaining({ sender: "vendor", about: { page: "listing" } }),
+    ]);
+  });
+
+  it("sends a listing's name as one line, and no subject for a name that shows nothing", async () => {
+    const { db, worker, as } = setUp();
+    for (const name of ["Hillside\nBlooms", "\u200B\n"]) {
+      db.update(directoryVendors).set({ name }).where(eq(directoryVendors.id, LISTING)).run();
+      // oxlint-disable-next-line no-await-in-loop -- one request at a time
+      expect((await as(ASKER, "POST", TICKETS, { ...FROM_VENDOR, orgId: ORG })).status).toBe(201);
+    }
+    expect(opened(worker.calls)).toEqual([
+      expect.objectContaining({
+        about: { page: "listing", subject: { id: LISTING, name: "Hillside Blooms" } },
+      }),
+      expect.objectContaining({ about: { page: "listing" } }),
+    ]);
+  });
+
+  it.each([
+    ["an unknown wedding", { ...FROM_HOST, weddingId: "wed_nowhere" }, 404, "wedding_not_found"],
+    ["a deleted wedding", { ...FROM_HOST, weddingId: WED_GONE }, 404, "wedding_not_found"],
+    ["an organisation not theirs", { ...FROM_VENDOR, orgId: ORG_ELSEWHERE }, 403, "not_org_member"],
+    ["a host with an organisation", { ...FROM_HOST, orgId: ORG }, 400, "bad_request"],
+    ["a vendor with a wedding", { ...FROM_VENDOR, weddingId: WED }, 400, "bad_request"],
+    ["no portal", { ...FROM_HOST, as: undefined }, 400, "bad_request"],
+    ["no key", { ...FROM_HOST, sendKey: undefined }, 400, "bad_request"],
+    ["no text", { ...FROM_HOST, text: undefined }, 400, "bad_request"],
+    ["no page", { ...FROM_HOST, page: undefined }, 400, "bad_request"],
+    ["a reason nobody knows", { ...FROM_HOST, reason: "bored" }, 400, "bad_request"],
+    ["an address that is no text", { ...FROM_HOST, replyTo: [ADDRESS] }, 400, "bad_request"],
+    ["no JSON", "not json", 400, "bad_request"],
+  ])("refuses %s, and calls no Worker", async (_what, body, status, error) => {
+    const { worker, as } = setUp();
+    expect(await answered(await as(ASKER, "POST", TICKETS, body))).toEqual({
+      status,
+      body: { error },
+    });
+    expect(worker.calls).toEqual([]);
+  });
+
+  it("refuses a wedding the caller holds no seat on, and calls no Worker", async () => {
+    const { worker, as } = setUp();
+    const res = await as(STRANGER, "POST", TICKETS, { ...FROM_HOST, weddingId: WED });
+    expect(await answered(res)).toEqual({ status: 403, body: { error: "forbidden" } });
+    expect(worker.calls).toEqual([]);
+  });
+
+  it("is 401 and calls no Worker when this cookie's session has gone by the last check, whatever other session the person holds", async () => {
+    let endSession = () => {};
+    const { db, worker, as, cookieOf } = setUp({
+      orgMembership: async () => {
+        endSession();
+        return "member";
+      },
+    });
+    await cookieOf(ASKER);
+    const [here] = db.select().from(organiserSessions).all();
+    await seedOrganiserSession(db, ASKER);
+    endSession = () =>
+      void db.delete(organiserSessions).where(eq(organiserSessions.id, here!.id)).run();
+    const res = await as(ASKER, "POST", TICKETS, { ...FROM_VENDOR, orgId: ORG });
+    expect(await answered(res)).toEqual({ status: 401, body: { error: "unauthorised" } });
+    expect(db.select().from(organiserSessions).all()).toHaveLength(1);
+    expect(worker.calls).toEqual([]);
+  });
+
+  it("checks the session, the wedding and the seat in one statement on the primary, and says nothing of the wedding once the session has gone", async () => {
+    const reads: string[][] = [];
+    let endSession = () => {};
+    const { db, worker, send } = setUp({
+      fromPrimary: async (read) => {
+        endSession();
+        const statements = recordStatements(db);
+        const rows = await read();
+        reads.push(statements.map(({ sql }) => sql));
+        return rows;
+      },
+    });
+    const ask = async (profile: string, weddingId: string) =>
+      send("POST", TICKETS, {
+        headers: { cookie: `cire_org_session=${await seedOrganiserSession(db, profile)}` },
+        body: { ...FROM_HOST, weddingId },
+      });
+    expect((await ask(ASKER, WED)).status).toBe(201);
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toHaveLength(1);
+    for (const table of ["organiser_sessions", "weddings", "wedding_hosts"]) {
+      expect(reads[0]?.[0]).toContain(`"${table}"`);
+    }
+    worker.calls.length = 0;
+    endSession = () => void db.delete(organiserSessions).run();
+    for (const weddingId of [WED, WED_GONE, "wed_nowhere"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one request at a time
+      expect(await answered(await ask(STRANGER, weddingId))).toEqual({
+        status: 401,
+        body: { error: "unauthorised" },
+      });
+    }
+    expect(worker.calls).toEqual([]);
+  });
+
+  it("takes a body of 32 KiB and refuses a longer one with 413, as a message does", async () => {
+    const { worker, as } = setUp();
+    const padded = (body: object, bytes: number) => {
+      const bare = JSON.stringify({ ...body, pad: "" });
+      return JSON.stringify({ ...body, pad: "a".repeat(bytes - bare.length) });
+    };
+    expect((await as(ASKER, "POST", TICKETS, padded(FROM_HOST, MAX_BODY))).status).toBe(201);
+    const messages = `${TICKETS}/ticket_1/messages`;
+    expect((await as(ASKER, "POST", messages, padded(MORE, MAX_BODY))).status).toBe(200);
+    worker.calls.length = 0;
+    for (const [path, body] of [
+      [TICKETS, FROM_HOST],
+      [messages, MORE],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one request at a time
+      const res = await as(ASKER, "POST", path, padded(body, MAX_BODY + 1));
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      expect(await answered(res)).toEqual({ status: 413, body: { error: "Payload too large" } });
+    }
+    expect(worker.calls).toEqual([]);
+  });
+});
+
+const METHODS: readonly [SupportMethod, string, string, unknown, string][] = [
+  ["list", "GET", `${TICKETS}?as=host`, undefined, "list"],
+  ["open", "POST", TICKETS, FROM_HOST, "open"],
+  ["read", "GET", `${TICKETS}/ticket_1`, undefined, "read"],
+  ["writeAgain", "POST", `${TICKETS}/ticket_1/messages`, MORE, "write_again"],
+  ["close", "POST", `${TICKETS}/ticket_1/close`, {}, "close"],
+];
+
+describe("what a refusal of the Worker's answers", () => {
+  const REFUSALS = [
+    ["bad_request", 400, "bad_request"],
+    ["not_found", 404, "not_found"],
+    ["too_many", 429, "too_many"],
+    ["ticket_full", 409, "ticket_full"],
+    ["off", 404, "support_off"],
+    ["unavailable", 503, "support_unavailable"],
+  ] as const;
+
+  it.each(METHODS)("%s", async (method, verb, path, body, operation) => {
+    for (const [error, status, word] of REFUSALS) {
+      const { as } = setUp({
+        worker: fakeSupportWorker({ [method]: () => ({ ok: false, error }) }),
+      });
+      // oxlint-disable-next-line no-await-in-loop -- one counter, read before and after
+      const before = await counterValue(CIRE_METRICS.supportCalls, { operation, outcome: error });
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      expect(await answered(await as(ASKER, verb, path, body))).toEqual({
+        status,
+        body: { error: word },
+      });
+      expect(
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await counterValue(CIRE_METRICS.supportCalls, { operation, outcome: error }),
+      ).toBe(before + 1);
+    }
+  });
+
+  it.each(METHODS)("%s is 503 for each way it can fail", async (method, verb, path, body) => {
+    const apps: SetUp[] = [
+      ...WAYS_TO_FAIL.map(([, answer]) =>
+        setUp({ worker: fakeSupportWorker({ [method]: answer }) }),
+      ),
+      setUp({ support: { binding: null } }),
+    ];
+    for (const { as } of apps) {
+      // oxlint-disable-next-line no-await-in-loop -- one request at a time
+      expect(await answered(await as(ASKER, verb, path, body))).toEqual({
+        status: 503,
+        body: { error: "support_unavailable" },
+      });
+    }
+  });
+});
+
+describe("a person's own tickets", () => {
+  const ABOUT = { page: "guests", subject: { id: WED, name: WED_NAME }, reason: "plan_full" };
+
+  async function withTickets() {
+    const set = setUp();
+    await set.as(ASKER, "POST", TICKETS, { ...FROM_HOST, weddingId: WED, reason: "plan_full" });
+    await set.as(ASKER, "POST", TICKETS, FROM_VENDOR);
+    const [host] = opened(set.worker.calls) as [{ begunAt: number }];
+    set.worker.calls.length = 0;
+    return { ...set, begunAt: host.begunAt };
+  }
+
+  it("are listed in the portal they were sent from, with what the person wrote and when, and nothing else", async () => {
+    const { as, begunAt } = await withTickets();
+    const [host, vendor] = [
+      await as(ASKER, "GET", `${TICKETS}?as=host`),
+      await as(ASKER, "GET", `${TICKETS}?as=vendor`),
+    ];
+    expect(await answered(host)).toEqual({
+      status: 200,
+      body: {
+        tickets: [
+          {
+            id: "ticket_1",
+            reference: "CS-222222",
+            status: "new",
+            about: ABOUT,
+            createdAt: begunAt,
+            lastMessageAt: begunAt + 5,
+            unread: true,
+          },
+        ],
+      },
+    });
+    expect(await jsonBody(vendor)).toMatchObject({ tickets: [{ id: "ticket_2" }] });
+  });
+
+  it("are read whole, with every message in order", async () => {
+    const { as, begunAt } = await withTickets();
+    expect(await answered(await as(ASKER, "GET", `${TICKETS}/ticket_1`))).toEqual({
+      status: 200,
+      body: {
+        ticket: {
+          id: "ticket_1",
+          reference: "CS-222222",
+          status: "new",
+          about: ABOUT,
+          createdAt: begunAt,
+          lastMessageAt: begunAt + 5,
+        },
+        messages: [{ id: "msg_ticket_1", author: "customer", text: WORDS, createdAt: begunAt + 5 }],
+      },
+    });
+  });
+
+  it("take another message and are closed, as the person who asks", async () => {
+    const { worker, as } = await withTickets();
+    const more = await as(ASKER, "POST", `${TICKETS}/ticket_1/messages`, {
+      ...MORE,
+      profile: STRANGER,
+      ticket: "ticket_2",
+    });
+    const close = await as(ASKER, "POST", `${TICKETS}/ticket_1/close`);
+    expect(await answered(more)).toEqual({ status: 200, body: { ok: true } });
+    expect(await answered(close)).toEqual({ status: 200, body: { ok: true } });
+    expect(worker.calls).toEqual([
+      { method: "writeAgain", input: { profile: ASKER, ticket: "ticket_1", ...MORE } },
+      { method: "close", input: { profile: ASKER, ticket: "ticket_1" } },
+    ]);
+  });
+
+  it.each([{ text: WORDS }, { sendKey: "key_more" }, { ...MORE, text: 4 }, [], "not json"])(
+    "take no message shaped as %j",
+    async (body) => {
+      const { worker, as } = await withTickets();
+      const res = await as(ASKER, "POST", `${TICKETS}/ticket_1/messages`, body);
+      expect(await answered(res)).toEqual({ status: 400, body: { error: "bad_request" } });
+      expect(worker.calls).toEqual([]);
+    },
+  );
+
+  it("are not in a co-host's list, nor in their count", async () => {
+    const { as } = await withTickets();
+    expect(await jsonBody(await as(COHOST, "GET", `${TICKETS}?as=host`))).toEqual({ tickets: [] });
+    expect(await jsonBody(await as(COHOST, ...SUMMARY))).toEqual({ on: true, unread: 0 });
+  });
+
+  it.each([
+    ["GET", "", undefined],
+    ["POST", "/messages", MORE],
+    ["POST", "/close", undefined],
+  ])(
+    "answer anyone else %s /:id%s as a ticket that does not exist does, byte for byte",
+    async (method, path, body) => {
+      const { as } = await withTickets();
+      const theirs = await whole(await as(COHOST, method, `${TICKETS}/ticket_1${path}`, body));
+      const nobodys = await whole(await as(COHOST, method, `${TICKETS}/ticket_9${path}`, body));
+      expect(theirs).toEqual(nobodys);
+      expect({ status: theirs.status, body: theirs.body }).toEqual({
+        status: 404,
+        body: '{"error":"not_found"}',
+      });
+    },
+  );
+});
+
+describe("what leaves the process", () => {
+  it("counts each call the Worker answers, and names its span, with the outcome", async () => {
+    const { as } = setUp();
+    const calls: readonly (readonly [string, string, string, unknown])[] = [
+      ["open", "POST", TICKETS, FROM_HOST],
+      ["unread", "GET", "/api/support?as=host", undefined],
+      ["list", "GET", `${TICKETS}?as=host`, undefined],
+      ["read", "GET", `${TICKETS}/ticket_1`, undefined],
+      ["write_again", "POST", `${TICKETS}/ticket_1/messages`, MORE],
+      ["close", "POST", `${TICKETS}/ticket_1/close`, undefined],
+    ];
+    for (const [operation, method, path, body] of calls) {
+      const attributes = { operation, outcome: "ok" };
+      // oxlint-disable-next-line no-await-in-loop -- one counter, read before and after
+      const before = await counterValue(CIRE_METRICS.supportCalls, attributes);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const spans = await captureSpans(() => as(ASKER, method, path, body));
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      expect(await counterValue(CIRE_METRICS.supportCalls, attributes)).toBe(before + 1);
+      const own = spans.filter(({ name }) => name === `cire.support.${operation}`);
+      expect(own.map((span) => span.attributes.outcome)).toEqual(["ok"]);
+    }
+  });
+
+  it("holds no text, address, name, reference or id in a log line, a span or an error, whatever fails", async () => {
+    const failing = Object.fromEntries(
+      METHODS.map(([method]) => [
+        method,
+        () => {
+          throw new Error(`${ASKER} ${WED} ${LISTING} CS-222222 ${WORDS} ${ADDRESS}`);
+        },
+      ]),
+    );
+    const unread = setUp();
+    const apps = [
+      setUp(),
+      setUp({ worker: fakeSupportWorker(failing) }),
+      setUp({ support: { binding: null } }),
+      unread,
+    ];
+    const check = failStatements(unread.db, (sql) => sql.includes("subsec"));
+    const bodies: string[] = [];
+    let spans: unknown;
+    const logs = await captureLogs(async () => {
+      spans = await captureSpans(async () => {
+        for (const { as } of apps) {
+          for (const [method, path, body] of [
+            ...ROUTES,
+            ["POST", TICKETS, { ...FROM_HOST, weddingId: WED, replyTo: ADDRESS }],
+            ["POST", TICKETS, { ...FROM_VENDOR, orgId: ORG, replyTo: ADDRESS }],
+            ["POST", TICKETS, { ...FROM_HOST, weddingId: "wed_nowhere" }],
+          ] as const) {
+            // oxlint-disable-next-line no-await-in-loop -- one request at a time
+            const res = await as(ASKER, method, path, body);
+            // oxlint-disable-next-line no-await-in-loop -- as above
+            if (res.status >= 400) bodies.push(await res.text());
+          }
+        }
+      });
+    });
+    expect(check.failed()).toBe(4);
+    expect(logs).toContain("Musubi support call failed");
+    for (const [, , , , operation] of METHODS) {
+      expect(logs).toContain(`{"operation":"${operation}","reason":"threw"}`);
+      expect(logs).toContain(`{"operation":"${operation}","reason":"not_bound"}`);
+    }
+    const out = [logs, JSON.stringify(spans), ...bodies].join("\n");
+    for (const kept of [
+      ASKER,
+      WED,
+      WED_NAME,
+      LISTING,
+      LISTING_NAME,
+      ORG,
+      "CS-222222",
+      WORDS,
+      ADDRESS,
+      "ticket_1",
+    ]) {
+      expect(out).not.toContain(kept);
+    }
+  });
+});
