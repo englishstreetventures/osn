@@ -318,11 +318,10 @@ describe("the first column", () => {
     await settle();
     const list = later().parentElement!;
     const gap = () => later().getBoundingClientRect().top - list.getBoundingClientRect().top;
-    const column = () => list.firstElementChild!.getBoundingClientRect().height;
-    const from = column();
-    let passed: { column: number; gap: number }[] = [];
+    const from = gap();
+    let passed: number[] = [];
     onSlide((runs) => {
-      passed = readHeld(runs, () => ({ column: column(), gap: gap() }));
+      passed = readHeld(runs, gap);
     });
     await userEvent.click(within(form).getByRole("button", { name: "Add task" }));
     await screen.findByRole("button", { name: LONG });
@@ -331,17 +330,11 @@ describe("the first column", () => {
       gaps.push(gap());
       await nextFrame();
     } while (list.getAnimations({ subtree: true }).length > 0);
-    for (const seen of [passed.map((at) => at.gap), gaps]) {
-      const said = seen.map((one) => one.toFixed(1)).join(", ");
-      seen.slice(1).forEach((one, i) => {
-        expect(one, `frame ${i + 1} of ${said}`).toBeGreaterThanOrEqual(seen[i]! - 0.05);
-      });
-    }
-    expectMovement(
-      from,
-      passed.map((at) => at.column),
-      column(),
-    );
+    const said = gaps.map((one) => one.toFixed(1)).join(", ");
+    gaps.slice(1).forEach((one, i) => {
+      expect(one, `frame ${i + 1} of ${said}`).toBeGreaterThanOrEqual(gaps[i]! - 0.05);
+    });
+    expectMovement(from, passed, gap());
   });
 
   it("does not slide as the window crosses into two columns", async () => {

@@ -1322,6 +1322,7 @@
 @utility later-columns {
   --columns-gap: 1.5rem;
   display: grid;
+  row-gap: 0;
   align-items: start;
   grid-template-columns: minmax(0, 1fr);
   @container panel (min-width: 48rem) {
