@@ -9,8 +9,21 @@ import DatePicker from "../../src/components/DatePicker";
 
 afterEach(async () => {
   cleanup();
-  await commands.emulateMedia({ forcedColors: "none", reducedMotion: "no-preference" });
+  await commands.emulateMedia({
+    colorScheme: "no-preference",
+    forcedColors: "none",
+    reducedMotion: "no-preference",
+  });
 });
+
+function focusInk(): string {
+  const probe = document.createElement("span");
+  probe.style.color = "var(--focus)";
+  document.body.append(probe);
+  const ink = getComputedStyle(probe).color;
+  probe.remove();
+  return ink;
+}
 
 function mount(value: string | null = "#808080") {
   render(() => (
@@ -150,6 +163,34 @@ describe("ColorPicker's panel", () => {
       "2px",
     ]);
   });
+
+  it.each(["light", "dark"] as const)(
+    "rings its panel only while the panel itself holds keyboard focus, %s",
+    async (scheme) => {
+      await commands.emulateMedia({ colorScheme: scheme });
+      const trigger = mount();
+      await userEvent.click(trigger);
+      const panel = await screen.findByRole("dialog");
+      await Promise.all(panel.getAnimations().map((a) => a.finished));
+      const thumb = screen.getByLabelText("Accent saturation and brightness");
+      await expect.poll(() => document.activeElement).toBe(thumb);
+      const ringShadow = `${focusInk()} 0px 0px 0px 2px`;
+      const rest = getComputedStyle(panel).boxShadow;
+      expect(rest).not.toContain(ringShadow);
+
+      await userEvent.keyboard("{Tab}");
+      expect(panel.contains(document.activeElement)).toBe(true);
+      expect(getComputedStyle(panel).boxShadow).toBe(rest);
+
+      await userEvent.click(panel, { position: { x: 4, y: 4 } });
+      expect(document.activeElement).toBe(panel);
+      expect(getComputedStyle(panel).boxShadow).toBe(rest);
+
+      await userEvent.keyboard("x");
+      expect(panel.matches(":focus-visible")).toBe(true);
+      expect(getComputedStyle(panel).boxShadow).toContain(ringShadow);
+    },
+  );
 
   it("leaves in one frame with a transition running inside it", async () => {
     const trigger = mount();

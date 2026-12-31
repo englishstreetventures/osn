@@ -225,7 +225,7 @@ export default function CommandPalette(props: {
           controller={highlight}
           class="flex min-h-0 flex-col"
         >
-          <div class="border-border flex items-center gap-3 border-b px-4">
+          <div class="border-border rounded-t-ui-lg flex items-center gap-3 border-b px-4 forced-colors:has-[input:focus-visible]:outline-2 forced-colors:has-[input:focus-visible]:-outline-offset-2 forced-colors:has-[input:focus-visible]:outline-solid">
             <span aria-hidden="true" class="text-gold text-ui-base shrink-0">
               ⌘
             </span>
@@ -236,7 +236,7 @@ export default function CommandPalette(props: {
               spellcheck="false"
               placeholder="Jump to…"
               onKeyDown={onKeyDown}
-              class="font-body text-text placeholder:text-text-muted text-ui-base min-w-0 flex-1 bg-transparent py-3.5 focus-visible:outline-hidden"
+              class="font-body text-text placeholder:text-text-muted text-ui-base min-w-0 flex-1 bg-transparent py-3.5 outline-none"
             />
             <kbd class="font-body text-text-muted border-border text-ui-xs tracking-ui-wider hidden shrink-0 rounded-sm border px-1.5 py-0.5 uppercase sm:block">
               Esc

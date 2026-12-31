@@ -14,6 +14,8 @@ import {
 } from "@ui-sdk/solid/color-picker";
 import { createEffect, createSignal, createUniqueId, Show, untrack } from "solid-js";
 
+import { PANEL_FOCUS_RING } from "../lib/panel-ring";
+
 const DEFAULT_HEX = "#D4AF37";
 
 const COMPLETE_HEX = /^#?[0-9a-fA-F]{6}$/;
@@ -188,7 +190,7 @@ export default function ColorPicker(props: {
             variant="accent"
             padding="loose"
             container={root.closest("dialog")}
-            class="z-auto flex w-56 flex-col gap-3"
+            class={`z-auto flex w-56 flex-col gap-3 ${PANEL_FOCUS_RING}`}
           >
             <ColorPickerArea class="relative h-32 w-full rounded-sm bg-(image:--color-area-background)">
               <ColorPickerAreaThumb

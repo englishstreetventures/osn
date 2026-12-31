@@ -379,17 +379,33 @@ describe("the command palette's keyboard row", () => {
   });
 });
 
-describe("the command palette's search field", () => {
-  it("draws a solid 2px outline on keyboard focus under a contrast theme", async () => {
+describe("the command palette's search row", () => {
+  it("draws a solid 2px outline inside the panel, and none on the input, under a contrast theme", async () => {
     await commands.emulateMedia({ forcedColors: "active" });
-    const { field } = await openSettled();
+    const { panel, field } = await openSettled();
     expect(field.matches(":focus-visible")).toBe(true);
-    const style = getComputedStyle(field);
-    expect([style.outlineStyle, style.outlineWidth]).toEqual(["solid", "2px"]);
+    const row = field.parentElement!;
+    const style = getComputedStyle(row);
+    expect([style.outlineStyle, style.outlineWidth, style.outlineOffset]).toEqual([
+      "solid",
+      "2px",
+      "-2px",
+    ]);
+    expect(getComputedStyle(field).outlineStyle).toBe("none");
+    const box = row.getBoundingClientRect();
+    const around = panel.getBoundingClientRect();
+    expect(box.top).toBeGreaterThanOrEqual(around.top);
+    expect(box.left).toBeGreaterThanOrEqual(around.left);
+    expect(box.right).toBeLessThanOrEqual(around.right);
+    expect(box.bottom).toBeLessThanOrEqual(around.bottom);
+    expect(Number.parseFloat(style.borderTopLeftRadius)).toBeGreaterThanOrEqual(
+      Number.parseFloat(getComputedStyle(panel).borderTopLeftRadius),
+    );
   });
 
   it("draws no outline outside a contrast theme", async () => {
     const { field } = await openSettled();
+    expect(getComputedStyle(field.parentElement!).outlineStyle).toBe("none");
     expect(getComputedStyle(field).outlineStyle).toBe("none");
   });
 });

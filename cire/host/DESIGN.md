@@ -715,8 +715,9 @@ portal: its fields are `@shared/ui`'s ink fill at the `touch` size, 46px on a
 phone and 44px from 640px (46.75px on its 17px desk root), so a guest's tap
 target never drops under 44px (the owner's choice). The dietary picker's trigger in the reply editor,
 `@cire/ui`'s `field`-variant button, is 34px too. Not on the rule, and why: the
-command palette's search box draws no box of its own; in a contrast theme it
-draws a 2px outline while it holds the focus.
+command palette's search box draws no box of its own; in a contrast theme its
+row, the ⌘, the field and the Esc key, draws a 2px outline inside its edge while
+the field holds the focus, and the field none.
 
 **A setting that saves as it is pressed is a switch, not a box**
 (`@shared/ui`'s `Switch`): a guest's "may bring a plus-one", the floor's "Real
@@ -1348,9 +1349,14 @@ Tab moves into the form. The RSVP table's reply key opens its
 panel the same way, contrast-theme outline included.
 
 The date picker's, the colour picker's and a locked card's panels draw that
-contrast-theme outline whenever one holds keyboard focus. The date picker's also
-wears the 2px ring in the focus colour, as after a press on a blank part of it
-and a key; the other two draw no ring.
+contrast-theme outline whenever one holds keyboard focus, and each of the three
+wears the 2px ring in the focus colour while the panel itself holds keyboard
+focus, as after a press on a blank part of it and a key, never while a control
+inside holds it. The date picker's ring is the popover's own; the colour picker
+and the card, which move focus to a control as they open, set it
+(`lib/panel-ring.ts`). A co-host's card has no control, so it takes the focus
+itself: opened by the keyboard it wears the ring at once, by a pointer not until
+a key.
 
 **Every other menu and picker pops.** Every portal menu — the account menu,
 the wedding switcher, the seat menu, the household menu, the invite builder's

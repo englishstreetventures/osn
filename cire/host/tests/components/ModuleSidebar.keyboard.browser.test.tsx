@@ -587,6 +587,48 @@ describe("on the rail", () => {
     }
   });
 
+  const ringShadow = () => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--focus)";
+    document.body.append(probe);
+    const ink = getComputedStyle(probe).color;
+    probe.remove();
+    return `${ink} 0px 0px 0px 2px`;
+  };
+
+  const openByPointer = async (canManage: boolean) => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200, { canManage });
+    await userEvent.click(lockedRow(container, "Checklist"));
+    const title = await screen.findByText("Planning checklist");
+    const card = title.closest<HTMLElement>("[role='dialog']")!;
+    if (canManage) await expect.poll(focused).toBe(upgradeButton());
+    else await expect.poll(focused).toBe(card);
+    await Promise.all(card.getAnimations().map((a) => a.finished));
+    return card;
+  };
+
+  it("rings an owner's card only once the card itself holds keyboard focus", async () => {
+    const card = await openByPointer(true);
+    expect(card.contains(focused())).toBe(true);
+    expect(getComputedStyle(card).boxShadow).not.toContain(ringShadow());
+
+    await userEvent.click(card, { position: { x: 4, y: 4 } });
+    expect(focused()).toBe(card);
+    await userEvent.keyboard("x");
+    expect(card.matches(":focus-visible")).toBe(true);
+    expect(getComputedStyle(card).boxShadow).toContain(ringShadow());
+  });
+
+  it("rings a co-host's card, which holds no control, on a key and not as a pointer opens it", async () => {
+    const card = await openByPointer(false);
+    expect(getComputedStyle(card).boxShadow).not.toContain(ringShadow());
+
+    await userEvent.keyboard("x");
+    expect(card.matches(":focus-visible")).toBe(true);
+    expect(getComputedStyle(card).boxShadow).toContain(ringShadow());
+  });
+
   it("leaves in one frame with a transition running inside it", async () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);
