@@ -24,6 +24,7 @@ import {
   organisationBillingConfig,
 } from "../../src/services/organisation-billing";
 import { createRecommendationService } from "../../src/services/recommendations";
+import { NO_SUPPORT } from "../../src/services/support-forgets";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { type CapturedStatement, createCapturingTestLayer } from "../helpers/db";
 
@@ -208,6 +209,7 @@ describe("account erasure and export", () => {
           captured.length = 0;
           const result = yield* accountErasure.runHardDeleteSweep({
             aiExpected: false,
+            supportExpected: false,
             now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
           });
           expect(result.purged).toBe(1);
@@ -259,6 +261,7 @@ describe("account erasure and export", () => {
           db,
           accountId,
           ai: NO_AI,
+          support: NO_SUPPORT,
           run: Effect.runPromise,
           downstreams: [],
           fetchStream: async () => new Response(""),

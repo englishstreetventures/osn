@@ -11,12 +11,14 @@ import { createAccountExportRoutes } from "../../src/routes/account-export";
 import {
   exportLines,
   type AiExportConfig,
+  type SupportExportConfig,
   type ExportDownstream,
 } from "../../src/services/account-export";
 import { NO_AI } from "../../src/services/ai-forgets";
 import { createAuthService } from "../../src/services/auth";
 import { NO_DELETION_APPS, type DeletionAppsConfig } from "../../src/services/deletion-apps";
 import { createOrganisationService } from "../../src/services/organisation";
+import { NO_SUPPORT } from "../../src/services/support-forgets";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { capturedLogs } from "../helpers/captured-logs";
 import { createTestLayer, createTestLayerWithSqlite } from "../helpers/db";
@@ -70,6 +72,7 @@ function makeApp(
     exportLimiter?: RateLimiterBackend;
     apps?: DeletionAppsConfig;
     ai?: AiExportConfig;
+    support?: SupportExportConfig;
     logger?: Layer.Layer<never>;
   } = {},
 ) {
@@ -77,6 +80,7 @@ function makeApp(
     config,
     { secure: false },
     opts.ai ?? NO_AI,
+    opts.support ?? NO_SUPPORT,
     layer,
     opts.logger ?? Layer.empty,
     opts.exportLimiter,
@@ -221,6 +225,7 @@ describe("GET /account/export — download name", () => {
       { ...config, instanceName },
       { secure: false },
       NO_AI,
+      NO_SUPPORT,
       layer,
       Layer.empty,
       undefined,
@@ -572,6 +577,37 @@ describe("GET /account/export — bundle", () => {
     ]);
   });
 
+  it("asks the Musubi support Worker for the account's profiles, and logs the page that failed", async () => {
+    const layer = createTestLayer();
+    const { auth, profile, accessToken } = await seed(layer);
+    const asked: unknown[] = [];
+    const support: SupportExportConfig = {
+      expected: true,
+      binding: {
+        exportRows: async (input) => {
+          asked.push(input);
+          return { ok: false, error: "unavailable" };
+        },
+      },
+    };
+    const logs = capturedLogs();
+    const res = await makeApp(layer, { support, logger: logs.layer }).handle(
+      new Request("http://localhost/account/export", {
+        headers: {
+          ...IP_HEADERS,
+          Authorization: `Bearer ${accessToken}`,
+          "x-step-up-token": await mintStepUp(auth, profile.accountId, layer),
+        },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('{"degraded":"musubi_support","reason":"refused"}\n');
+    expect(asked).toEqual([{ profiles: [profile.id] }]);
+    expect(logs.lines.map(({ level, message }) => [level, message])).toEqual([
+      ["ERROR", ["Musubi support export page failed", { reason: "refused", page: 1 }]],
+    ]);
+  });
+
   it("emits a degraded line when a downstream bridge fails", async () => {
     const layer = createTestLayer();
     const { auth, profile, accessToken } = await seed(layer);
@@ -579,6 +615,7 @@ describe("GET /account/export — bundle", () => {
       config,
       { secure: false },
       NO_AI,
+      NO_SUPPORT,
       layer,
       Layer.empty,
       undefined,
@@ -623,6 +660,7 @@ describe("GET /account/export — bundle", () => {
       db,
       accountId: profile.accountId,
       ai: NO_AI,
+      support: NO_SUPPORT,
       run: Effect.runPromise,
       downstreams: [
         { namespace: "pulse", url: "http://stub/internal/account-export", audience: "pulse-api" },
@@ -675,6 +713,7 @@ describe("GET /account/export — bundle", () => {
       db,
       accountId: profile.accountId,
       ai: NO_AI,
+      support: NO_SUPPORT,
       run: Effect.runPromise,
       downstreams,
       fetchStream: stubFetch,
@@ -838,6 +877,7 @@ describe("the export's organisation_invites section", () => {
       db,
       accountId: profile.accountId,
       ai: NO_AI,
+      support: NO_SUPPORT,
       run: Effect.runPromise,
       downstreams: [],
       fetchStream: async () => new Response(""),

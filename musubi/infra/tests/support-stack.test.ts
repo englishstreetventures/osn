@@ -213,6 +213,12 @@ describe("the Musubi support Worker on dev", () => {
     }
   });
 
+  test("SU11: osn-api is told to expect the Worker on every stage that binds it", () => {
+    for (const evaluation of [dev, probe]) {
+      expect(resourcesOf(evaluation).OsnApi?.Props.env?.SUPPORT_EXPECTED).toBe("true");
+    }
+  });
+
   test.each([
     ["unset", undefined],
     ["empty, as GitHub passes a secret nobody has added", ""],

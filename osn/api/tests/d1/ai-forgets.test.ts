@@ -123,6 +123,15 @@ const queued = async (): Promise<string[]> =>
     ({ id }) => id,
   );
 
+const supportQueued = async () =>
+  (
+    await d1
+      .prepare(
+        "SELECT profile_id AS id, answered_at IS NOT NULL AS answered, failed_at IS NOT NULL AS failed FROM support_forgets ORDER BY profile_id",
+      )
+      .all<{ id: string; answered: number; failed: number }>()
+  ).results.map(({ id, answered, failed }) => [id, answered === 1, failed === 1]);
+
 const count = async (from: string): Promise<number> =>
   (await d1.prepare(`SELECT count(*) AS n FROM ${from}`).first<{ n: number }>())?.n ?? -1;
 
@@ -136,6 +145,18 @@ function worker(answer: unknown = { ok: true }) {
     },
   } as unknown as Env["AI"];
   return { AI, calls };
+}
+
+function supportWorker(answer: unknown = { ok: true }) {
+  const calls: (readonly string[])[] = [];
+  const SUPPORT = {
+    tidy: async () => ({ ok: true }),
+    forget: async ({ profiles }: { readonly profiles: readonly string[] }) => {
+      calls.push(profiles.toSorted());
+      return answer;
+    },
+  } as unknown as Env["SUPPORT"];
+  return { SUPPORT, calls };
 }
 
 function capturedConsole(): string[] {
@@ -188,7 +209,7 @@ describe("walletOf on D1", () => {
 describe("a deletion refused inside its batch, on D1", () => {
   it("queues the profile that went and not the one the batch kept as the last", async () => {
     await account("two", ["main", "alt"]);
-    const profiles = createProfileService(auth, { aiExpected: true });
+    const profiles = createProfileService(auth, { aiExpected: true, supportExpected: false });
     const batch = hold(/^delete from "connections"/);
     const first = run(Effect.result(profiles.deleteProfile("acc_two", "usr_main")));
     await batch.reached;
@@ -200,7 +221,7 @@ describe("a deletion refused inside its batch, on D1", () => {
 
   it("queues nothing for a profile that came to own an organisation first", async () => {
     await account("owner", ["stays", "owns"]);
-    const profiles = createProfileService(auth, { aiExpected: true });
+    const profiles = createProfileService(auth, { aiExpected: true, supportExpected: false });
     const batch = hold(/^delete from "connections"/);
     const refused = run(Effect.result(profiles.deleteProfile("acc_owner", "usr_owns")));
     await batch.reached;
@@ -223,7 +244,7 @@ describe("a deletion refused inside its batch, on D1", () => {
         hardDeleteAccount(
           { accountId: "acc_back", purgeStartedAt: now, choices: null },
           fromEpochSeconds(now),
-          { aiExpected: true },
+          { aiExpected: true, supportExpected: false },
         ),
       ),
     );
@@ -286,7 +307,100 @@ describe("the cron's Musubi AI forget, on D1", () => {
     expect(ai.calls).toEqual([{ wallets: [], profiles: ["usr_earlier"] }]);
     expect(await queued()).toEqual([]);
   });
+});
 
+describe("the cron's Musubi support forget, on D1", () => {
+  it("asks in the same run for what its hard delete queued and nothing of a live account, and once more an hour or more later", async () => {
+    await account("gone", ["gone", "gone2"]);
+    await deletion("gone", true);
+    await account("live", ["live"]);
+    const support = supportWorker();
+    await runCron({ SUPPORT: support.SUPPORT });
+    expect(support.calls).toEqual([["usr_gone", "usr_gone2"]]);
+    expect(await supportQueued()).toEqual([
+      ["usr_gone", true, false],
+      ["usr_gone2", true, false],
+    ]);
+    expect(await count("accounts")).toBe(1);
+
+    await runCron({ SUPPORT: support.SUPPORT });
+    expect(support.calls).toHaveLength(1);
+
+    await d1.prepare("UPDATE support_forgets SET answered_at = answered_at - 3600000").run();
+    await runCron({ SUPPORT: support.SUPPORT });
+    expect(support.calls).toHaveLength(2);
+    expect(await supportQueued()).toEqual([]);
+  });
+
+  it.each([
+    ["AI", { ok: false, error: "unavailable" }, { ok: true }],
+    ["support", { ok: true }, { ok: false, error: "unavailable" }],
+  ])(
+    "goes on beside the Musubi AI forget where the %s Worker fails",
+    async (_, ofAi, ofSupport) => {
+      await account("gone", ["gone"]);
+      await deletion("gone", true);
+      const [ai, support] = [worker(ofAi), supportWorker(ofSupport)];
+      await runCron({ AI: ai.AI, SUPPORT: support.SUPPORT });
+      expect(await queued()).toEqual(ofAi.ok ? [] : ["usr_gone", "wal_gone"]);
+      expect(await supportQueued()).toEqual([["usr_gone", ofSupport.ok, !ofSupport.ok]]);
+    },
+  );
+
+  it("goes on beside the Musubi AI forget where the database refuses the AI queue's read, and the reverse", async () => {
+    await d1.batch([
+      d1.prepare("INSERT INTO ai_forgets (kind, id, queued_at) VALUES ('profile', 'usr_gone', 1)"),
+      d1.prepare("INSERT INTO support_forgets (profile_id, queued_at) VALUES ('usr_gone', 1)"),
+    ]);
+    const [ai, support] = [worker(), supportWorker()];
+    const env = { AI: ai.AI, SUPPORT: support.SUPPORT };
+    await d1.prepare("ALTER TABLE ai_forgets RENAME TO ai_forgets_away").run();
+    await runCron(env);
+    expect([ai.calls.length, support.calls.length]).toEqual([0, 1]);
+
+    await d1.prepare("ALTER TABLE ai_forgets_away RENAME TO ai_forgets").run();
+    await d1.prepare("ALTER TABLE support_forgets RENAME TO support_forgets_away").run();
+    await runCron(env);
+    expect([ai.calls.length, support.calls.length]).toEqual([1, 1]);
+  });
+
+  it("with the Worker expected and no binding, keeps the rows and logs an error with no id", async () => {
+    await account("gone", ["gone"]);
+    await deletion("gone", true);
+    const lines = capturedConsole();
+    await runCron({ SUPPORT_EXPECTED: "true" });
+    expect(await supportQueued()).toEqual([["usr_gone", false, false]]);
+    const failed = lines.filter((line) => line.includes("Musubi support forget failed"));
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatch(/ERROR/);
+    expect(lines.join("\n")).not.toContain("usr_gone");
+  });
+
+  it("where the Worker is not expected, as on production, queues nothing", async () => {
+    await account("gone", ["gone"]);
+    await deletion("gone", true);
+    await runCron({ AI_EXPECTED: "true" });
+    expect(await count("accounts")).toBe(0);
+    expect(await supportQueued()).toEqual([]);
+  });
+
+  it("sends nothing while the sweep stop stands", async () => {
+    const bucket = (await mf!.getR2Bucket("DELETION_RECORDS")) as unknown as R2Bucket;
+    await d1
+      .prepare("INSERT INTO support_forgets (profile_id, queued_at) VALUES ('usr_earlier', 1)")
+      .run();
+    await bucket.put("sweep/stop", "restore");
+    const support = supportWorker();
+    await runCron({
+      SUPPORT: support.SUPPORT,
+      DELETION_RECORDS: bucket as unknown as Env["DELETION_RECORDS"],
+    });
+    expect(support.calls).toEqual([]);
+    expect(await supportQueued()).toEqual([["usr_earlier", false, false]]);
+  });
+});
+
+describe("the whole cron, on D1", () => {
   it("stays within the queries Workers Free allows a run, with every sweep at dev's caps", async () => {
     const nowSec = toEpochSeconds(clockNow());
     await account("ok", ["ok"]);
@@ -336,6 +450,10 @@ describe("the cron's Musubi AI forget, on D1", () => {
         300,
         "INSERT INTO ai_forgets (kind, id, queued_at) SELECT 'profile', 'usr_gone_' || i, i FROM n",
       ),
+      many(
+        300,
+        "INSERT INTO support_forgets (profile_id, queued_at, answered_at) SELECT 'usr_gone_' || i, i, iif(i % 2, i, NULL) FROM n",
+      ),
       d1.prepare(
         "INSERT INTO organisations (id, handle, name, owner_id, created_at, updated_at) VALUES ('org_host', 'hostorg', 'Host', 'usr_host', 0, 0)",
       ),
@@ -374,9 +492,11 @@ describe("the cron's Musubi AI forget, on D1", () => {
     };
 
     const ai = worker({ ok: false, error: "unavailable" });
+    const support = supportWorker({ ok: false, error: "unavailable" });
     await runCron({
       DB: counting(d1),
       AI: ai.AI,
+      SUPPORT: support.SUPPORT,
       BILLING: {
         forget: async () => ({ ok: true, forgotten: true }),
       } as unknown as Env["BILLING"],
@@ -393,6 +513,8 @@ describe("the cron's Musubi AI forget, on D1", () => {
       billing: await count("organisation_billing_forgets"),
       aiFailed: await count("ai_forgets WHERE failed_at IS NOT NULL"),
       aiCalls: ai.calls.length,
+      supportFailed: await count("support_forgets WHERE failed_at IS NOT NULL"),
+      supportCalls: support.calls.length,
       rotated: await count("rotated_sessions"),
       securityEvents: await count("security_events WHERE id LIKE 'sev_%' AND created_at = 1"),
       emailChanges: await count("email_changes"),
@@ -405,7 +527,9 @@ describe("the cron's Musubi AI forget, on D1", () => {
       billing: 12,
       aiFailed: 200,
       aiCalls: 3,
-      rotated: 2_000,
+      supportFailed: 200,
+      supportCalls: 3,
+      rotated: 3_000,
       securityEvents: 500,
       emailChanges: 500,
       handleHolds: 500,

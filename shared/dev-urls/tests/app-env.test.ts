@@ -23,6 +23,7 @@ describe("buildDevEnv", () => {
       CIRE_API_URL: "https://api.cire.localhost",
       BILLING_HTTP_URL: "https://billing.cire.localhost",
       AI_HTTP_URL: "https://ai.musubi.localhost",
+      SUPPORT_HTTP_URL: "https://support.musubi.localhost",
     });
     expect(buildDevEnv("@osn/api", urlFor("@osn/api"))).not.toHaveProperty(
       "WEDDING_UPGRADES_ENABLED",
@@ -64,14 +65,14 @@ describe("buildDevEnv", () => {
     expect(buildDevEnv("@tools/local-ai", urlFor("@tools/local-ai"))).toEqual({});
   });
 
-  it("names the local Musubi support Worker to cire-api alone, and to no list of browser origins", () => {
+  it("names the local Musubi support Worker to both APIs alone, and to no list of browser origins", () => {
     const host = new URL(`https://${DEV_APPS["@tools/local-support"].name}.localhost`).host;
     const named = (Object.keys(DEV_APPS) as DevAppId[]).flatMap((id) =>
       Object.entries(buildDevEnv(id, urlFor(id)))
         .filter(([, value]) => value.includes(host))
         .map(([key]) => `${id} ${key}`),
     );
-    expect(named).toEqual(["@cire/api SUPPORT_HTTP_URL"]);
+    expect(named.toSorted()).toEqual(["@cire/api SUPPORT_HTTP_URL", "@osn/api SUPPORT_HTTP_URL"]);
     expect(buildDevEnv("@tools/local-support", urlFor("@tools/local-support"))).toEqual({});
   });
 

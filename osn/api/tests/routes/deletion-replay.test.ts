@@ -87,7 +87,7 @@ async function world() {
   await bucket.put(SWEEP_STOP_KEY, "restore");
   const store = r2DeletionRecordStore(bucket);
   const auth = createAuthService(config);
-  const profiles = createProfileService(auth, { aiExpected: false });
+  const profiles = createProfileService(auth, { aiExpected: false, supportExpected: false });
   const signIn = async (email: string, handle: string) => {
     const profile = await runOn(layer, auth.registerProfile(email, handle, handle));
     const tokens = await runOn(
@@ -190,6 +190,7 @@ function restore(
     secret?: string | undefined;
     now?: () => number;
     aiExpected?: boolean;
+    supportExpected?: boolean;
   } = {},
 ) {
   const sqlite = Database.deserialize(snapshot.bytes);
@@ -210,6 +211,7 @@ function restore(
       authConfig: config,
       cireOrganiserRevoke: CIRE,
       aiExpected: options.aiExpected ?? true,
+      supportExpected: options.supportExpected ?? true,
     },
     Layer.succeed(Db, { db: held.db }),
     logged,
@@ -465,6 +467,7 @@ describe("an account deletion accepted after the restore point", () => {
       Effect.runPromise(
         runHardDeleteSweep({
           aiExpected: false,
+          supportExpected: false,
           now: Temporal.Instant.fromEpochMilliseconds(nowMs),
         }).pipe(Effect.provide(Layer.succeed(Db, { db: drizzle({ client: r.sqlite }) }))),
       );
@@ -605,6 +608,25 @@ describe("a withdrawal", () => {
       expect(got.profile_deleted?.applied).toBe(1);
       expect(
         r.rows("SELECT kind, id FROM ai_forgets WHERE kind = 'profile' AND id = ?", second.id),
+      ).toHaveLength(rows);
+    },
+  );
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])(
+    "queues a replayed profile's tickets to go where the Musubi support Worker is expected: %s",
+    async (supportExpected, rows) => {
+      const w = await world();
+      const second = await w.addProfile("erasertwo");
+      const snap = w.snapshot();
+      await w.deleteProfile(second.id);
+      const r = restore(w, snap, { supportExpected });
+      const { counts: got } = await r.replay(snap.at);
+      expect(got.profile_deleted?.applied).toBe(1);
+      expect(
+        r.rows("SELECT profile_id FROM support_forgets WHERE profile_id = ?", second.id),
       ).toHaveLength(rows);
     },
   );

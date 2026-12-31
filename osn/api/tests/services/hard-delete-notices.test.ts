@@ -83,6 +83,7 @@ describe("hard-delete notices", () => {
         });
         const result = yield* accountErasure.runHardDeleteSweep({
           aiExpected: false,
+          supportExpected: false,
           now: Temporal.Instant.fromEpochMilliseconds(nowMs),
           notices,
         });
@@ -134,11 +135,13 @@ describe("hard-delete notices", () => {
         [
           accountErasure.runHardDeleteSweep({
             aiExpected: false,
+            supportExpected: false,
             now: Temporal.Instant.fromEpochMilliseconds(nowMs),
             notices,
           }),
           accountErasure.runHardDeleteSweep({
             aiExpected: false,
+            supportExpected: false,
             now: Temporal.Instant.fromEpochMilliseconds(nowMs),
             notices,
           }),
@@ -173,6 +176,7 @@ describe("hard-delete notices", () => {
       expect(
         yield* accountErasure.runHardDeleteSweep({
           aiExpected: false,
+          supportExpected: false,
           now: Temporal.Instant.fromEpochMilliseconds(nowMs),
           notices,
         }),
@@ -208,6 +212,7 @@ describe("hard-delete notices", () => {
         const sweep = yield* Effect.forkChild(
           accountErasure.runHardDeleteSweep({
             aiExpected: false,
+            supportExpected: false,
             now: Temporal.Instant.fromEpochMilliseconds(nowMs),
             notices,
           }),
@@ -237,6 +242,7 @@ describe("hard-delete notices", () => {
       expect(
         yield* accountErasure.runHardDeleteSweep({
           aiExpected: false,
+          supportExpected: false,
           now: Temporal.Instant.fromEpochMilliseconds(nowMs),
           notices,
         }),
@@ -261,6 +267,7 @@ describe("hard-delete notices", () => {
       );
       yield* accountErasure.runHardDeleteSweep({
         aiExpected: false,
+        supportExpected: false,
         now: Temporal.Instant.fromEpochMilliseconds(nowMs),
         notices,
       });
@@ -289,6 +296,7 @@ describe("hard-delete notices", () => {
       );
       yield* accountErasure.runHardDeleteSweep({
         aiExpected: false,
+        supportExpected: false,
         now: Temporal.Instant.fromEpochMilliseconds(nowMs),
         notices,
       });
@@ -317,6 +325,7 @@ describe("hard-delete notices", () => {
       expect(
         yield* accountErasure.runHardDeleteSweep({
           aiExpected: false,
+          supportExpected: false,
           now: Temporal.Instant.fromEpochMilliseconds(nowMs),
           notices,
         }),
@@ -337,6 +346,7 @@ describe("hard-delete notices", () => {
       });
       yield* accountErasure.runHardDeleteSweep({
         aiExpected: false,
+        supportExpected: false,
         now: Temporal.Instant.fromEpochMilliseconds(nowMs),
         notices,
       });
@@ -355,6 +365,7 @@ describe("hard-delete notices", () => {
       expect(
         yield* accountErasure.runHardDeleteSweep({
           aiExpected: false,
+          supportExpected: false,
           now: Temporal.Instant.fromEpochMilliseconds(nowMs),
         }),
       ).toEqual({ purged: 1 });

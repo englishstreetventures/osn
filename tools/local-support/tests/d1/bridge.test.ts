@@ -17,6 +17,9 @@ import {
   SupportReadAnswer,
   SupportUnreadAnswer,
 } from "../../../../cire/api/src/lib/support-worker";
+import { WorkerDone } from "../../../../osn/api/src/lib/ask-worker";
+import { localSupportBinding as osnBinding } from "../../../../osn/api/src/lib/local-support";
+import { SupportExportAnswer } from "../../../../osn/api/src/services/support-tidy";
 import { createAccessStandIn, OPERATOR } from "../../src/access";
 import { type Bridge, type Bridged, startBridge } from "../../src/bridge";
 import { readConfig } from "../../src/config";
@@ -196,12 +199,70 @@ describe("the bridge's two classes", () => {
   });
 });
 
+const decoded = <Answer>(call: () => Promise<unknown>, answer: Schema.Codec<Answer>) =>
+  Effect.runPromise(askWorker(call, answer, 30_000));
+
+describe("osn-api's local binding, over the bridge", () => {
+  test("exports a person's tickets and then forgets them, and each answer is one osn-api takes", async () => {
+    const cire = localSupportBinding({ SUPPORT_HTTP_URL: bridge.url })!;
+    const osn = osnBinding({ SUPPORT_HTTP_URL: bridge.url })!;
+    const profile = "usr_osn_bridge";
+    const begunAt = now();
+    const opened = await decoded(
+      () =>
+        cire.open({
+          profile,
+          sender: "host",
+          sendKey: "key_osn_bridge",
+          text: "The guest list is empty.",
+          about: { page: "guests" },
+          begunAt,
+        }),
+      SupportOpenAnswer,
+    );
+    if (!opened.ok) throw new Error(`open answered ${opened.error}`);
+
+    const rows = (after?: string) =>
+      decoded(
+        () => osn.exportRows({ profiles: [profile], ...(after === undefined ? {} : { after }) }),
+        SupportExportAnswer,
+      );
+    expect(await rows()).toEqual({
+      ok: true,
+      tickets: [
+        {
+          reference: opened.reference,
+          product: "cire",
+          sender: "host",
+          profile,
+          replyTo: null,
+          status: "new",
+          about: { page: "guests" },
+          createdAt: begunAt,
+          lastMessageAt: expect.any(Number),
+          readAt: null,
+          messages: [
+            {
+              author: "customer",
+              text: "The guest list is empty.",
+              createdAt: expect.any(Number),
+            },
+          ],
+        },
+      ],
+      next: null,
+    });
+    expect(await rows(opened.id)).toEqual({ ok: true, tickets: [], next: null });
+    expect(await decoded(() => osn.forget({ profiles: [profile] }), WorkerDone)).toEqual(OK);
+    expect(await rows()).toEqual({ ok: true, tickets: [], next: null });
+    expect(await decoded(() => osn.health(), WorkerDone)).toEqual(OK);
+    expect(await decoded(() => osn.tidy(), WorkerDone)).toEqual(OK);
+  });
+});
+
 describe("cire-api's local binding, over the bridge", () => {
   const PROFILE = "usr_bridge";
   const WEDDING = { id: "wed_bridge", name: "Ana and Ben" };
-
-  const decoded = <Answer>(call: () => Promise<unknown>, answer: Schema.Codec<Answer>) =>
-    Effect.runPromise(askWorker(call, answer, 30_000));
 
   test("carries a host's ticket from opening to forgetting, and each answer is one cire-api takes", async () => {
     const cire = localSupportBinding({ SUPPORT_HTTP_URL: bridge.url })!;
