@@ -1,0 +1,188 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "chore/cire-retire-plan-keys",
+    "base_sha": "ff5fe7545cf16fc600573a0622897235d7d7a260",
+    "head_sha": "2e33c3b2705ff0600d95ff2083272f5e6e1fb1fc",
+    "generated_at": "2026-12-31T08:40:59.327Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 1315,
+    "type": null,
+    "labels": [
+      "product:cire",
+      "area:schema",
+      "complexity:2",
+      "complexity:unconfirmed"
+    ]
+  },
+  "complexity": {
+    "declared": 2,
+    "method": "unconfirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-31T07:53:12.559Z",
+    "last_ts": "2026-12-31T08:40:24.787Z",
+    "span_seconds": 2832,
+    "active_seconds": 2832,
+    "compactions": 0
+  },
+  "spend": {
+    "usd_equivalent": 9.6319822,
+    "tokens": {
+      "input": 210,
+      "output": 140350,
+      "thinking": 50101,
+      "cache_write_5m": 1051100,
+      "cache_write_1h": 0,
+      "cache_read": 17564388
+    },
+    "by_model": {
+      "claude-opus-5-6": {
+        "tokens": {
+          "input": 102,
+          "output": 86720,
+          "thinking": 26945,
+          "cache_write_5m": 822457,
+          "cache_write_1h": 0,
+          "cache_read": 9203269
+        },
+        "usd_equivalent": 7.6877468,
+        "messages": 49
+      },
+      "claude-sonnet-5-6": {
+        "tokens": {
+          "input": 108,
+          "output": 53630,
+          "thinking": 23156,
+          "cache_write_5m": 228643,
+          "cache_write_1h": 0,
+          "cache_read": 8361119
+        },
+        "usd_equivalent": 1.9442354000000004,
+        "messages": 50
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 210,
+          "output": 140350,
+          "thinking": 50101,
+          "cache_write_5m": 1051100,
+          "cache_write_1h": 0,
+          "cache_read": 17564388
+        },
+        "usd_equivalent": 9.6319822,
+        "messages": 99
+      }
+    },
+    "effort": {
+      "high": 99
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 1,
+      "test": 22,
+      "docs": 4,
+      "config": 0,
+      "source": 10
+    },
+    "loc": {
+      "generated": {
+        "added": 7,
+        "deleted": 0
+      },
+      "test": {
+        "added": 174,
+        "deleted": 147
+      },
+      "docs": {
+        "added": 33,
+        "deleted": 99
+      },
+      "config": {
+        "added": 0,
+        "deleted": 0
+      },
+      "source": {
+        "added": 47,
+        "deleted": 67
+      }
+    },
+    "packages": [
+      "cire/api",
+      "cire/db",
+      "cire/host"
+    ],
+    "touches_migration": true,
+    "commits": 3
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 175,
+      "Skill": 7,
+      "SubagentHandback": 4,
+      "Agent": 1,
+      "Write": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 1
+    },
+    "skills": {
+      "new-feat": 1,
+      "write-wiki": 1,
+      "stress-plan": 1,
+      "review-tests": 1,
+      "review-docs": 1,
+      "review-security": 1,
+      "review-state": 1
+    },
+    "subagents": {
+      "attacker": 1
+    },
+    "requests": {
+      "main": 0,
+      "subagent": 99,
+      "with_tools": 99,
+      "with_one_tool": 52,
+      "context_median": 203905,
+      "context_p90": 282077
+    }
+  },
+  "review": {
+    "reports": 2,
+    "findings": 2,
+    "located": 2,
+    "acted_on": 2,
+    "paired": 2,
+    "acted_on_paired": 2,
+    "control_changed": 0,
+    "acted_on_by_test": 0,
+    "acted_on_paired_by_test": 0
+  }
+}
