@@ -57,8 +57,6 @@ const UNSET_ON_DEV: Readonly<Record<string, string>> = {
     "the optional default country for Connect onboarding; production sets none either",
   SUPPORT_HTTP_URL:
     "read only by src/local.ts, the Bun dev server, for a local Musubi support Worker (lib/local-support.ts); the inventory forbids it on both tiers",
-  SUPPORT_OPEN:
-    "unset on both tiers, so no route of cire-api takes a support ticket (supportOpen in lib/support-worker.ts); the Bun dev server gets it from dev-env",
   TURNSTILE_SECRET_KEY:
     "key-optional: unset, the Turnstile gate does not verify; the inventory declares it on neither tier",
   ZAP_API_URL:

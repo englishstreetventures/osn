@@ -1168,7 +1168,7 @@ describe("cire-api's bindings to the Musubi AI and support Workers", () => {
     ["probe", [], undefined],
     ["production", [], undefined],
   ] as const)(
-    "KA1: on %s, cire-api's bindings to them are %j, AI_EXPECTED and SUPPORT_EXPECTED are %j, and SUPPORT_OPEN is not set",
+    "KA1: on %s, cire-api's bindings to them are %j, AI_EXPECTED and SUPPORT_EXPECTED are %j, and SUPPORT_OPEN is set as SUPPORT_EXPECTED is",
     async (stage, bindings, expected) => {
       const evaluation = await evaluateCire({
         stage,
@@ -1185,7 +1185,8 @@ describe("cire-api's bindings to the Musubi AI and support Workers", () => {
       ).toEqual(bindings);
       const env = resourcesOf(evaluation).CireApi?.Props.env ?? {};
       expect([env.AI_EXPECTED, env.SUPPORT_EXPECTED]).toEqual([expected, expected]);
-      expect(Object.keys(env)).not.toContain("SUPPORT_OPEN");
+      expect(env.SUPPORT_OPEN).toBe(expected);
+      expect(Object.keys(env).includes("SUPPORT_OPEN")).toBe(expected !== undefined);
       expect(["AI", "SUPPORT"].filter((name) => Object.keys(env).includes(name))).toEqual(
         bindings.map(({ name }) => name),
       );

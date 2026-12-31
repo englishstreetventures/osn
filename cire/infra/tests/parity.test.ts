@@ -83,6 +83,8 @@ const DEV_ONLY: Readonly<Record<string, string>> = {
     "the musubi stack deploys the Musubi support Worker on dev alone; a binding to it on production would fail the plan",
   SUPPORT_EXPECTED:
     "true wherever cire-api binds the Musubi support Worker (supportExpected in lib/support-worker.ts); on production no deleted person or wedding is queued for it",
+  SUPPORT_OPEN:
+    "true where a host or a vendor may ask for help (supportOpen in lib/support-worker.ts); production runs no support Worker to ask",
   STRIPE_CONNECT_CLIENT_ID:
     "production does not run Stripe yet: its inventory row holds no Stripe secret and production-release.yml passes none",
   STRIPE_SECRET_KEY: "the same: Stripe runs on dev only",
