@@ -6987,7 +6987,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
       });
       for (const key of [...legacy, "premium_templates"]) {
         await d1
-          .prepare("INSERT INTO wedding_entitlements VALUES (?, ?, ?, ?, ?, ?)")
+          .prepare(
+            "INSERT INTO wedding_entitlements (wedding_id, entitlement, source, granted_at, granted_by, provider_ref) VALUES (?, ?, ?, ?, ?, ?)",
+          )
           .bind(
             wedding.id,
             key,

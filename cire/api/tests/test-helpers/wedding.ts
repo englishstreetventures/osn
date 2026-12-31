@@ -62,10 +62,11 @@ export function insertWedding(db: Db, fixture: WeddingFixture): void {
 }
 
 /**
- * A `wedding_entitlements` row under a key the schema does not name. The table
- * has no CHECK on the key, so a restore or a write by hand can hold one.
+ * A `wedding_entitlements` row under a key the schema does not list, such as one
+ * the plan tiers retired. The table has no CHECK on the key, so a restore or a
+ * write by hand can hold one.
  */
-export function insertUnnamedEntitlement(db: TestDb, weddingId: string, key: string): void {
+export function insertRetiredEntitlement(db: TestDb, weddingId: string, key: string): void {
   db.$client
     .query(
       "INSERT INTO wedding_entitlements (wedding_id, entitlement, source, granted_at, granted_by) VALUES (?, ?, 'comp', 1, 'ops')",

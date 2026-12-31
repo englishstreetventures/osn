@@ -109,7 +109,7 @@ Every envelope is premium ([[cire-invite-builder#API surface]]).
 
 The table has no CHECK on `entitlement`, so every read names the key it asks for
 and a row under any other key opens nothing. Migration
-`drop_legacy_entitlements` deletes the rows 0073 read (`vendors`,
+`drop_legacy_entitlements` deletes the rows of the per-module packs (`vendors`,
 `registry`, `capacity_500`, `capacity_1000`, `ai`), and raises no tier from one: a
 wedding an operator has lowered may still have held its old row. The same names
 stay in `wedding_upgrade_purchases`, as the history of what was sold

@@ -36,7 +36,7 @@ import { captureLogs } from "../test-helpers/capture-logs";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { guestNamed, seedPlusOne } from "../test-helpers/plus-one";
-import { insertUnnamedEntitlement, insertWedding } from "../test-helpers/wedding";
+import { insertRetiredEntitlement, insertWedding } from "../test-helpers/wedding";
 
 const BOOTSTRAP_OWNER = "usr_dev_bootstrap_owner";
 const OTHER_WEDDING_ID = "wed_other";
@@ -235,8 +235,8 @@ describe("GET /api/organiser/weddings", () => {
 
   it("lists nothing for a row under any other key", async () => {
     const { db, app } = buildApp();
-    insertUnnamedEntitlement(db, BOOTSTRAP_WEDDING_ID, "vendors");
-    insertUnnamedEntitlement(db, BOOTSTRAP_WEDDING_ID, "capacity_500");
+    insertRetiredEntitlement(db, BOOTSTRAP_WEDDING_ID, "vendors");
+    insertRetiredEntitlement(db, BOOTSTRAP_WEDDING_ID, "capacity_500");
     expect(await listed(app)).toMatchObject({ tier: "ivory", entitlements: [], guestCap: 100 });
   });
 

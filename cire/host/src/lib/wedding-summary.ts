@@ -14,7 +14,7 @@ export interface WeddingSummary {
   tier: Tier;
   /** `premium_templates` where the wedding may use them: on Crimson, or held as
    *  a one-off below it. The invite builder unlocks premium designs by it. */
-  entitlements: string[];
+  entitlements: "premium_templates"[];
   /** The tier's guest ceiling as the list last gave it. Defaults to 100. */
   guestCap: number;
   /** Sent only to an owner or an editor, and only when Cire is within 90 days
@@ -33,12 +33,11 @@ export interface WeddingSummary {
  * `cire/api/src/services/tiers.ts`).
  */
 export function raisedTo(wedding: WeddingSummary, tier: PaidTier): WeddingSummary {
-  const held = wedding.entitlements ?? [];
-  const entitlements =
-    tier === "crimson" && !held.includes("premium_templates")
-      ? [...held, "premium_templates"]
-      : held;
-  return { ...wedding, tier, entitlements };
+  return {
+    ...wedding,
+    tier,
+    entitlements: tier === "crimson" ? ["premium_templates"] : (wedding.entitlements ?? []),
+  };
 }
 
 /** Why, and from when, the guest-data sweep deletes a wedding's guest list by

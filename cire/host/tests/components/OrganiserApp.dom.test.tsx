@@ -1556,13 +1556,13 @@ describe("OrganiserApp Dashboard", () => {
   });
 
   it.each([
-    ["Gold", "gold", "redeem-code", [], ""],
-    ["Gold", "gold", "redeem-code", ["premium_templates"], "premium_templates"],
-    ["Crimson", "crimson", "redeem-crimson-code", [], "premium_templates"],
-    ["Crimson", "crimson", "redeem-crimson-code", ["premium_templates"], "premium_templates"],
+    ["Gold", [], "gold", "redeem-code", ""],
+    ["Gold", ["premium_templates"], "gold", "redeem-code", "premium_templates"],
+    ["Crimson", [], "crimson", "redeem-crimson-code", "premium_templates"],
+    ["Crimson", ["premium_templates"], "crimson", "redeem-crimson-code", "premium_templates"],
   ])(
-    "puts the open wedding on %s the moment a code is redeemed, with no request",
-    async (name, tier, press, entitlements, listed) => {
+    "puts the open wedding on %s, holding %j, the moment a code is redeemed, with no request",
+    async (name, entitlements, tier, press, listed) => {
       history.replaceState(null, "", "#/w/wed_a");
       authFetchMock.mockImplementation(async () =>
         listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob", entitlements }]),

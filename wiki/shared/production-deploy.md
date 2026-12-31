@@ -1898,10 +1898,11 @@ until englishstreetventures/osn#2979 drops them. The country shipped that way to
 (`20261226070549_wedding_country.sql`): the column is nullable, an older Worker neither
 reads nor writes it, and setup goes on when an older API refuses the country's step.
 
-The order matters because only one pairing breaks: the new portal is built to work
-with either API, and the old portal is not. An old portal that asks for a route the new
-API answers with 402 can blank the whole page that asked. Host first means that
-pairing never serves.
+Host first works only when the new portal runs against both the old API and the new
+one, so for a change that breaks a pairing, build and test the portal against both. The
+pairing left to break is the old portal on the new API: it can ask for a route that now
+answers 402, and blank the page that asked. Releasing the portal first means that
+pairing never serves, except in a tab opened before the release and not reloaded.
 
 Two accounts back the two tiers: the dev account's credentials on the `dev`
 Environment, the existing `CLOUDFLARE_API_TOKEN` only on `production`. A

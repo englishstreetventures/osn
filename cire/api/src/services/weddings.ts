@@ -32,7 +32,7 @@ type WeddingSummary = {
   tier: Tier;
   /** `premium_templates` where the wedding may use them, which the invite
    *  builder reads. Merged in by the route — see `listedEntitlements`. */
-  entitlements: string[];
+  entitlements: "premium_templates"[];
   /** The guest ceiling the tier gives the wedding. */
   guestCap: number;
   /** Set only when the guest-data sweep is within 90 days of deleting the

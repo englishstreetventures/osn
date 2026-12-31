@@ -26,7 +26,7 @@ import {
 } from "../../src/services/tiers";
 import type { Tier } from "../../src/services/tiers";
 import { boundParameterCount, recordStatements, setTier } from "../test-helpers";
-import { insertUnnamedEntitlement, insertWedding } from "../test-helpers/wedding";
+import { insertRetiredEntitlement, insertWedding } from "../test-helpers/wedding";
 
 type TestDb = ReturnType<typeof createDb>;
 
@@ -293,7 +293,7 @@ describe("tierService.hasPremiumTemplates", () => {
     const db = createDb();
     const w = seedWedding(db, "wed_g", "gold");
     for (const key of ["vendors", "registry", "capacity_500", "capacity_1000", "ai"]) {
-      insertUnnamedEntitlement(db, w, key);
+      insertRetiredEntitlement(db, w, key);
     }
     expect(await run(db, tierService.hasPremiumTemplates(w))).toBe(false);
     expect(await run(db, tierService.hasPremiumTemplates(w, "gold"))).toBe(false);
@@ -332,7 +332,7 @@ describe("tierService.premiumTemplateHolders", () => {
     const b = seedWedding(db, "wed_b");
     const c = seedWedding(db, "wed_c");
     grantPremiumTemplates(db, a);
-    insertUnnamedEntitlement(db, b, "vendors");
+    insertRetiredEntitlement(db, b, "vendors");
     const holders = await run(db, tierService.premiumTemplateHolders([a, b, c]));
     expect([...holders]).toEqual([a]);
     expect((await run(db, tierService.premiumTemplateHolders([]))).size).toBe(0);
@@ -390,10 +390,13 @@ describe("tierService.assertGuestCapacity", () => {
     expect(err.requiredTier).toBeNull();
   });
 
-  it("ignores a held premium_templates row: only the tier sets the cap", async () => {
+  it("ignores every entitlement row, retired keys included: only the tier sets the cap", async () => {
     const db = createDb();
     const w = seedWedding(db);
     grantPremiumTemplates(db, w);
+    for (const key of ["capacity_500", "capacity_1000", "vendors", "registry"]) {
+      insertRetiredEntitlement(db, w, key);
+    }
     expect(Exit.isFailure(await assert(db, w, 101))).toBe(true);
   });
 
