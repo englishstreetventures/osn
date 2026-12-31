@@ -22,7 +22,7 @@ B and C follow `orchestrate/references/frontend-stack.md`. **Nobody can write a 
 - A guest's name, household or code is never attached to a ticket.
 - Tickets are drawn as entries, never as chat bubbles. No typing marks, no presence, no promise of a reply time.
 - The address field is optional, and empty: never filled in from the account.
-- When a send fails, the text stays in the box and the support address is shown (`LEGAL_ENTITY`'s `supportEmail`, `shared/legal/src/index.ts:63`; import it, never copy it).
+- When a send fails, whatever the status, the text stays in the box and the support address is shown (`LEGAL_ENTITY`'s `supportEmail`, `shared/legal/src/index.ts:63`; import it, never copy it).
 - Production shows nothing: it has no binding, and Help stays hidden.
 - `credentials: "include"` on every browser call. `authFetch` sets it (`shared/rp-auth/src/index.ts:359`).
 - Look: `cire/host/DESIGN.md` and `cire/vendor/DESIGN.md`; a `designer` owns the screens.
@@ -86,7 +86,7 @@ A person who writes a ticket while their own removal is still running loses it w
 | `osn/db/src/schema/index.ts` and its migration | `support_forgets` |
 | `osn/api/src/services/{support-forgets,sweeps,profile,account-erasure,account-export,deletion-replay}.ts`, `services/auth/constants.ts`, `src/{index,app,build-deps,worker-app}.ts`, `routes/{deletion-replay,account-export}.ts`, `metrics.ts` | Queue, drain, export |
 | `musubi/infra/src/declaration.ts`, `tests/parity.test.ts:57` | `SUPPORT_EXPECTED: "true"` for osn-api on `dev` |
-| Wiki | `wiki/musubi/support.md`, `wiki/osn/account-deletion.md`, `wiki/shared/{free-tier-limits,infrastructure-as-code}.md`, `wiki/conventions/devloop-urls.md`, `wiki/compliance/{dsar,data-map,retention,backup-dr}.md` (a restore of the support database brings back forgotten people's tickets; phase 5 says how they go again), and cire's page on data removal |
+| Wiki | `wiki/musubi/support.md`, `wiki/osn/account-deletion.md`, `wiki/shared/{free-tier-limits,infrastructure-as-code}.md`, `wiki/conventions/devloop-urls.md`, `wiki/compliance/{dsar,data-map,retention,backup-dr,subprocessors}.md` (`data-map` and `subprocessors` also list each rate limiter) (a restore of the support database brings back forgotten people's tickets; phase 5 says how they go again), and cire's page on data removal |
 
 ## Config values and who reads them
 
@@ -131,7 +131,7 @@ All under `/api/support`, after the origin guard, with `osnAuth` and a per-profi
 
 | Route | Answers |
 |---|---|
-| `GET /api/support?as=host\|vendor` | `{ on: boolean, unread: number }`. `on: false` when `SUPPORT_OPEN` is not `"true"`, nothing is bound, or the Worker answers `off`, fails or takes over 2 seconds. It never answers 5xx |
+| `GET /api/support?as=host\|vendor` | `{ on: boolean, unread: number }`. `on: false` when `SUPPORT_OPEN` is not `"true"`, nothing is bound, or the Worker answers `off`, fails or takes over 2 seconds. A failure of cire's own database still answers 500, here and on every route below, so a page reads anything but a 200 as off |
 | `GET /api/support/tickets?as=` | `{ tickets }`, the newest 50 of this sender |
 | `POST /api/support/tickets` | 201 `{ id, reference }` |
 | `GET /api/support/tickets/:id` | `{ ticket, messages }`; marks the answer read |

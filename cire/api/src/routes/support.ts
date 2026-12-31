@@ -7,7 +7,7 @@ import { DbService } from "../db";
 import { PAYLOAD_TOO_LARGE, readBoundedJson } from "../lib/bounded-json";
 import type { SupportConfig, SupportRefusal } from "../lib/support-worker";
 import { osnAuth, type OsnAuthOptions } from "../middleware/osn-auth";
-import { limitByUser } from "../middleware/rate-limit";
+import { limitByUser, RATE_LIMITER_UNAVAILABLE } from "../middleware/rate-limit";
 import { runCire } from "../observability";
 import {
   type ListedSupportTicketView,
@@ -132,8 +132,10 @@ export interface SupportDeps {
  * Refused in this order: 401 with no sign-in, 404 `support_off` while support
  * is off, then the limiter. So only someone signed in learns that support is
  * off, and a tier with no support Worker never asks its limiter. `GET
- * /api/support` answers `on: false` in place of any 5xx, so a portal hides Help
- * rather than fail.
+ * /api/support` answers `on: false` however the support Worker or the limiter's
+ * binding fails, so a portal hides Help. A failure of cire's own database
+ * answers 500, there and on every route, so a portal must read anything but a
+ * 200 as off.
  *
  * Opening a ticket takes this browser's own session, not an access token: a
  * removal of the person's data ends the session, and `beginTicket` looks for it
@@ -166,7 +168,7 @@ export function createSupportRoutes(
       if (!profile) return refuse(set, "signed_out");
       if (!isOn) return OFF;
       const held = await limited(ctx);
-      if (held?.error === "rate_limiter_unavailable") {
+      if (held?.error === RATE_LIMITER_UNAVAILABLE) {
         set.status = 200;
         return OFF;
       }

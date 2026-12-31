@@ -183,12 +183,6 @@ describe("who may reach /api/support", () => {
 });
 
 describe("while support is off", () => {
-  const unbound: RateLimiterBackend = {
-    check: () => {
-      throw new RateLimiterUnbound("SUPPORT_RATE_LIMITER");
-    },
-  };
-
   const shut: readonly [string, Partial<SupportConfig>][] = [
     ["SUPPORT_OPEN is not true", { open: false }],
     ["nothing is bound where nothing is expected", { binding: null, expected: false }],
@@ -197,7 +191,14 @@ describe("while support is off", () => {
   it.each(shut)(
     "when %s, the summary says so and every other route is 404 support_off, with no Worker called and no limiter asked",
     async (_when, support) => {
-      const { worker, as } = setUp({ support, supportLimiter: unbound });
+      const asked: string[] = [];
+      const limiter: RateLimiterBackend = {
+        check: async (key) => {
+          asked.push(key);
+          return true;
+        },
+      };
+      const { worker, as } = setUp({ support, supportLimiter: limiter });
       expect(await answered(await as(ASKER, ...SUMMARY))).toEqual({
         status: 200,
         body: { on: false, unread: 0 },
@@ -208,6 +209,7 @@ describe("while support is off", () => {
         // oxlint-disable-next-line no-await-in-loop -- as above
         expect(await answered(res)).toEqual({ status: 404, body: { error: "support_off" } });
       }
+      expect(asked).toEqual([]);
       expect(worker.calls).toEqual([]);
     },
   );
@@ -761,10 +763,11 @@ describe("what leaves the process", () => {
     ];
     const check = failStatements(unread.db, (sql) => sql.includes("subsec"));
     const bodies: string[] = [];
+    const failed: number[] = [];
     let spans: unknown;
     const logs = await captureLogs(async () => {
       spans = await captureSpans(async () => {
-        for (const { as } of apps) {
+        for (const { db, as } of apps) {
           for (const [method, path, body] of [
             ...ROUTES,
             ["POST", TICKETS, { ...FROM_HOST, weddingId: WED, replyTo: ADDRESS }],
@@ -773,6 +776,7 @@ describe("what leaves the process", () => {
           ] as const) {
             // oxlint-disable-next-line no-await-in-loop -- one request at a time
             const res = await as(ASKER, method, path, body);
+            if (db === unread.db && path === TICKETS && method === "POST") failed.push(res.status);
             // oxlint-disable-next-line no-await-in-loop -- as above
             if (res.status >= 400) bodies.push(await res.text());
           }
@@ -780,6 +784,7 @@ describe("what leaves the process", () => {
       });
     });
     expect(check.failed()).toBe(4);
+    expect(failed).toEqual([500, 500, 500, 500]);
     expect(logs).toContain("Musubi support call failed");
     for (const [, , , , operation] of METHODS) {
       expect(logs).toContain(`{"operation":"${operation}","reason":"threw"}`);

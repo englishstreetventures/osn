@@ -11,7 +11,10 @@
         "$TURBO_ROOT$/musubi/infra/src/**",
         "$TURBO_ROOT$/musubi/infra/tests/**",
         "$TURBO_ROOT$/shared/infra/tests/support/**",
-        "$TURBO_ROOT$/tools/local-ai/src/outbound.ts"
+        "$TURBO_ROOT$/tools/local-ai/src/outbound.ts",
+        "$TURBO_ROOT$/scripts/deploy-surfaces.ts",
+        "$TURBO_ROOT$/scripts/smoke-check.ts",
+        "$TURBO_ROOT$/cire/db/seed/data/wedding.ts"
       ]
     },
     "test": {

@@ -334,8 +334,8 @@ namespace_id = "1005"
 simple = { limit = 20, period = 60 }
 
 # The support routes' limiter (/api/support), per signed-in profile: each call
-# past it reaches the Musubi support Worker and its database. Production binds
-# no such Worker, so its routes answer before they ask this.
+# it lets through reaches the Musubi support Worker and its database. Production
+# binds no such Worker, so its routes answer before they ask this.
 # 60/60 mirrors `defaultSupportLimiter` in src/app.ts.
 [[unsafe.bindings]]
 name = "SUPPORT_RATE_LIMITER"
