@@ -7,6 +7,7 @@ import {
   generateArcPublicJwk,
   productionEnv,
   resourcesOf,
+  serviceBindingKinds,
   stackEnv,
 } from "../evaluate";
 
@@ -25,7 +26,7 @@ export const bundleSource: BundleSource = {
     return {
       main: props.main,
       worker: props,
-      bindings: bindingKinds(props.env ?? {}),
+      bindings: { ...serviceBindingKinds(evaluation, id), ...bindingKinds(props.env ?? {}) },
       build: props.build,
       compatibility: {
         date: props.compatibility?.date ?? "",

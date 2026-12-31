@@ -12,6 +12,7 @@ import {
   productionEnv,
   removeEvaluations,
   resourcesOf,
+  serviceBindingKinds,
   stackEnv,
   type Evaluation,
 } from "./evaluate";
@@ -137,7 +138,10 @@ describe("cire on dev against Wrangler's production config", () => {
       ...secrets.optional,
     ]);
     const devEnv = resourcesOf(dev).CireApi?.Props.env ?? {};
-    const devNames = new Set(Object.keys(devEnv));
+    const devNames = new Set([
+      ...Object.keys(devEnv),
+      ...Object.keys(serviceBindingKinds(dev, "CireApi")),
+    ]);
 
     expect([...devNames].filter((name) => !productionNames.has(name)).toSorted()).toEqual(
       Object.keys(DEV_ONLY).toSorted(),
