@@ -27,7 +27,7 @@ packages:
   - "@osn/api"
   - "@cire/api"
   - "@musubi/support"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # Email Transport
@@ -612,7 +612,7 @@ address as Reply-To. The stack binds those two addresses and no other sender.
 
 | Template | Sent to | Holds |
 | --- | --- | --- |
-| `support-answer-waiting` | Someone signed in who gave an address | The product's name and a link to sign in |
+| `support-answer-waiting` | Someone signed in who gave an address | The product's name and a link to the page to sign in on |
 | `support-answer` | Someone who was signed out | The answer, their reference and the date they wrote |
 | `support-owner-tickets` | The owner | A link to the inbox |
 | `support-owner-limit` | The owner | The limit reached, the day, what to do and a link |

@@ -274,11 +274,11 @@ bun run dev              # start everything (turbo)
 Most of the time you want one stack, not all of them:
 
 ```bash
-bun run dev:osn          # identity API, local Musubi AI Worker
+bun run dev:osn          # identity API, local Musubi AI and support Workers
 bun run dev:social       # identity API + social app
 bun run dev:pulse        # pulse API + app, identity API, zap API
 bun run dev:zap          # zap API + identity API
-bun run dev:cire         # cire API + guest + organiser, identity API, billing Worker on a local Stripe, local Musubi AI Worker
+bun run dev:cire         # cire API + guest + organiser, identity API, billing Worker on a local Stripe, local Musubi AI and support Workers
 bun run dev:apis         # backends only
 ```
 

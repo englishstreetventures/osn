@@ -23,6 +23,8 @@ related:
   - "[[subprocessors]]"
   - "[[retention]]"
   - "[[access-control]]"
+  - "[[account-deletion]]"
+  - "[[dsar]]"
   - "[[devloop-urls]]"
   - "[[production-deploy]]"
   - "[[overview]]"
@@ -33,7 +35,7 @@ last-reviewed: 2026-12-31
 
 One Worker holds the support tickets of Cire and Musubi, in one database, and serves the private inbox where the owner answers them. Products reach it over service bindings. It emails answers to customers and alerts to the owner through Cloudflare.
 
-It runs on dev with support on. **No product opens a ticket yet:** no Worker binds `CireSupport`, and osn-api calls `health` and `tidy` alone ([[#Who calls it]]). Production declares no Worker, database, secret or binding for it.
+It runs on dev with support on. **Support is closed to customers everywhere that is deployed:** cire-api answers its support routes only where `SUPPORT_OPEN` is `"true"`, and no deployed tier sets it ([[#Opening it to customers]]). On dev, cire-api binds `CireSupport` and osn-api binds `MusubiSupport`, and the two tell the Worker what an account or wedding deletion takes ([[#The two queues]]). Production declares no Worker, database, secret or binding for it: nothing there is queued for the Worker, and an account export there has no line about support.
 
 | | |
 |---|---|
@@ -64,7 +66,7 @@ Every method answers `{ ok: true, … }` or `{ ok: false, error }`, and none thr
 
 | Error | When |
 |---|---|
-| `bad_request` | The input does not decode, the class does not take the sender, or another profile used the `sendKey` |
+| `bad_request` | The input does not decode, the class does not take the sender, `begunAt` is out of its range ([[#What a ticket says]]), or another profile used the `sendKey` |
 | `off` | `SUPPORT_ENABLED` is not `"true"` |
 | `not_found` | No such ticket, or one that is not this profile's in this product. The two answer the same |
 | `too_many` | The profile has written 10 messages this UTC day, or 200 signed-out and guest tickets have arrived in it |
@@ -84,6 +86,9 @@ While support is off, `open`, `openSignedOut`, `list`, `read`, `writeAgain`, `cl
 | `about.reason` | `plan_full`, or none |
 | `about.limit` | `{ kind: "cire_mail", day }`, with the day from 2 days before today to 1 day after it, or none |
 | `replyTo` | At most 320 characters, one address. Optional when signed in, required when signed out |
+| `begunAt` | On `CireSupport`'s `open` alone, and required there: when the caller checked that the person is signed in, in Unix milliseconds. More than 5 minutes before the Worker's own time, or more than 1 minute after it, is a `bad_request` |
+
+`begunAt` becomes the ticket's `createdAt`, unchanged. cire-api reads it from cire's database, whose clock also times a removal, so `forgetPeople` compares two readings of one clock. Every other time on a ticket is the Worker's own: a portal ticket's `createdAt`, which the inbox shows as **Sent**, can be up to 5 minutes before its first message or 1 minute after it.
 
 `sendKey` is what makes a call safe to send again. A key the Worker holds answers as the first call did, even when what came with it would now be refused, so a caller whose answer was lost gets the first ticket back. It is unique to a product: the same profile gets its first ticket, and any other gets `bad_request`. A `writeAgain` whose key the ticket already holds adds nothing and answers `ok`.
 
@@ -93,18 +98,86 @@ While support is off, `open`, `openSignedOut`, `list`, `read`, `writeAgain`, `cl
 
 `raiseLimit` takes `cire_mail` or `cire_free_ai`, a day near today and a whole number as the cap. The same or a lower cap for that day changes nothing, and a higher one alerts the owner again, cleared or not. `limit({ day })` answers the code a customer can cite, such as `MAIL-30DEC`, or `null` when `cire_mail` was not raised for that day or the owner cleared it.
 
-`forgetPeople` deletes up to 200 profiles' Cire tickets, and `forget` deletes theirs in every product; messages and emails go with them. `forgetSubjects` takes up to 200 wedding or listing ids off the Cire tickets that name them and keeps the tickets. A signed-out or guest ticket has no profile, so none of the first two reaches it.
+`forgetPeople` takes up to 200 people, each with a `before` of their own, and deletes the Cire tickets each began at that time or earlier, as a host and as a vendor. A ticket begun later stays. `forget` takes up to 200 profiles and deletes their tickets in every product, whenever they were begun. Messages and emails go with a ticket. `forgetSubjects` takes up to 200 wedding or listing ids off the Cire tickets that name them and keeps the tickets. A signed-out or guest ticket has no profile, so none of the first two reaches it.
 
 `exportRows` answers the tickets of up to 200 profiles, every product, in the order of their ids. A page holds at most 200 tickets, and ends earlier rather than hold more than 8 MiB of message text, though it always holds one ticket. Send `next` back as `after` until it is `null`.
 
 ## Who calls it
 
-osn-api, over the `SUPPORT` binding to `MusubiSupport`:
+| Caller | Method | When |
+|---|---|---|
+| cire-api | `open`, `list`, `read`, `writeAgain`, `close`, `unread` | Someone signed in to a portal asks for help, where support is open ([[#cire-api's routes]]) |
+| cire-api | `forgetPeople`, `forgetSubjects` | A person's Cire data or a wedding goes: once at once, then from the queue at 04:30 UTC ([[#The two queues]]) |
+| osn-api | `forget` | Its run every six hours, for each profile that is gone ([[#The two queues]]) |
+| osn-api | `exportRows` | A person downloads their data ([[dsar#Art. 15 — Right of access]]) |
+| osn-api | `tidy` | The same six-hourly run ([`support-tidy.ts`](../../osn/api/src/services/support-tidy.ts)). A failure logs `scheduled Musubi support tidy failed` and ends nothing else in the run |
+| osn-api | `health` | `GET /health/support` ([[#Health and deploys]]) |
 
-- `GET /health/support` calls `health` ([[#Health and deploys]]).
-- Its six-hourly scheduled run calls `tidy` and waits 10 seconds ([`support-tidy.ts`](../../osn/api/src/services/support-tidy.ts)). A failure logs `scheduled Musubi support tidy failed` and ends nothing else in the run. The Worker holds the whole call open, so osn-api giving up does not stop a deletion part way.
+Nothing calls `openSignedOut`, `status`, `raiseLimit` or `limit`. osn-api opens no ticket.
 
-No product sends it a ticket, reads one, exports one or forgets one. An account export holds no tickets, and an account deletion deletes none.
+Each caller decodes what comes back, and treats a throw, no answer in time and an answer outside the contract as a failure with a fixed name. cire-api waits 2 seconds for `unread` and 10 for any other call; osn-api waits 10, and 5 for `health`. The Worker holds a `tidy` open, so osn-api giving up does not stop a deletion part way.
+
+`SUPPORT_EXPECTED`, which both stacks set beside the binding, says the tier runs this Worker: cire-api on dev, osn-api on dev and on an investigation stage. With the binding lost, a deletion is then still queued, the drain logs `not_bound` and keeps its rows, and the export says what it could not read. A tier with neither, as production is, queues nothing and exports nothing of it.
+
+### Opening it to customers
+
+| Variable on cire-api | Decides | Set on |
+|---|---|---|
+| `SUPPORT_OPEN` | Whether a person may ask: the routes below, and nothing else. Only the exact text `true` opens them | No deployed tier. `dev-env` sets it for a local cire-api ([[#Running it locally]]) |
+| `SUPPORT_EXPECTED` | Whether a deletion is queued for the Worker, open or closed | Dev, by the cire stack |
+
+While support is closed, `GET /api/support` answers `{ "on": false, "unread": 0 }` and every other route 404 `support_off`.
+
+### cire-api's routes
+
+All are under `/api/support` ([`routes/support.ts`](../../cire/api/src/routes/support.ts)), and every answer is `no-store`. `as` is `host` or `vendor`, the portal the person asks from.
+
+| Route | Does | Answers |
+|---|---|---|
+| `GET /?as=` | Says whether support is open here, and counts the answers not yet read | 200 `{ on, unread }`. `on` is `false` too when the Worker or the rate limit cannot be asked |
+| `GET /tickets?as=` | Lists the newest 50 the person sent from that portal | 200 `{ tickets }` |
+| `POST /tickets` | Opens a ticket, about a wedding (host) or a listing (vendor) if one is named | 201 `{ id, reference }` |
+| `GET /tickets/:id` | Reads one with its messages, and marks its answer read | 200 `{ ticket, messages }` |
+| `POST /tickets/:id/messages` | Adds a message | 200 `{ ok: true }` |
+| `POST /tickets/:id/close` | Closes it | 200 `{ ok: true }` |
+
+A refusal comes in this order: 401 with no sign-in, 404 `support_off`, 429 past 60 requests a minute from one profile ([[rate-limiting]]), then what the request itself earns.
+
+| Refusal | When |
+|---|---|
+| 400 `bad_request` | The body or `as` does not decode, or the Worker says so |
+| 401 `unauthorised` | Not signed in, or the session that asked ended before the ticket was opened |
+| 403 `session_required` | An access token asked to open a ticket. Opening one needs the portal's session cookie |
+| 403 `forbidden`, `not_org_member` | The person holds no seat on the wedding named, or is not in the organisation whose listing it is. Any seat will do |
+| 404 `wedding_not_found`, `not_found` | No such wedding or ticket. Someone else's ticket answers as one that does not exist, to the byte |
+| 409 `ticket_full`, 429 `too_many` | The Worker's own limits ([[#Limits]]) |
+| 413 | The body is over 32 KiB |
+| 503 `support_unavailable` | The Worker or the rate limit could not be asked |
+
+To open a ticket, cire-api asks its own database once, on the primary: that this session still stands, that the wedding is live, that the person holds a seat on it, what it is called, and what time it is there. That time is `begunAt`. So the wedding's name in a ticket comes from cire's database, never from the browser, and a session a removal has ended opens nothing.
+
+### The two queues
+
+The Worker learns that someone or something is gone from a queue in the caller's own database. Both tables are called `support_forgets`.
+
+| | osn-api's | cire-api's |
+|---|---|---|
+| **Holds** | A deleted profile | A `person` whose Cire data went, or a purged `wedding` |
+| **Written by** | The batch that deletes the account or the profile, and a replay after a restore | "Remove my Cire data", an account deletion's erasure and an operator's, on the call that leaves the person no seat to take; the purge, in the batch that deletes the wedding; a replay after a restore |
+| **Drained** | After the Musubi AI queue, in the run every six hours: at most 200 rows | At 04:30 UTC: at most 2 passes of 200 rows |
+| **Calls** | `forget` | `forgetPeople` with each row's time, and `forgetSubjects` |
+| **A row goes** | On the second `ok: true` | The same |
+| **Log lines** | `Musubi support forget failed`, `Musubi support forget drain failed` | `Musubi support forgets waiting`, `Musubi support forgets drain failed`, and `Musubi support forget failed` from the ask made at once |
+
+- **Each row is asked twice**, the second time at least an hour after the first answer, because a ticket opened just before a deletion can still be on its way to the Worker. In practice the second ask is the next run's.
+- **cire-api also asks at once**, after the removal, the erasure or the purge. That ask settles nothing: the row stays for the queue's own two.
+- **A call that fails is split in two once**, so one row the Worker refuses does not hold back the rest. Rows that failed go behind the others.
+- **The restore stop holds both** ([[backup-dr#Runbook: replay the deletion records after a restore]]). cire-api reads it before each pass.
+- **A soft-deleted wedding queues nothing**, and nor does a seat or a guest link removed: the purge queues the wedding when it deletes it.
+
+The code is in [`cire/api/src/services/support-forgets.ts`](../../cire/api/src/services/support-forgets.ts) and [`osn/api/src/services/support-forgets.ts`](../../osn/api/src/services/support-forgets.ts).
+
+### The owner
 
 The owner reaches the inbox over HTTPS ([[#The inbox]]).
 
@@ -138,7 +211,7 @@ Each email is a row in `outbox`, written in the same batch as the thing it is ab
 
 | Kind | Written when | Sent to | Holds |
 |---|---|---|---|
-| `answer`, to someone signed in | The owner answers a ticket that has an address | `replyTo` | The product's name and a link to sign in. Nothing of the ticket or the answer |
+| `answer`, to someone signed in | The owner answers a ticket that has an address | `replyTo` | The product's name and a link to the page to sign in on, from `SUPPORT_HOST_HELP_URL`, `SUPPORT_VENDOR_HELP_URL` or `SUPPORT_ACCOUNT_HELP_URL` by who sent the ticket. Nothing of the ticket or the answer |
 | `answer`, to someone signed out | The same | `replyTo` | The answer, the reference and the date they wrote. Never their own words |
 | `owner_tickets` | A customer writes | `SUPPORT_OPERATOR_EMAIL` | A link to the inbox |
 | `owner_limit` | A limit is raised | `SUPPORT_OPERATOR_EMAIL` | The limit, the day, what to do and a link to its page |
@@ -217,9 +290,10 @@ Dev runs on Workers Free.
 
 | What | Ceiling |
 |---|---|
-| D1 queries in one invocation | 50 on Workers Free ([D1 limits](https://developers.cloudflare.com/d1/platform/limits/)). [`outbox.test.ts`](../../tools/local-support/tests/d1/outbox.test.ts) holds a group of 40 answered and emailed, a tidy-up, and a forget of 200 profiles within 50, counting every statement singly |
+| D1 queries in one invocation | 50 on Workers Free ([D1 limits](https://developers.cloudflare.com/d1/platform/limits/)). [`outbox.test.ts`](../../tools/local-support/tests/d1/outbox.test.ts) holds a group of 40 answered and emailed, a tidy-up, and a `forget` and a `forgetPeople` of 200 each within 50, counting every statement singly |
 | Emails in one run | 40, in 26 statements at most |
 | Statements in one `open`, `openSignedOut` or `writeAgain` | 4, sent together |
+| Statements in one `forget` or `forgetPeople` | 1, for up to 200 people |
 | Who dev can email | Addresses verified on the dev account only. An email to any other is refused |
 | Emails on Workers Paid, which production has | 3,000 a month included, then US$0.35 for each 1,000 ([pricing](https://developers.cloudflare.com/email-service/platform/pricing/)) |
 | Bundle | [`support-bundle.test.ts`](../../musubi/infra/tests/support-bundle.test.ts) holds every file gzipped to 3 MiB in all |
@@ -234,6 +308,7 @@ Its D1 rows come out of the dev account's daily allowance of 5 million read, whi
 | A page of the waiting list, 1,000 plain tickets waiting and 30 that cite a limit | 267. It reads every waiting ticket that cites a limit, and counts every ticket that cites an alert still shown |
 | A page of an export, for a person with 1,000 tickets | 3,211, for the statement that picks and measures it |
 | The tidy-up's search for the owner's old emails, among 1,000 of answers | 3 |
+| `forgetPeople` for one person with one ticket, among 1,001 tickets | 8 |
 
 *Measured 2026-12-31 — `bun run --cwd tools/local-support test:d1`, D1's own count on Miniflare; the "S20 rows" cases of `e2e-artifacts/support/results.json`*
 
@@ -268,9 +343,9 @@ The dev deploy brings up the Worker and its database with support on. The inbox 
 
 5. Dispatch **Deploy** for the musubi stack. A new secret alone deploys nothing.
 
-Then open `https://support.musubi.<DEV_DOMAIN>/`. It shows no ticket, and no email is written, until a product calls the Worker ([[#Who calls it]]).
+Then open `https://support.musubi.<DEV_DOMAIN>/`. It shows no ticket, and no email is written, while support is closed on cire-api ([[#Opening it to customers]]).
 
-To turn support off, set `SUPPORT_ENABLED` to `"false"` in `musubiDeclaration` ([`musubi/infra/src/declaration.ts`](../../musubi/infra/src/declaration.ts)) and deploy. It is `"true"` on the `dev` stage alone, and an investigation stage has `"false"`.
+To turn the Worker off, set `SUPPORT_ENABLED` to `"false"` in `musubiDeclaration` ([`musubi/infra/src/declaration.ts`](../../musubi/infra/src/declaration.ts)) and deploy. It is `"true"` on the `dev` stage alone, and an investigation stage has `"false"`.
 
 ## Health and deploys
 
@@ -322,6 +397,19 @@ No metric is exported from any runtime ([[shared/observability/metrics]]), so lo
 
 A refused call logs `musubi_support: call refused` and a refused inbox request `musubi_support: inbox request refused`, each with its reason.
 
+The callers watch their own side. None of these holds an id, a name or a ticket's words.
+
+| Where | What | Says |
+|---|---|---|
+| cire-api | Metric `cire.support.calls` with `operation` and `outcome`; spans `cire.support.<operation>` and `cire.support.check` | How each call ended |
+| cire-api | `Musubi support call failed` (`operation`, `reason`) | A person's request got no usable answer |
+| cire-api | `Musubi support forget failed` (`operation`, `reason`) | The ask made at once failed. The queue asks again at 04:30 UTC |
+| cire-api | `Musubi support forgets waiting` (`reason`, `waiting`, `age_hours`), span `cire.support.forgets.drain` | Rows the queue could not settle, and the age of the oldest |
+| cire-api | `Musubi support forgets drain failed` | cire's own database failed during the drain |
+| osn-api | Metric `osn.support.forgets` with `outcome`; span `musubi_support.forgets.drain` | How each queued profile's ask ended |
+| osn-api | `Musubi support forget failed` (`outcome`, `reason`, `waiting`, `age_hours`), `Musubi support forget drain failed` | The same two faults, for osn-api's queue |
+| osn-api | `Musubi support export page failed` (`reason`, `page`) | An export's tickets stop there, and the file says so |
+
 ## Running it locally
 
 `bun run --cwd tools/local-support start` runs the bundle the musubi stack deploys, in workerd through Miniflare, with stand-ins for Cloudflare Access and the email binding. It serves on port 8792, or `SUPPORT_LOCAL_PORT`. Its database is kept in `.local-support/` at the repository root, or `SUPPORT_LOCAL_STATE`; remove the folder to start fresh.
@@ -335,13 +423,17 @@ curl -X POST http://127.0.0.1:8792/cire/open -H 'content-type: application/json'
   -d '[{"sendKey":"k1","profile":"usr_local","sender":"host","text":"The ceremony time is wrong.","about":{"page":"invite/schedule"},"begunAt":'"$(date +%s)000"'}]'
 ```
 
-`bun run --cwd tools/local-support dev` serves it through portless on `https://support.musubi.localhost` ([[devloop-urls]]). `bun run dev` starts it with the rest; no per-product dev script does, since no local app calls it.
+`bun run --cwd tools/local-support dev` serves it through portless on `https://support.musubi.localhost` ([[devloop-urls]]). `bun run dev`, `dev:cire` and `dev:osn` start it with the rest.
+
+Under portless with TLS, `dev-env` gives cire-api and osn-api its origin as `SUPPORT_HTTP_URL`, and cire-api `SUPPORT_OPEN=true` ([`app-env.ts`](../../shared/dev-urls/src/app-env.ts)). The two then reach the Worker over HTTP in place of a binding, and support is open. With `PORTLESS=0` neither is set: cire-api's support is closed, and nothing is queued. No deployed tier may hold `SUPPORT_HTTP_URL`: both stacks' secret inventories refuse it.
 
 ## Testing it
 
 | Where | What |
 |---|---|
-| [`tools/local-support/tests/d1`](../../tools/local-support/tests/d1) | The bundled Worker on Miniflare's D1: tickets, limits, emails, the inbox and its guard, logs. `test:d1` writes `e2e-artifacts/support/results.json`, the same on two runs. CI uploads it as `musubi-support-local` |
+| [`tools/local-support/tests/d1`](../../tools/local-support/tests/d1) | The bundled Worker on Miniflare's D1: tickets, limits, emails, the inbox and its guard, logs, and the HTTP way in that a local cire-api and osn-api use (`bridge.test.ts`). `test:d1` writes `e2e-artifacts/support/results.json`, the same on two runs. CI uploads it as `musubi-support-local` |
 | [`musubi/support/tests`](../../musubi/support/tests) | The Access check, and the migrations against the Drizzle schema |
-| [`musubi/infra/tests`](../../musubi/infra/tests) | The stack's declaration, the bundle, and the real bundles joined by the binding: `workerd/support-binding.ts`, which `workerd/bindings.test.ts` runs. It writes `e2e-artifacts/support-connect/osn.json`, uploaded as `musubi-support-connect` |
+| [`musubi/infra/tests`](../../musubi/infra/tests) | The stack's declaration, the bundle, and the real bundles joined by the binding: `workerd/support-binding.ts`, which `workerd/bindings.test.ts` runs, for the export and the deletion of a profile. It writes `e2e-artifacts/support-connect/osn.json`, uploaded as `musubi-support-connect` |
+| [`cire/infra/tests/workerd/support-binding.test.ts`](../../cire/infra/tests/workerd/support-binding.test.ts) | cire-api's real bundle joined to the Worker's: a ticket from opening to closing, a co-host refused, a removal and a purge that reach the tickets, and logs that hold no person. It writes `e2e-artifacts/support-connect/cire.json`, in the same upload |
+| [`cire/api/tests/db/support-forgets.test.ts`](../../cire/api/tests/db/support-forgets.test.ts), [`osn/api/tests/d1`](../../osn/api/tests/d1) | The two queues on Miniflare's D1, and what their runs cost |
 | [`support-inbox.flow.ts`](../../tools/e2e/tests/flows/support-inbox.flow.ts) | The inbox in a real browser, with screenshots at two widths, light and dark |
