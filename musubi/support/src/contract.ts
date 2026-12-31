@@ -44,7 +44,8 @@ export type EpochMilliseconds = number;
 /**
  * Why a call was refused.
  * - `bad_request`: the input does not decode, the sender is not one this class
- *   takes, or the `sendKey` was used by another profile.
+ *   takes, `begunAt` is too old or ahead, or the `sendKey` was used by another
+ *   profile.
  * - `off`: support is not switched on.
  * - `not_found`: no such ticket, or one that is not this profile's in this
  *   product. The two answer the same.
@@ -102,7 +103,9 @@ export interface OpenFromPortal extends OpenSignedIn<"host" | "vendor"> {
   /**
    * When the caller checked that the person is signed in. The ticket is as old
    * as this for `forgetPeople`, and never newer than the Worker's own time. More
-   * than 5 minutes back or 1 minute ahead of that time is a `bad_request`.
+   * than 5 minutes back or 1 minute ahead of that time is a `bad_request`. Where
+   * the caller's clock runs ahead of the Worker's, a ticket begun within that gap
+   * after a removal counts as begun before it.
    */
   readonly begunAt: EpochMilliseconds;
 }
@@ -152,6 +155,7 @@ export interface Ticket {
   readonly sender: Sender;
   readonly status: TicketStatus;
   readonly about: About;
+  /** When it was begun: from a portal, up to 5 minutes before its first message. */
   readonly createdAt: EpochMilliseconds;
   readonly lastMessageAt: EpochMilliseconds;
 }
@@ -275,6 +279,7 @@ export interface ExportedTicket {
   readonly replyTo: string | null;
   readonly status: TicketStatus;
   readonly about: About;
+  /** When it was begun: from a portal, up to 5 minutes before its first message. */
   readonly createdAt: EpochMilliseconds;
   readonly lastMessageAt: EpochMilliseconds;
   readonly readAt: EpochMilliseconds | null;

@@ -7,11 +7,11 @@ import type { EpochMilliseconds, UtcDay } from "./contract";
 /** A day in milliseconds. */
 export const DAY_MS = 86_400_000;
 
-/** A minute in milliseconds. */
-export const MINUTE_MS = 60_000;
-
 /** An hour in milliseconds. */
 export const HOUR_MS = 3_600_000;
+
+/** A minute in milliseconds. */
+export const MINUTE_MS = 60_000;
 
 const WRITTEN = /^\d{4}-\d{2}-\d{2}$/;
 
