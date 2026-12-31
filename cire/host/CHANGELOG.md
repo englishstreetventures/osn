@@ -1,5 +1,11 @@
 # @cire/host
 
+## 0.106.28
+
+### Patch Changes
+
+- ad0ec80: Steady three tests of the replies' order: two jump to a guest instead of paging down 600 rows, and one that opened five editors in a row is now a test for each guest.
+
 ## 0.106.27
 
 ### Patch Changes
