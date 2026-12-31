@@ -2,6 +2,17 @@
   "$schema": "https://turbo.build/schema.json",
   "extends": ["//"],
   "tasks": {
+    // tests/d1/bridge.test.ts imports these files of cire-api, which is no
+    // dependency of this package, so its type check reruns when they change.
+    "typecheck": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/cire/api/src/lib/ask-worker.ts",
+        "$TURBO_ROOT$/cire/api/src/lib/local-support.ts",
+        "$TURBO_ROOT$/cire/api/src/lib/loopback-origin.ts",
+        "$TURBO_ROOT$/cire/api/src/lib/support-worker.ts"
+      ]
+    },
     // tests/d1/ bundles musubi/support's entry with the musubi stack's
     // compatibility and runs it against stand-ins for Cloudflare Access and the
     // email binding, so a change to any source the bundle, the runner or the
