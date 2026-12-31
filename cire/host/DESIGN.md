@@ -554,10 +554,11 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   small `Modal` in its stead, "The menu didn't load", with Close and "Try again"
   (`lazyDialog`), and Close leaves the button as it was, so a second press asks
   again. "Try again" reads "Trying…" while it is out. After a retry fails the
-  line reads "This page still didn't load. Check your connection." and "Reload
-  the page" joins it: after a deploy only a reload finds the new file. The page
-  never reloads by itself, a form with unsaved edits asks first, and no reload is
-  offered while the browser is offline. Focus stays on "Try again" until the view
+  line reads "This page still didn't load. Check your connection. Try again or
+  reload the page", its last words a second action, and the dialog gets a
+  "Reload the page" button: after a deploy only a reload finds the new file. The
+  page never reloads by itself, a form with unsaved edits asks first, and no reload
+  is offered while the browser is offline. Focus stays on "Try again" until the view
   lands, then goes to the panel or its heading; a dialog takes it, and gives it
   back to the button that opened it. A chunk fetched early that fails says
   nothing. An error thrown by a view that did load is never worded this way.

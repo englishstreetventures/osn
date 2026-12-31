@@ -66,10 +66,10 @@ describe("a view", () => {
     await screen.findByText("This page didn't load.");
     await tryAgain();
     await screen.findByText("This page still didn't load. Check your connection.");
-    expect(screen.queryByRole("button", { name: "Reload the page" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "reload the page" })).toBeNull();
     online.mockReturnValue(true);
     await tryAgain();
-    await screen.findByRole("button", { name: "Reload the page" });
+    await screen.findByRole("button", { name: "reload the page" });
   });
 
   it("leaves an error the loaded view throws to whoever caught it before", async () => {

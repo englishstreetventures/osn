@@ -97,8 +97,8 @@ function NotLoaded(props: {
           <>
             <NoticeAction onClick={() => void tries.attempt()}>{tries.word()}</NoticeAction>
             <Show when={tries.canReload()}>
-              {" "}
-              <NoticeAction onClick={reload}>Reload the page</NoticeAction>
+              {" or "}
+              <NoticeAction onClick={reload}>reload the page</NoticeAction>
             </Show>
           </>
         }
