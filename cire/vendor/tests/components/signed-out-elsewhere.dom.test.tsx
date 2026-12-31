@@ -1,9 +1,10 @@
 import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import { flush } from "solid-js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import ClaimApp from "../../src/components/ClaimApp";
+import { loadAvailabilityPanel, loadBillingPanel } from "../../src/components/OrgView";
 import VendorApp from "../../src/components/VendorApp";
 import { keepClaimToken, keptClaimToken } from "../../src/lib/claim-token";
 import { dashboardFetch, ORGS, SESSION } from "../test-support/dashboard";
@@ -22,6 +23,14 @@ async function cireApi(input: RequestInfo | URL): Promise<Response> {
   }
   return dashboardFetch(input);
 }
+
+beforeAll(async () => {
+  await Promise.all([
+    loadAvailabilityPanel(),
+    loadBillingPanel(),
+    import("../../src/components/ProfileMenu"),
+  ]);
+}, 30_000);
 
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(cireApi));
