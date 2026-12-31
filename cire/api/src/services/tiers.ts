@@ -273,26 +273,6 @@ function tierGrantStatement(
     );
 }
 
-// DEFER: the wedding list carries legacy entitlement keys until englishstreetventures/osn#1315 lands.
-/**
- * The legacy entitlement keys a tier stands for, plus `premium_templates`
- * when the wedding holds that row. The wedding list still carries them so a
- * portal build that reads keys rather than `tier` locks exactly what the tier
- * leaves locked.
- */
-export function legacyEntitlementKeys(tier: Tier, holdsPremiumTemplates: boolean): string[] {
-  const keys: string[] =
-    tier === "crimson"
-      ? ["vendors", "registry", "capacity_1000", "premium_templates"]
-      : tier === "gold"
-        ? ["registry", "capacity_500"]
-        : [];
-  if (holdsPremiumTemplates && !keys.includes("premium_templates")) {
-    keys.push("premium_templates");
-  }
-  return keys;
-}
-
 /**
  * Whether a wedding may use premium invite templates (an envelope for the
  * invitation; every frame in the catalogue is free): Crimson includes them, and
@@ -303,6 +283,18 @@ export function legacyEntitlementKeys(tier: Tier, holdsPremiumTemplates: boolean
  */
 export function mayUsePremiumTemplates(tier: Tier, holdsPremiumTemplates: boolean): boolean {
   return tierAtLeast(tier, "crimson") || holdsPremiumTemplates;
+}
+
+/**
+ * The `entitlements` the wedding list sends for a wedding: `premium_templates`
+ * where {@link mayUsePremiumTemplates} allows them, which the portal's invite
+ * builder unlocks premium designs by. `tier` answers for everything else.
+ */
+export function listedEntitlements(
+  tier: Tier,
+  holdsPremiumTemplates: boolean,
+): "premium_templates"[] {
+  return mayUsePremiumTemplates(tier, holdsPremiumTemplates) ? ["premium_templates"] : [];
 }
 
 /**
@@ -389,7 +381,7 @@ export const tierService = {
 
   /**
    * Which of `weddingIds` hold a `premium_templates` row. Reads that key alone:
-   * every other entitlement key is answered by the tier now.
+   * the table has no CHECK on its keys, and a row under another opens nothing.
    */
   premiumTemplateHolders(weddingIds: string[]): Effect.Effect<Set<string>, never, DbService> {
     return Effect.gen(function* () {

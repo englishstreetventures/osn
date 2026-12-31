@@ -1878,15 +1878,14 @@ whatever `main` holds for both. When a change alters the contract between them s
 pairing breaks — the plan tiers ([[cire-entitlements]]) are the case that exists —
 ship it in **two pull requests and two releases, host first**:
 
-1. Run the pre-flight queries below, before approving anything.
-2. Merge the portal side alone: the portal change that reads both shapes. Let dev
+1. Merge the portal side alone: the portal change that reads both shapes. Let dev
    deploy it.
-3. Dispatch a release naming a cire surface, approve both gates, and wait for it to
+2. Dispatch a release naming a cire surface, approve both gates, and wait for it to
    finish. The stack deploys every cire surface together, so any that dev holds back,
    or that production runs newer, holds the portal too: if the plan shows the cire
    stack waiting, the release ships no portal, so get dev to deploy what it names first
    (§5.0 item 3), then dispatch again.
-4. Only then merge the API side. The next release that ships cire-api applies its D1
+3. Only then merge the API side. The next release that ships cire-api applies its D1
    migrations, then deploys the Worker.
 
 The plan summary warns on every release in which `cire_api` and `cire_host` both
@@ -1901,73 +1900,11 @@ until englishstreetventures/osn#2979 drops them. The country shipped that way to
 (`20261226070549_wedding_country.sql`): the column is nullable, an older Worker neither
 reads nor writes it, and setup goes on when an older API refuses the country's step.
 
-The order matters because only one pairing breaks. The new portal reads either
-wedding-list shape: `tier` when the API sends it, the legacy entitlement keys
-otherwise (`tierOf` in `cire/host/src/lib/tiers.ts`). The old portal on the new
-API does not: it has no lock on Checklist or Budget, so an Ivory wedding's
-Overview requests `/tasks`, gets the new 402, and blanks the whole snapshot.
-Host first means that pairing never serves.
-
-**Pre-flight for the tier release (migration 0073).** Read-only; the owner runs
-them against `cire-db`, never an agent:
-
-```bash
-cd cire/api
-bunx wrangler d1 execute cire-db --env production --remote --command \
-  "SELECT entitlement, status, count(*) FROM wedding_upgrade_purchases GROUP BY 1, 2"
-bunx wrangler d1 execute cire-db --env production --remote --command \
-  "SELECT entitlement, count(*) FROM wedding_entitlements GROUP BY 1"
-```
-
-| Query | Expect | Why it matters |
-|---|---|---|
-| Purchases by product and status | No `pending` rows | 0073 expires every pending per-module purchase. One paid in the meantime still settles — settle accepts an expired row and maps `vendors` to Crimson, `registry` to Gold — but a pending row means a checkout was live, which no deployment should have while its Prices are unset |
-| Entitlements by key | The counts 0073 will lift | `vendors` or `capacity_1000` rows become Crimson weddings, then `registry` or `capacity_500` rows Gold ones |
-
-**If the first query shows any `pending` row, close its Stripe session before
-approving the release that ships cire-api.** 0073 marks the row `expired` in D1, which does
-not close the session at Stripe: it stays payable for a day after it opened,
-and a payment there settles into the tier that replaced its product. The new
-Worker closes such a page at Stripe before it opens a tier checkout for that
-wedding ([[cire-upgrades]]), so the organiser cannot pay both; closing it here
-as well means no old per-module page is payable once the tiers are live. List
-the sessions (owner step):
-
-```bash
-bunx wrangler d1 execute cire-db --env production --remote --command \
-  "SELECT id, wedding_id, entitlement, checkout_session_id, created_at FROM wedding_upgrade_purchases WHERE status = 'pending' AND checkout_session_id IS NOT NULL"
-```
-
-Expire each one with the platform account's live secret key — the value set as
-`cire-api`'s `STRIPE_SECRET_KEY` — through the same endpoint the Worker uses
-(`expirePlatformCheckoutSession` in `cire/api/src/services/stripe.ts`):
-
-```bash
-curl -sS -X POST "https://api.stripe.com/v1/checkout/sessions/<checkout_session_id>/expire" \
-  -u "$STRIPE_SECRET_KEY:"
-```
-
-The answer carries `"status": "expired"`. A session Stripe refuses to expire
-has completed: its webhook settles it, and nothing more is needed. A pending
-row with no `checkout_session_id` never handed out a payment page and needs
-nothing.
-
-After the cire stack job deploys cire-api, the owner confirms the lift:
-
-```bash
-bunx wrangler d1 execute cire-db --env production --remote --command \
-  "SELECT tier, tier_source, count(*) FROM weddings GROUP BY 1, 2"
-```
-
-Then the smoke check: an Ivory wedding's Overview shows its guest and event
-counts with no Checklist or Budget card, its Checklist, Run sheet, Budget,
-Registry and Seating rows say "Included with Gold", and Vendors opens on Browse
-with an "Included with Crimson" card under My vendors; a migrated Crimson
-wedding opens every module.
-
-The release that follows — englishstreetventures/osn#1315, which deletes the legacy
-entitlement rows and drops the portal's fallback and the list's legacy keys —
-ships only once this one is live on both surfaces.
+Host first works only when the new portal runs against both the old API and the new
+one, so for a change that breaks a pairing, build and test the portal against both. The
+pairing left to break is the old portal on the new API: it can ask for a route that now
+answers 402, and blank the page that asked. Releasing the portal first means that
+pairing never serves, except in a tab opened before the release and not reloaded.
 
 Two accounts back the two tiers: the dev account's credentials on the `dev`
 Environment, the existing `CLOUDFLARE_API_TOKEN` only on `production`. A
