@@ -70,7 +70,11 @@ const outline = (el: Element) => {
 const sizes = (els: readonly Element[]) =>
   els.map((el) => {
     const { x, y, width, height } = el.getBoundingClientRect();
-    return [x, y, width, height].map((at) => Math.round(at * 100) / 100);
+    const word = document.createRange();
+    word.selectNodeContents(el);
+    return [x, y, width, height, word.getBoundingClientRect().y].map(
+      (at) => Math.round(at * 100) / 100,
+    );
   });
 
 describe("the hero's chips in a contrast theme", () => {

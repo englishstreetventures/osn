@@ -219,8 +219,8 @@ move between them as between any radios.
   like any other, the chosen chip has a 1px outline and the chosen tab alone has
   the 2px line. With focus the chip's outline is a 5px double at -1px, the
   chosen edge and the ring together, as a `Button`'s is
-  ([[component-library]], §cire's `Button`). A tab keeps its height, since
-  padding stands in for the line.
+  ([[component-library]], §cire's `Button`). A tab's word stays in
+  its place as the line comes and goes, since padding stands in for it.
 - **Chips are at least 44px tall**, and at 390px the four fit on one row.
 - **The journey's tabs wrap.** They stand on one row at 390px and on two at
   320px, and take more rows as the text grows. A strip that scrolled would hide
