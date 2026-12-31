@@ -93,13 +93,13 @@ when those files gzip to more than 3 MiB, 3,145,728 bytes
 
 | Worker | Bundle, gzip, maps included | Of which source maps | Room left under 3 MiB |
 |---|---|---|---|
-| osn-api | 2,591,192 B | 2,113,830 B | 554,536 B |
-| cire-api | 2,826,655 B | 2,366,548 B | 319,073 B |
-| zap-api | 1,254,813 B | 1,033,247 B | 1,890,915 B |
+| osn-api | 2,392,769 B | 1,886,360 B | 752,959 B |
+| cire-api | 3,101,103 B | 2,545,876 B | 44,625 B |
+| zap-api | 1,181,584 B | 990,216 B | 1,964,144 B |
 
-Source maps are most of each bundle. Rolldown 1.2.13, which `@alchemy.run/cloudflare@2.0.0-beta.85` bundles with, as beta.84 did, writes larger maps than 1.2.5 did: against commit bf7a39a5f, each Worker's modules changed by under 1,300 bytes and its maps grew by 70,040 to 148,275 bytes.
+Source maps are most of each bundle. cire-api is the one close to the limit: a feature that adds about 45 KB of gzip, maps included, fails its K10 test.
 
-*Measured 2026-11-04 at commit 9d512aead, on `effect` 4.0.7 and Alchemy beta.84, and not measured again on 4.1.2 and beta.85, under which each stack's K10 test passes (osn-api 2,443,031 B, cire-api 2,676,817 B and zap-api 1,184,106 B at bf7a39a5f, measured the same way) — the sum each stack's K10 test computes (`node:zlib` gzip at its default level, file by file, maps included), in a `git archive` export of each commit installed with `bun install --frozen-lockfile --ignore-scripts`. The test prints it only when it fails, so run an untracked copy of `<stack>/infra/tests/bundle.test.ts` that prints `gzipBytes` in place of its last `expect`, with `bunx --bun vitest run tests/<copy>.test.ts` in `<stack>/infra`; for the maps, sum only the files whose path ends in `.map`.*
+*Measured 2026-12-31 on `effect` 4.2.2 and Alchemy beta.88 — the sum each stack's K10 test computes (`node:zlib` gzip at its default level, file by file, maps included). The test prints it only when it fails, so run an untracked copy of `<stack>/infra/tests/bundle.test.ts` that throws an error naming `gzipBytes` in place of its last `expect`, with `bunx --bun vitest run tests/<copy>.test.ts` in `<stack>/infra`; for the maps, sum only the files whose path ends in `.map`.*
 
 The Musubi AI Worker, on dev alone, has a test of its own for the same limit (MA1 in `musubi/infra/tests/ai-bundle.test.ts`): **1,490,116 B** with its maps, of which 244,995 B is code, leaves 1,655,612 B.
 

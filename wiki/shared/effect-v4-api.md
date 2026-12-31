@@ -18,7 +18,7 @@ packages:
   - "@pulse/api"
   - "@zap/api"
   - "@cire/api"
-last-reviewed: 2026-11-06
+last-reviewed: 2026-12-31
 ---
 
 # Effect v4 API Shapes
@@ -126,8 +126,8 @@ Five more, and the first three fail quietly:
 
 ## Changed in 4.1
 
-The repository runs 4.1.2. Its own code needed no edit for it: nothing here
-uses an API 4.1 removed or reshaped. These are the ones a model still writes
+The repository runs 4.2.2 ([[#Changed in 4.2]]). Nothing here uses an API 4.1
+removed or reshaped. These are the ones a model still writes
 from 4.0 memory:
 
 - **`effect/Crypto` is gone.** Its services are split under `effect/crypto/*`:
@@ -137,8 +137,8 @@ from 4.0 memory:
   `NodeCrypto` from the platform package or a module's `layerWebCrypto`. An
   import of `effect/Crypto` fails when the module loads, and a type-check with
   `skipLibCheck` does not catch it in a dependency's declarations. Alchemy
-  releases before 2.0.0-beta.85 import it and fail to load on 4.1; the
-  repository pins beta.85, which imports `effect/crypto/*`
+  releases before 2.0.0-beta.85 import it and fail to load; the pinned one
+  imports `effect/crypto/*`
   ([[infrastructure-as-code#Dependency review]]).
 - **HTTP request methods are typed `string`.** An exhaustive `switch` over a
   request's method needs a fallback or a guard with `HttpMethod.isHttpMethod`.
@@ -154,6 +154,27 @@ still throws when it is built. Use `Schema.UndefinedOr` for the value. The
 AWS SDK the Alchemy provider installs, `@distilled.cloud/aws`, declares one in
 its S3 module and builds each operation's schemas on first use, so only an
 operation that reaches it throws.
+
+## Changed in 4.2
+
+The repository's own code needed no edit for 4.2.2. These are the ones a model
+still writes from 4.1 memory:
+
+- **`Yaml.parse` returns a `Result`** and no longer throws; a `try` around it
+  catches nothing.
+- **`Cookies` identifies a cookie by name, domain and path**, and
+  `cookies.cookies` is an array. `cookies.cookies[name]` is `undefined` and
+  `name in cookies.cookies` is false for every name; use `Cookies.get` or
+  `Cookies.toRecord`.
+- **`String.*` helpers also take the string first.** Pass one as a callback
+  through a unary wrapper, `counts.map((n) => String.repeat(n))`, or the index
+  becomes an argument.
+- **`@effect/opentelemetry` takes OpenTelemetry 3** and its single
+  `@opentelemetry/sdk-trace` package ([[tracing]]).
+
+`effect` is one version across the tree through a root override, for the
+packages Alchemy pins that still ask for 4.1
+([[infrastructure-as-code#Dependency review]]).
 
 ## Logging
 
