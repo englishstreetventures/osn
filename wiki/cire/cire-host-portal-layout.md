@@ -1010,7 +1010,9 @@ keeps prices and has no stale mark.
   wedding is closed (`lib/wedding-scope.ts`). `setCachedXxx`, `setCatalogue` and
   `upsertCachedVendor` ignore it, and `ensureXxxLoaded` returns `false`
   without fetching. A request a torn-down view started cannot put the rows
-  back.
+  back. During a change of seat the wedding stays open: the answer to a read
+  the old seat sent is discarded, and the answer to a write lands in its store
+  until the next change of seat or until the wedding is left.
 - **One dashboard per wedding.** The dashboard's `Show` is keyed on the wedding
   id, so another wedding is a fresh mount. The dashboard takes its id from the
   key, not from the selection, and reads its summary by that id. A view that
@@ -1055,11 +1057,7 @@ runs on:
   Either kind of signal, and a reconnect, also marks the run sheet stale for
   every listening seat, a helper's included. In a helper's seat the first
   open, a stop and a give-up mark the run sheet stale too, once the list read
-  has been applied. A first open, a stop or a give-up takes the answer of any
-  newer list read that overtakes its own. If none is applied, or none answers
-  in 30 s, a read goes again a minute later, until one is. That read, and the
-  one a give-up owes at the end of the minute, wait while the tab is hidden
-  (below). See [[realtime]].
+  has been applied. See [[realtime]].
 - **a 403 from a wedding route.** `Dashboard` provides its own `AuthContext`
   whose `authFetch` is wrapped by `watchForbidden` (`lib/forbidden-watch.ts`).
   Every request below it is watched.
@@ -1105,11 +1103,19 @@ once when the socket reopens within the second. A slower reopening costs a
 second read where the last one is a minute old, since the return has then sent
 its own. How often a real return reopens within the second is not measured.
 
-A read owed at the end of a minute is never sent while the tab is hidden. When
-the tab is shown and the minute is up, it takes the place of the return's own
-read, after the same wait, and a read sent since the tab was shown serves for
-it. It does what the return's own does not: it re-reads a helper's run sheet,
-and goes again a minute later if no answer is applied.
+A read sent for a first open, a `members-changed` signal, a reconnect, a stop, a
+give-up, a return or a move goes again if it is not applied. It takes the
+answer of any newer list read that overtakes it. If none is applied, or none
+answers in 30 s, one read is owed a minute later, and again until one is
+applied. One timer serves all of them, so they never owe more than one read
+between them.
+
+An owed read, a repeat or the one a give-up owes at the end of the minute, is
+never sent while the tab is hidden. When the tab is shown and the minute is up,
+it takes the place of the return's own read, after the same wait, and a read
+sent since the tab was shown serves for it. The minute runs on the monotonic
+clock. Once applied, an owed read also re-reads a helper's run sheet, which the
+return's own does not.
 
 Push stops in a tab when no hub is bound on the tier, when the socket is
 blocked, after six failed attempts, or when the hub closes the socket with
