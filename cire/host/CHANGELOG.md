@@ -1,5 +1,11 @@
 # @cire/host
 
+## 0.106.22
+
+### Patch Changes
+
+- a473580: A page, part or menu of the host portal whose code did not load says so and offers another try, then a reload, instead of staying blank.
+
 ## 0.106.21
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @tools/e2e
 
+## 0.3.91
+
+### Patch Changes
+
+- a473580: A page, part or menu of the host portal whose code did not load says so and offers another try, then a reload, instead of staying blank.
+
 ## 0.3.90
 
 ### Patch Changes
