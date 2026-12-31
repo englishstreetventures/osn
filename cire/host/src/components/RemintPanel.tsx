@@ -261,7 +261,7 @@ export default function RemintPanel(props: RemintPanelProps) {
           <div aria-live="polite" aria-atomic="true" class="contents">
             <div id={warningId} class="contents">
               <Show when={sharedCount() > 0}>
-                <Notice tone="danger">
+                <Notice tone="danger" size="inline">
                   {sharedCount() === 1
                     ? "1 household has already been sent its code. Re-minting will invalidate that code"
                     : `${sharedCount()} households have already been sent their codes. Re-minting will invalidate those codes`}{" "}
