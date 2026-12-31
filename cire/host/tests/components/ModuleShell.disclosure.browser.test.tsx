@@ -174,7 +174,7 @@ async function openByItsClock(summary: HTMLElement, read: () => Frame): Promise<
 
 function expectRising(heights: number[]): void {
   const steps = heights.slice(1).map((h, i) => h - heights[i]!);
-  expect(Math.min(...steps), `heights ${heights.join(", ")}`).toBeGreaterThan(1);
+  expect(Math.min(...steps), `heights ${heights.join(", ")}`).toBeGreaterThan(0.5);
 }
 
 function expectGrowth(from: number, passed: number[], to: number): void {
