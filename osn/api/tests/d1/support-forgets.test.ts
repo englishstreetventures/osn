@@ -1,11 +1,35 @@
 import { describe, expect, it, setDefaultTimeout } from "bun:test";
 
+import { Effect } from "effect";
+
 import type { Env } from "../../src/index";
+import { fromEpochSeconds, now as clockNow, toEpochSeconds } from "../../src/lib/clock";
+import { hardDeleteAccount } from "../../src/services/account-erasure";
 import { aiWorker, cronOnD1, supportWorker } from "../helpers/cron-d1";
 
 setDefaultTimeout(60_000);
 
 const cron = cronOnD1();
+
+describe("a hard delete refused inside its batch, on D1", () => {
+  it("queues no profile for the Musubi support Worker, and keeps the account", async () => {
+    await cron.account("back", ["back"]);
+    await cron.deletion("back", false);
+    const now = toEpochSeconds(clockNow());
+    const outcome = await cron.run(
+      Effect.result(
+        hardDeleteAccount(
+          { accountId: "acc_back", purgeStartedAt: now, choices: null },
+          fromEpochSeconds(now),
+          { aiExpected: false, supportExpected: true },
+        ),
+      ),
+    );
+    expect(outcome._tag).toBe("Failure");
+    expect(await cron.supportQueued()).toEqual([]);
+    expect(await cron.count("accounts")).toBe(1);
+  });
+});
 
 describe("the cron's Musubi support forget, on D1", () => {
   it("asks in the same run for what its hard delete queued and nothing of a live account, and once more an hour or more later", async () => {

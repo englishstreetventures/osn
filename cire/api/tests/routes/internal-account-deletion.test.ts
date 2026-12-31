@@ -29,6 +29,7 @@ import type { AppOptions } from "../../src/app";
 import { createApp } from "../../src/app";
 import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
+import { setExecutionCtx } from "../../src/lib/execution-ctx";
 import {
   LOCAL_OWNER_NOTICE_MARK_SECRET,
   memoryOwnerNoticeMarkers,
@@ -47,6 +48,7 @@ import {
   failAfterRunning,
   failStatements,
   jsonBody,
+  TEST_CF_IP,
 } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
@@ -473,6 +475,34 @@ describe("the account-deletion calls", () => {
     );
     expect(rows).toEqual([{ profile: P, before: expect.any(Number) }]);
     expect(worker.calls).toEqual([{ method: "forgetPeople", input: { people: rows } }]);
+  });
+
+  it("erase answers before the support Worker does, and hands the ask to the request's waitUntil", async () => {
+    const later: Promise<unknown>[] = [];
+    let release = () => {};
+    const worker = fakeForgetWorker(
+      () => new Promise((resolve) => (release = () => resolve({ ok: true }))),
+    );
+    const { app } = setup(undefined, undefined, undefined, {
+      support: { binding: worker.binding, expected: true, open: false },
+    });
+    const request = new Request(`http://localhost${ERASE}`, {
+      method: "POST",
+      headers: {
+        "cf-connecting-ip": TEST_CF_IP,
+        "content-type": "application/json",
+        authorization: await arc.token("account:erase"),
+      },
+      body: JSON.stringify(eraseBody),
+    });
+    setExecutionCtx(request, { waitUntil: (work) => void later.push(work) });
+    expect((await app.fetch(request)).status).toBe(200);
+    let settled = false;
+    const asked = Promise.all(later).then(() => (settled = true));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect({ calls: worker.calls.length, settled }).toEqual({ calls: 1, settled: false });
+    release();
+    await asked;
   });
 
   it("erase queues the end of the person's Musubi AI loans where the Worker is expected", async () => {

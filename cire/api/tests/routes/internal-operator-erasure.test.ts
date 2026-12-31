@@ -15,6 +15,7 @@ import { createApp } from "../../src/app";
 import type { AppOptions } from "../../src/app";
 import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
+import { setExecutionCtx } from "../../src/lib/execution-ctx";
 import { CIRE_METRICS } from "../../src/metrics";
 import type { OsnRemovalBridge } from "../../src/services/osn-bridge";
 import {
@@ -23,6 +24,7 @@ import {
   failStatements,
   jsonBody,
   recordStatements,
+  TEST_CF_IP,
 } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
@@ -324,6 +326,34 @@ describe("POST /internal/erase-cire-data — what one call sends", () => {
       );
     },
   );
+});
+
+describe("POST /internal/erase-cire-data — the ask to forget the person's tickets", () => {
+  it("runs after the answer, which does not wait for the Worker, and is handed to the request's waitUntil", async () => {
+    const later: Promise<unknown>[] = [];
+    let release = () => {};
+    const worker = fakeForgetWorker(
+      () => new Promise((resolve) => (release = () => resolve({ ok: true }))),
+    );
+    const { app } = setup({ support: { binding: worker.binding, expected: true, open: false } });
+    const request = new Request(`http://localhost${PATH}`, {
+      method: "POST",
+      headers: {
+        "cf-connecting-ip": TEST_CF_IP,
+        "content-type": "application/json",
+        authorization: `Bearer ${SECRET}`,
+      },
+      body: JSON.stringify({ profileIds: [P] }),
+    });
+    setExecutionCtx(request, { waitUntil: (work) => void later.push(work) });
+    expect((await app.fetch(request)).status).toBe(200);
+    let settled = false;
+    const asked = Promise.all(later).then(() => (settled = true));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect({ calls: worker.calls.length, settled }).toEqual({ calls: 1, settled: false });
+    release();
+    await asked;
+  });
 });
 
 describe("POST /internal/erase-cire-data — what it refuses before any write", () => {

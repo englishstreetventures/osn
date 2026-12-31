@@ -275,6 +275,7 @@ The email's link goes through sign-in with its hash kept: `redirectToLogin` in b
 ## The flow
 
 - [ ] Join `tools/e2e/tests/flows/cire-checklist-holders.flow.ts`, which signs a host in. Read its duration in the last CI run first: past 90 of its 120 seconds with this added, it takes `test.slow()`. `tools/e2e/src/stack.ts` gives cire-api `SUPPORT_HTTP_URL` and `SUPPORT_OPEN`, and osn-api `SUPPORT_HTTP_URL`. The host presses "Help with this page", sends, sees **Sent**; the owner answers in the inbox; the host reloads, sees the dot, reads the answer, writes again and closes. A co-host's session, written as `cire-remove-my-data.flow.ts:24` writes one, opens `#/help` and sees an empty list, and the ticket's own address shows it as not found.
+- [ ] With that ticket open, an account export made in a flow that already makes one (or in this one, if none signs the same person in) holds the ticket. Nothing else proves osn-api's local binding.
 - [ ] The vendor side joins `cire-vendor-every-plan.flow.ts`: send, and see it listed.
 - [ ] `support-inbox.flow.ts` starts with "No ticket is waiting." and runs later, so both flows leave no ticket waiting: the owner deletes them in the inbox, in a `finally`, so that a flow that fails does not take that one with it.
 - [ ] Screenshots at phone and laptop width, light and dark. `bun run test:e2e:repro` on the changed flows: ticket ids, references and dates are masked.

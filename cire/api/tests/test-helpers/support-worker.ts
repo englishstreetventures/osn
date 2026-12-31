@@ -17,15 +17,18 @@ export interface SupportCall {
 interface Held {
   readonly profile: string;
   readonly sender: "host" | "vendor";
-  readonly ticket: Readonly<Record<string, unknown>> & { readonly id: string };
-  readonly messages: readonly Readonly<Record<string, unknown>>[];
+  readonly ticket: Record<string, unknown> & { readonly id: string };
+  readonly messages: Readonly<Record<string, unknown>>[];
+  unread: boolean;
 }
 
 /**
  * A stand-in for the Musubi support Worker that keeps its contract: a ticket is
  * its writer's alone, listed under the portal it was sent from, and one that is
- * someone else's answers as one that does not exist. `answers` replaces a
- * method's answer, to refuse, throw or answer outside the contract.
+ * someone else's answers as one that does not exist. A ticket is unread from an
+ * answer of support's, which `reply` writes, until its writer reads it.
+ * `answers` replaces a method's answer, to refuse, throw or answer outside the
+ * contract.
  */
 export function fakeSupportWorker(answers: Partial<Record<SupportMethod, () => unknown>> = {}) {
   const calls: SupportCall[] = [];
@@ -52,6 +55,7 @@ export function fakeSupportWorker(answers: Partial<Record<SupportMethod, () => u
           lastMessageAt: begunAt + 5,
         },
         messages: [{ id: `msg_${id}`, author: "customer", text, createdAt: begunAt + 5 }],
+        unread: false,
       });
       return { ok: true, id, reference };
     },
@@ -59,11 +63,13 @@ export function fakeSupportWorker(answers: Partial<Record<SupportMethod, () => u
       ok: true,
       tickets: held
         .filter(({ profile, sender }) => profile === input.profile && sender === input.sender)
-        .map(({ ticket }) => ({ ...ticket, unread: true })),
+        .map(({ ticket, unread }) => Object.assign({ unread }, ticket)),
     }),
     read: (input: { profile: string; ticket: string }) => {
       const found = mine(input);
-      return found ? { ok: true, ticket: found.ticket, messages: found.messages } : missing;
+      if (!found) return missing;
+      found.unread = false;
+      return { ok: true, ticket: found.ticket, messages: found.messages };
     },
     writeAgain: (input: { profile: string; ticket: string }) =>
       mine(input) ? { ok: true } : missing,
@@ -71,7 +77,8 @@ export function fakeSupportWorker(answers: Partial<Record<SupportMethod, () => u
     unread: (input: { profile: string; sender: string }) => ({
       ok: true,
       count: held.filter(
-        ({ profile, sender }) => profile === input.profile && sender === input.sender,
+        ({ profile, sender, unread }) =>
+          unread && profile === input.profile && sender === input.sender,
       ).length,
     }),
   };
@@ -90,7 +97,15 @@ export function fakeSupportWorker(answers: Partial<Record<SupportMethod, () => u
     unread: answer("unread"),
   } as unknown as SupportBinding;
 
-  return { binding, calls };
+  const reply = (id: string, text: string, createdAt: number) => {
+    const found = held.find(({ ticket }) => ticket.id === id);
+    if (!found) throw new Error("no such ticket");
+    found.messages.push({ id: `msg_reply_${id}`, author: "support", text, createdAt });
+    Object.assign(found.ticket, { status: "answered", lastMessageAt: createdAt });
+    found.unread = true;
+  };
+
+  return { binding, calls, reply };
 }
 
 /** One call to forget that the stand-in took. */

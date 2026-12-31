@@ -74,13 +74,12 @@ describe("a deletion refused inside its batch, on D1", () => {
         hardDeleteAccount(
           { accountId: "acc_back", purgeStartedAt: now, choices: null },
           fromEpochSeconds(now),
-          { aiExpected: true, supportExpected: true },
+          { aiExpected: true, supportExpected: false },
         ),
       ),
     );
     expect(outcome._tag).toBe("Failure");
     expect(await cron.queued()).toEqual([]);
-    expect(await cron.supportQueued()).toEqual([]);
     expect(await cron.count("ai_wallets")).toBe(1);
   });
 });

@@ -40,7 +40,7 @@ import {
   queuePeopleForgets,
   queueWeddingForget,
 } from "../../src/services/support-forgets";
-import { beforeStatement, recordStatements } from "../test-helpers";
+import { beforeStatement, failStatements, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
 import { counterValue } from "../test-helpers/metrics-harness";
@@ -229,6 +229,28 @@ describe("a person's data that goes", () => {
       expect(erased.forget.toSorted((a, b) => a.profile.localeCompare(b.profile))).toEqual(
         rows.map(({ id, askedAt }) => ({ profile: id, before: askedAt })),
       );
+    },
+  );
+
+  it.each(SCOPES)(
+    "%s: where the queue refuses its row, the batch it is in takes nothing either, and the next call finishes",
+    async (scope) => {
+      const db = createDb(":memory:");
+      wedding(db, "w_edit", { [O]: "owner", [P]: "editor" });
+      signedIn(db, P);
+      const seatsOf = () =>
+        db.select().from(weddingHosts).where(eq(weddingHosts.osnProfileId, P)).all().length;
+      const failing = failStatements(db, (statement) => statement.includes("support_forgets"));
+      await captureLogs(() => expect(erase(db, scope)).rejects.toThrow());
+      expect(failing.failed()).toBe(1);
+      failing.restore();
+      expect(seatsOf()).toBe(1);
+      expect(sessionsOf(db, P)).toBe(scope === "host" ? 1 : 0);
+      expect(rowsOf(db)).toEqual([]);
+
+      expect((await erase(db, scope)).result.status).toBe("done");
+      expect([seatsOf(), sessionsOf(db, P)]).toEqual([0, 0]);
+      expect(queued(db)).toEqual([P]);
     },
   );
 

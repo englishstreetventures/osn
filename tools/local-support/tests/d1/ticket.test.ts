@@ -832,9 +832,9 @@ describe("S13: forgetting people, each up to a time of their own", () => {
       const at = now();
       const removed = at + MINUTE / 2;
       const opened = async (sendKey: string, begunAt: number) => {
-        const { answer } = await here.cire("open", begun(sendKey, begunAt));
-        expect(answer).toMatchObject(OK);
-        return answer.ok ? answer.id : "";
+        const { answer: taken } = await here.cire("open", begun(sendKey, begunAt));
+        expect(taken).toMatchObject(OK);
+        return taken.ok ? taken.id : "";
       };
       setSystemTime(at);
       try {

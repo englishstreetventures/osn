@@ -733,9 +733,7 @@ describe("POST /internal/deletion-records/replay — answers", () => {
       const queued = h.db.all<{ kind: string; id: string; askedAt: number }>(
         sql`SELECT kind, id, asked_at AS askedAt FROM support_forgets`,
       );
-      expect(queued.map(({ kind, id }) => `${kind} ${id}`)).toEqual(
-        expected ? [`person ${P}`] : [],
-      );
+      expect(queued).toEqual(expected ? [{ kind: "person", id: P, askedAt: at(5) }] : []);
     }
   });
 

@@ -4,6 +4,7 @@ import { Effect, type Schema } from "effect";
 
 import { askWorker } from "../../src/lib/ask-worker";
 import {
+  NO_SUPPORT,
   SupportDoneAnswer,
   supportExpected,
   SupportListAnswer,
@@ -24,6 +25,12 @@ describe("supportExpected", () => {
     [{ SUPPORT: {} }, true],
   ])("reads %j as %s", (env, expected) => {
     expect(supportExpected(env)).toBe(expected);
+  });
+});
+
+describe("NO_SUPPORT", () => {
+  it("is no Worker, none expected, and no way to ask", () => {
+    expect(NO_SUPPORT).toEqual({ binding: null, expected: false, open: false });
   });
 });
 
@@ -96,6 +103,49 @@ describe.each(ANSWERS)("what cire-api takes from %s", (_method, answer, whole) =
     );
     expect(without).toEqual(parts.map(() => OUTSIDE));
   });
+});
+
+const FULL_TICKET = {
+  ...TICKET,
+  status: "answered",
+  about: { page: "guests", subject: { id: "wed_a", name: "Ana and Ben" }, reason: "plan_full" },
+};
+const FULL_LIST = { ok: true, tickets: [{ ...FULL_TICKET, unread: true }] };
+const FULL_READ = {
+  ok: true,
+  ticket: { ...FULL_TICKET, status: "closed" },
+  messages: [MESSAGE, { ...MESSAGE, id: "msg_b", author: "support", text: "Try it again now" }],
+};
+
+const isHolder = (value: unknown): value is object => typeof value === "object" && value !== null;
+
+const spoilt = (value: unknown): readonly (readonly [string, unknown])[] => {
+  if (!isHolder(value)) return [["", [value]]];
+  return Object.entries(value).flatMap(([key, part]) =>
+    spoilt(part).map(([path, wrong]) => {
+      const copy = structuredClone(value);
+      Object.assign(copy, { [key]: wrong });
+      return [`.${key}${path}`, copy] as const;
+    }),
+  );
+};
+
+describe("a full answer", () => {
+  it.each([
+    ["list", SupportListAnswer, FULL_LIST, 12],
+    ["read", SupportReadAnswer, FULL_READ, 19],
+  ] as const)(
+    "from %s is taken whole, and not at all with any one field of another type",
+    async (_method, answer, whole, fields) => {
+      expect(await taken(answer, whole)).toEqual(whole);
+      const wrong = spoilt(whole);
+      expect(wrong).toHaveLength(fields);
+      for (const [path, raw] of wrong) {
+        // oxlint-disable-next-line no-await-in-loop -- one answer at a time
+        expect([path, await taken(answer, raw)]).toEqual([path, OUTSIDE]);
+      }
+    },
+  );
 });
 
 describe("a ticket cire-api takes", () => {

@@ -69,3 +69,49 @@ describe("how long cire-api waits for the Musubi support Worker", () => {
     expect(logs).toContain("timed_out");
   });
 });
+
+const TICKET = {
+  id: "ticket_1",
+  reference: "CS-222222",
+  sender: "host",
+  status: "new",
+  about: { page: "guests" },
+  createdAt: 1,
+  lastMessageAt: 1,
+};
+const DONE = {
+  ok: true,
+  count: 0,
+  id: "ticket_1",
+  reference: "CS-222222",
+  tickets: [],
+  ticket: TICKET,
+  messages: [],
+};
+
+describe("what a call to the Musubi support Worker logs", () => {
+  it.each(CALLS)(
+    "%s: nothing for an answer or a refusal of the Worker's, and one error for a call that got no answer",
+    async (method, _limitMs, call) => {
+      const logged = (answer: () => unknown) => {
+        const binding = { [method]: async () => answer() } as unknown as SupportBinding;
+        return captureLogs(() =>
+          Effect.runPromise(call(createSupportClient(binding)).pipe(Effect.result)),
+        );
+      };
+      for (const answer of [
+        DONE,
+        { ok: false, error: "not_found" },
+        { ok: false, error: "unavailable" },
+      ]) {
+        // oxlint-disable-next-line no-await-in-loop -- one capture at a time
+        expect([answer, await logged(() => answer)]).toEqual([answer, ""]);
+      }
+      const operation = method === "writeAgain" ? "write_again" : method;
+      const failed = await logged(() => ({ ok: "yes" }));
+      expect(failed.match(/ERROR/g)).toHaveLength(1);
+      expect(failed).toContain("Musubi support call failed");
+      expect(failed).toContain(`{"operation":"${operation}","reason":"answer_outside_contract"}`);
+    },
+  );
+});
