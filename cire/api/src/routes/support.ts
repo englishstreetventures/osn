@@ -16,6 +16,7 @@ import {
   type SupportMessageView,
   SupportPortal,
   type SupportTicketView,
+  SupportWriteBody,
 } from "../schemas/support";
 import type { OsnOrgMembershipResolver } from "../services/osn-bridge";
 import {
@@ -23,7 +24,7 @@ import {
   createSupportClient,
   type FromPrimary,
   openingKey,
-  type SupportNotAllowed,
+  SupportNotAllowed,
   type SupportRefused,
 } from "../services/support";
 import { forgetQueuedTickets, unreadAnswers } from "../services/support-forgets";
@@ -34,6 +35,8 @@ const MAX_BODY_BYTES = 32 * 1024;
 
 const OFF = { on: false, unread: 0 } as const;
 
+const FAILED = { ...OFF, failed: true } as const;
+
 type StatusSet = { status?: number | string };
 
 type Reason = SupportRefusal | SupportNotAllowed["reason"] | "not_org_member" | "session_required";
@@ -41,6 +44,7 @@ type Reason = SupportRefusal | SupportNotAllowed["reason"] | "not_org_member" | 
 const REFUSALS = {
   bad_request: { status: 400, error: "bad_request" },
   signed_out: { status: 401, error: "unauthorised" },
+  other_profile: { status: 401, error: "other_profile" },
   session_required: { status: 403, error: "session_required" },
   forbidden: { status: 403, error: "forbidden" },
   not_org_member: { status: 403, error: "not_org_member" },
@@ -74,6 +78,18 @@ const answer = <A>(
           refuse(set, failure._tag === "SchemaError" ? "bad_request" : failure.reason),
         ),
       ),
+    ),
+  );
+
+const writtenBy = <Body extends { readonly expectedProfile: string }>(
+  schema: Schema.Codec<Body, unknown>,
+  profile: string,
+  raw: unknown,
+): Effect.Effect<Body, SupportNotAllowed | Schema.SchemaError> =>
+  Schema.decodeUnknownEffect(schema)(raw).pipe(
+    Effect.filterOrFail(
+      ({ expectedProfile }) => expectedProfile === profile,
+      () => new SupportNotAllowed({ reason: "other_profile" }),
     ),
   );
 
@@ -128,12 +144,20 @@ export interface SupportDeps {
  * A ticket is its writer's alone, whoever else holds a seat on its wedding, and
  * someone else's answers 404 `not_found` as one that does not exist does.
  *
+ * Each write names the profile its page was opened for, and is 401
+ * `other_profile` when the session is another's: a page left open while someone
+ * else signed in. No Worker is called for it. A portal ends the page then, as
+ * for a session that has gone, so what the first person wrote is neither filed
+ * under the second nor shown to them.
+ *
  * Refused in this order: 401 with no sign-in, 404 `support_off` while support
- * is off, then the limiter. So only someone signed in learns that support is
- * off, and a tier with no support Worker never asks its limiter. `GET
- * /api/support` answers `on: false` however the support Worker fails, and where
- * the limiter's binding is missing, so a portal hides Help; the other routes
- * answer 503 then. A limiter's binding that throws refuses, so every route
+ * is off, then the limiter; on a write, 403 `session_required` (the opening
+ * alone), 413, 400, 401 `other_profile`, and last what the ticket is about. So
+ * only someone signed in learns that support is off, and a tier with no support
+ * Worker never asks its limiter. `GET /api/support` answers `on: false` however
+ * the support Worker fails, and where the limiter's binding is missing, so a
+ * portal hides Help; `failed: true` beside it says that support is not off, so
+ * the portal asks again sooner. The other routes answer 503 then. A limiter's binding that throws refuses, so every route
  * answers 429. A read of cire's own database that errors answers 500 on every
  * route, so a portal must read anything but a 200 as off. The read of a waiting
  * removal alone has a time limit, and past it answers 503, or `on: false`.
@@ -182,7 +206,7 @@ export function createSupportRoutes(
       const held = await limited(ctx);
       if (held?.error === RATE_LIMITER_UNAVAILABLE) {
         set.status = 200;
-        return OFF;
+        return FAILED;
       }
       if (held) return held;
       return answer(
@@ -192,7 +216,7 @@ export function createSupportRoutes(
             unreadAnswers(support, client, { profile, sender: as }).pipe(
               Effect.provideService(DbService, db),
               Effect.map(({ count }) => ({ on: true, unread: count })),
-              Effect.catch(() => Effect.succeed(OFF)),
+              Effect.catch(({ reason }) => Effect.succeed(reason === "off" ? OFF : FAILED)),
             ),
           ),
         ),
@@ -222,7 +246,7 @@ export function createSupportRoutes(
         return answer(
           set,
           Effect.gen(function* () {
-            const body = yield* Schema.decodeUnknownEffect(OpenTicketBody)(raw.value);
+            const body = yield* writtenBy(OpenTicketBody, profile, raw.value);
             const { as, sendKey, text, page, reason, replyTo, orgId, weddingId } = body;
             if (
               orgId !== undefined &&
@@ -271,7 +295,7 @@ export function createSupportRoutes(
 
         return answer(
           set,
-          Schema.decodeUnknownEffect(SupportMessageBody)(raw.value).pipe(
+          writtenBy(SupportMessageBody, profile, raw.value).pipe(
             Effect.flatMap(({ sendKey, text }) =>
               served(profile, client.writeAgain({ profile, ticket: params.id, sendKey, text })),
             ),
@@ -280,13 +304,21 @@ export function createSupportRoutes(
         );
       },
     )
-    .post("/tickets/:id/close", manualParse, ({ params, set, osnProfileId: profile }) => {
-      if (!profile) return refuse(set, "signed_out");
-      return answer(
-        set,
-        served(profile, client.close({ profile, ticket: params.id })).pipe(
-          Effect.map(() => ({ ok: true })),
-        ),
-      );
-    });
+    .post(
+      "/tickets/:id/close",
+      manualParse,
+      async ({ params, request, set, osnProfileId: profile }) => {
+        if (!profile) return refuse(set, "signed_out");
+        const raw = await readBoundedJson(request, MAX_BODY_BYTES);
+        if (raw === null) return tooLarge(set);
+
+        return answer(
+          set,
+          writtenBy(SupportWriteBody, profile, raw.value).pipe(
+            Effect.andThen(served(profile, client.close({ profile, ticket: params.id }))),
+            Effect.map(() => ({ ok: true })),
+          ),
+        );
+      },
+    );
 }

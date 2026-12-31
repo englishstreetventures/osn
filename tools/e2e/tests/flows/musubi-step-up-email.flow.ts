@@ -6,6 +6,8 @@ import {
   ORIGINS,
 } from "../../src/config";
 import { seededPasskey } from "../../src/passkey";
+import { sendTicket } from "../../src/support";
+import { deleteInInbox } from "../support/cire-help";
 import {
   addVirtualAuthenticator,
   callOsnApiFrom,
@@ -35,6 +37,8 @@ const DEV = {
 } as const;
 
 const NEW_EMAIL = "dev-moved-to-a-longer-mailbox-for-the-wrapping-check@e2e.test";
+
+const ASKED = "Can I move a guest from one household to another?";
 
 const CIRE_SESSION = "oss_e2e_email_change";
 const CIRE_LINK = "gal_e2e_email_change";
@@ -138,15 +142,26 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
   });
   flow.check("the token is handed over once", "expired", again);
 
+  const ticket = await flow.step("the account's profile has asked for help in Cire", () =>
+    sendTicket({ profile: DEV.profileId, text: ASKED, page: "host/guests" }),
+  );
+  const deleteTicket = async () => {
+    const ownerContext = await browser.newContext();
+    await deleteInInbox(await flow.newPage(ownerContext), ticket.id);
+    await ownerContext.close();
+  };
   const exported = await flow.step("export the account with the token", async () => {
     const url = `${ORIGINS.osnApi}/account/export`;
-    const response = await page.context().request.get(url, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "X-Step-Up-Token": claimed.step_up_token ?? "",
-        Origin: ORIGINS.musubi,
-      },
-    });
+    const response = await page
+      .context()
+      .request.get(url, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "X-Step-Up-Token": claimed.step_up_token ?? "",
+          Origin: ORIGINS.musubi,
+        },
+      })
+      .finally(deleteTicket);
     flow.recordRequest("GET", url, response.status());
     expect(response.status(), "account export").toBe(200);
     return (await response.text()).trim().split("\n");
@@ -175,6 +190,19 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
     "cire's section arrives undegraded",
     false,
     exported.some((line) => line.includes('"degraded":"cire"')),
+  );
+  const tickets = exported
+    .filter((line) => line.startsWith('{"section":"musubi_support.tickets"'))
+    .map((line) => (JSON.parse(line) as { record: { reference?: string } }).record);
+  flow.check(
+    "the export holds the ticket",
+    true,
+    tickets.some((record) => record.reference === ticket.reference),
+  );
+  flow.check(
+    "support's section arrives undegraded",
+    false,
+    exported.some((line) => line.includes('"degraded":"musubi_support"')),
   );
   const seatingSeat = exported
     .filter((line) => line.startsWith('{"section":"cire.weddings"'))

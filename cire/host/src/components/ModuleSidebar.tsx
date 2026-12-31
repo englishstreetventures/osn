@@ -1,6 +1,7 @@
 import Button, { proseLinkClass } from "@cire/ui/button";
 import { cardBoxClass } from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
+import { lazyDialog } from "@cire/ui/lazy-part";
 import { createSlidingPill } from "@cire/ui/sliding-pill";
 import { Chip } from "@shared/ui/ui/chip";
 import { Meter } from "@shared/ui/ui/meter";
@@ -57,7 +58,6 @@ import {
   PanelLeftOpen,
   Search,
 } from "./icons";
-import { lazyDialog } from "./lazy-part";
 import LockedExport from "./LockedExport";
 import { LockBlurb, LockTitle } from "./LockWords";
 import ModuleIcon from "./ModuleIcon";

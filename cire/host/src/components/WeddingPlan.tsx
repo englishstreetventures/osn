@@ -10,6 +10,7 @@ import { peopleCountLabel } from "../lib/people-limit";
 import { overLimitMessage, type PlanLimits, type PlanUse } from "../lib/plan-use";
 import { isPaidTier, type PaidTier, type Tier, TIER_LABEL, tierAtLeast } from "../lib/tiers";
 import { sideHeadingClass } from "./Bench";
+import { PlanFullHelp } from "./HelpWithPage";
 import { Gem } from "./icons";
 import UnlockCodeDialog from "./UnlockCodeDialog";
 import UpgradeDialog from "./UpgradeDialog";
@@ -154,8 +155,17 @@ function PlanCounts(props: { use: PlanUse; limits: PlanLimits }) {
       </div>
       <p class={hintClass}>The first two owners don&apos;t count as people.</p>
       <For each={over()}>
-        {(message) => (
-          <Notice size="inline" tone="warn" class="max-w-prose">
+        {(message, index) => (
+          <Notice
+            size="inline"
+            tone="warn"
+            class="max-w-prose"
+            action={
+              <Show when={index() === over().length - 1}>
+                <PlanFullHelp look="line" />
+              </Show>
+            }
+          >
             {message}
           </Notice>
         )}

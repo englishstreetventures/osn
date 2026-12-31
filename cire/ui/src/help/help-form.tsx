@@ -2,18 +2,19 @@ import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
-import { createSignal, createUniqueId, flush, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, flush, Show } from "solid-js";
 
 import Button from "../button";
 import { cardBoxClass } from "../card";
 import Eyebrow from "../eyebrow";
 import { optionalLabel } from "../lib/optional-label";
 import { aboutLead, AboutRest, type HelpAbout } from "./about";
-import { attempt, FailureLine, LINE_RING, type SendFailure, WriteToUs } from "./failure";
+import { attempt, FailureLine, LINE_RING, type SendFailure } from "./failure";
 import { focusIsIn } from "./focus";
 import MessageField, { messageError } from "./message-field";
 import { isReplyAddress } from "./rules";
 import TwoWords from "./two-words";
+import WriteToUs from "./write-to-us";
 
 /** What the caller answers once a request has been sent, or has not. */
 export type SendOutcome =
@@ -24,9 +25,13 @@ export type SendOutcome =
     };
 
 export interface HelpFormProps {
-  /** Shown, and sent unless the person removes it. */
-  about: HelpAbout;
-  onRemoveAbout: () => void;
+  /**
+   * Shown, and sent unless the person removes it. Left out for a request about
+   * nothing in particular. Another page, reason or `subjectId` is a new ask: it
+   * is shown, and sent, though the last one was removed. Another name for the
+   * same `subjectId` is not.
+   */
+  about?: HelpAbout | undefined;
   /** `required` for someone signed out, whose answer goes to the address alone. */
   address: "optional" | "required";
   /** Where to write when Help itself fails. */
@@ -37,6 +42,14 @@ export interface HelpFormProps {
     replyTo: string | undefined;
     withAbout: boolean;
   }) => Promise<SendOutcome>;
+}
+
+function isNewAsk(now: HelpAbout | undefined, before: HelpAbout | undefined): boolean {
+  return (
+    now?.page !== before?.page ||
+    now?.reason !== before?.reason ||
+    now?.subjectId !== before?.subjectId
+  );
 }
 
 const MISSING_ADDRESS = "Enter your email address, so we can answer you.";
@@ -62,7 +75,7 @@ function Sent(props: SentRequest & { ref: (line: HTMLElement) => void }): JSX.El
       <Notice tone="success" class="wrap-anywhere">
         <p id={id}>
           Your message is sent. Your reference is{" "}
-          <span translate="no" class="base:font-ui-mono base:select-all">
+          <span translate="no" class="base:font-ui-mono base:whitespace-nowrap base:select-all">
             {props.reference}
           </span>
         </p>
@@ -92,9 +105,10 @@ function Sent(props: SentRequest & { ref: (line: HTMLElement) => void }): JSX.El
  * address for the answer. It draws no card and no page heading; the caller sets
  * it in one.
  *
- * What it is about is shown before it is sent, and one press leaves it out. The
- * address always starts empty and is never filled in, since a guess there would
- * send a person's answer to someone else.
+ * What it is about is shown before it is sent, and one press leaves it out, for
+ * as long as it is about the same thing. The address always starts empty and is
+ * never filled in, since a guess there would send a person's answer to someone
+ * else.
  *
  * A failure of any kind keeps every word: it takes focus, says why, and gives
  * the support address. A mistyped address is marked on its own field. Once sent,
@@ -123,10 +137,16 @@ export default function HelpForm(props: HelpFormProps): JSX.Element {
   function removeAbout() {
     if (busy) return;
     setWithAbout(false);
-    props.onRemoveAbout();
     flush();
     box?.focus();
   }
+
+  createEffect(
+    () => props.about && { ...props.about },
+    (now, before) => {
+      if (isNewAsk(now, before)) setWithAbout(true);
+    },
+  );
 
   function wrongAddress(replyTo: string): string | undefined {
     if (replyTo === "") return props.address === "required" ? MISSING_ADDRESS : undefined;
@@ -146,7 +166,7 @@ export default function HelpForm(props: HelpFormProps): JSX.Element {
     const message = {
       text: text().trim(),
       replyTo: address().trim() || undefined,
-      withAbout: withAbout(),
+      withAbout: withAbout() && props.about !== undefined,
     };
     const sentFrom = props.address;
     const wrongText = messageError(message.text);
@@ -206,34 +226,36 @@ export default function HelpForm(props: HelpFormProps): JSX.Element {
               void send();
             }}
           >
-            <Show when={withAbout()}>
-              <div
-                class={`${cardBoxClass({ fill: "well", nested: true })} base:flex base:flex-wrap base:items-start base:gap-3 base:px-3 base:py-2.5`}
-              >
+            <Show when={withAbout() && props.about}>
+              {(about) => (
                 <div
-                  id={aboutId}
-                  class="base:flex base:min-w-0 base:flex-1 base:basis-40 base:flex-col base:gap-1"
+                  class={`${cardBoxClass({ fill: "well", nested: true })} base:flex base:flex-wrap base:items-start base:gap-3 base:px-3 base:py-2.5`}
                 >
-                  <Eyebrow tone="muted">What this is about</Eyebrow>
-                  <span
-                    dir="auto"
-                    class="base:font-ui-body base:text-ui-base base:leading-ui-snug base:text-ui-ink base:wrap-anywhere"
+                  <div
+                    id={aboutId}
+                    class="base:flex base:min-w-0 base:flex-1 base:basis-40 base:flex-col base:gap-1"
                   >
-                    {aboutLead(props.about)}
-                  </span>
-                  <AboutRest about={props.about} />
+                    <Eyebrow tone="muted">What this is about</Eyebrow>
+                    <span
+                      dir="auto"
+                      class="base:font-ui-body base:text-ui-base base:leading-ui-snug base:text-ui-ink base:wrap-anywhere"
+                    >
+                      {aboutLead(about())}
+                    </span>
+                    <AboutRest about={about()} />
+                  </div>
+                  <Button
+                    variant="quiet"
+                    size="sm"
+                    class="shrink-0"
+                    aria-describedby={aboutId}
+                    aria-disabled={sending() ? "true" : undefined}
+                    onClick={removeAbout}
+                  >
+                    Remove
+                  </Button>
                 </div>
-                <Button
-                  variant="quiet"
-                  size="sm"
-                  class="shrink-0"
-                  aria-describedby={aboutId}
-                  aria-disabled={sending() ? "true" : undefined}
-                  onClick={removeAbout}
-                >
-                  Remove
-                </Button>
-              </div>
+              )}
             </Show>
 
             <MessageField

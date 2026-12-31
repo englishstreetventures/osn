@@ -1,6 +1,7 @@
 import AvailabilityMark from "@cire/ui/availability-mark";
 import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
+import lazyPart from "@cire/ui/lazy-part";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Chip } from "@shared/ui/ui/chip";
 import { Field } from "@shared/ui/ui/field";
@@ -42,7 +43,6 @@ import { invalidateVendors, upsertCachedVendor, type VendorRow } from "../lib/ve
 import EnquireDialog from "./EnquireDialog";
 import { FilterSearch, FilterSelect } from "./FilterField";
 import { Globe } from "./icons";
-import lazyPart from "./lazy-part";
 import { InstagramMark, LINK_PILL_ROW, LinkPill } from "./LinkPill";
 import ListingContact from "./ListingContact";
 import ListingEnquiry from "./ListingEnquiry";

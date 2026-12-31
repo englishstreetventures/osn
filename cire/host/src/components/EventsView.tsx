@@ -1,5 +1,6 @@
 import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
+import lazyPart from "@cire/ui/lazy-part";
 import Reveal from "@cire/ui/reveal";
 import { useAuth } from "@shared/rp-auth/solid";
 import { EmptyState } from "@shared/ui/ui/empty-state";
@@ -42,7 +43,6 @@ import EventForm from "./EventForm";
 import EventLoss from "./EventLoss";
 import type { ShownPhoto } from "./EventPhotoField";
 import EventsToFinish from "./EventsToFinish";
-import lazyPart from "./lazy-part";
 import PanelLoading from "./PanelLoading";
 import { createAtLeast } from "./ViewBar";
 

@@ -8,7 +8,7 @@ import { AuthProvider, useAuth } from "@shared/rp-auth/solid";
 import { Notice } from "@shared/ui/ui/notice";
 import { createSignal, flush, onSettled, Show } from "solid-js";
 
-import { friendlyError } from "../lib/api";
+import { forgetPerson, friendlyError, redirectToLogin } from "../lib/api";
 import { reloadOnRestore } from "../lib/bfcache";
 import { forgetClaimToken, keepClaimToken, keptClaimToken } from "../lib/claim-token";
 import { CIRE_API_URL } from "../lib/osn";
@@ -237,7 +237,13 @@ export default function ClaimApp() {
   });
 
   return (
-    <AuthProvider config={{ apiBase: CIRE_API_URL }}>
+    <AuthProvider
+      config={{ apiBase: CIRE_API_URL }}
+      onSignedOutElsewhere={() => {
+        forgetPerson();
+        redirectToLogin();
+      }}
+    >
       <ClaimContent />
     </AuthProvider>
   );

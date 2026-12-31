@@ -1,5 +1,6 @@
 import Button from "@cire/ui/button";
 import FileInput from "@cire/ui/file-input";
+import { lazyDialog } from "@cire/ui/lazy-part";
 import { Fieldset } from "@shared/ui/ui/field";
 import { createSignal, createUniqueId, Show } from "solid-js";
 
@@ -9,7 +10,6 @@ import {
   cropBackgroundStyle,
   type ImageCrop,
 } from "../lib/image-crop";
-import { lazyDialog } from "./lazy-part";
 
 const ImageCropModal = lazyDialog(() => import("./ImageCropModal"), {
   what: "The crop tool",

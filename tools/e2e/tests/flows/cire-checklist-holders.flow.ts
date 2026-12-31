@@ -4,6 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { CIRE_ORGANISER, CLOCK_T0, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import { closeTask, openTask, peoplePicker, taskDetails, taskRow } from "../support/cire-checklist";
+import { HOLDERS_CO_HOST, hostAsksForHelp } from "../support/cire-help";
 import { importFromWithJoy } from "../support/cire-withjoy-import";
 import {
   expect,
@@ -67,7 +68,7 @@ async function toggle(
   );
 }
 
-test("cire-checklist-holders", async ({ page, flow }) => {
+test("cire-checklist-holders", async ({ page, browser, flow }) => {
   await signInToCireHost(flow, page);
 
   const row = taskRow(page, taskTitle);
@@ -162,6 +163,11 @@ test("cire-checklist-holders", async ({ page, flow }) => {
     await expect(row.locator(STACKED)).toHaveCount(0);
   });
   flow.check("the stack shows nobody", "", await holdersOnStack(page));
+
+  await hostAsksForHelp(flow, page, browser, {
+    wedding: { id: weddingId, task: taskTitle },
+    coHost: HOLDERS_CO_HOST,
+  });
 
   const envelopeUrl = `${WEDDING_API}/invite/envelope`;
   let envelopeSaves = 0;

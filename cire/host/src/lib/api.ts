@@ -64,6 +64,17 @@ export function redirectToLogin(): void {
 
 let signingOut = false;
 
+/**
+ * Throws away what this tab keeps of the person who was signed in, for the
+ * next one to use it: the answers and the code of a removal, and the address
+ * they were at, which {@link redirectToLogin} carries no more. For a sign-out,
+ * here or in another tab, and for a session that is someone else's by now.
+ */
+export function forgetPerson(): void {
+  signingOut = true;
+  forgetRemoval();
+}
+
 const DELETE_WAIT_MS = 3000;
 
 /**
@@ -76,8 +87,7 @@ const DELETE_WAIT_MS = 3000;
  * the longest. A page closed during that wait signs out as it goes.
  */
 export async function signOutToLogin(logout: () => Promise<void>): Promise<void> {
-  signingOut = true;
-  forgetRemoval();
+  forgetPerson();
   let ended: Promise<void> | undefined;
   const end = () => (ended ??= logout());
   window.addEventListener("pagehide", end, { once: true });

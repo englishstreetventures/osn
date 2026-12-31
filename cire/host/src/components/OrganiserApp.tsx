@@ -1,4 +1,7 @@
 import { proseLinkClass } from "@cire/ui/button";
+import { HelpOutline, HelpWait } from "@cire/ui/help/help-outline";
+import lazyPart, { lazyDialog } from "@cire/ui/lazy-part";
+import { createSupportRequests } from "@cire/ui/lib/support-requests";
 import RequireAuth from "@cire/ui/require-auth";
 import { LEGAL_ENTITY } from "@shared/legal";
 import type { SignalKind } from "@shared/realtime";
@@ -25,7 +28,7 @@ import {
 } from "solid-js";
 
 import { createAgentTools } from "../lib/agent-tools";
-import { apiUrl, isAuthExpired, redirectToLogin, signOutToLogin } from "../lib/api";
+import { apiUrl, forgetPerson, isAuthExpired, redirectToLogin, signOutToLogin } from "../lib/api";
 import { reloadOnRestore } from "../lib/bfcache";
 import { noteBrowserSwipe } from "../lib/browser-swipe";
 import { createCommandShortcut } from "../lib/command-shortcut";
@@ -45,6 +48,7 @@ import {
 import { stateFor } from "../lib/entry-state";
 import { onEventTimesChanged } from "../lib/event-times-changed";
 import { watchForbidden } from "../lib/forbidden-watch";
+import { HelpContext, HelpPlaceContext, helpPageKey, type HostHelpPlace } from "../lib/help";
 import { invalidateHosts } from "../lib/hosts-store";
 import { invalidateInvite } from "../lib/invite-store";
 import { MembersChangedContext } from "../lib/members-changed";
@@ -76,7 +80,7 @@ import { whenNoModalOpen } from "../lib/when-no-modal";
 import { TipLayer } from "./ActionTip";
 import FinishSetupLink from "./FinishSetupLink";
 import { GuestDataBoundBanner } from "./GuestDataBoundNotice";
-import lazyPart, { lazyDialog } from "./lazy-part";
+import HelpWithPage from "./HelpWithPage";
 import LeaveWedding from "./LeaveWedding";
 import ModuleShell, { warmPanel } from "./ModuleShell";
 import ModuleSidebar, { BESIDE_RAIL } from "./ModuleSidebar";
@@ -100,6 +104,17 @@ const CommandPalette = lazyDialog(() => import("./CommandPalette"), {
 const RunSheetView = lazyPart(() => import("./RunSheetView"));
 
 const RemoveCireData = lazyPart(() => import("./RemoveCireData"));
+
+const { supportEmail } = LEGAL_ENTITY;
+
+const HelpView = lazyPart(() => import("./HelpView"), { supportEmail });
+
+const HelpDialog = lazyDialog(() => import("./HelpDialog"), {
+  what: "The Help form",
+  isOpen: (props) => props.open,
+  close: (props) => props.onClose(),
+  supportEmail,
+});
 
 const HELPER_MODULES: readonly Module[] = ["run-sheet"];
 
@@ -239,6 +254,12 @@ function RunSheetSeat(props: {
   onModule: (module: Module) => void;
   askedForExport: boolean;
 }) {
+  const helpPlace = createMemo<HostHelpPlace>(() => ({
+    page: helpPageKey("run-sheet", "index"),
+    weddingId: props.weddingId,
+    weddingName: props.wedding.displayName,
+  }));
+
   return (
     <WeddingCacheScope weddingId={props.weddingId}>
       <div class="@container/shell" data-testid="run-sheet-seat">
@@ -270,6 +291,9 @@ function RunSheetSeat(props: {
               />
             </LoadingBoundary>
             <LeaveWedding weddingId={props.weddingId} onLeft={props.onLeft} />
+            <HelpPlaceContext value={helpPlace}>
+              <HelpWithPage />
+            </HelpPlaceContext>
           </div>
         </div>
         <TipLayer />
@@ -277,6 +301,12 @@ function RunSheetSeat(props: {
     </WeddingCacheScope>
   );
 }
+
+const HelpWaiting = (props: { one: boolean }) => (
+  <HelpWait says="Opening Help…">
+    <HelpOutline one={props.one} />
+  </HelpWait>
+);
 
 function initialRoute(): DashboardRoute {
   if (typeof window === "undefined") return LIST_ROUTE;
@@ -290,7 +320,7 @@ function Dashboard(props: {
   startedAt: number;
 }) {
   const auth = useAuth();
-  const { authFetch, logout, session } = auth;
+  const { authFetch, dropSession, logout, session } = auth;
   const [weddings, writeWeddings] = createSignal<WeddingSummary[] | null>(null);
   const [deletedWeddings, setDeletedWeddings] = createSignal<DeletedWeddingSummary[]>([]);
 
@@ -308,8 +338,11 @@ function Dashboard(props: {
     return writeWeddings(value);
   }) as Setter<WeddingSummary[] | null>;
 
+  const holdsUnsentWords = () =>
+    support.signedOut() && untrack(() => helpOpen() || view() === "help");
+
   function recheckWeddings(changedAt?: number, retry = true): Promise<void> {
-    if (untrack(weddings) === null) return Promise.resolve();
+    if (untrack(weddings) === null || holdsUnsentWords()) return Promise.resolve();
     if (
       recheck &&
       epochMilliseconds() - recheck.startedAt < RECHECK_ABANDONED_AFTER_MS &&
@@ -408,9 +441,13 @@ function Dashboard(props: {
     return onEventTimesChanged(() => void recheckWeddings(epochMilliseconds()));
   });
 
-  const watchedAuth = {
+  const watched = watchForbidden(authFetch, (sentAt) => void recheckWeddings(sentAt));
+  const watchedAuth: typeof auth = {
     ...auth,
-    authFetch: watchForbidden(authFetch, (sentAt) => void recheckWeddings(sentAt)),
+    authFetch: async (input, init) => {
+      if (holdsUnsentWords()) throw new Error("Signed out, with a message still on the page");
+      return watched(input, init);
+    },
   };
 
   function summaryFor(weddingId: string): () => WeddingSummary {
@@ -500,7 +537,66 @@ function Dashboard(props: {
     { defer: true },
   );
 
-  function selectView(next: "weddings" | "security" | "remove-data") {
+  const support = createSupportRequests({
+    as: "host",
+    apiBase: CIRE_API_URL,
+    authFetch: async (input, init) => {
+      try {
+        return await authFetch(input, init);
+      } catch (err) {
+        if (isAuthExpired(err)) redirectToLogin();
+        throw err;
+      }
+    },
+    profile: untrack(session)?.osnProfileId ?? "",
+    onOtherPerson: () => {
+      forgetPerson();
+      dropSession();
+    },
+  });
+  onSettled(() => support.watch({ now: untrack(view) === "help" }));
+
+  const showsHelp = createMemo<boolean>(
+    (shown = false) => view() === "help" && (shown || support.on() === true),
+  );
+  createEffect(
+    () => view() === "help" && !showsHelp() && support.on() === false,
+    (closed) => {
+      if (closed) setRoute(LIST_ROUTE, "replace");
+    },
+  );
+
+  const [helpPlace, setHelpPlace] = createSignal<HostHelpPlace | null>(null);
+  const [helpOpen, setHelpOpen] = createSignal(false);
+  const help = {
+    on: support.on,
+    ask: (place: HostHelpPlace) => {
+      setHelpPlace(place);
+      setHelpOpen(true);
+    },
+    warm: () => HelpDialog.warm(),
+  };
+  const ticketId = () => {
+    const r = route();
+    return r.view === "help" ? r.ticketId : undefined;
+  };
+  const isOneTicket = () => untrack(ticketId) !== undefined;
+  const openHelp = () => (support.on() === true ? () => selectView("help") : undefined);
+
+  function selectTicket(id?: string) {
+    setRoute(
+      {
+        view: "help",
+        weddingId: null,
+        module: DEFAULT_MODULE,
+        sub: defaultSub(DEFAULT_MODULE),
+        ticketId: id,
+      },
+      "push",
+    );
+  }
+
+  function selectView(next: "weddings" | "security" | "remove-data" | "help") {
     if (next === "weddings") setRoute(LIST_ROUTE, "push");
     else
       setRoute(
@@ -845,9 +941,11 @@ function Dashboard(props: {
       ? "Security"
       : view() === "remove-data"
         ? "Your Cire data"
-        : route().weddingId !== null && weddings() === null && !loadError()
-          ? ""
-          : "All weddings";
+        : view() === "help"
+          ? "Help"
+          : route().weddingId !== null && weddings() === null && !loadError()
+            ? ""
+            : "All weddings";
 
   let arrivedCode = props.removalCode;
   const takeArrivedCode = () => {
@@ -860,157 +958,192 @@ function Dashboard(props: {
     <AuthContext value={watchedAuth}>
       <MembersChangedContext value={membersChanged}>
         <TasksChangedContext value={tasksChanged}>
-          <div ref={setup.setChrome} class="chrome-scope contents" inert={setup.held()}>
-            <TopBar
-              session={session()}
-              wedding={selected()}
-              weddings={weddings() ?? []}
-              sectionLabel={sectionLabel()}
-              onWedding={selectWedding}
-              onAll={backToList}
-              onSecurity={() => selectView("security")}
-              onRemoveData={() => selectView("remove-data")}
-              onSignOut={() => void signOut()}
-              onOpenPalette={() => setPalette(true)}
-            />
-
-            <Show when={paletteSummoned()}>
-              <CommandPalette
-                open={paletteOpen()}
-                onOpenChange={setPalette}
+          <HelpContext value={help}>
+            <div ref={setup.setChrome} class="chrome-scope contents" inert={setup.held()}>
+              <TopBar
+                session={session()}
                 wedding={selected()}
                 weddings={weddings() ?? []}
-                onModule={selectModule}
+                sectionLabel={sectionLabel()}
                 onWedding={selectWedding}
                 onAll={backToList}
+                onHelp={openHelp()}
+                onHelpNear={HelpView.warm}
+                unreadAnswers={support.unread()}
                 onSecurity={() => selectView("security")}
+                onRemoveData={() => selectView("remove-data")}
                 onSignOut={() => void signOut()}
+                onOpenPalette={() => setPalette(true)}
               />
-            </Show>
 
-            <main
-              class={`${PAGE_MAIN} outline-none`}
-              aria-busy={view() === "weddings" && !loaded() ? "true" : undefined}
-            >
-              <Show when={view() === "security"}>
-                <div class="page-measure">
-                  <SecurityPanel />
-                </div>
+              <Show when={paletteSummoned()}>
+                <CommandPalette
+                  open={paletteOpen()}
+                  onOpenChange={setPalette}
+                  wedding={selected()}
+                  weddings={weddings() ?? []}
+                  onModule={selectModule}
+                  onWedding={selectWedding}
+                  onAll={backToList}
+                  onHelp={openHelp()}
+                  onHelpNear={HelpView.warm}
+                  onSecurity={() => selectView("security")}
+                  onSignOut={() => void signOut()}
+                />
               </Show>
 
-              <Show when={view() === "remove-data"}>
-                <div class="page-measure">
-                  <LoadingBoundary fallback={<PanelLoading />}>
-                    <RemoveCireData
-                      code={takeArrivedCode()}
-                      canOpen={(weddingId) => weddings()?.some((w) => w.id === weddingId)}
-                      onRetryList={listUnread() ? rereadWeddings : undefined}
-                      canOpenMoney={(weddingId) => {
-                        const wedding = weddings()?.find((w) => w.id === weddingId);
-                        return (
-                          wedding !== undefined && !isModuleLocked("registry", tierOf(wedding))
-                        );
-                      }}
-                      onOpen={openWeddingSettings}
-                      onCancel={backToList}
-                      onDone={props.onRemoved}
-                    />
-                  </LoadingBoundary>
-                </div>
+              <Show when={helpPlace()}>
+                {(place) => (
+                  <HelpDialog
+                    open={helpOpen()}
+                    place={place()}
+                    send={support.send}
+                    onClose={() => setHelpOpen(false)}
+                  />
+                )}
               </Show>
 
-              <Show when={view() === "weddings"}>
-                <Show
-                  when={loaded()}
-                  fallback={
-                    <PortalOutline
-                      route={route()}
-                      waited={performance.now() - untrack(() => props.startedAt)}
-                    />
-                  }
-                >
-                  <Show when={loadError()}>
-                    {(message) => (
-                      <Notice tone="danger" class="page-measure">
-                        {message()}
-                      </Notice>
-                    )}
-                  </Show>
+              <main
+                class={`${PAGE_MAIN} outline-none`}
+                aria-busy={view() === "weddings" && !loaded() ? "true" : undefined}
+              >
+                <Show when={view() === "security"}>
+                  <div class="page-measure">
+                    <SecurityPanel />
+                  </div>
+                </Show>
 
-                  <Show when={!loadError() && !setup.showsBeneath()}>
-                    <PanelLoading says="Opening setup…" />
-                  </Show>
+                <Show when={view() === "help"}>
+                  <div class="page-measure">
+                    <Show when={showsHelp()} fallback={<HelpWaiting one={isOneTicket()} />}>
+                      <LoadingBoundary fallback={<HelpWaiting one={isOneTicket()} />}>
+                        <HelpView
+                          support={support}
+                          ticketId={ticketId()}
+                          onOpen={selectTicket}
+                          onBack={() => selectTicket()}
+                        />
+                      </LoadingBoundary>
+                    </Show>
+                  </div>
+                </Show>
 
-                  <Show when={!loadError() && setup.showsBeneath() && weddings()}>
-                    {(list) => (
-                      <Show
-                        when={selected()}
-                        fallback={
-                          <div class="page-measure">
-                            <WeddingList
-                              weddings={list()}
-                              deleted={deletedWeddings()}
-                              onSelect={(w) => selectWedding(w)}
-                              onPlan={() => setRoute(NEW_WEDDING_ROUTE, "push")}
-                              onRestored={(id) => void handleWeddingRestored(id)}
-                              onRestoreExpired={handleRestoreExpired}
-                            />
-                          </div>
-                        }
-                      >
-                        {(wedding) => (
-                          <Show when={wedding().id} keyed>
-                            {(weddingId) => {
-                              const summary = summaryFor(weddingId);
-                              return (
-                                <WeddingDashboard
-                                  weddingId={weddingId}
-                                  wedding={summary()}
-                                  hostName={hostNameOf(session())}
-                                  module={() => {
-                                    const r = route();
-                                    return r.view === "weddings" ? r.module : DEFAULT_MODULE;
-                                  }}
-                                  sub={() => {
-                                    const r = route();
-                                    return r.view === "weddings"
-                                      ? r.sub
-                                      : defaultSub(DEFAULT_MODULE);
-                                  }}
-                                  pageEvent={() => {
-                                    const r = route();
-                                    return r.view === "weddings" && r.weddingId !== null
-                                      ? r.pageEvent
-                                      : undefined;
-                                  }}
-                                  onModule={selectModule}
-                                  onSearch={() => setPalette(true)}
-                                  onSub={selectSub}
-                                  onPageEvent={selectPageEvent}
-                                  onWeddingUpdated={(patch) =>
-                                    handleWeddingUpdated(weddingId, patch)
-                                  }
-                                  onWeddingDeleted={(restoreUntil) =>
-                                    handleWeddingDeleted(weddingId, restoreUntil)
-                                  }
-                                  onTierRaised={(tier) => handleTierRaised(weddingId, tier)}
-                                  onTierOutdated={() => void rereadTier(weddingId)}
-                                  onLeft={() => handleLeftWedding(weddingId)}
-                                  onOwnRoleChanged={(role) => handleOwnRoleChanged(weddingId, role)}
-                                  onFinishSetup={() => selectWedding(summary())}
-                                />
-                              );
-                            }}
-                          </Show>
-                        )}
-                      </Show>
-                    )}
+                <Show when={view() === "remove-data"}>
+                  <div class="page-measure">
+                    <LoadingBoundary fallback={<PanelLoading />}>
+                      <RemoveCireData
+                        code={takeArrivedCode()}
+                        canOpen={(weddingId) => weddings()?.some((w) => w.id === weddingId)}
+                        onRetryList={listUnread() ? rereadWeddings : undefined}
+                        canOpenMoney={(weddingId) => {
+                          const wedding = weddings()?.find((w) => w.id === weddingId);
+                          return (
+                            wedding !== undefined && !isModuleLocked("registry", tierOf(wedding))
+                          );
+                        }}
+                        onOpen={openWeddingSettings}
+                        onCancel={backToList}
+                        onDone={props.onRemoved}
+                      />
+                    </LoadingBoundary>
+                  </div>
+                </Show>
+
+                <Show when={view() === "weddings"}>
+                  <Show
+                    when={loaded()}
+                    fallback={
+                      <PortalOutline
+                        route={route()}
+                        waited={performance.now() - untrack(() => props.startedAt)}
+                      />
+                    }
+                  >
+                    <Show when={loadError()}>
+                      {(message) => (
+                        <Notice tone="danger" class="page-measure">
+                          {message()}
+                        </Notice>
+                      )}
+                    </Show>
+
+                    <Show when={!loadError() && !setup.showsBeneath()}>
+                      <PanelLoading says="Opening setup…" />
+                    </Show>
+
+                    <Show when={!loadError() && setup.showsBeneath() && weddings()}>
+                      {(list) => (
+                        <Show
+                          when={selected()}
+                          fallback={
+                            <div class="page-measure">
+                              <WeddingList
+                                weddings={list()}
+                                deleted={deletedWeddings()}
+                                onSelect={(w) => selectWedding(w)}
+                                onPlan={() => setRoute(NEW_WEDDING_ROUTE, "push")}
+                                onRestored={(id) => void handleWeddingRestored(id)}
+                                onRestoreExpired={handleRestoreExpired}
+                              />
+                            </div>
+                          }
+                        >
+                          {(wedding) => (
+                            <Show when={wedding().id} keyed>
+                              {(weddingId) => {
+                                const summary = summaryFor(weddingId);
+                                return (
+                                  <WeddingDashboard
+                                    weddingId={weddingId}
+                                    wedding={summary()}
+                                    hostName={hostNameOf(session())}
+                                    module={() => {
+                                      const r = route();
+                                      return r.view === "weddings" ? r.module : DEFAULT_MODULE;
+                                    }}
+                                    sub={() => {
+                                      const r = route();
+                                      return r.view === "weddings"
+                                        ? r.sub
+                                        : defaultSub(DEFAULT_MODULE);
+                                    }}
+                                    pageEvent={() => {
+                                      const r = route();
+                                      return r.view === "weddings" && r.weddingId !== null
+                                        ? r.pageEvent
+                                        : undefined;
+                                    }}
+                                    onModule={selectModule}
+                                    onSearch={() => setPalette(true)}
+                                    onSub={selectSub}
+                                    onPageEvent={selectPageEvent}
+                                    onWeddingUpdated={(patch) =>
+                                      handleWeddingUpdated(weddingId, patch)
+                                    }
+                                    onWeddingDeleted={(restoreUntil) =>
+                                      handleWeddingDeleted(weddingId, restoreUntil)
+                                    }
+                                    onTierRaised={(tier) => handleTierRaised(weddingId, tier)}
+                                    onTierOutdated={() => void rereadTier(weddingId)}
+                                    onLeft={() => handleLeftWedding(weddingId)}
+                                    onOwnRoleChanged={(role) =>
+                                      handleOwnRoleChanged(weddingId, role)
+                                    }
+                                    onFinishSetup={() => selectWedding(summary())}
+                                  />
+                                );
+                              }}
+                            </Show>
+                          )}
+                        </Show>
+                      )}
+                    </Show>
                   </Show>
                 </Show>
-              </Show>
-            </main>
-          </div>
-          <setup.Frame />
+              </main>
+            </div>
+            <setup.Frame />
+          </HelpContext>
         </TasksChangedContext>
       </MembersChangedContext>
     </AuthContext>
@@ -1052,6 +1185,7 @@ function Portal(props: { removalCode: string | undefined; onRemoved: () => void 
     return () => window.removeEventListener("hashchange", follow);
   });
   const opensAt = untrack(route);
+  if (opensAt.view === "help") HelpView.warm();
   warmPanel(opensAt.module, opensAt.sub);
   warmSetupAt(opensAt);
 
@@ -1082,7 +1216,7 @@ export default function OrganiserApp() {
   const removalCode = takeRemovalCode();
 
   return (
-    <AuthProvider config={{ apiBase: CIRE_API_URL }}>
+    <AuthProvider config={{ apiBase: CIRE_API_URL }} onSignedOutElsewhere={forgetPerson}>
       <Show when={!removed()} fallback={<RemovalDone />}>
         <Portal removalCode={removalCode} onRemoved={() => setRemoved(true)} />
       </Show>

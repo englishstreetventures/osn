@@ -1,0 +1,185 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "feat/customer-support-cire-pages",
+    "base_sha": "5fe6eafb7124d9e19a704f3fe0c678ddeb716de1",
+    "head_sha": "696afa9c9bce6d493321995557f1763145b5adfc",
+    "generated_at": "2026-12-31T22:58:29.970Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 3363,
+    "type": null,
+    "labels": [
+      "product:cire",
+      "complexity:5"
+    ]
+  },
+  "complexity": {
+    "declared": 5,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-31T14:50:06.671Z",
+    "last_ts": "2026-12-31T22:57:51.839Z",
+    "span_seconds": 29265,
+    "active_seconds": 15660,
+    "compactions": 12
+  },
+  "spend": {
+    "usd_equivalent": 86.7414936,
+    "tokens": {
+      "input": 1232,
+      "output": 788277,
+      "thinking": 234233,
+      "cache_write_5m": 9128754,
+      "cache_write_1h": 0,
+      "cache_read": 126636278
+    },
+    "by_model": {
+      "claude-opus-5-6": {
+        "tokens": {
+          "input": 1232,
+          "output": 788277,
+          "thinking": 234233,
+          "cache_write_5m": 9128754,
+          "cache_write_1h": 0,
+          "cache_read": 126636278
+        },
+        "usd_equivalent": 86.7414936,
+        "messages": 585
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 1232,
+          "output": 788277,
+          "thinking": 234233,
+          "cache_write_5m": 9128754,
+          "cache_write_1h": 0,
+          "cache_read": 126636278
+        },
+        "usd_equivalent": 86.7414936,
+        "messages": 585
+      }
+    },
+    "effort": {
+      "high": 528,
+      "xhigh": 57
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 2,
+      "test": 49,
+      "docs": 16,
+      "config": 4,
+      "source": 67
+    },
+    "loc": {
+      "generated": {
+        "added": 17,
+        "deleted": 0
+      },
+      "test": {
+        "added": 3923,
+        "deleted": 90
+      },
+      "docs": {
+        "added": 270,
+        "deleted": 58
+      },
+      "config": {
+        "added": 194,
+        "deleted": 1
+      },
+      "source": {
+        "added": 2999,
+        "deleted": 628
+      }
+    },
+    "packages": [
+      "cire/api",
+      "cire/host",
+      "cire/infra",
+      "cire/invites",
+      "cire/landing",
+      "cire/ui",
+      "cire/vendor",
+      "shared/rp-auth",
+      "tools/e2e",
+      "tools/lab"
+    ],
+    "touches_migration": false,
+    "commits": 40
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 910,
+      "Read": 83,
+      "Skill": 15,
+      "SubagentHandback": 10,
+      "ToolSearch": 3,
+      "TaskStop": 2
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 0
+    },
+    "skills": {
+      "design-system": 1,
+      "new-feat": 1,
+      "find-animation-opportunities": 1,
+      "animation-vocabulary": 1,
+      "animate": 1,
+      "write-wiki": 4,
+      "web-design-guidelines": 1,
+      "review-design": 1,
+      "review-performance": 1,
+      "review-security": 2,
+      "review-tests": 1
+    },
+    "subagents": {},
+    "requests": {
+      "main": 0,
+      "subagent": 585,
+      "with_tools": 569,
+      "with_one_tool": 332,
+      "context_median": 239536,
+      "context_p90": 336446
+    }
+  },
+  "review": {
+    "reports": 1,
+    "findings": 15,
+    "located": 15,
+    "acted_on": 15,
+    "paired": 14,
+    "acted_on_paired": 14,
+    "control_changed": 6,
+    "acted_on_by_test": 4,
+    "acted_on_paired_by_test": 3
+  }
+}

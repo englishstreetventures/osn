@@ -5,6 +5,7 @@ import {
   createOptimistic,
   createSignal,
   onCleanup,
+  onSettled,
   refresh as reask,
   useContext,
   type Accessor,
@@ -14,6 +15,7 @@ import {
 import {
   createAuthFetch,
   onAuthExpired,
+  onSignedOutElsewhere,
   probeSession,
   signOut,
   startSignIn,
@@ -57,6 +59,11 @@ export interface RpAuthContextValue {
   /** Leave for the issuer. Full-page navigation — nothing after it runs. */
   signIn: (returnTo?: string, options?: SignInOptions) => void;
   logout: (options?: SignOutOptions) => Promise<void>;
+  /**
+   * Drop `session()` on this page alone, as a 401 does, for a page that has
+   * learnt that the session is another person's. It asks no server.
+   */
+  dropSession: () => void;
   /** Re-read the session, e.g. after an action that may have ended it or after an outage. */
   refresh: () => Promise<RpSession | null | undefined>;
 }
@@ -66,6 +73,12 @@ export const AuthContext = createContext<RpAuthContextValue | null>(null);
 
 interface AuthProviderProps extends ParentProps {
   config: RpAuthConfig;
+  /**
+   * Runs as another tab's sign-out reaches this one, before `session()` goes,
+   * to throw away what a sign-out here would. A session that ends in any other
+   * way does not run it.
+   */
+  onSignedOutElsewhere?: () => void;
 }
 
 interface ProbeState {
@@ -73,6 +86,11 @@ interface ProbeState {
   readonly error: SessionFailureReason | null;
 }
 
+/**
+ * Holds the page's session for everything under it. It drops the session when an
+ * `authFetch` answers 401, and when another tab of this browser signs out, so a
+ * page left open is off the screen before someone else signs in.
+ */
 export function AuthProvider(props: AuthProviderProps) {
   const config = props.config;
   const authFetch = createAuthFetch(config);
@@ -82,13 +100,20 @@ export function AuthProvider(props: AuthProviderProps) {
   let expirySeq = 0;
   const [expired, setExpired] = createSignal(false);
 
-  const unsubscribe = onAuthExpired(config, () => {
+  const dropSession = () => {
     probeEpoch += 1;
     expirySeq += 1;
     lastKnown = null;
     setExpired(true);
-  });
-  onCleanup(unsubscribe);
+  };
+  onCleanup(onAuthExpired(config, dropSession));
+  onSettled(() =>
+    onSignedOutElsewhere(() => {
+      if (lastKnown === null) return;
+      props.onSignedOutElsewhere?.();
+      dropSession();
+    }),
+  );
 
   const [probeState, guessProbe] = createOptimistic<ProbeState>(
     async () => {
@@ -139,7 +164,16 @@ export function AuthProvider(props: AuthProviderProps) {
 
   return (
     <AuthContext
-      value={{ session, sessionError, activeProfileId, authFetch, signIn, logout, refresh }}
+      value={{
+        session,
+        sessionError,
+        activeProfileId,
+        authFetch,
+        signIn,
+        logout,
+        dropSession,
+        refresh,
+      }}
     >
       {props.children}
     </AuthContext>

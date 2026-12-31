@@ -1,8 +1,8 @@
+import { whenIdle } from "@cire/ui/lib/when-idle";
 import type { Cloth } from "@cire/waves/cloth";
 import type { GildedWave } from "@cire/waves/gilded";
 
 import { loadGilded } from "../../lib/gilded-loader";
-import { whenIdle } from "../../lib/when-idle";
 
 /** What setup does as its wave runs. */
 export interface WaveEvents {

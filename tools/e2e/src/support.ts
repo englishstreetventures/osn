@@ -32,6 +32,8 @@ export const supportDay = (): string => new Date().toISOString().slice(0, 10);
 
 /** A ticket a host has sent from cire: what `open` takes, less the sender and the keys, which are made here. */
 export interface HostTicket {
+  /** Who sends it. A new profile unless given. */
+  readonly profile?: string;
   readonly text: string;
   readonly page: string;
   readonly wedding?: string;
@@ -54,9 +56,9 @@ async function clockMoved(): Promise<void> {
   while (Date.now() <= from) await sleep(1);
 }
 
-/** Sends a ticket as a host of its own, through the binding cire-api calls. */
+/** Sends a ticket as a host, through the binding cire-api calls. */
 export async function sendTicket(ticket: HostTicket): Promise<SentTicket> {
-  const profile = `usr_${randomUUID()}`;
+  const profile = ticket.profile ?? `usr_${randomUUID()}`;
   const { id = "", reference = "" } = await call("cire/open", [
     {
       sendKey: randomUUID(),

@@ -94,6 +94,7 @@ export function startSignIn(
   returnTo?: string,
   options: SignInOptions = {},
 ): void {
+  if (wantsAccountSelection()) keep(tabStorage(), ANSWERING_KEY, "1");
   window.location.assign(signInUrl(config, returnTo ?? window.location.href, options));
 }
 
@@ -116,6 +117,10 @@ export type SessionProbe =
   | { readonly status: "unavailable"; readonly reason: SessionFailureReason };
 
 const SELECT_ACCOUNT_KEY = "rp-auth.select-account";
+
+const SIGNED_OUT_KEY = "rp-auth.signed-out-at";
+
+const ANSWERING_KEY = "rp-auth.selecting-account";
 
 const expiredListeners = new WeakMap<RpAuthConfig, Set<() => void>>();
 
@@ -170,13 +175,27 @@ export function wantsAccountSelection(): boolean {
 export function clearAccountSelection(): void {
   try {
     browserStorage()?.removeItem(SELECT_ACCOUNT_KEY);
+    tabStorage()?.removeItem(ANSWERING_KEY);
   } catch {}
 }
 
-function markSignedOut(): void {
+function keep(storage: Pick<Storage, "setItem"> | null, key: string, value: string): void {
   try {
-    browserStorage()?.setItem(SELECT_ACCOUNT_KEY, "1");
+    storage?.setItem(key, value);
   } catch {}
+}
+
+/**
+ * Calls `listener` when another tab of this browser signs out, once the server
+ * has confirmed it. The tab that signed out never hears of itself, and neither
+ * does one where storage is blocked. Answers with what stops it.
+ */
+export function onSignedOutElsewhere(listener: () => void): () => void {
+  const heard = (event: StorageEvent) => {
+    if (event.key === SIGNED_OUT_KEY && event.newValue !== null) listener();
+  };
+  window.addEventListener("storage", heard);
+  return () => window.removeEventListener("storage", heard);
 }
 
 /**
@@ -185,11 +204,13 @@ function markSignedOut(): void {
  * server outage so protected routes can offer retry instead of bouncing to
  * sign-in and dropping unsaved work.
  *
- * A live session clears the account-selection flag, when the flag was there as
- * the probe was sent: one set while it was out belongs to a later sign-out.
+ * A live session clears the account-selection flag in the tab that signed in
+ * since, when the flag was there as the probe was sent: one set while it was
+ * out belongs to a later sign-out, and any other tab may only be seeing the
+ * session that a sign-out on its way is about to end.
  */
 export async function probeSession(config: RpAuthConfig): Promise<SessionProbe> {
-  const asksForAccount = wantsAccountSelection();
+  const asksForAccount = wantsAccountSelection() && Boolean(tabStorage()?.getItem(ANSWERING_KEY));
   let res: Response;
   try {
     res = await doFetch(config)(`${authBase(config)}/session`, {
@@ -265,7 +286,7 @@ const RESUME_GUARD_KEY = "rp-auth.resumed-at";
 
 const RESUME_COOLDOWN_MS = 5_000;
 
-function defaultStorage(): Pick<Storage, "getItem" | "setItem" | "removeItem"> | null {
+function tabStorage(): Pick<Storage, "getItem" | "setItem" | "removeItem"> | null {
   try {
     return window.sessionStorage;
   } catch {
@@ -293,7 +314,7 @@ export async function resumeSession(
   config: RpAuthConfig,
   options: ResumeSessionOptions = {},
 ): Promise<boolean> {
-  const store = options.storage === undefined ? defaultStorage() : options.storage;
+  const store = options.storage === undefined ? tabStorage() : options.storage;
   const session = await fetchSession(config);
   if (!session) {
     store?.removeItem(RESUME_GUARD_KEY);
@@ -320,13 +341,15 @@ export interface SignOutOptions {
  * the network still has to leave the UI signed out, and most callers have no
  * useful recovery. Resolves true when the server confirmed it (a 2xx), false
  * on a network failure or any other status, for a caller that must not show
- * a signed-out state the server does not share. The request outlives the page.
+ * a signed-out state the server does not share. The browser's other tabs hear
+ * of it then too ({@link onSignedOutElsewhere}), and not of one that failed:
+ * their session still lives. The request outlives the page.
  */
 export async function signOut(
   config: RpAuthConfig,
   options: SignOutOptions = {},
 ): Promise<boolean> {
-  markSignedOut();
+  keep(browserStorage(), SELECT_ACCOUNT_KEY, "1");
   const url = `${authBase(config)}/signout${options.allDevices ? "?all=1" : ""}`;
   try {
     const res = await doFetch(config)(url, {
@@ -334,6 +357,7 @@ export async function signOut(
       credentials: "include",
       keepalive: true,
     });
+    if (res.ok) keep(browserStorage(), SIGNED_OUT_KEY, String(epochMilliseconds()));
     return res.ok;
   } catch {
     return false;

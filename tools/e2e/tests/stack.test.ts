@@ -100,6 +100,15 @@ describe("appSpecs", () => {
     expect(support?.command).toContain("--no-env-file");
   });
 
+  test("cire-api and osn-api reach the support Worker, and cire-api alone opens Help", () => {
+    const byName = Object.fromEntries(appSpecs().map((s) => [s.name, s.env]));
+    const support = `http://localhost:${byName["support"]?.["SUPPORT_LOCAL_PORT"]}`;
+    expect(byName["cireApi"]?.["SUPPORT_HTTP_URL"]).toBe(support);
+    expect(byName["cireApi"]?.["SUPPORT_OPEN"]).toBe("true");
+    expect(byName["osnApi"]?.["SUPPORT_HTTP_URL"]).toBe(support);
+    expect(byName["cireApiKeyOnly"]?.["SUPPORT_OPEN"]).toBeUndefined();
+  });
+
   test("cire-api sells wedding upgrades, and the billing Worker posts each purchase change to it", () => {
     const byName = Object.fromEntries(appSpecs().map((s) => [s.name, s.env]));
     expect(byName["cireApi"]?.["WEDDING_UPGRADES_ENABLED"]).toBe("true");

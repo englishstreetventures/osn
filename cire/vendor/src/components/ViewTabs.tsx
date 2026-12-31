@@ -18,20 +18,23 @@ import SegmentedTabs from "@cire/ui/segmented-tabs";
 
 export type VendorView = "listings" | "enquiries";
 
-const TABS: ReadonlyArray<{ value: VendorView; label: string }> = [
+const TABS: ReadonlyArray<{ value: VendorView | ""; label: string }> = [
   { value: "listings", label: "Listings" },
   { value: "enquiries", label: "Enquiries" },
 ];
 
 export default function ViewTabs(props: {
-  value: VendorView;
+  /** The open view, or `null` on a page that is neither, such as Help. */
+  value: VendorView | null;
   onChange: (next: VendorView) => void;
 }) {
   return (
     <SegmentedTabs
       items={TABS}
-      value={props.value}
-      onChange={props.onChange}
+      value={props.value ?? ""}
+      onChange={(next) => {
+        if (next !== "") props.onChange(next);
+      }}
       label="Views"
       semantics="current"
       scroll

@@ -45,6 +45,11 @@ export default function TopBar(props: {
   sectionLabel: string;
   onWedding: (wedding: WeddingSummary) => void;
   onAll: () => void;
+  /** Opens Help. Absent while Help is closed. */
+  onHelp?: (() => void) | undefined;
+  /** The Help row is under the pointer, or highlighted: a press may follow. */
+  onHelpNear?: () => void;
+  unreadAnswers?: number;
   onSecurity: () => void;
   onRemoveData: () => void;
   onSignOut: () => void;
@@ -135,6 +140,9 @@ export default function TopBar(props: {
 
           <ProfileMenu
             session={props.session}
+            onHelp={props.onHelp}
+            onHelpNear={props.onHelpNear}
+            unreadAnswers={props.unreadAnswers}
             onSecurity={props.onSecurity}
             onRemoveData={props.onRemoveData}
             onSignOut={props.onSignOut}

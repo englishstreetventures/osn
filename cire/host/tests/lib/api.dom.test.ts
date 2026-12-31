@@ -66,6 +66,14 @@ describe("redirectToLogin", () => {
     );
   });
 
+  it("keeps the request a support email links to", () => {
+    window.location.href = `${ORIGIN}/#/help/sup_1`;
+    redirectToLogin();
+    expect(window.location.href).toBe(
+      `${ORIGIN}/login/?returnTo=${encodeURIComponent("/#/help/sup_1")}`,
+    );
+  });
+
   it.each([
     [
       { weddingId: "wed_a", module: "setup", purchaseId: "upg_1" },

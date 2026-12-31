@@ -52,6 +52,7 @@ import {
   PlanCounts,
 } from "./ChangePreview";
 import EmailAttestationCheck from "./EmailAttestationCheck";
+import { PlanFullHelp } from "./HelpWithPage";
 import ImportColumn from "./ImportColumn";
 import SectionIntro from "./SectionIntro";
 import WithJoyReport, {
@@ -167,9 +168,6 @@ const KIND = {
 const WITHJOY_SCOPE_HINT =
   "Guests only — your guest list will be updated from this file. Your events won't be touched.";
 
-const ROOM_FOR_THE_BAR =
-  "pb-[max(9rem,var(--save-bar-h,0px))] md:pb-[max(6rem,var(--save-bar-h,0px))] max-[20rem]:pb-[40svh]";
-
 const answerFirst = (open: number) =>
   open === 1
     ? "Answer the open question above first."
@@ -223,6 +221,7 @@ export default function ImportPanel(props: {
   const [busy, setBusy] = createSignal(false);
   const [exporting, setExporting] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  const [planFull, setPlanFull] = createSignal<string | null>(null);
   const [preview, setPreview] = createSignal<PreviewResponse | null>(null);
   const [applied, setApplied] = createSignal<Applied | null>(null);
   const [removeLinked, setRemoveLinked] = createSignal(false);
@@ -268,6 +267,12 @@ export default function ImportPanel(props: {
     if (boxes > 0) lines.push(tickFirst(boxes));
     return longest(lines);
   });
+
+  function refused(status: number, body: ImportErrorBody): Error {
+    const message = formatImportError(status, body);
+    setPlanFull(body.error === "payment_required" ? message : null);
+    return new Error(message);
+  }
 
   async function requestPreview(asked: File) {
     const res = await authFetch(importUrl("preview"), {
@@ -381,7 +386,7 @@ export default function ImportPanel(props: {
           invalidateHouseholds(props.weddingId);
           guestListChanged(props.weddingId);
         }
-        throw new Error(formatImportError(res.status, body));
+        throw refused(res.status, body);
       }
       const data = (await res.json()) as ApplyResponse;
       haptic("commit");
@@ -455,11 +460,8 @@ export default function ImportPanel(props: {
   return (
     <div
       ref={panel}
-      class={[
-        "flex flex-col gap-6",
-        CLEAR_OF_SAVE_BAR,
-        { [ROOM_FOR_THE_BAR]: Boolean(preview()?.withJoy) },
-      ]}
+      data-bar-room={preview()?.withJoy ? "" : undefined}
+      class={`flex flex-col gap-6 ${CLEAR_OF_SAVE_BAR}`}
     >
       <Show when={copy().title}>{(title) => <SectionIntro title={title()} />}</Show>
 
@@ -538,7 +540,15 @@ export default function ImportPanel(props: {
       </form>
 
       <Show when={error()}>
-        <Notice tone="danger" alert>
+        <Notice
+          tone="danger"
+          alert
+          action={
+            <Show when={error() === planFull()}>
+              <PlanFullHelp look="line" />
+            </Show>
+          }
+        >
           {error()}
         </Notice>
       </Show>

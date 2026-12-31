@@ -1,3 +1,4 @@
+import lazyPart from "@cire/ui/lazy-part";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
 import type { JSX } from "@solidjs/web";
 import type { Component } from "solid-js";
@@ -6,7 +7,6 @@ import { createSignal, createUniqueId, For, Loading, Show } from "solid-js";
 import { haptic } from "../lib/touch-feedback";
 import { confirmNavigation } from "../lib/unsaved-guard";
 import { FileSpreadsheet, TableProperties } from "./icons";
-import lazyPart from "./lazy-part";
 import PanelLoading from "./PanelLoading";
 import {
   createCompact,

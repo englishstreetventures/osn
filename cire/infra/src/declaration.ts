@@ -164,7 +164,7 @@ interface MusubiWorkers {
 }
 
 const MUSUBI_WORKERS: MusubiWorkers = {
-  vars: { AI_EXPECTED: "true", SUPPORT_EXPECTED: "true" },
+  vars: { AI_EXPECTED: "true", SUPPORT_EXPECTED: "true", SUPPORT_OPEN: "true" },
   bindings: {
     AI: { kind: "service", target: MUSUBI_AI_CIRE },
     SUPPORT: { kind: "service", target: MUSUBI_SUPPORT_CIRE },

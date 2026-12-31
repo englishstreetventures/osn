@@ -76,6 +76,7 @@ export function isSubOf(module: Module, sub: string): boolean {
  * - `security` ⇒ the security panel
  * - `remove-data` ⇒ the "Remove my Cire data" screen, with the code Musubi sent
  *   the person back with, when it did
+ * - `help` ⇒ the Help page, and the one request on it when a `ticketId` names it
  */
 export type DashboardRoute =
   | { view: "weddings"; weddingId: null; module: Module; sub: string; setup?: SetupPage }
@@ -101,6 +102,14 @@ export type DashboardRoute =
        * canonical rewrite on load takes it out of the address and history.
        */
       code?: string;
+    }
+  | {
+      view: "help";
+      weddingId: null;
+      module: Module;
+      sub: string;
+      /** The request the address names. Absent, the page shows the list. */
+      ticketId?: string;
     };
 
 const EVENT_PAGES: ReadonlySet<string> = new Set(["rsvps", "questions", "answers"]);
@@ -210,6 +219,17 @@ export function parseRoute(hash: string): DashboardRoute {
     };
   }
 
+  if (parts[0] === "help") {
+    const route: DashboardRoute = {
+      view: "help",
+      weddingId: null,
+      module: DEFAULT_MODULE,
+      sub: defaultSub(DEFAULT_MODULE),
+    };
+    const ticketId = parts[1];
+    return ticketId && !isDotSegment(ticketId) ? { ...route, ticketId } : route;
+  }
+
   if (parts[0] === "w") {
     const weddingId = parts[1];
     if (!weddingId) return LIST_ROUTE;
@@ -241,6 +261,9 @@ export function parseRoute(hash: string): DashboardRoute {
 export function serializeRoute(route: DashboardRoute): string {
   if (route.view === "security") return "#/security";
   if (route.view === "remove-data") return "#/remove-data";
+  if (route.view === "help") {
+    return route.ticketId === undefined ? "#/help" : `#/help/${encodeURIComponent(route.ticketId)}`;
+  }
   if (route.weddingId === null) return route.setup ? "#/weddings/new" : "#/weddings";
   const id = encodeURIComponent(route.weddingId);
   if (route.setup) return `#/w/${id}/setup/${route.setup}`;

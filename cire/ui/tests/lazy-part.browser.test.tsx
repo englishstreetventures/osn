@@ -4,10 +4,10 @@ import { createSignal, Show } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import "../../src/styles/global.css";
+import "./test-support/tailwind.css";
 
-import { lazyDialog } from "../../src/components/lazy-part";
-import { chunkLoader } from "../test-support/chunk-loader";
+import { lazyDialog } from "../src/lazy-part";
+import { chunkLoader } from "./test-support/chunk-loader";
 
 const button = (name: string) => screen.getByRole("button", { name });
 const tryAgain = () => userEvent.click(button("Try again"));

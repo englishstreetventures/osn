@@ -19,7 +19,7 @@ import { tierOf } from "../lib/tiers";
 import { haptic } from "../lib/touch-feedback";
 import { normaliseWeddingRole, surfacesFor } from "../lib/wedding-roles";
 import type { WeddingSummary } from "../lib/wedding-summary";
-import { Heart, KeyRound, List, LogOut, Moon, Sun } from "./icons";
+import { Heart, KeyRound, LifeBuoy, List, LogOut, Moon, Sun } from "./icons";
 import type { LucideIcon } from "./lucide-icon";
 import ModuleIcon from "./ModuleIcon";
 import { warmSetupIn } from "./setup/setup-host";
@@ -35,6 +35,8 @@ interface Command {
 }
 
 const GROUPS = ["Go to", "Weddings", "Account"] as const;
+
+const HELP = "account:help";
 
 const MOVES_HIGHLIGHT = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"]);
 
@@ -77,6 +79,10 @@ export default function CommandPalette(props: {
   onModule: (module: Module) => void;
   onWedding: (wedding: WeddingSummary) => void;
   onAll: () => void;
+  /** Opens Help. Absent while Help is closed. */
+  onHelp?: (() => void) | undefined;
+  /** The Help row is highlighted: a press may follow. */
+  onHelpNear?: () => void;
   onSecurity: () => void;
   onSignOut: () => void;
 }) {
@@ -133,6 +139,18 @@ export default function CommandPalette(props: {
         keywords: "theme dark light appearance mode",
         run: () => setThemePreference(theme() === "dark" ? "light" : "dark"),
       },
+      ...(props.onHelp
+        ? [
+            {
+              id: HELP,
+              group: "Account" as const,
+              label: "Help",
+              icon: LifeBuoy,
+              keywords: "support contact question problem request answer",
+              run: () => props.onHelp?.(),
+            },
+          ]
+        : []),
       {
         id: "account:security",
         group: "Account",
@@ -175,6 +193,10 @@ export default function CommandPalette(props: {
     command.run();
   }
 
+  function highlighted(id: string | null | undefined) {
+    if (id === HELP) props.onHelpNear?.();
+  }
+
   function onKeyDown(event: KeyboardEvent) {
     const emacs = event.ctrlKey && (event.key === "n" || event.key === "p");
     if (emacs || MOVES_HIGHLIGHT.has(event.key)) setPointerActive(false);
@@ -214,6 +236,7 @@ export default function CommandPalette(props: {
             else {
               setPointerActive(false);
               setQuery(next);
+              highlighted(commands().find((command) => matches(command, next))?.id);
             }
           }}
           filter={(item, text) => {
@@ -222,6 +245,7 @@ export default function CommandPalette(props: {
           }}
           onAction={run}
           controller={highlight}
+          onValueChange={highlighted}
           class="flex min-h-0 flex-col"
         >
           <div class="border-border rounded-t-ui-lg flex items-center gap-3 border-b px-4 forced-colors:has-[input:focus-visible]:outline-2 forced-colors:has-[input:focus-visible]:-outline-offset-2 forced-colors:has-[input:focus-visible]:outline-solid">

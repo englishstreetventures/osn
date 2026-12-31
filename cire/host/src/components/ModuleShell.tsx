@@ -1,4 +1,7 @@
+import lazyPart from "@cire/ui/lazy-part";
 import { createAutoSize } from "@cire/ui/lib/auto-size";
+import { keepFocusThrough } from "@cire/ui/lib/panel-focus";
+import { whenIdle } from "@cire/ui/lib/when-idle";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Notice } from "@shared/ui/ui/notice";
@@ -27,10 +30,10 @@ import {
 } from "../lib/dashboard-route";
 import { createDayClock } from "../lib/day-clock";
 import { ensureEvents, eventsAccessor, eventsFailedAccessor } from "../lib/events-store";
+import { HelpPlaceContext, helpPageKey, type HostHelpPlace } from "../lib/help";
 import { keepFieldInView } from "../lib/keep-field-in-view";
 import type { InAppLink } from "../lib/link-click";
 import { isModuleLocked, moduleDef, vendorListOpen } from "../lib/module-nav";
-import { keepFocusThrough } from "../lib/panel-focus";
 import { railCard } from "../lib/rail-card";
 import { railCounts } from "../lib/rail-counts";
 import { rootFontPx } from "../lib/root-font";
@@ -40,6 +43,7 @@ import {
   rsvpsFailedAccessor,
   watchReplies,
 } from "../lib/rsvps-store";
+import { ROOM_FOR_FIXED_BAR } from "../lib/save-bar";
 import { scrollDelta, sticks } from "../lib/scroll-to-results";
 import {
   ensureSettings,
@@ -51,12 +55,12 @@ import { ensureTasks, tasksAccessor } from "../lib/tasks-store";
 import type { PaidTier, Tier } from "../lib/tiers";
 import { ensureVendors, vendorsAccessor } from "../lib/vendors-store";
 import type { WeddingRole } from "../lib/wedding-roles";
-import { whenIdle } from "../lib/when-idle";
 import { TipLayer } from "./ActionTip";
 import BudgetView from "./BudgetView";
 import ChecklistView from "./ChecklistView";
 import EditWorkspace from "./EditWorkspace";
 import GuestTable from "./GuestTable";
+import HelpWithPage from "./HelpWithPage";
 import HostsPanel from "./HostsPanel";
 import {
   BriefcaseBusiness,
@@ -81,7 +85,6 @@ import {
   UsersRound,
 } from "./icons";
 import InviteMessageLinks, { type InviteMessagePlace } from "./InviteMessageLinks";
-import lazyPart from "./lazy-part";
 import LockedVendorList from "./LockedVendorList";
 import ModuleSidebar, { BESIDE_RAIL } from "./ModuleSidebar";
 import Overview from "./Overview";
@@ -681,354 +684,363 @@ export default function ModuleShell(props: ModuleShellProps) {
     );
   }
 
+  const helpPlace = createMemo<HostHelpPlace>(() => ({
+    page: helpPageKey(module(), active()),
+    weddingId: props.weddingId,
+    weddingName: props.weddingName,
+  }));
+
   return (
-    <div ref={shellEl} class="@container/shell">
-      <div
-        class={BESIDE_RAIL}
-        data-splits-at-fold={splitsAtFold(module(), active()) ? "" : undefined}
-        style={{ "--shell-measure": module() === "seating" ? "100%" : undefined }}
-      >
-        <ModuleSidebar
-          active={module()}
-          weddingId={props.weddingId}
-          weddingSlug={props.weddingSlug}
-          tier={props.tier}
-          canManage={props.canManage}
-          counts={counts()}
-          card={card()}
-          welcome={{ name: props.hostName, now: today() }}
-          setMonthLink={setMonthLink()}
-          onSelect={props.onModule}
-          onSearch={props.onSearch}
-        />
-
+    <HelpPlaceContext value={helpPlace}>
+      <div ref={shellEl} class="@container/shell">
         <div
-          ref={panelEl}
-          class={`${SHELL_PANEL} has-[>h2:focus-visible]:outline-focus has-[>h2:focus-visible]:outline-2 has-[>h2:focus-visible]:outline-offset-2`}
+          class={BESIDE_RAIL}
+          data-splits-at-fold={splitsAtFold(module(), active()) ? "" : undefined}
+          style={{ "--shell-measure": module() === "seating" ? "100%" : undefined }}
         >
-          <h2 ref={heading} tabindex="-1" class="sr-only">
-            {moduleDef(module()).label}
-          </h2>
-
-          <div
-            ref={sentinel}
-            aria-hidden="true"
-            class="pointer-events-none invisible absolute h-(--chrome-h) w-px"
+          <ModuleSidebar
+            active={module()}
+            weddingId={props.weddingId}
+            weddingSlug={props.weddingSlug}
+            tier={props.tier}
+            canManage={props.canManage}
+            counts={counts()}
+            card={card()}
+            welcome={{ name: props.hostName, now: today() }}
+            setMonthLink={setMonthLink()}
+            onSelect={props.onModule}
+            onSearch={props.onSearch}
           />
 
-          <Show when={subTabs().length > 1}>
-            <ShellBar />
-          </Show>
+          <div
+            ref={panelEl}
+            class={`${SHELL_PANEL} ${ROOM_FOR_FIXED_BAR} has-[>h2:focus-visible]:outline-focus has-[>h2:focus-visible]:outline-2 has-[>h2:focus-visible]:outline-offset-2`}
+          >
+            <h2 ref={heading} tabindex="-1" class="sr-only">
+              {moduleDef(module()).label}
+            </h2>
 
-          <ViewBarContext value={viewBar}>
             <div
-              ref={(el) => {
-                frameEl = el;
-                panelSize.frame(el);
-              }}
-              id={panelId(module())}
-              role={subTabs().length > 1 ? "tabpanel" : undefined}
-              aria-labelledby={subTabs().length > 1 ? tabId(module(), active()) : undefined}
-              tabindex={subTabs().length > 1 ? 0 : undefined}
-              style={{ "min-height": holding() ? "100svh" : undefined }}
-            >
+              ref={sentinel}
+              aria-hidden="true"
+              class="pointer-events-none invisible absolute h-(--chrome-h) w-px"
+            />
+
+            <Show when={subTabs().length > 1}>
+              <ShellBar />
+            </Show>
+
+            <ViewBarContext value={viewBar}>
               <div
-                ref={(el) => (panelContent = el)}
-                class="view-arrive flow-root"
-                data-swapped={swapped() ? "" : undefined}
+                ref={(el) => {
+                  frameEl = el;
+                  panelSize.frame(el);
+                }}
+                id={panelId(module())}
+                role={subTabs().length > 1 ? "tabpanel" : undefined}
+                aria-labelledby={subTabs().length > 1 ? tabId(module(), active()) : undefined}
+                tabindex={subTabs().length > 1 ? 0 : undefined}
+                style={{ "min-height": holding() ? "100svh" : undefined }}
               >
-                <Show when={module() === "overview"}>
-                  <Overview
-                    weddingId={props.weddingId}
-                    tier={props.tier}
-                    canManage={props.canManage}
-                    today={today}
-                    setMonthLink={setMonthLink()}
-                    onNavigate={props.onModule}
-                  />
-                </Show>
-
-                <Show when={module() === "events"}>
-                  <Loading fallback={<PanelLoading />}>
-                    <EventsView
+                <div
+                  ref={(el) => (panelContent = el)}
+                  class="view-arrive flow-root"
+                  data-swapped={swapped() ? "" : undefined}
+                >
+                  <Show when={module() === "overview"}>
+                    <Overview
                       weddingId={props.weddingId}
-                      weddingSlug={props.weddingSlug}
-                      canEdit={props.canEdit}
+                      tier={props.tier}
                       canManage={props.canManage}
-                      justRead={() => eventsJustRead}
-                      replies={eventReplies}
-                      runSheet={openModuleLink("run-sheet")}
-                      seating={openModuleLink("seating")}
-                    />
-                  </Loading>
-                </Show>
-
-                <Show when={module() === "checklist"}>
-                  <ChecklistView
-                    weddingId={props.weddingId}
-                    canEdit={props.canEdit}
-                    canManage={props.canManage}
-                  />
-                </Show>
-
-                <Show when={module() === "run-sheet"}>
-                  <Loading fallback={<PanelLoading />}>
-                    <div>
-                      <RunSheetView
-                        weddingId={props.weddingId}
-                        weddingName={props.weddingName}
-                        weddingSlug={props.weddingSlug}
-                        tier={props.tier}
-                        callerRole={props.callerRole}
-                        canEdit={props.canEdit}
-                        onOpenChecklist={
-                          props.canEdit ? () => props.onModule("checklist") : undefined
-                        }
-                      />
-                    </div>
-                  </Loading>
-                </Show>
-
-                <Show when={module() === "budget"}>
-                  <BudgetView
-                    weddingId={props.weddingId}
-                    canEdit={props.canEdit}
-                    canManage={props.canManage}
-                    vendorsOpen={vendorListOpen(props.tier)}
-                  />
-                </Show>
-
-                <Show when={module() === "vendors"}>
-                  <Show
-                    when={
-                      active() !== "browse" &&
-                      !(active() === "index" && listLocked()) &&
-                      settingsFailed() &&
-                      settings() == null
-                    }
-                  >
-                    <Notice tone="danger" alert class="mb-6">
-                      Couldn't load your wedding's currency, so quotes can't be shown
-                      {listLocked() ? "" : " or added"}. Refresh to try again.
-                    </Notice>
-                  </Show>
-                  <Show when={active() === "index" && listLocked()}>
-                    <LockedVendorList weddingId={props.weddingId} canManage={props.canManage} />
-                  </Show>
-                  <Loading fallback={<PanelLoading />}>
-                    <Show when={active() === "index" && !listLocked()}>
-                      <VendorsView
-                        weddingId={props.weddingId}
-                        currency={settings()?.currency ?? null}
-                        canEdit={props.canEdit}
-                        canManage={props.canManage}
-                        browse={placeLink({ module: "vendors", sub: "browse" })}
-                      />
-                    </Show>
-                    <Show when={active() === "browse"}>
-                      <DirectoryBrowseView
-                        weddingId={props.weddingId}
-                        canEdit={props.canEdit}
-                        enquiriesLink={
-                          listLocked()
-                            ? placeLink({ module: "vendors", sub: "enquiries" })
-                            : undefined
-                        }
-                      />
-                    </Show>
-                    <Show when={active() === "enquiries"}>
-                      <EnquiriesView
-                        weddingId={props.weddingId}
-                        currency={settings()?.currency ?? null}
-                        canEdit={props.canEdit}
-                        listLocked={listLocked()}
-                      />
-                    </Show>
-                  </Loading>
-                </Show>
-
-                <Show when={module() === "registry"}>
-                  <Loading fallback={<PanelLoading />}>
-                    <Show when={active() === "list"}>
-                      <RegistryView
-                        weddingId={props.weddingId}
-                        weddingSlug={props.weddingSlug}
-                        view="list"
-                        canEdit={props.canEdit}
-                      />
-                    </Show>
-                    <Show when={active() === "gifts"}>
-                      <RegistryView
-                        weddingId={props.weddingId}
-                        weddingSlug={props.weddingSlug}
-                        view="gifts"
-                        canEdit={props.canEdit}
-                        canManage={props.canManage}
-                      />
-                    </Show>
-                    <Show when={active() === "settings"}>
-                      <RegistrySettingsView
-                        weddingId={props.weddingId}
-                        canEdit={props.canEdit}
-                        canManage={props.canManage}
-                      />
-                    </Show>
-                  </Loading>
-                </Show>
-
-                <Show when={module() === "guests"}>
-                  <Show when={active() === "list"}>
-                    <GuestTable
-                      weddingId={props.weddingId}
-                      canManage={props.canManage}
-                      canEdit={props.canEdit}
-                      weddingName={props.weddingName}
-                      weddingSlug={props.weddingSlug}
-                      inviteMessageLinks={inviteMessageLinks("households")}
+                      today={today}
+                      setMonthLink={setMonthLink()}
+                      onNavigate={props.onModule}
                     />
                   </Show>
-                  <Show when={active() === "edit" && props.canEdit}>
-                    <EditWorkspace
-                      weddingId={props.weddingId}
-                      canManage={props.canManage}
-                      editor={() => (
-                        <Loading fallback={<PanelLoading />}>
-                          <GuestsEditor weddingId={props.weddingId} />
-                        </Loading>
-                      )}
-                    />
-                  </Show>
-                  <Show when={active() === "rsvps"}>
-                    <RsvpView
-                      weddingId={props.weddingId}
-                      canEdit={props.canEdit}
-                      canManage={props.canManage}
-                      weddingSlug={props.weddingSlug}
-                      event={props.pageEvent}
-                      onEvent={props.onPageEvent}
-                    />
-                  </Show>
-                  <Show when={active() === "questions"}>
+
+                  <Show when={module() === "events"}>
                     <Loading fallback={<PanelLoading />}>
-                      <QuestionsView
+                      <EventsView
                         weddingId={props.weddingId}
-                        tier={props.tier}
+                        weddingSlug={props.weddingSlug}
                         canEdit={props.canEdit}
                         canManage={props.canManage}
-                        event={props.pageEvent}
-                        onEvent={props.onPageEvent}
+                        justRead={() => eventsJustRead}
+                        replies={eventReplies}
+                        runSheet={openModuleLink("run-sheet")}
+                        seating={openModuleLink("seating")}
                       />
                     </Loading>
                   </Show>
-                  <Show when={active() === "answers"}>
-                    <Loading fallback={<PanelLoading />}>
-                      <AnswersView
-                        weddingId={props.weddingId}
-                        weddingSlug={props.weddingSlug}
-                        tier={props.tier}
-                        canEdit={props.canEdit}
-                        canManage={props.canManage}
-                        event={props.pageEvent}
-                        onEvent={props.onPageEvent}
-                        onQuestions={() => props.onSub("questions")}
-                      />
-                    </Loading>
-                  </Show>
-                </Show>
 
-                <Show when={module() === "seating"}>
-                  <Loading fallback={<PanelLoading />}>
-                    <SeatingView
+                  <Show when={module() === "checklist"}>
+                    <ChecklistView
                       weddingId={props.weddingId}
-                      weddingSlug={props.weddingSlug}
                       canEdit={props.canEdit}
                       canManage={props.canManage}
-                      view={active() === "floor" ? "floor" : "list"}
                     />
-                  </Loading>
-                </Show>
+                  </Show>
 
-                <Show when={module() === "invite"}>
-                  <Show
-                    when={props.canEdit}
-                    fallback={
-                      <Notice tone="info">
-                        You have view-only access to this wedding. Use “Preview invite” above to see
-                        the invitation as guests will — ask an owner for editor access to customise
-                        it.
-                      </Notice>
-                    }
-                  >
-                    <div class="flex flex-col gap-6">
-                      <Show when={active() === "codes" && props.canManage}>
-                        <RemintPanel
+                  <Show when={module() === "run-sheet"}>
+                    <Loading fallback={<PanelLoading />}>
+                      <div>
+                        <RunSheetView
                           weddingId={props.weddingId}
-                          onReminted={() => setCodesRevision((n) => n + 1)}
-                          isUnreadBelow={isUnreadBelow()}
+                          weddingName={props.weddingName}
+                          weddingSlug={props.weddingSlug}
+                          tier={props.tier}
+                          callerRole={props.callerRole}
+                          canEdit={props.canEdit}
+                          onOpenChecklist={
+                            props.canEdit ? () => props.onModule("checklist") : undefined
+                          }
+                        />
+                      </div>
+                    </Loading>
+                  </Show>
+
+                  <Show when={module() === "budget"}>
+                    <BudgetView
+                      weddingId={props.weddingId}
+                      canEdit={props.canEdit}
+                      canManage={props.canManage}
+                      vendorsOpen={vendorListOpen(props.tier)}
+                    />
+                  </Show>
+
+                  <Show when={module() === "vendors"}>
+                    <Show
+                      when={
+                        active() !== "browse" &&
+                        !(active() === "index" && listLocked()) &&
+                        settingsFailed() &&
+                        settings() == null
+                      }
+                    >
+                      <Notice tone="danger" alert class="mb-6">
+                        Couldn't load your wedding's currency, so quotes can't be shown
+                        {listLocked() ? "" : " or added"}. Refresh to try again.
+                      </Notice>
+                    </Show>
+                    <Show when={active() === "index" && listLocked()}>
+                      <LockedVendorList weddingId={props.weddingId} canManage={props.canManage} />
+                    </Show>
+                    <Loading fallback={<PanelLoading />}>
+                      <Show when={active() === "index" && !listLocked()}>
+                        <VendorsView
+                          weddingId={props.weddingId}
+                          currency={settings()?.currency ?? null}
+                          canEdit={props.canEdit}
+                          canManage={props.canManage}
+                          browse={placeLink({ module: "vendors", sub: "browse" })}
                         />
                       </Show>
-                      <Loading fallback={<PanelLoading />}>
-                        <InviteBuilder
+                      <Show when={active() === "browse"}>
+                        <DirectoryBrowseView
+                          weddingId={props.weddingId}
+                          canEdit={props.canEdit}
+                          enquiriesLink={
+                            listLocked()
+                              ? placeLink({ module: "vendors", sub: "enquiries" })
+                              : undefined
+                          }
+                        />
+                      </Show>
+                      <Show when={active() === "enquiries"}>
+                        <EnquiriesView
+                          weddingId={props.weddingId}
+                          currency={settings()?.currency ?? null}
+                          canEdit={props.canEdit}
+                          listLocked={listLocked()}
+                        />
+                      </Show>
+                    </Loading>
+                  </Show>
+
+                  <Show when={module() === "registry"}>
+                    <Loading fallback={<PanelLoading />}>
+                      <Show when={active() === "list"}>
+                        <RegistryView
                           weddingId={props.weddingId}
                           weddingSlug={props.weddingSlug}
-                          weddingName={props.weddingName}
+                          view="list"
                           canEdit={props.canEdit}
-                          entitlements={props.entitlements}
-                          view={active() as InviteView}
-                          onView={(view) => props.onSub(view)}
-                          inviteMessageLinks={inviteMessageLinks("codes")}
-                          codesRevision={codesRevision()}
-                          onHouseholdsUnread={setUnreadBelow}
+                        />
+                      </Show>
+                      <Show when={active() === "gifts"}>
+                        <RegistryView
+                          weddingId={props.weddingId}
+                          weddingSlug={props.weddingSlug}
+                          view="gifts"
+                          canEdit={props.canEdit}
+                          canManage={props.canManage}
+                        />
+                      </Show>
+                      <Show when={active() === "settings"}>
+                        <RegistrySettingsView
+                          weddingId={props.weddingId}
+                          canEdit={props.canEdit}
+                          canManage={props.canManage}
+                        />
+                      </Show>
+                    </Loading>
+                  </Show>
+
+                  <Show when={module() === "guests"}>
+                    <Show when={active() === "list"}>
+                      <GuestTable
+                        weddingId={props.weddingId}
+                        canManage={props.canManage}
+                        canEdit={props.canEdit}
+                        weddingName={props.weddingName}
+                        weddingSlug={props.weddingSlug}
+                        inviteMessageLinks={inviteMessageLinks("households")}
+                      />
+                    </Show>
+                    <Show when={active() === "edit" && props.canEdit}>
+                      <EditWorkspace
+                        weddingId={props.weddingId}
+                        canManage={props.canManage}
+                        editor={() => (
+                          <Loading fallback={<PanelLoading />}>
+                            <GuestsEditor weddingId={props.weddingId} />
+                          </Loading>
+                        )}
+                      />
+                    </Show>
+                    <Show when={active() === "rsvps"}>
+                      <RsvpView
+                        weddingId={props.weddingId}
+                        canEdit={props.canEdit}
+                        canManage={props.canManage}
+                        weddingSlug={props.weddingSlug}
+                        event={props.pageEvent}
+                        onEvent={props.onPageEvent}
+                      />
+                    </Show>
+                    <Show when={active() === "questions"}>
+                      <Loading fallback={<PanelLoading />}>
+                        <QuestionsView
+                          weddingId={props.weddingId}
+                          tier={props.tier}
+                          canEdit={props.canEdit}
+                          canManage={props.canManage}
+                          event={props.pageEvent}
+                          onEvent={props.onPageEvent}
                         />
                       </Loading>
-                    </div>
+                    </Show>
+                    <Show when={active() === "answers"}>
+                      <Loading fallback={<PanelLoading />}>
+                        <AnswersView
+                          weddingId={props.weddingId}
+                          weddingSlug={props.weddingSlug}
+                          tier={props.tier}
+                          canEdit={props.canEdit}
+                          canManage={props.canManage}
+                          event={props.pageEvent}
+                          onEvent={props.onPageEvent}
+                          onQuestions={() => props.onSub("questions")}
+                        />
+                      </Loading>
+                    </Show>
                   </Show>
-                </Show>
 
-                <Show when={module() === "settings"}>
-                  <Show when={active() === "wedding"}>
-                    <SettingsPanel
-                      weddingId={props.weddingId}
-                      canManage={props.canManage}
-                      canEditRsvpDeadline={props.canEdit}
-                      tier={props.tier}
-                      onWeddingUpdated={props.onWeddingUpdated}
-                      onWeddingDeleted={props.onWeddingDeleted}
-                      onTierRaised={props.onTierRaised}
-                      onTierOutdated={props.onTierOutdated}
-                      codesPage={
-                        props.canManage ? placeLink(INVITE_MESSAGE_ROUTES.codes) : undefined
+                  <Show when={module() === "seating"}>
+                    <Loading fallback={<PanelLoading />}>
+                      <SeatingView
+                        weddingId={props.weddingId}
+                        weddingSlug={props.weddingSlug}
+                        canEdit={props.canEdit}
+                        canManage={props.canManage}
+                        view={active() === "floor" ? "floor" : "list"}
+                      />
+                    </Loading>
+                  </Show>
+
+                  <Show when={module() === "invite"}>
+                    <Show
+                      when={props.canEdit}
+                      fallback={
+                        <Notice tone="info">
+                          You have view-only access to this wedding. Use “Preview invite” above to
+                          see the invitation as guests will — ask an owner for editor access to
+                          customise it.
+                        </Notice>
                       }
-                      coHosts={settingsLink("hosts")}
-                      exportPage={settingsLink("export")}
-                    />
+                    >
+                      <div class="flex flex-col gap-6">
+                        <Show when={active() === "codes" && props.canManage}>
+                          <RemintPanel
+                            weddingId={props.weddingId}
+                            onReminted={() => setCodesRevision((n) => n + 1)}
+                            isUnreadBelow={isUnreadBelow()}
+                          />
+                        </Show>
+                        <Loading fallback={<PanelLoading />}>
+                          <InviteBuilder
+                            weddingId={props.weddingId}
+                            weddingSlug={props.weddingSlug}
+                            weddingName={props.weddingName}
+                            canEdit={props.canEdit}
+                            entitlements={props.entitlements}
+                            view={active() as InviteView}
+                            onView={(view) => props.onSub(view)}
+                            inviteMessageLinks={inviteMessageLinks("codes")}
+                            codesRevision={codesRevision()}
+                            onHouseholdsUnread={setUnreadBelow}
+                          />
+                        </Loading>
+                      </div>
+                    </Show>
                   </Show>
-                  <Show when={active() === "hosts"}>
-                    <HostsPanel
-                      weddingId={props.weddingId}
-                      callerRole={props.callerRole}
-                      tier={props.tier}
-                      canLeave
-                      onLeft={props.onLeftWedding}
-                      onOwnRoleChanged={props.onOwnRoleChanged}
-                      moneyGifts={moneyGiftsLink()}
-                    />
+
+                  <Show when={module() === "settings"}>
+                    <Show when={active() === "wedding"}>
+                      <SettingsPanel
+                        weddingId={props.weddingId}
+                        canManage={props.canManage}
+                        canEditRsvpDeadline={props.canEdit}
+                        tier={props.tier}
+                        onWeddingUpdated={props.onWeddingUpdated}
+                        onWeddingDeleted={props.onWeddingDeleted}
+                        onTierRaised={props.onTierRaised}
+                        onTierOutdated={props.onTierOutdated}
+                        codesPage={
+                          props.canManage ? placeLink(INVITE_MESSAGE_ROUTES.codes) : undefined
+                        }
+                        coHosts={settingsLink("hosts")}
+                        exportPage={settingsLink("export")}
+                      />
+                    </Show>
+                    <Show when={active() === "hosts"}>
+                      <HostsPanel
+                        weddingId={props.weddingId}
+                        callerRole={props.callerRole}
+                        tier={props.tier}
+                        canLeave
+                        onLeft={props.onLeftWedding}
+                        onOwnRoleChanged={props.onOwnRoleChanged}
+                        moneyGifts={moneyGiftsLink()}
+                      />
+                    </Show>
+                    <Show when={active() === "export"}>
+                      <WeddingExport
+                        weddingId={props.weddingId}
+                        weddingSlug={props.weddingSlug}
+                        canManage={props.canManage}
+                        coHosts={settingsLink("hosts")}
+                      />
+                    </Show>
                   </Show>
-                  <Show when={active() === "export"}>
-                    <WeddingExport
-                      weddingId={props.weddingId}
-                      weddingSlug={props.weddingSlug}
-                      canManage={props.canManage}
-                      coHosts={settingsLink("hosts")}
-                    />
-                  </Show>
-                </Show>
+                </div>
               </div>
-            </div>
-          </ViewBarContext>
+            </ViewBarContext>
+            <HelpWithPage />
+          </div>
         </div>
+        <TipLayer />
       </div>
-      <TipLayer />
-    </div>
+    </HelpPlaceContext>
   );
 }

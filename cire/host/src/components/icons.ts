@@ -29,6 +29,7 @@ import {
   KeyRound as KeyRoundNode,
   LayoutGrid as LayoutGridNode,
   LayoutGridCircles as LayoutGridCirclesNode,
+  LifeBuoy as LifeBuoyNode,
   Link2 as Link2Node,
   List as ListNode,
   ListChecks as ListChecksNode,
@@ -112,6 +113,7 @@ export const LayoutGridCircles = /* @__PURE__ */ lucideIcon(
   "layout-grid-circles",
   LayoutGridCirclesNode,
 );
+export const LifeBuoy = /* @__PURE__ */ lucideIcon("life-buoy", LifeBuoyNode);
 export const Link2 = /* @__PURE__ */ lucideIcon("link-2", Link2Node);
 export const List = /* @__PURE__ */ lucideIcon("list", ListNode);
 export const ListChecks = /* @__PURE__ */ lucideIcon("list-checks", ListChecksNode);

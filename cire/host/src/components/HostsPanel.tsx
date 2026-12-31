@@ -71,6 +71,7 @@ import { TipNote } from "./ActionTip";
 import { BenchPage, sideHeadingClass } from "./Bench";
 import ConfirmOwner from "./ConfirmOwner";
 import HandleSearch from "./HandleSearch";
+import { PlanFullHelp } from "./HelpWithPage";
 import LeaveWedding from "./LeaveWedding";
 import PayoutHolderNote, { payoutHolderSentence } from "./PayoutHolderNote";
 import SectionIntro from "./SectionIntro";
@@ -606,9 +607,9 @@ export default function HostsPanel(props: HostsPanelProps) {
                   tone="info"
                   alert={limitJustReached()}
                   action={
-                    <Show when={upgradeTierFor(limit())}>
-                      {(tier) => (
-                        <div class="mt-3">
+                    <div class="mt-3 flex flex-wrap gap-2 empty:hidden">
+                      <Show when={upgradeTierFor(limit())}>
+                        {(tier) => (
                           <Button
                             variant="primary"
                             size="sm"
@@ -617,9 +618,10 @@ export default function HostsPanel(props: HostsPanelProps) {
                           >
                             Upgrade to {TIER_LABEL[tier()]}
                           </Button>
-                        </div>
-                      )}
-                    </Show>
+                        )}
+                      </Show>
+                      <PlanFullHelp look="button" />
+                    </div>
                   }
                 >
                   <p>

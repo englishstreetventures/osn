@@ -6,8 +6,10 @@ import ModuleShell from "../../src/components/ModuleShell";
 import { PAGE_MAIN } from "../../src/components/shell-layout";
 import TopBar from "../../src/components/TopBar";
 import type { Module } from "../../src/lib/dashboard-route";
+import type { HostHelpPlace } from "../../src/lib/help";
 import type { Tier } from "../../src/lib/tiers";
 import type { WeddingSummary } from "../../src/lib/wedding-summary";
+import { WithHelp } from "./help";
 import { isReplyPath, replyReadOf, type RsvpList } from "./reply-read";
 import { NO_BUDGET } from "./vendor-budget-server";
 
@@ -110,6 +112,8 @@ export interface PageOptions {
   onPageEvent?: (eventId: string) => void;
   /** Opens the search palette, from the top bar and the phone's More menu. */
   onSearch?: () => void;
+  /** Help on, and what a press on it asks about. Left out, Help is closed. */
+  onHelp?: (place: HostHelpPlace) => void;
 }
 
 const WEDDING: WeddingSummary = {
@@ -168,30 +172,32 @@ export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
           onOpenPalette={() => opts.onSearch?.()}
         />
         <main class={PAGE_MAIN}>
-          <ModuleShell
-            weddingId="wed_1"
-            weddingName="Rosa & Viktor"
-            weddingSlug="rosa-and-viktor"
-            callerRole={wedding.role}
-            canManage={opts.canManage ?? true}
-            canEdit={opts.canEdit ?? true}
-            module={module()}
-            sub={sub()}
-            onModule={(next, nextSub) => {
-              setModule(next);
-              setSub(nextSub ?? "");
-            }}
-            onSub={setSub}
-            onSearch={() => opts.onSearch?.()}
-            pageEvent={pageEvent()}
-            onPageEvent={(id) => {
-              setPageEvent(id);
-              opts.onPageEvent?.(id);
-            }}
-            tier={tier()}
-            entitlements={[]}
-            guestCap={1000}
-          />
+          <WithHelp on={opts.onHelp !== undefined} ask={(place) => opts.onHelp?.(place)}>
+            <ModuleShell
+              weddingId="wed_1"
+              weddingName="Rosa & Viktor"
+              weddingSlug="rosa-and-viktor"
+              callerRole={wedding.role}
+              canManage={opts.canManage ?? true}
+              canEdit={opts.canEdit ?? true}
+              module={module()}
+              sub={sub()}
+              onModule={(next, nextSub) => {
+                setModule(next);
+                setSub(nextSub ?? "");
+              }}
+              onSub={setSub}
+              onSearch={() => opts.onSearch?.()}
+              pageEvent={pageEvent()}
+              onPageEvent={(id) => {
+                setPageEvent(id);
+                opts.onPageEvent?.(id);
+              }}
+              tier={tier()}
+              entitlements={[]}
+              guestCap={1000}
+            />
+          </WithHelp>
         </main>
       </div>
     </div>

@@ -63,6 +63,28 @@ describe("dashboard-route", () => {
       });
     });
 
+    const HELP = {
+      view: "help",
+      weddingId: null,
+      module: DEFAULT_MODULE,
+      sub: defaultSub(DEFAULT_MODULE),
+    };
+
+    it("parses the Help page, and one request on it, and writes each back", () => {
+      expect(parseRoute("#/help")).toEqual(HELP);
+      expect(serializeRoute(parseRoute("#/help"))).toBe("#/help");
+      expect(parseRoute("#/help/sup_1")).toEqual({ ...HELP, ticketId: "sup_1" });
+      expect(serializeRoute(parseRoute("#/help/sup_1/"))).toBe("#/help/sup_1");
+      expect(serializeRoute(parseRoute("#/help/a%2Fb"))).toBe("#/help/a%2Fb");
+    });
+
+    it.each(["#/help/..", "#/help/%2e%2e", "#/help/."])(
+      "opens no request for %s, which a path would climb by",
+      (hash) => {
+        expect(parseRoute(hash)).toEqual(HELP);
+      },
+    );
+
     it("parses the remove-data view, with no code", () => {
       expect(parseRoute("#/remove-data")).toEqual({
         view: "remove-data",

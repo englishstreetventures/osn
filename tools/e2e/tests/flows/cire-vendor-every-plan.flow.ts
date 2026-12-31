@@ -4,6 +4,7 @@ import { subscribe } from "../../src/billing";
 import { billingRef, DB_FILES, MUSUBI_ORG, ORIGINS } from "../../src/config";
 import type { CapturedMail } from "../../src/mail";
 import { shoot } from "../support/cire-fund-gift";
+import { vendorAsksForHelp } from "../support/cire-help";
 import { chats } from "../support/cire-vendor-billing";
 import {
   FROM_THE_OTHER_SIDE,
@@ -365,6 +366,11 @@ test("cire-vendor-every-plan", async ({ page, context, browser, flow }) => {
   flow.check("the vendor's answer is in the open thread", FROM_THE_OTHER_SIDE, backInTab.side);
   flow.check("the reply begun is still in the box", DRAFT, backInTab.draft);
   flow.check("the enquiry's row is still the open one", "true", backInTab.row);
+  await vendorAsksForHelp(flow, browser, theirs, {
+    orgId: ORG.id,
+    orgName: ORG.name,
+    listing: ANSWERS.name,
+  });
   await theirs.close();
 
   const deleted = await flow.step("the couple delete their enquiry in its thread", async () => {

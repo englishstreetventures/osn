@@ -27,7 +27,8 @@ related:
   - "[[cire-guest-comms]]"
   - "[[account-deletion]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-31
+  - "[[support]]"
+last-reviewed: 2027-01-01
 ---
 
 # Cire
@@ -69,6 +70,10 @@ Two separate systems by design — full contract in [[cire-auth]]:
 - **Organiser Security / Devices section (#155)** — the portal's `SecurityPanel` ("Your devices & passkeys") links to Musubi instead of mounting `@osn/auth-ui`'s `PasskeysView`. Passkeys are bound to `musubi.social`, so `host.cireweddings.com` cannot run the ceremony, and under the OIDC redirect the portal holds no OSN token to manage them with. "Manage on Musubi" opens Musubi's Settings → Security (`/settings#security`) in a new tab, and says that signing out of Cire leaves the Musubi account signed in. See [[passkey-primary]], [[sessions]].
 - **Remove my Cire data** — the portal's account menu opens a screen (`#/remove-data`, `RemoveCireData`) where a host removes their Cire data and keeps their Musubi account: it lists each wedding they hold a seat on and what removal does to it, offers each wedding they alone own its download and a way to add another owner, sends them to Money gifts to hand over any wedding's payout account they hold, takes an answer for each, sends them to Musubi to confirm it's them, and removes everything at once ([[cire-auth#A host removes their Cire data]], [[dsar#Cire (wedding-invite) data]]). Above that, when the account is linked to guest seats, a guest part lists those weddings by name and, after the same confirmation, removes the links and the "signed in" mark on the replies their seats sent, and nothing else ([[cire-auth#A guest removes their Cire data]]). A wedding's download page (`#/w/<id>/settings/export`) also offers an owner the way to add another owner; Musubi's account deletion links each wedding the person alone owns there.
 
+### Help
+
+Hosts and vendors ask for help inside their portals, on dev. "Help with this page" stands at the foot of each page of a wedding and of the vendor portal, "Help" is in the account menu, and `#/help` lists the person's own requests and our answers. A co-host sees none of them. The portals show nothing of it while cire-api says support is off, as it does in production. What each portal draws, the routes and the Worker behind them are in [[support#What people see]].
+
 ## Data model
 
 - `weddings` is the root table; `families`, `events`, and `imports` carry a `wedding_id` NOT NULL FK (cascade). Multiple weddings per organiser are live (#147) — there is no longer a single seeded wedding.
@@ -83,7 +88,7 @@ Two separate systems by design — full contract in [[cire-auth]]:
 ## Local dev
 
 ```bash
-bun run dev:cire   # @cire/api + @cire/invites + @cire/host + @osn/api + the local billing, Musubi AI and Musubi support Workers
+bun run dev:cire   # @cire/api + @cire/invites + @cire/host + @cire/vendor + @osn/api + the local billing, Musubi AI and Musubi support Workers
 ```
 
 `@osn/api` is included because organiser sign-in redirects to the OSN issuer. Every

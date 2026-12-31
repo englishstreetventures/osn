@@ -221,7 +221,7 @@ function Request(props: TicketEntryProps): JSX.Element {
         <AboutRest about={props.about} />
         <p class="base:font-ui-body base:text-ui-xs base:text-ui-ink-secondary">
           Reference{" "}
-          <span translate="no" class="base:font-ui-mono base:select-all">
+          <span translate="no" class="base:font-ui-mono base:whitespace-nowrap base:select-all">
             {props.reference}
           </span>
         </p>

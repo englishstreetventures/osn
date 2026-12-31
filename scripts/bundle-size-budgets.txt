@@ -453,7 +453,11 @@ cire/invites   worker  243314 15900   # measured shared 243714, atelier 14430, g
 # cire/host is then raised by 111 B for the classes of @cire/ui's Help parts, which its stylesheet scans, and for
 # `optionalLabel` coming from @cire/ui (2027-01-01). No page draws the parts here. It adds no dependency. The increase is
 # against the threshold above, 857627; main was not built again. The threshold is the measured total.
-cire/host      static  857738   # measured 857738
+# cire/host is then raised by 17627 B for Help (englishstreetventures/osn#3363, 2027-01-01): the Help page and the form,
+# each its own chunk, 8128 B and 6395 B, and the ways in with what they draw while a chunk is on its way or did not
+# come, which add 5109 B to the first load of `/`. It adds no dependency. The increase is against the threshold above.
+# The threshold is the measured total.
+cire/host      static  875365   # measured 875365
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -542,7 +546,12 @@ cire/host      static  857738   # measured 857738
 # cire/vendor is then raised by 107 B for the classes of @cire/ui's Help parts, which its stylesheet scans (2027-01-01).
 # No page draws the parts here. It adds no dependency. The increase is against the threshold above, 226353; main was not
 # built again. The threshold is the measured total.
-cire/vendor    static  226460   # measured 226460
+# cire/vendor is then raised by 21327 B for Help (englishstreetventures/osn#3363, 2027-01-01): the Help page, 9993 B,
+# the card the form opens in, 1911 B, and the form, each its own chunk; the ways in, what stands for a chunk on its way
+# or one that did not come, and the text fields the form shares with Billing and Listing add 9181 B to the first load
+# of `/`. It adds no dependency but @shared/legal's one address. The increase is against the threshold above. The
+# threshold is the measured total.
+cire/vendor    static  247787   # measured 247787
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.

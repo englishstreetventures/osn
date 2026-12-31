@@ -5,6 +5,18 @@ import { SUPPORT_SENDERS } from "../lib/support-worker";
 /** The portal a person asks from: `?as=` on `GET /api/support` and `GET /api/support/tickets`. */
 export const SupportPortal = Schema.Struct({ as: Schema.Literals(SUPPORT_SENDERS) });
 
+const WRITING = {
+  expectedProfile: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+};
+
+/**
+ * The body of `POST /api/support/tickets/:id/close`, and a part of every other
+ * write. `expectedProfile` is the profile the page was opened for. It only
+ * refuses: who is asking comes from the session, and a write from a page opened
+ * for someone else goes no further.
+ */
+export const SupportWriteBody = Schema.Struct(WRITING);
+
 /**
  * The body of `POST /api/support/tickets/:id/messages`. `sendKey` is the
  * browser's own random key, of 1 to 256 characters, and reaches the support
@@ -12,6 +24,7 @@ export const SupportPortal = Schema.Struct({ as: Schema.Literals(SUPPORT_SENDERS
  * holds the rule on how long the text may be.
  */
 export const SupportMessageBody = Schema.Struct({
+  ...WRITING,
   sendKey: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
   text: Schema.String,
 });

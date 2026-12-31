@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/soli
 import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { HelpAbout } from "../../src/help/about";
 import HelpForm, { type HelpFormProps, type SendOutcome } from "../../src/help/help-form";
 import { deferred } from "../test-support/deferred";
 
@@ -34,12 +35,10 @@ const announced = () =>
 
 function form(over: Partial<HelpFormProps> = {}) {
   const onSend = vi.fn<HelpFormProps["onSend"]>(async () => SENT);
-  const onRemoveAbout = vi.fn();
   render(() => (
     <>
       <HelpForm
         about={{ page: "Guests", subject: "Rosa & Viktor", reason: "Our plan is full" }}
-        onRemoveAbout={onRemoveAbout}
         address="optional"
         supportEmail={SUPPORT}
         onSend={onSend}
@@ -48,7 +47,7 @@ function form(over: Partial<HelpFormProps> = {}) {
       <button type="button">Elsewhere</button>
     </>
   ));
-  return { onSend, onRemoveAbout };
+  return { onSend };
 }
 
 const supportLink = () => screen.getByRole("link", { name: SUPPORT });
@@ -92,11 +91,10 @@ describe("sending", () => {
   });
 
   it("leaves what it is about out once removed, and moves focus to the box", () => {
-    const { onSend, onRemoveAbout } = form();
+    const { onSend } = form();
     const remove = screen.getByRole("button", { name: "Remove" });
     expect(described(remove)).toContain("Our plan is full");
     fireEvent.click(remove);
-    expect(onRemoveAbout).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Our plan is full")).toBeNull();
     expect(document.activeElement).toBe(box());
     type(box(), TEXT);
@@ -104,15 +102,70 @@ describe("sending", () => {
     expect(onSend).toHaveBeenCalledWith(expect.objectContaining({ withAbout: false }));
   });
 
+  describe("once what it is about is removed", () => {
+    const GUESTS = { page: "Guests", subject: "Rosa & Viktor", subjectId: "wed_a" };
+    const UNNAMED = { page: "Guests", subjectId: "wed_a" };
+
+    function removed(from: HelpAbout) {
+      const [about, setAbout] = createSignal<HelpAbout | undefined>(from);
+      const { onSend } = form({
+        get about() {
+          return about();
+        },
+      });
+      type(box(), TEXT);
+      fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+      const move = (next: HelpAbout | undefined) => {
+        setAbout(next);
+        flush();
+      };
+      return { onSend, move };
+    }
+
+    it.each([
+      ["page", { ...GUESTS, page: "Budget" }],
+      ["reason", { ...GUESTS, reason: "Our plan is full" }],
+      ["subject", { ...GUESTS, subject: "Anna & Ben", subjectId: "wed_b" }],
+      ["subject of the same name", { ...GUESTS, subjectId: "wed_b" }],
+      ["subject whose name is not read yet", { page: "Guests", subjectId: "wed_b" }],
+    ])("shows, and sends, another %s, with the words kept", (_what, next) => {
+      const { onSend, move } = removed(GUESTS);
+      move(next);
+      expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
+      expect(box().value).toBe(TEXT);
+      fireEvent.click(sendButton());
+      expect(onSend).toHaveBeenCalledWith(expect.objectContaining({ withAbout: true }));
+    });
+
+    it("keeps it out while the same is asked, when its name arrives, and when it changes", () => {
+      const { onSend, move } = removed(UNNAMED);
+      move({ ...UNNAMED });
+      move(GUESTS);
+      move({ ...GUESTS, subject: "Rosa and Viktor" });
+      expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+      fireEvent.click(sendButton());
+      expect(onSend).toHaveBeenCalledWith(expect.objectContaining({ withAbout: false }));
+    });
+  });
+
+  it("says nothing of what it is about when it is about nothing, and sends that", () => {
+    const { onSend } = form({ about: undefined });
+    expect(screen.queryByText("What this is about")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+    type(box(), TEXT);
+    fireEvent.click(sendButton());
+    expect(onSend).toHaveBeenCalledWith({ text: TEXT, replyTo: undefined, withAbout: false });
+  });
+
   it("holds what is being sent still until the answer comes", async () => {
     const first = deferred<SendOutcome>();
-    const { onRemoveAbout } = form({ onSend: () => first.promise });
+    form({ onSend: () => first.promise });
     type(box(), TEXT);
     fireEvent.click(sendButton());
     expect(box().readOnly).toBe(true);
     expect(addressField().readOnly).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
-    expect(onRemoveAbout).not.toHaveBeenCalled();
+    expect(screen.getByText("Our plan is full")).toBeTruthy();
     first.resolve({ ok: false, reason: "failed" });
     await screen.findByRole("alert");
     expect(box().readOnly).toBe(false);

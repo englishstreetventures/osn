@@ -12,7 +12,7 @@ related:
   - "[[devloop-urls]]"
   - "[[ai-worker]]"
   - "[[support]]"
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 
 # Dev environment (cire + OSN identity)
@@ -140,10 +140,9 @@ osn-api.
   refused as off ([[ai-worker#Turning it on]]).
 - **The Musubi support Worker.** `musubi-support-dev` and its database exist on dev
   alone, with support on (`SUPPORT_ENABLED` is `"true"`). Its inbox opens and its
-  emails go only after the owner's steps in [[support#Turning it on]]. No one can
-  send it a ticket on dev either: cire-api's support routes stay closed until
-  `SUPPORT_OPEN` is `"true"`, and the stack does not set it
-  ([[support#Opening it to customers]]).
+  emails go only after the owner's steps in [[support#Turning it on]]. Hosts and
+  vendors on dev send it tickets from Help in their portals, since the cire stack
+  sets `SUPPORT_OPEN` to `"true"` there ([[support#Opening it to customers]]).
 - **Passkey-less sign-in.** `DEV_LOGIN_SECRET` and `DEV_LOGIN_RETURN_ORIGINS`
   mount `GET /dev/login` on `osn-api-dev`; production refuses it
   ([[#Passkey-less sign-in on local and dev]]).

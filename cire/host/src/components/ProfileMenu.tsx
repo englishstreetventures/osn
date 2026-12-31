@@ -1,4 +1,7 @@
 import { avatarTriggerClass } from "@cire/ui/avatar-trigger-class";
+import AvatarDot from "@cire/ui/help/avatar-dot";
+import UnreadDot from "@cire/ui/help/unread-dot";
+import { accountMenuName } from "@cire/ui/lib/support-requests";
 import PersonAvatar from "@cire/ui/person-avatar";
 import type { RpSession } from "@shared/rp-auth";
 import {
@@ -32,7 +35,9 @@ const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
 ];
 
 function AvatarButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button type="button" {...props} class={`${avatarTriggerClass} size-(--bar-button)`} />;
+  return (
+    <button type="button" {...props} class={`${avatarTriggerClass} relative size-(--bar-button)`} />
+  );
 }
 
 function buildVersion(): string {
@@ -43,9 +48,10 @@ function buildVersion(): string {
 /**
  * The top bar's account affordance: an avatar button opening a menu with
  * everything scoped to the person rather than to a wedding — appearance,
- * haptics, security, removing their Cire data, sign out. Those used to sit in a portal-wide nav row next
- * to Weddings, which put "who am I" housekeeping on the same axis as "what am I
- * working on"; an avatar menu splits the two and leaves the bar for the work.
+ * haptics, help, security, removing their Cire data, sign out. In a portal-wide
+ * nav row next to Weddings they would put "who am I" housekeeping on the same
+ * axis as "what am I working on"; an avatar menu splits the two and leaves the
+ * bar for the work.
  *
  * The trigger shows the account's avatar when the session carries one, else the
  * first letter of whatever identifies the account best (display name, then
@@ -58,6 +64,12 @@ function buildVersion(): string {
  */
 export default function ProfileMenu(props: {
   session: RpSession | null | undefined;
+  /** Opens Help. Absent while Help is closed, and the row and the dot with it. */
+  onHelp?: (() => void) | undefined;
+  /** The Help row is under the pointer, or highlighted: a press may follow. */
+  onHelpNear?: () => void;
+  /** How many answers to the person's requests wait unread. */
+  unreadAnswers?: number;
   onSecurity: () => void;
   /** Opens "Remove my Cire data" (`#/remove-data`). */
   onRemoveData: () => void;
@@ -71,11 +83,12 @@ export default function ProfileMenu(props: {
     if (s.displayName) return s.handle ? `@${s.handle}` : s.email;
     return s.handle ? s.email : null;
   };
+  const unread = () => (props.onHelp ? (props.unreadAnswers ?? 0) : 0);
   return (
     <DropdownMenu placement="bottom-end" gutter={8}>
       <DropdownMenuTrigger
         render={(attrs) => <AvatarButton {...attrs} />}
-        aria-label="Account menu"
+        aria-label={accountMenuName(unread())}
       >
         <PersonAvatar
           fallback="initial"
@@ -83,6 +96,7 @@ export default function ProfileMenu(props: {
           url={props.session?.avatarUrl}
           class="size-full"
         />
+        <AvatarDot count={unread()} />
       </DropdownMenuTrigger>
 
       <DropdownMenuContent
@@ -127,6 +141,16 @@ export default function ProfileMenu(props: {
         </Show>
 
         <DropdownMenuSeparator />
+        <Show when={props.onHelp}>
+          <DropdownMenuItem
+            class="justify-between"
+            onPointerEnter={() => props.onHelpNear?.()}
+            onFocus={() => props.onHelpNear?.()}
+            onSelect={() => props.onHelp?.()}
+          >
+            Help <UnreadDot count={unread()} />
+          </DropdownMenuItem>
+        </Show>
         <DropdownMenuItem onSelect={() => props.onSecurity()}>
           Security &amp; passkeys
         </DropdownMenuItem>

@@ -49,6 +49,7 @@ import {
   type TaskRow,
 } from "../../src/lib/tasks-store";
 import { chipLook } from "../test-support/chip-look";
+import { HELP_PLACE, WithHelp } from "../test-support/help";
 import {
   activeProfileIdMock,
   authFetchMock,
@@ -1921,10 +1922,17 @@ describe("HostsPanel", () => {
           peopleLimit: { used: 40, limit: 40, tier: null },
         }),
       );
-      render(() => <HostsPanel weddingId="wed_a" callerRole="owner" />);
+      const ask = vi.fn();
+      render(() => (
+        <WithHelp ask={ask}>
+          <HostsPanel weddingId="wed_a" callerRole="owner" />
+        </WithHelp>
+      ));
       await waitFor(() => expect(screen.getByText(/No plan holds more/i)).toBeTruthy());
       expect(screen.queryByRole("button", { name: /Upgrade to/i })).toBeNull();
       expect(screen.queryByRole("button", { name: /^Add/i })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Ask for help" }));
+      expect(ask).toHaveBeenCalledWith({ ...HELP_PLACE, reason: "plan_full" });
     });
 
     it("shows a viewer the count at the limit, but no offer", async () => {

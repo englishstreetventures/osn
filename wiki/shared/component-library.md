@@ -45,7 +45,7 @@ product layer, and which one a component belongs in is decided by
 | -------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `@shared/ui`   | `shared/ui/src/ui/`, `shared/ui/src/lib/` | The primitives — `Button`, `Card`, `Modal`, `Field`, `Table`, `Input`, `Select`, the rest — plus `clsx()`                                                                       | `@ui-sdk/solid`, `@ui-sdk/core`, `clsx`, CVA                           |
 | `@osn/auth-ui` | `osn/auth-ui/src/`                        | The auth views — `SignIn`, `Register`, `AuthHeader` (the title row of the sign-in views and of every dialog, the host's own included), `DialogActions` (every dialog's footer), `PasskeysView`, `StepUpDialog`, `TotpView`, `SessionsView`, `RecoveryCodesView`, `ChangeEmailForm`, `CheckEmailView`, `ConfirmLinkPage`, the profile forms, `TurnstileWidget` | `@shared/ui`, `@osn/client`, `@shared/toast`, `@simplewebauthn/browser` |
-| `@cire/ui`     | `cire/ui/src/`                            | cire's house style — `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Combobox`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `HelpForm`, `LateIn`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `SignInCard`, `Skeleton`, `SkeletonOutline`, `TicketEntry`, `TicketList`, `UnreadDot`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover`, `Reveal` — and the guest-facing content both cire sites publish: the guest privacy notice (`guest-privacy-notice.astro`) and the consent registry it is built from, the footer (`site-footer.astro`) and the legal pages' document (`legal-layout.astro`) | `@cire/dietary`, `@shared/ui`, `@shared/design-tokens`, `@shared/legal`, `@ui-sdk/solid` |
+| `@cire/ui`     | `cire/ui/src/`                            | cire's house style — `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Combobox`, `Disclosure`, `EnquiryDetails`, `Eyebrow`, `FileInput`, `HelpForm`, `HelpPage`, `LateIn`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `SignInCard`, `Skeleton`, `SkeletonOutline`, `TicketEntry`, `TicketList`, `UnreadDot`, `AvatarDot`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover`, `Reveal` — and the guest-facing content both cire sites publish: the guest privacy notice (`guest-privacy-notice.astro`) and the consent registry it is built from, the footer (`site-footer.astro`) and the legal pages' document (`legal-layout.astro`) | `@cire/dietary`, `@shared/ui`, `@shared/design-tokens`, `@shared/legal`, `@ui-sdk/solid` |
 
 [[osn-and-musubi]] §Where the UI packages landed is the canonical statement of
 _why_ the line falls there, and is not re-argued here. The short version is that
@@ -174,8 +174,15 @@ cire/ui/src/
 ├── help/ticket-list.tsx    ← TicketList: a person's requests, one press each, and the empty state
 ├── help/ticket-entry.tsx   ← TicketEntry: one request as an entry, "Write again" and "That fixed it"
 ├── help/unread-dot.tsx     ← UnreadDot: the mark beside "Help" while an answer is unread
+├── help/avatar-dot.tsx     ← AvatarDot: the same mark on an account menu's avatar
+├── help/help-page.tsx      ← HelpPage: a portal's Help page, the list and one request in its place
+├── help/help-outline.tsx   ← HelpWait, HelpOutline, HelpFormOutline: Help on its way, drawn hollow
+├── lazy-part.tsx           ← lazyPart, lazyDialog: a part or a dialog with a chunk of its own, and what to do when it does not load
+├── lib/panel-focus.ts      ← where focus goes when a part of a page is replaced
+├── lib/when-idle.ts        ← whenIdle: runs a task once the browser is idle
+├── lib/support-requests.ts ← createSupportRequests: what a portal knows of support, and its calls to cire-api
 ├── help/rules.ts           ← the message and address limits, copied from the support Worker (not exported)
-├── help/about.tsx  failure.tsx  focus.ts  message-field.tsx  status-chip.tsx  two-words.tsx  ← their parts, not exported
+├── help/about.tsx  failure.tsx  focus.ts  message-field.tsx  status-chip.tsx  two-words.tsx  write-to-us.tsx  ← their parts, not exported
 ├── late-in.tsx  late-in.css  ← LateIn: keeps a placeholder unseen for the first 300ms of a wait; the app imports the CSS
 ├── lib/draft-key.ts        ← createDraftKey: the key a message is sent under, kept while its words are
 ├── lib/one-wait.ts         ← joinWait: placeholders that follow each other count as one wait
@@ -1294,11 +1301,11 @@ RSVP table ([[cire-rsvp-table]]) and household tables, in page mode.
 
 Each layer has its own specifier shape, and they do not agree on default versus
 named. `@shared/ui` exports a **named** binding per component. `@osn/auth-ui`
-exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-eight
+exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its thirty
 components — `availability-calendar`, `availability-mark`, `button`, `card`, `combobox`, `dietary-presets`, `dietary-presets-popover`,
-`disclosure`, `enquiry-details`, `eyebrow`, `file-input`, `help/help-form`, `help/ticket-entry`, `help/ticket-list`, `help/unread-dot`, `late-in`, `loading`, `message-thread`, `note`, `person-avatar`, `require-auth`, `reveal`, `segmented-tabs`, `session-outage`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
+`disclosure`, `enquiry-details`, `eyebrow`, `file-input`, `help/avatar-dot`, `help/help-form`, `help/help-page`, `help/ticket-entry`, `help/ticket-list`, `help/unread-dot`, `late-in`, `loading`, `message-thread`, `note`, `person-avatar`, `require-auth`, `reveal`, `segmented-tabs`, `session-outage`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
 `card` carries named `cardClass` / `cardBoxClass` / `CardCta` / `CardCtaButton` beside its
-default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `combobox` the `ComboboxOption` type, `enquiry-details` a named `EnquiryDetailsBox`, `help/help-form` the `HelpFormProps` and `SendOutcome` types, `help/ticket-list` the `HelpTicket` type, `help/ticket-entry` the `HelpMessage`, `TicketEntryProps`, `WriteAgainOutcome` and `CloseOutcome` types, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `session-outage` a named `RetryAction`, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`, `lib/optional-label` a named `optionalLabel`, `lib/status-mark` named `TICK_PATH`, `QUESTION_PATH` and `MARK_EDGE`,
+default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `combobox` the `ComboboxOption` type, `enquiry-details` a named `EnquiryDetailsBox`, `help/help-form` the `HelpFormProps` and `SendOutcome` types, `help/help-page` the `HelpPageProps` type, `help/ticket-list` the `HelpTicket` type, `help/ticket-entry` the `HelpMessage`, `TicketEntryProps`, `WriteAgainOutcome` and `CloseOutcome` types, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `session-outage` a named `RetryAction`, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`, `lib/optional-label` a named `optionalLabel`, `lib/status-mark` named `TICK_PATH`, `QUESTION_PATH` and `MARK_EDGE`,
 `sign-in-panel` the `SignInAuth` type, `skeleton` the `SkeletonStandIn` type, `skeleton-outline` the `SkeletonOutlineProps` type, `sign-in-press` `createSignInPress` and `SIGN_IN_PENDING_RESET_MS`, and
 `wordmark` a named `WordmarkPlaceholder`. `sign-in-card.astro`, `site-footer.astro` and `legal-layout.astro` are Astro components, imported by default. So a named `Button` import from `@cire/ui/button` resolves to nothing:
 
@@ -2648,17 +2655,21 @@ across phone and desktop widths.
 
 ### cire's Help parts — a request for help, and its answers
 
-Four parts in `cire/ui/src/help/` draw Help in the portals. They take props and
-call back: none fetches, routes, keeps a store or names a product. The caller
-turns the API's page keys into words, sets each part in its own card under its
-own page heading, and passes the support address.
+Four parts in `cire/ui/src/help/` draw Help. They take props and call back: none
+fetches, routes, keeps a store or names a product. The caller turns the API's
+page keys into words, sets each part in its own card under its own page heading,
+and passes the support address. The portals add `AvatarDot`, `HelpPage` and
+`HelpWait`, over one store.
 
 | Part | Draws | Asks its caller |
 |---|---|---|
-| `HelpForm` | What the request is about, with "Remove"; the message; the address for the answer, `optional` or `required`; then the reference in the form's place | `onSend`, `onRemoveAbout` |
+| `HelpForm` | What the request is about, with "Remove", or no such box where `about` is left out; the message; the address for the answer, `optional` or `required`; then the reference in the form's place. "Remove" holds until `about` has another page, reason or `subjectId`, whatever the subject's name reads | `onSend` |
 | `TicketList` | A row for each request, in the order given: its first line, status, date, and "New answer" beside a dot; or the empty state | `onOpen(id)` |
 | `TicketEntry` | One request: what it was about, its status and reference, and each message under its date, with "Answer from support" over the answers | `onWriteAgain`, `onClose` |
 | `UnreadDot` | An 8px dot, and "2 unread answers" for a screen reader; nothing at zero | nothing |
+| `AvatarDot` | The same dot on an avatar's edge, cut out of `--ui-ground`; nothing at zero. The button around it stands `relative` and takes its name from `accountMenuName(count)`, since that name hides what is inside | nothing |
+| `HelpPage` | A portal's Help page: the heading, the list, and the request the address names in the list's place, with each wait and failure. It reads the list again once `support.sent()` counts a request more. It puts focus on a request as it opens, and back on its row as it is left. An address that names the request on screen again changes nothing: what is being written stays | `support`, `onOpen(id)`, `onBack`, `ask` |
+| `HelpWait` | An outline of what is on its way, unseen for the first 300ms, and `says` for a screen reader. `HelpOutline` (`one` for a single request) and `HelpFormOutline` go in it while a chunk is fetched | nothing |
 
 - **An entry, not a chat.** Messages are split by hairlines, never drawn as
   bubbles, and nothing says someone is typing, is present or will answer by a
@@ -2685,6 +2696,17 @@ own page heading, and passes the support address.
 - **Nothing moves while it waits.** `TwoWords` holds the width of the word a
   button is not showing, so "Sending…" leaves Cancel where it is. "Write again"
   scrolls the box it opened into view once the box has grown.
+- **The store is `createSupportRequests({ as, apiBase, authFetch, profile, onOtherPerson })`**
+  (`cire/ui/src/lib/support-requests.ts`), one for each portal, `as` a `host` or
+  a `vendor`. It says whether support is `on` (`null` until known: draw Help on
+  `true` alone), counts what is unread, reads and sends, and turns each refusal
+  into a word the parts know: the ones it does not name are `failed`. It keeps
+  one `sendKey` for one message and makes a new one when anything in it changes.
+  Every write names `profile`. An answer of `other_profile` empties the store
+  and calls `onOtherPerson`. After a write refused for want of a session,
+  `signedOut()` is true and it reads no summary by itself; a page that shows
+  typed words holds back its own reads too, so it is not taken away under them.
+  It throws nothing, and logs nothing of a request.
 - **The limits are copies.** `rules.ts` repeats the support Worker's 4,000
   characters, counted after trimming, and its address rule, so a browser loads
   none of the Worker's code. `tools/local-support/tests/d1/help-rules.test.ts`

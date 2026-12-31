@@ -24,6 +24,7 @@ function gate(first: RpSession | null | undefined, error: SessionFailureReason |
   const auth: RpAuthContextValue = {
     session,
     sessionError,
+    dropSession: vi.fn(),
     activeProfileId: () => session()?.osnProfileId ?? null,
     authFetch: vi.fn(),
     signIn: vi.fn(),

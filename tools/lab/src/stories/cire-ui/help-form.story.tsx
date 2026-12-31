@@ -45,8 +45,7 @@ function state(
     drive,
     draw: () => (
       <HelpForm
-        about={{ page: "Guests", subject: "Rosa & Viktor", reason: "Your plan is full" }}
-        onRemoveAbout={() => {}}
+        about={{ page: "Guests", subject: "Rosa & Viktor", reason: "Our plan is full" }}
         address="optional"
         supportEmail={SUPPORT}
         onSend={sent}
@@ -65,6 +64,12 @@ export const SignedOut = state(
   "signed out",
   "The address is required, since the answer goes nowhere else.",
   { address: "required", about: { page: "Sign in" } },
+);
+
+export const AboutNothing = state(
+  "about nothing in particular",
+  "Asked from the Help page itself, so there is no box to say what it is about, and nothing to remove.",
+  { about: undefined },
 );
 
 export const NearTheLimit = state(

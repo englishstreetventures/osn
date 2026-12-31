@@ -1,4 +1,6 @@
 import { avatarTriggerClass } from "@cire/ui/avatar-trigger-class";
+import AvatarDot from "@cire/ui/help/avatar-dot";
+import { accountMenuName } from "@cire/ui/lib/support-requests";
 import PersonAvatar from "@cire/ui/person-avatar";
 import Wordmark from "@cire/ui/wordmark";
 import type { RpSession } from "@shared/rp-auth";
@@ -35,7 +37,14 @@ const ProfileMenu = lazy(() => import("./ProfileMenu"));
  */
 export default function TopBar(props: {
   session: RpSession | null | undefined;
-  view: VendorView;
+  /** The open view, or `null` on the Help page. */
+  view: VendorView | null;
+  /** Opens Help. Absent while Help is closed. */
+  onHelp?: (() => void) | undefined;
+  /** The Help row is under the pointer, or highlighted: a press may follow. */
+  onHelpNear?: () => void;
+  /** How many answers to the vendor's requests wait unread. */
+  unreadAnswers?: number;
   onView: (next: VendorView) => void;
   onHome: () => void;
   onSignOut: () => void;
@@ -57,12 +66,14 @@ export default function TopBar(props: {
     return () => clearTimeout(id);
   });
 
+  const unread = () => (props.onHelp ? (props.unreadAnswers ?? 0) : 0);
+
   const AccountPlaceholder = () => (
     <button
       type="button"
-      aria-label="Account menu"
+      aria-label={accountMenuName(unread())}
       aria-haspopup="menu"
-      class={avatarTriggerClass}
+      class={`${avatarTriggerClass} relative`}
       onPointerEnter={() => setWantMenu(true)}
       onFocus={() => setWantMenu(true)}
       onClick={() => {
@@ -76,6 +87,7 @@ export default function TopBar(props: {
         url={props.session?.avatarUrl}
         class="size-full"
       />
+      <AvatarDot count={unread()} />
     </button>
   );
 
@@ -93,6 +105,9 @@ export default function TopBar(props: {
             <Loading fallback={<AccountPlaceholder />}>
               <ProfileMenu
                 session={props.session}
+                onHelp={props.onHelp}
+                onHelpNear={props.onHelpNear}
+                unreadAnswers={props.unreadAnswers}
                 onSignOut={props.onSignOut}
                 autoOpen={autoOpen()}
               />
