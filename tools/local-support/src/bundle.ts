@@ -69,7 +69,10 @@ export function supportBundle(): Promise<SupportBundle> {
         compatibility: supportCompatibility(),
         entry: { kind: "external" },
         stack: { name: "musubi", stage: "dev" },
-        extraOptions: { input: { external: [...SUPPORT_WORKER_BUILD.input.external] } },
+        extraOptions: {
+          input: { external: [...SUPPORT_WORKER_BUILD.input.external] },
+          output: SUPPORT_WORKER_BUILD.output,
+        },
       });
       const isMap = (file: { readonly path: string }) => file.path.endsWith(".map");
       return {

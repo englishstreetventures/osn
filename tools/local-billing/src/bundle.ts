@@ -70,7 +70,10 @@ export async function buildBillingBundle(dir: string): Promise<void> {
         compatibility: billingCompatibility(),
         entry: { kind: "external" },
         stack: { name: "cire", stage: "dev" },
-        extraOptions: { input: { external: [...BILLING_WORKER_BUILD.input.external] } },
+        extraOptions: {
+          input: { external: [...BILLING_WORKER_BUILD.input.external] },
+          output: BILLING_WORKER_BUILD.output,
+        },
       });
     }).pipe(Effect.provide(BunServices.layer)),
   );

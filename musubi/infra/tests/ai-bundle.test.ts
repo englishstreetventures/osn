@@ -43,7 +43,10 @@ const bundleAi = Effect.gen(function* () {
     }),
     entry: { kind: "external" },
     stack: { name: "musubi", stage: "dev" },
-    extraOptions: { input: { external: [...AI_WORKER_BUILD.input.external] } },
+    extraOptions: {
+      input: { external: [...AI_WORKER_BUILD.input.external] },
+      output: AI_WORKER_BUILD.output,
+    },
   });
 }).pipe(Effect.provide(BunServices.layer));
 

@@ -24,6 +24,23 @@ const FREE_LIMIT = 3 * 1024 * 1024;
 const textOf = (content: string | Uint8Array): string =>
   typeof content === "string" ? content : new TextDecoder().decode(content);
 
+const mapContents = (
+  files: readonly { readonly path: string; readonly content: string | Uint8Array }[],
+) =>
+  files
+    .filter((file) => file.path.endsWith(".map"))
+    .map((file) => {
+      const map = JSON.parse(textOf(file.content)) as {
+        readonly sources: readonly string[];
+        readonly mappings: string;
+        readonly sourcesContent?: readonly (string | null)[];
+      };
+      return {
+        namesSources: map.sources.length > 0 && map.mappings !== "",
+        holdsTheirText: map.sourcesContent?.some(Boolean) ?? false,
+      };
+    });
+
 const isHostedDurableObject = (binding: unknown): binding is { readonly className: string } =>
   typeof binding === "object" &&
   binding !== null &&
@@ -32,7 +49,7 @@ const isHostedDurableObject = (binding: unknown): binding is { readonly classNam
   (binding as { scriptName?: unknown }).scriptName === undefined;
 
 describe("cire-api's bundle", () => {
-  test("K10: bundled offline through Alchemy's rolldown path with the stack's build options, its main module exports every Durable Object class it binds, no module names bun:sqlite, and every file gzips to 3 MiB or less in total", async () => {
+  test("K10: bundled offline through Alchemy's rolldown path with the stack's build options, its main module exports every Durable Object class it binds, no module names bun:sqlite, its source map holds no source text, and every file gzips to 3 MiB or less in total", async () => {
     const evaluation = await evaluateCire({ stage: "dev", env: stackEnv() });
     const props = resourcesOf(evaluation).CireApi?.Props;
     if (props?.main == null) throw new Error("cire-api declares no main");
@@ -75,6 +92,7 @@ describe("cire-api's bundle", () => {
       0,
     );
     expect(gzipBytes, `${gzipBytes} bytes gzip, maps included`).toBeLessThanOrEqual(FREE_LIMIT);
+    expect(mapContents(bundle.files)).toEqual([{ namesSources: true, holdsTheirText: false }]);
   }, 60_000);
 });
 
@@ -251,6 +269,7 @@ describe("the billing Worker's bundle", () => {
       0,
     );
     expect(gzipBytes, `${gzipBytes} bytes gzip, maps included`).toBeLessThanOrEqual(FREE_LIMIT);
+    expect(mapContents(bundle.files)).toEqual([{ namesSources: true, holdsTheirText: false }]);
   });
 
   test("KB5: the stack bundles the billing Worker under BILLING_WORKER_COMPATIBILITY and BILLING_WORKER_BUILD, the two values @tools/local-billing bundles and runs it with", () => {

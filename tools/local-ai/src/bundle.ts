@@ -66,7 +66,10 @@ export function aiBundle(): Promise<AiBundle> {
         compatibility: aiCompatibility(),
         entry: { kind: "external" },
         stack: { name: "musubi", stage: "dev" },
-        extraOptions: { input: { external: [...AI_WORKER_BUILD.input.external] } },
+        extraOptions: {
+          input: { external: [...AI_WORKER_BUILD.input.external] },
+          output: AI_WORKER_BUILD.output,
+        },
       });
       const isMap = (file: { readonly path: string }) => file.path.endsWith(".map");
       return {

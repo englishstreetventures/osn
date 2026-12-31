@@ -388,12 +388,15 @@ describe("apiWorkerProps", () => {
     expect(options).toMatch(
       /^const inputOptions[^\n]*\n[^}]*?\n\s*external: \["lightningcss", "fsevents"\],\n\s*cwd,\n\s*\.\.\.overrides,\n/,
     );
-    expect(bundler.match(/\bexternal: \[/g)).toHaveLength(2);
+    expect([...bundler.matchAll(/\bexternal: (\[[^\]]*\])/g)].map((match) => match[1])).toEqual([
+      '["lightningcss", "fsevents"]',
+      '["lightningcss", "fsevents"]',
+    ]);
 
     expect(apiWorkerProps(cireApiDev).build).toEqual({
       input: { external: ["lightningcss", "fsevents", "drizzle-orm/bun-sqlite"] },
+      output: { sourcemapExcludeSources: true },
     });
-    expect(apiWorkerProps(cireApiDev).build).not.toHaveProperty("output");
     expect(apiWorkerProps({ ...cireApiDev, bundle: false })).not.toHaveProperty("build");
   });
 
@@ -403,7 +406,7 @@ describe("apiWorkerProps", () => {
       aot: { entry: "../../cire/api/src/aot-capture.ts" },
     }).build;
     expect(build?.input?.external).toEqual(["lightningcss", "fsevents", "drizzle-orm/bun-sqlite"]);
-    expect(build?.output).toEqual({ strictExecutionOrder: false });
+    expect(build?.output).toEqual({ strictExecutionOrder: false, sourcemapExcludeSources: true });
     expect(Object.keys(build?.input?.resolve?.alias ?? {})).toEqual(["./aot-capture$"]);
     expect(build?.input?.transform?.define).toEqual({
       __AOT_CAPTURE__: "false",
@@ -448,7 +451,7 @@ describe("apiWorkerProps", () => {
     expect(
       apiWorkerProps({ ...elysiaWorker, aot: { entry: "tests/fixtures/aot/clean-capture.ts" } })
         .build?.output,
-    ).toEqual({ strictExecutionOrder: false });
+    ).toEqual({ strictExecutionOrder: false, sourcemapExcludeSources: true });
     expect(apiWorkerProps({ ...elysiaWorker, bundle: false })).not.toHaveProperty("build");
   });
 
@@ -468,7 +471,7 @@ describe("apiWorkerProps", () => {
 
   test("B15: the elysia scan passes a source tree that imports no elysia, skips node_modules, and refuses an elysia import anywhere else under main's directory", () => {
     expect(existsSync(dirname(resolve(cireApiDev.main)))).toBe(true);
-    expect(apiWorkerProps(cireApiDev).build).not.toHaveProperty("output");
+    expect(apiWorkerProps(cireApiDev).build?.output).not.toHaveProperty("strictExecutionOrder");
     const dir = mkdtempSync(join(tmpdir(), "api-worker-scan-"));
     try {
       writeFileSync(join(dir, "index.ts"), 'export default { fetch: () => new Response("ok") };\n');
@@ -479,7 +482,7 @@ describe("apiWorkerProps", () => {
         'export { Elysia } from "elysia";\n',
       );
       const worker = { ...cireApiDev, main: join(dir, "index.ts") };
-      expect(apiWorkerProps(worker).build).not.toHaveProperty("output");
+      expect(apiWorkerProps(worker).build?.output).not.toHaveProperty("strictExecutionOrder");
       mkdirSync(join(dir, "routes"));
       writeFileSync(join(dir, "routes", "app.ts"), 'import { Elysia } from "elysia";\n');
       expect(thrown(() => apiWorkerProps(worker))).toBeInstanceOf(AotEntryMissingError);
