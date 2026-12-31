@@ -1,10 +1,12 @@
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 
+import { devUrls } from "@shared/dev-urls";
 import { epochMillisecondsToIso } from "@shared/temporal/iso";
 
 import { recipientsOf } from "../../src/email";
 import { DEFAULTS } from "../../src/runner";
 import { contentOf } from "./support/emails";
+import { inProcess } from "./support/in-process";
 import {
   linksOf,
   type Page,
@@ -34,6 +36,9 @@ const ANSWER = "We put the list back. Open the page again.";
 const HOST = { profile: "usr_host" };
 const IN_PORTAL = { ...HOST, sender: "host" } as const;
 const MINE = { ...HOST, ticket: TICKET };
+
+const APPS = devUrls("@tools/local-support", {});
+const linkTo = (url: string) => `href="${url}"`;
 
 const { answerTicket, closeTicket, deleteTicket, ticket } = ROUTES;
 
@@ -82,7 +87,7 @@ describe("S3: answering", () => {
       const emails = sentTo(s, "host@example.test");
       expect(emails).toHaveLength(1);
       const words = contentOf(emails[0] ?? { from: "", to: "", subject: "" });
-      expect(words).toContain(DEFAULTS.SUPPORT_HOST_ORIGIN);
+      expect(words).toContain(linkTo(`${APPS["@cire/host"]}/#/help`));
       expect([QUESTION, ANSWER].filter((text) => words.includes(text))).toEqual([]);
       expect(ticketsOn(await s.owner.open(ROUTES.waiting))).toEqual([]);
       expect(await s.cire.call("read", { ...HOST, ticket: id })).toMatchObject({
@@ -112,10 +117,10 @@ describe("S3: answering", () => {
       expect(guest).toContain(String((await s.ticket("ticket_guest")).reference));
       expect(guest).not.toContain(QUESTION);
       const [vendor] = sentTo(s, "vendor@example.test").map(contentOf);
-      expect(vendor).toContain(DEFAULTS.SUPPORT_VENDOR_ORIGIN);
+      expect(vendor).toContain(linkTo(`${APPS["@cire/vendor"]}/#/help`));
       expect(vendor).not.toContain(ANSWER);
       const [account] = sentTo(s, "me@example.test").map(contentOf);
-      expect(account).toContain(DEFAULTS.SUPPORT_ACCOUNT_ORIGIN);
+      expect(account).toContain(linkTo(`${APPS["@musubi/social"]}/`));
       expect(account).not.toContain(ANSWER);
       expect(await answerRows(s)).toHaveLength(3);
       expect(await s.ticket("ticket_quiet")).toMatchObject({ status: "answered" });
@@ -230,14 +235,14 @@ describe("S3: reading", () => {
       const opened = await s.open({ about, text: QUESTION });
       expect(opened).toMatchObject({ ok: true });
       if (!opened.ok) return;
-      const { created_at: at } = await s.ticket(opened.id);
+      const { created_at: createdAt, last_message_at: at } = await s.ticket(opened.id);
       const shown = {
         id: opened.id,
         reference: opened.reference,
         sender: "host",
         status: "new",
         about,
-        createdAt: at,
+        createdAt,
         lastMessageAt: at,
       };
       expect(await s.cire.call("list", IN_PORTAL)).toEqual({
@@ -677,5 +682,158 @@ describe("S8: deleting a ticket", () => {
       const twice = await s.owner.press(asks, deleteTicket(id));
       expect(twice.status).toBeLessThan(500);
       expect(await s.rows("tickets")).toHaveLength(1);
+    }));
+});
+
+describe("S1: when a ticket was begun", () => {
+  const begun = (sendKey: string, begunAt: number) => ({
+    ...IN_PORTAL,
+    sendKey,
+    text: "The page will not open.",
+    about: { page: "guests" },
+    begunAt,
+  });
+
+  test("S1: a ticket with no such time, or one 6 minutes back or 2 minutes ahead, is refused and stores nothing, and a key already used still answers with the first ticket", () =>
+    scenario("S1 begun at no good time", async (s) => {
+      const first = await s.open({ sendKey: "key_one" });
+      expect(first).toMatchObject(OK);
+      await s.rests();
+      const before = await s.everything();
+      const { begunAt: _begunAt, ...untimed } = begun("key_new", 0);
+      const bad = [
+        untimed,
+        begun("key_new", now() - 6 * MINUTE),
+        begun("key_new", now() + 2 * MINUTE),
+      ];
+      for (const input of bad) {
+        const send = (over: object) => s.support.cire.attempt("open", { ...input, ...over });
+        expect(await send({})).toEqual({ answer: BAD_REQUEST });
+        expect(await send({ sendKey: "key_one" })).toEqual({ answer: first });
+        expect(await send({ sendKey: "key_one", profile: "usr_other" })).toEqual({
+          answer: BAD_REQUEST,
+        });
+      }
+      expect(await s.everything()).toEqual(before);
+    }));
+
+  test("S1: 5 minutes back and 1 minute ahead are taken, and a millisecond past either is not", () =>
+    scenario("S1 the first and last good time", async (s) => {
+      const here = await inProcess(s.support);
+      const at = now();
+      const taken: [number, boolean][] = [];
+      setSystemTime(at);
+      try {
+        for (const away of [-5 * MINUTE - 1, -5 * MINUTE, MINUTE, MINUTE + 1]) {
+          const { answer: opened } = await here.cire("open", begun(`key_${away}`, at + away));
+          taken.push([away, opened.ok]);
+        }
+      } finally {
+        setSystemTime();
+      }
+      expect(taken).toEqual([
+        [-5 * MINUTE - 1, false],
+        [-5 * MINUTE, true],
+        [MINUTE, true],
+        [MINUTE + 1, false],
+      ]);
+    }));
+
+  test("S1: a ticket keeps the time it was begun and never one after the Worker's own, which all its other times are", () =>
+    scenario("S1 begun and written", async (s) => {
+      const here = await inProcess(s.support);
+      const at = now();
+      setSystemTime(at);
+      try {
+        for (const [sendKey, begunAt, kept] of [
+          ["key_back", at - 2 * MINUTE, at - 2 * MINUTE],
+          ["key_ahead", at + MINUTE / 2, at],
+        ] as const) {
+          const { answer: opened } = await here.cire("open", begun(sendKey, begunAt));
+          expect(opened).toMatchObject(OK);
+          const id = opened.ok ? opened.id : "";
+          expect(await s.ticket(id)).toMatchObject({
+            created_at: kept,
+            last_message_at: at,
+            waiting_since: at,
+          });
+          expect(await s.messages(id)).toMatchObject([{ created_at: at }]);
+        }
+      } finally {
+        setSystemTime();
+      }
+    }));
+
+  test("S2: a ticket begun before midnight and written after it counts in the new UTC day, and not in the old one", () =>
+    scenario("S2 begun before midnight", async (s) => {
+      const midnight = dayStart() + DAY;
+      const messagesAt = (count: number, createdAt: number) =>
+        Array.from({ length: count }, () => ({ createdAt }));
+      await s.seed({
+        id: "ticket_old_day",
+        createdAt: midnight - HOUR,
+        messages: messagesAt(10, midnight - HOUR),
+      });
+      const here = await inProcess(s.support);
+      const send = async (sendKey: string) =>
+        (await here.cire("open", begun(sendKey, midnight - 1_000))).answer;
+      setSystemTime(midnight + 1_000);
+      try {
+        expect(await send("key_first")).toMatchObject(OK);
+        await s.seed({
+          id: "ticket_new_day",
+          createdAt: midnight,
+          messages: messagesAt(9, midnight),
+        });
+        expect(await send("key_eleventh")).toEqual(TOO_MANY);
+      } finally {
+        setSystemTime();
+      }
+    }));
+});
+
+describe("S13: forgetting people, each up to a time of their own", () => {
+  const left = async (s: Scenario) => (await s.rows("tickets")).map(({ id }) => id);
+
+  test("S13: a ticket begun at a person's time goes and one begun a millisecond later stays, by that person's time alone", () =>
+    scenario("S13 two people's times", async (s) => {
+      const [early, late] = [now() - 2 * HOUR, now() - HOUR];
+      await s.seed(
+        { id: "early_gone", profile: "usr_early", createdAt: early },
+        { id: "early_kept", profile: "usr_early", createdAt: early + 1 },
+        { id: "late_gone", profile: "usr_late", createdAt: late },
+        { id: "late_kept", profile: "usr_late", createdAt: late + 1 },
+        { id: "other_kept", profile: "usr_other", createdAt: early },
+      );
+      const people = [
+        { profile: "usr_early", before: early },
+        { profile: "usr_late", before: late },
+      ];
+      expect(await s.cire.call("forgetPeople", { people })).toEqual(OK);
+      expect(await left(s)).toEqual(["early_kept", "late_kept", "other_kept"]);
+    }));
+
+  test("S13: a ticket begun before a removal and written after the first asking goes at the second, and one begun later stays through both", () =>
+    scenario("S13 a late ticket", async (s) => {
+      const removed = now() - MINUTE;
+      const people = [{ ...HOST, before: removed }];
+      const forget = () => s.cire.call("forgetPeople", { people });
+      const later = await s.opened({ begunAt: removed + 1 });
+      expect(await forget()).toEqual(OK);
+      const late = await s.opened({ begunAt: removed });
+      expect(await left(s)).toEqual([later, late]);
+      expect(await forget()).toEqual(OK);
+      expect(await left(s)).toEqual([later]);
+    }));
+
+  test("S13: what was written later on a ticket begun before the time goes with it", () =>
+    scenario("S13 a later message", async (s) => {
+      const begunAt = now() - HOUR;
+      await s.seed({ id: TICKET, createdAt: begunAt });
+      const again = { ...MINE, sendKey: "key_again", text: "Still gone." };
+      expect(await s.cire.call("writeAgain", again)).toEqual(OK);
+      const people = [{ ...HOST, before: begunAt }];
+      expect(await s.cire.call("forgetPeople", { people })).toEqual(OK);
+      expect([await left(s), await s.rows("messages")]).toEqual([[], []]);
     }));
 });

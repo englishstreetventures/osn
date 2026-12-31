@@ -45,7 +45,7 @@ const OWNERS_OWN = [
 const FOR: Readonly<Record<string, unknown>> = {
   raiseLimit: { kind: "cire_mail", day: dayFromNow(0), cap: 100 },
   limit: { day: dayFromNow(0) },
-  forgetPeople: { profiles: ["usr_none"] },
+  forgetPeople: { people: [{ profile: "usr_none", before: 0 }] },
   forgetSubjects: { ids: ["wed_none"] },
   exportRows: { profiles: ["usr_none"] },
   forget: { profiles: ["usr_none"] },
@@ -263,7 +263,9 @@ describe("S13: forgetting", () => {
   test("S13: forgetPeople deletes a person's Cire tickets, and keeps their Musubi ones", () =>
     scenario("S13 forgetPeople", async (s) => {
       await seedPeople(s);
-      expect(await s.cire.call("forgetPeople", { profiles: [FORGOTTEN] })).toEqual(OK);
+      const people = [{ profile: FORGOTTEN, before: now() }];
+      expect(await s.cire.call("forgetPeople", { people })).toEqual(OK);
+      expect(await s.cire.call("forgetPeople", { people: [] })).toEqual(OK);
       expect(await left(s)).toEqual(kept("ticket_musubi", "ticket_other"));
       expect(await s.columnsHolding("ticket_cire")).toEqual([]);
     }));
@@ -455,7 +457,12 @@ describe("S11: support switched off", () => {
         await s.support.restart({ SUPPORT_ENABLED: flag });
         const day = dayFromNow(0);
         const ticket = { profile: "usr_host", ticket: id };
-        const written = { sendKey: "key_off", text: "Hello?", about: { page: "help" } };
+        const written = {
+          sendKey: "key_off",
+          text: "Hello?",
+          about: { page: "help" },
+          begunAt: now(),
+        };
         const before = await s.everything();
         for (const of of ["cire", "musubi"] as const) {
           for (const [method, input] of [
@@ -486,7 +493,8 @@ describe("S11: support switched off", () => {
         expect(await s.ticket(id)).toMatchObject({ status: "answered" });
         expect(await s.cire.call("raiseLimit", { kind: "cire_mail", day, cap: 100 })).toEqual(OK);
         expect(await s.rows("limits")).toHaveLength(1);
-        expect(await s.cire.call("forgetPeople", { profiles: ["usr_purged"] })).toEqual(OK);
+        const people = [{ profile: "usr_purged", before: now() }];
+        expect(await s.cire.call("forgetPeople", { people })).toEqual(OK);
         expect(await s.cire.call("forgetSubjects", { ids: ["wed_purged"] })).toEqual(OK);
         expect(await s.musubi.call("forget", { profiles: ["usr_left"] })).toEqual(OK);
         for (const text of ["usr_purged", "wed_purged", "usr_left"]) {

@@ -3,7 +3,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import type { SupportAttempt } from "./support/scenario";
 import { BAD_REQUEST, OK, scenario } from "./support/scenario";
 import { QUESTION } from "./support/seeds";
-import { dayFromNow } from "./support/time";
+import { dayFromNow, MINUTE, now } from "./support/time";
 
 setDefaultTimeout(240_000);
 
@@ -115,11 +115,24 @@ const opening = (
 ): Refusals => {
   const subjects = sender === "host" || sender === "vendor" || sender === "guest";
   const about = subjects ? { ...WHOLE_ABOUT, subject: SUBJECT } : WHOLE_ABOUT;
-  const taken = method === "open" ? signedIn(sender, about) : signedOut(sender, about);
-  return { of, method, taken, refused: openings({ ...taken, ...UNUSED }, subjects) };
+  if (method === "openSignedOut" || of === "musubi") {
+    const taken = method === "open" ? signedIn(sender, about) : signedOut(sender, about);
+    return { of, method, taken, refused: openings({ ...taken, ...UNUSED }, subjects) };
+  }
+  const taken = { ...signedIn(sender, about), begunAt: now() };
+  const unused = { ...taken, ...UNUSED };
+  const begun = ["now", 0.5 + now(), now() - 6 * MINUTE, now() + 2 * MINUTE];
+  return {
+    of,
+    method,
+    taken,
+    refused: [...openings(unused, subjects), ...withEach(unused, "begunAt", begun)],
+  };
 };
 
 const PEOPLE = { profiles: MANY.slice(1) };
+const timed = (profile: unknown): Input => ({ profile, before: 0 });
+const FORGOTTEN = { people: PEOPLE.profiles.map(timed) };
 const DAYS = ["today", "2026-13-01", "2026-02-30"];
 const RAISE = { kind: "cire_mail", day: dayFromNow(0), cap: 100 };
 
@@ -130,7 +143,7 @@ const lists = (name: string): readonly unknown[] => [
   { [name]: [null] },
 ];
 
-const ASKED: readonly Refusals[] = [
+const asking = (): readonly Refusals[] => [
   opening("cire", "open", "host"),
   opening("cire", "open", "vendor"),
   opening("musubi", "open", "account"),
@@ -178,8 +191,16 @@ const ASKED: readonly Refusals[] = [
   {
     of: "cire",
     method: "forgetPeople",
-    taken: PEOPLE,
-    refused: [...broken(PEOPLE), ...lists("profiles")],
+    taken: FORGOTTEN,
+    refused: [
+      ...broken(FORGOTTEN),
+      PEOPLE,
+      { people: MANY.map(timed) },
+      ...["", 7, null, `${LONG_ID}k`].map((profile) => ({ people: [timed(profile)] })),
+      ...[undefined, null, "0", -1, 1.5].map((before) => ({
+        people: [timed("usr_seeded"), { profile: "usr_seeded", before }],
+      })),
+    ],
   },
   {
     of: "cire",
@@ -207,9 +228,10 @@ test("S10: every method takes the longest input it may, and answers bad_request 
       { id: "ticket_cire", profile: "usr_seeded" },
       { id: "ticket_musubi", sender: "account", profile: "usr_member" },
     );
+    const every = asking();
     const attempt = ({ of, method }: Refusals, input: unknown): SupportAttempt =>
       s.support[of].attempt(method, input);
-    for (const asked of ASKED) {
+    for (const asked of every) {
       const name = `${asked.of}.${asked.method} ${String(asked.taken.sender ?? "")}`;
       expect([name, await attempt(asked, asked.taken)]).toEqual([
         name,
@@ -227,7 +249,7 @@ test("S10: every method takes the longest input it may, and answers bad_request 
     ]);
     const wrong: unknown[] = [];
     let sent = 0;
-    for (const asked of ASKED) {
+    for (const asked of every) {
       const outcomes = await Promise.all(
         asked.refused.map(async (input) => ({ input, outcome: await attempt(asked, input) })),
       );

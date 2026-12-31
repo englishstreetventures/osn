@@ -245,7 +245,7 @@ describe("S17: who may use the inbox", () => {
         "https://elsewhere.example.test",
         `${ORIGIN}.example.test`,
         ORIGIN.replace("http:", "https:"),
-        DEFAULTS.SUPPORT_HOST_ORIGIN,
+        new URL(DEFAULTS.SUPPORT_HOST_HELP_URL).origin,
       ];
       for (const { page, to, typed } of buttons) {
         for (const origin of origins) {

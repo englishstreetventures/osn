@@ -402,9 +402,9 @@ describe("the command", () => {
     const behind = devUrls("@tools/local-support", portless);
     expect(readConfig(portless).variablesOn(4123)).toEqual({
       SUPPORT_INBOX_ORIGIN: "https://feat.support.musubi.localhost",
-      SUPPORT_HOST_ORIGIN: behind["@cire/host"],
-      SUPPORT_VENDOR_ORIGIN: behind["@cire/vendor"],
-      SUPPORT_ACCOUNT_ORIGIN: behind["@musubi/social"],
+      SUPPORT_HOST_HELP_URL: `${behind["@cire/host"]}/#/help`,
+      SUPPORT_VENDOR_HELP_URL: `${behind["@cire/vendor"]}/#/help`,
+      SUPPORT_ACCOUNT_HELP_URL: `${behind["@musubi/social"]}/`,
     });
     expect(readConfig({}).variablesOn(PORT).SUPPORT_INBOX_ORIGIN).toBe(
       devUrls("@tools/local-support", {})["@tools/local-support"],

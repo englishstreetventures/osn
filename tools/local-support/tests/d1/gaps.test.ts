@@ -28,25 +28,27 @@ const groupOf = (count: number): readonly SeededTicket[] =>
   }));
 
 describe("what is written together", () => {
-  const OPENING = {
+  const opening = () => ({
     sendKey: "key_open",
     profile: "usr_host",
     sender: "host",
     text: "The page will not open.",
     about: { page: "guests" },
-  };
+    begunAt: now(),
+  });
   const CALLS = [
-    ["S1", "open", OPENING],
-    ["S3", "writeAgain", { ...MINE, sendKey: "key_again", text: "Still gone." }],
-    ["S6", "raiseLimit", { kind: MAIL, day: DAY, cap: 500 }],
+    ["S1", "open", opening],
+    ["S3", "writeAgain", () => ({ ...MINE, sendKey: "key_again", text: "Still gone." })],
+    ["S6", "raiseLimit", () => ({ kind: MAIL, day: DAY, cap: 500 })],
   ] as const;
   const BREAK = `CREATE TRIGGER broken BEFORE INSERT ON outbox
     BEGIN SELECT RAISE(ABORT, 'broken'); END`;
 
   test.each(CALLS)(
     "%s: %s leaves nothing behind when its email cannot be written, and is whole when sent again",
-    (number, method, input) =>
+    (number, method, inputOf) =>
       scenario(`${number} ${method}, all or nothing`, async (s) => {
+        const input = inputOf();
         await s.seed({ id: TICKET, status: "answered", messages: [{}, { author: "support" }] });
         await s.seedLimits({ kind: MAIL, day: DAY, clearedAt: now(), lastAnswer: ANSWER });
         const before = await s.everything();
@@ -280,6 +282,7 @@ describe("what lands between a check and its write", () => {
           sender: "host",
           text: "Eleven.",
           about: { page: "guests" },
+          begunAt: now(),
         }),
     ],
     [
