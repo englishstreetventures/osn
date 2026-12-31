@@ -1,5 +1,11 @@
 # @cire/host
 
+## 0.106.24
+
+### Patch Changes
+
+- 0938a9b: Two browser tests of growing panels read each panel's height at set points of its animation, not by counting the frames drawn.
+
 ## 0.106.23
 
 ### Patch Changes
