@@ -551,6 +551,48 @@ describe("drainSupportForgets", () => {
     }).pipe(Effect.provide(layer), Effect.provide(logs.layer));
   });
 
+  it.effect(
+    "logs a summary alone when the write after the call fails, and asks again for the same rows",
+    () => {
+      const { layer, sqlite } = seeded();
+      sqlite.run(
+        "CREATE TRIGGER no_answers BEFORE UPDATE ON support_forgets BEGIN SELECT RAISE(ABORT, 'full'); END",
+      );
+      const support = worker();
+      const logs = capturedLogs();
+      return Effect.gen(function* () {
+        yield* drainSupportForgets(support.binding, { now: AT });
+        yield* drainSupportForgets(support.binding, { now: AT });
+        expect(support.calls).toEqual([
+          ["usr_gone", "usr_gone2"],
+          ["usr_gone", "usr_gone2"],
+        ]);
+        const line = [
+          "Musubi support forget drain failed",
+          { _tag: "UnknownError", message: "An error occurred in Effect.tryPromise" },
+        ];
+        expect(logs.errors().map(({ message }) => message)).toEqual([line, line]);
+      }).pipe(Effect.provide(layer), Effect.provide(logs.layer));
+    },
+  );
+
+  for (const [label, queuedAt, age] of [
+    ["a part of an hour as the whole hours before it", NOW_MS - 2.5 * HOUR_MS, 2],
+    ["a time past the clock as none", NOW_MS + 1, 0],
+  ] as const) {
+    it.effect(`logs ${label}`, () => {
+      const { layer, sqlite } = createTestLayerWithSqlite();
+      queue(sqlite, "usr_gone", { queuedAt });
+      const logs = capturedLogs();
+      return Effect.gen(function* () {
+        yield* drainSupportForgets(null, { now: AT });
+        expect(logs.errors().map((line) => (line.message as unknown[])[1])).toEqual([
+          { outcome: "unavailable", reason: "not_bound", waiting: 1, age_hours: age },
+        ]);
+      }).pipe(Effect.provide(layer), Effect.provide(logs.layer));
+    });
+  }
+
   it.effect("puts no id on a span", () => {
     const { layer } = seeded();
     const spans: Tracer.NativeSpan[] = [];
@@ -620,4 +662,21 @@ describe("runLocalSweeps", () => {
       ]);
     }).pipe(Effect.provide(layer), Effect.provide(capturedLogs().layer));
   });
+
+  it.effect(
+    "queues nothing for a support Worker that is not expected beside an AI one that is",
+    () => {
+      const { layer, sqlite } = createTestLayerWithSqlite();
+      seedAccount(sqlite, "a", ["a"]);
+      dueForDeletion(sqlite, "a");
+      return Effect.gen(function* () {
+        yield* runLocalSweeps(NO_DELETION_APPS, 4, undefined, undefined, {
+          binding: { forget: broken },
+          expected: true,
+        });
+        expect(aiRows(sqlite)).toEqual([{ id: "usr_a" }]);
+        expect(queued(sqlite)).toEqual([]);
+      }).pipe(Effect.provide(layer), Effect.provide(capturedLogs().layer));
+    },
+  );
 });
