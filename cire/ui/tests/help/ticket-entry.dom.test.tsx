@@ -76,6 +76,7 @@ describe("closing", () => {
     answer.resolve({ ok: true });
     await waitFor(() => expect(missing("Closing…")).toBeNull());
     expect(document.activeElement).toBe(button("Elsewhere"));
+    expect(screen.getByRole("status").textContent).toBe("This request is closed.");
   });
 
   it.each([
@@ -109,6 +110,17 @@ describe("closing", () => {
 });
 
 describe("writing again", () => {
+  it("takes the place of a close that failed, and of the two buttons", async () => {
+    ticket("answered", { onClose: async () => ({ ok: false, reason: "failed" }) });
+    fireEvent.click(button("That fixed it"));
+    await screen.findByRole("alert");
+    fireEvent.click(button("Write again"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(missing("That fixed it")).toBeNull();
+    fireEvent.click(button("Cancel"));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("opens the box with focus in it, sends once, and hands focus back", async () => {
     const answer = deferred<{ ok: true }>();
     const onWriteAgain = vi.fn<TicketEntryProps["onWriteAgain"]>(() => answer.promise);
@@ -118,6 +130,7 @@ describe("writing again", () => {
     type(` ${TEXT}\n`);
     fireEvent.click(button("Send"));
     fireEvent.click(button("Sending…"));
+    fireEvent.click(button("Cancel"));
     expect(onWriteAgain.mock.calls).toEqual([[TEXT]]);
     expect(box().readOnly).toBe(true);
 
