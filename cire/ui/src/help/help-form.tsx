@@ -27,9 +27,9 @@ export type SendOutcome =
 export interface HelpFormProps {
   /**
    * Shown, and sent unless the person removes it. Left out for a request about
-   * nothing in particular. Another page, reason or subject is a new ask: it is
-   * shown, and sent, though the last one was removed. A subject that arrives
-   * late, for a page that had none, is the same ask.
+   * nothing in particular. Another page, reason or `subjectId` is a new ask: it
+   * is shown, and sent, though the last one was removed. Another name for the
+   * same `subjectId` is not.
    */
   about?: HelpAbout | undefined;
   /** `required` for someone signed out, whose answer goes to the address alone. */
@@ -45,8 +45,11 @@ export interface HelpFormProps {
 }
 
 function isNewAsk(now: HelpAbout | undefined, before: HelpAbout | undefined): boolean {
-  if (now?.page !== before?.page || now?.reason !== before?.reason) return true;
-  return Boolean(now?.subject && before?.subject && now.subject !== before.subject);
+  return (
+    now?.page !== before?.page ||
+    now?.reason !== before?.reason ||
+    now?.subjectId !== before?.subjectId
+  );
 }
 
 const MISSING_ADDRESS = "Enter your email address, so we can answer you.";
@@ -103,8 +106,9 @@ function Sent(props: SentRequest & { ref: (line: HTMLElement) => void }): JSX.El
  * it in one.
  *
  * What it is about is shown before it is sent, and one press leaves it out, for
- * as long as it is about the same thing. The address always starts empty and is never filled in, since a guess there would
- * send a person's answer to someone else.
+ * as long as it is about the same thing. The address always starts empty and is
+ * never filled in, since a guess there would send a person's answer to someone
+ * else.
  *
  * A failure of any kind keeps every word: it takes focus, says why, and gives
  * the support address. A mistyped address is marked on its own field. Once sent,

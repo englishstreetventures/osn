@@ -54,6 +54,7 @@ export default function HelpDialog(props: {
             : {
                 page: helpPageWords(props.place.page),
                 subject: props.place.weddingName,
+                subjectId: props.place.weddingId,
                 reason: props.place.reason && supportReasonWords(props.place.reason),
               }
         }

@@ -134,6 +134,14 @@ describe("asking for help", () => {
     });
   });
 
+  it("shows another wedding of the same name, though the last was removed", async () => {
+    const { ask } = dialog();
+    press("Remove");
+    press("Close");
+    await ask({ ...GUESTS, weddingId: "wed_b" });
+    expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
+  });
+
   it("shows the reference on reopening, when it was closed while the message was going", async () => {
     const { send, ask } = dialog();
     const going = deferred<SendOutcome>();

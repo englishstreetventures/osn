@@ -2661,7 +2661,7 @@ and passes the support address. The portals add `AvatarDot`, `HelpPage` and
 
 | Part | Draws | Asks its caller |
 |---|---|---|
-| `HelpForm` | What the request is about, with "Remove", or no such box where `about` is left out; the message; the address for the answer, `optional` or `required`; then the reference in the form's place. "Remove" holds until `about` names another page, reason or subject | `onSend` |
+| `HelpForm` | What the request is about, with "Remove", or no such box where `about` is left out; the message; the address for the answer, `optional` or `required`; then the reference in the form's place. "Remove" holds until `about` has another page, reason or `subjectId`, whatever the subject's name reads | `onSend` |
 | `TicketList` | A row for each request, in the order given: its first line, status, date, and "New answer" beside a dot; or the empty state | `onOpen(id)` |
 | `TicketEntry` | One request: what it was about, its status and reference, and each message under its date, with "Answer from support" over the answers | `onWriteAgain`, `onClose` |
 | `UnreadDot` | An 8px dot, and "2 unread answers" for a screen reader; nothing at zero | nothing |
@@ -2701,9 +2701,9 @@ and passes the support address. The portals add `AvatarDot`, `HelpPage` and
   into a word the parts know: the ones it does not name are `failed`. It keeps
   one `sendKey` for one message and makes a new one when anything in it changes.
   Every write names `profile`. An answer of `other_profile` empties the store
-  and calls `onOtherPerson`. After any other 401 to a write, `signedOut()` is
-  true and it reads no summary by itself, so a page that shows typed words is
-  not taken away under them.
+  and calls `onOtherPerson`. After a write refused for want of a session,
+  `signedOut()` is true and it reads no summary by itself; a page that shows
+  typed words holds back its own reads too, so it is not taken away under them.
   It throws nothing, and logs nothing of a request.
 - **The limits are copies.** `rules.ts` repeats the support Worker's 4,000
   characters, counted after trimming, and its address rule, so a browser loads

@@ -128,6 +128,24 @@ describe("asking for help", () => {
     expect(about()).toContain("The Old Barn");
   });
 
+  it("shows another listing's request before its name is read, though the last was removed", async () => {
+    const { move } = ask();
+    await open();
+    press("Remove");
+    press("Close");
+    move({ ...BILLING, orgId: "org_2" });
+    await open();
+    expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
+  });
+
+  it("keeps the listing out when it is saved under another name", async () => {
+    const { rename } = ask();
+    await open();
+    press("Remove");
+    rename("The New Barn");
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  });
+
   it("sends what it was opened on, though the vendor has moved on", async () => {
     const { send, move } = ask();
     await open();

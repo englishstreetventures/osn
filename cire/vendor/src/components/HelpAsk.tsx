@@ -98,6 +98,7 @@ export default function HelpAsk(props: {
       : {
           page: helpPageWords(page),
           subject: orgId === undefined ? undefined : props.names?.nameOf(orgId),
+          subjectId: orgId,
         };
 
   async function send(

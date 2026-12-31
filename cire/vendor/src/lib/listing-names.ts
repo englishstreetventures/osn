@@ -1,4 +1,4 @@
-import { type Accessor, createSignal } from "solid-js";
+import { createSignal } from "solid-js";
 
 import type { OrgListing } from "./vendor-store";
 
@@ -19,7 +19,7 @@ export interface ListingNames {
  */
 export function createListingNames(
   read: (orgId: string) => Promise<OrgListing>,
-  paused: Accessor<boolean> = () => false,
+  paused: () => boolean = () => false,
 ): ListingNames {
   const [names, setNames] = createSignal<ReadonlyMap<string, string | undefined>>(new Map());
   const latest = new Map<string, number>();

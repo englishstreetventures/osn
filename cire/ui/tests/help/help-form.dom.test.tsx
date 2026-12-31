@@ -103,7 +103,8 @@ describe("sending", () => {
   });
 
   describe("once what it is about is removed", () => {
-    const GUESTS = { page: "Guests", subject: "Rosa & Viktor" };
+    const GUESTS = { page: "Guests", subject: "Rosa & Viktor", subjectId: "wed_a" };
+    const UNNAMED = { page: "Guests", subjectId: "wed_a" };
 
     function removed(from: HelpAbout) {
       const [about, setAbout] = createSignal<HelpAbout | undefined>(from);
@@ -124,7 +125,9 @@ describe("sending", () => {
     it.each([
       ["page", { ...GUESTS, page: "Budget" }],
       ["reason", { ...GUESTS, reason: "Our plan is full" }],
-      ["subject", { ...GUESTS, subject: "Anna & Ben" }],
+      ["subject", { ...GUESTS, subject: "Anna & Ben", subjectId: "wed_b" }],
+      ["subject of the same name", { ...GUESTS, subjectId: "wed_b" }],
+      ["subject whose name is not read yet", { page: "Guests", subjectId: "wed_b" }],
     ])("shows, and sends, another %s, with the words kept", (_what, next) => {
       const { onSend, move } = removed(GUESTS);
       move(next);
@@ -134,10 +137,11 @@ describe("sending", () => {
       expect(onSend).toHaveBeenCalledWith(expect.objectContaining({ withAbout: true }));
     });
 
-    it("keeps it out while the same is asked, and when only its name arrives", () => {
-      const { onSend, move } = removed({ page: "Guests" });
-      move({ page: "Guests" });
+    it("keeps it out while the same is asked, when its name arrives, and when it changes", () => {
+      const { onSend, move } = removed(UNNAMED);
+      move({ ...UNNAMED });
       move(GUESTS);
+      move({ ...GUESTS, subject: "Rosa and Viktor" });
       expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
       fireEvent.click(sendButton());
       expect(onSend).toHaveBeenCalledWith(expect.objectContaining({ withAbout: false }));
