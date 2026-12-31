@@ -115,13 +115,13 @@ The host and vendor portals of Cire draw Help from the same parts ([[component-l
 | `#/help` | The person's own requests, and "Ask for help" about no page | The same |
 | `#/help/<ticket id>` | One request: write again, or close it with "That fixed it" | The same |
 
-- **Nothing shows until support says it is on.** A portal asks `GET /api/support` once the page is idle, or at once on the Help page, and again when the window is come back to a minute or more after the last ask, or 15 minutes after an answer of `on: false`. Any answer but a 200 with `on: true` hides every row, foot and dot, and turns an address under `#/help` into the weddings or listings page. A Help page or a form that is already open stays, so typed words are not lost.
-- **What a request is about.** The form names what the request will carry: the page, and the wedding, or the listing the organisation owns. Where the ticket would hold no listing's name, the form shows none. "Remove" takes them off for that ask, and the next ask, from any page or notice, starts with its own. Asked from the Help page itself, a request is about nothing in particular, so the form names nothing. A removed page, or none, goes as `host/help` or `vendor/help`, with no wedding or organisation. Pages are the keys `host/<module>/<sub>` and `vendor/<view>`; a key the portal does not know reads "Cire".
+- **Nothing shows until support says it is on.** A portal asks `GET /api/support` once the page is idle, or at once on the Help page, and again when the window is come back to a minute or more after the last ask, or 15 minutes after an answer that support is off: `on: false` without `failed: true`, which cire-api adds where support is on and its Worker or limiter did not answer. Any answer but a 200 with `on: true` hides every row, foot and dot, and turns an address under `#/help` into the weddings or listings page. A Help page or a form that is already open stays, so typed words are not lost.
+- **What a request is about.** The form names what the request will carry: the page, and the wedding, or the listing the organisation owns. Where the ticket would hold no listing's name, the form shows none. A listing's name is read as the form opens: until it has come the form shows the page alone, and the request still goes with the listing. "Remove" takes them off for that ask, and an ask from another page or notice, or about another wedding or listing, starts with its own; a new name for the same one does not. Asked from the Help page itself, a request is about nothing in particular, so the form names nothing. A removed page, or none, goes as `host/help` or `vendor/help`, with no wedding or organisation. Pages are the keys `host/<module>/<sub>` and `vendor/<view>`; a key the portal does not know reads "Cire".
 - **The address is empty for everyone**, and a request goes without it. With no address, the dot is the only sign of an answer.
 - **A failed send keeps the text and the address**, says why, and gives the support address (`supportEmail` in [`shared/legal/src/index.ts`](../../shared/legal/src/index.ts)). Sending the same words again uses the same `sendKey`, so a lost answer makes no second ticket. A change to the text, the address or what it is about makes a new key.
 - **A form closed while its message is going** shows the reference, or the failure with the words, when it opens again.
 - **Where the code of Help does not load**, a notice says so with "Try again" and gives the support address.
-- **Words are shown to the person who typed them alone.** Each write names the profile the page was opened for. cire-api refuses one that comes under another session (`other_profile`), and the portal then drops its session, its list and the typed words, and goes to sign in. Signing out in one tab does the same in the origin's other tabs ([[cire-auth]]). Where the session has only ended, the form keeps its words and the page asks nothing more by itself until it is loaded again.
+- **Words are shown to the person who typed them alone.** Each write names the profile the page was opened for. cire-api refuses one that comes under another session (`other_profile`), and the portal then drops its session, its list and the typed words, and goes to sign in with no address to come back to. Signing out in one tab does the same in the origin's other tabs ([[cire-auth]]). Where the session has only ended, the form keeps its words, and while it is up the page asks nothing by itself.
 - **A co-host's Help page holds their own requests alone.** Someone else's address reads "We can't find this request".
 - **An address under `#/help` survives sign-in**, so the link in an answer's email opens Help. Words typed before a sign-in do not: they are kept in the page's memory alone.
 
@@ -149,7 +149,7 @@ Each caller decodes what comes back, and treats a throw, no answer in time and a
 | `SUPPORT_OPEN` | Whether a person may ask: the routes below, and with them Help in both portals. Only the exact text `true` opens them | Dev, by the cire stack. `dev-env` sets it for a local cire-api ([[#Running it locally]]) |
 | `SUPPORT_EXPECTED` | Whether a deletion is queued for the Worker, open or closed | Dev, by the cire stack |
 
-While support is closed, `GET /api/support` answers `{ "on": false, "unread": 0 }` and every other route 404 `support_off`.
+While support is closed, `GET /api/support` answers `{ "on": false, "unread": 0 }` and every other route 404 `support_off`. Where support is open and did not answer, the summary is `{ "on": false, "unread": 0, "failed": true }`: a portal hides Help either way, and asks again sooner after a failure.
 
 ### cire-api's routes
 
@@ -178,14 +178,14 @@ A refusal comes in this order: 401 with no sign-in, 404 `support_off`, 429 past 
 | 413 | The body is over 32 KiB |
 | 429 `Too many requests` | Past the rate limit, or its binding threw |
 | 500 | A read of cire's own database errored |
-| 503 `support_unavailable` | The Worker could not be asked, or could not first delete what a removal took, or cire's read of its queue for that removal ran out of time. The summary answers `on: false` in each case |
+| 503 `support_unavailable` | The Worker could not be asked, or could not first delete what a removal took, or cire's read of its queue for that removal ran out of time. The summary answers `on: false` with `failed: true` in each case |
 | 503 `rate_limiter_unavailable` | The rate limit's binding is missing |
 
 To open a ticket, cire-api asks its own database once, on the primary: that this session still stands, that the wedding is live, that the person holds a seat on it, what it is called, or which listing the organisation named owns, and what time it is there. That time is `begunAt`. So the name of the wedding or the listing in a ticket comes from cire's database, never from the browser, and a session a removal has ended opens nothing.
 
 The `sendKey` cire-api sends with it is a SHA-256 over the session's id and the browser's own key. A send repeated in one session gets its first ticket. One repeated after a removal and a new sign-in opens a new ticket: under the browser's key alone, the Worker would answer with the ticket the removal is about to delete. Signing out and in between two sends makes a second ticket too. A message is sent under the browser's key, which the Worker holds to one ticket.
 
-Every other route first looks in cire-api's queue ([[#The two queues]]) for a removal of the person's own. While one is there, answered or not, the route has the Worker delete the tickets that removal took, and only then makes its own call. So a person who signs in again is not shown those tickets, and a message to one is a 404 `not_found`. One that lands inside a request, after the deletes, shows until the next request. If that first call fails, or the look in the queue runs out of time, the route answers 503 `support_unavailable`, or `on: false`. Where no row is there, that costs one read and no extra call. `GET /` gives the read, the deletes and the count 2 seconds in all.
+Every other route first looks in cire-api's queue ([[#The two queues]]) for a removal of the person's own. While one is there, answered or not, the route has the Worker delete the tickets that removal took, and only then makes its own call. So a person who signs in again is not shown those tickets, and a message to one is a 404 `not_found`. One that lands inside a request, after the deletes, shows until the next request. If that first call fails, or the look in the queue runs out of time, the route answers 503 `support_unavailable`, or `on: false` with `failed: true`. Where no row is there, that costs one read and no extra call. `GET /` gives the read, the deletes and the count 2 seconds in all.
 
 ### The two queues
 
@@ -435,7 +435,7 @@ The callers watch their own side. None of these holds an id, a name or a ticket'
 | cire-api | Metric `cire.support.calls` with `operation` and `outcome`; spans `cire.support.<operation>` and `cire.support.check` | How each call ended |
 | cire-api | `Musubi support call failed` (`operation`, `reason`) | A person's request got no usable answer |
 | cire-api | `Musubi support forget failed` (`operation`, `reason`) | An ask made outside the queue's run failed: at once after a deletion, or before a person with a queued removal was served their tickets. The queue asks again at 04:30 UTC |
-| cire-api | `Musubi support queue read timed out` | cire's own database did not say in time whether a removal of the person's is queued. The Worker was not asked, and the route answered 503, or `on: false` |
+| cire-api | `Musubi support queue read timed out` | cire's own database did not say in time whether a removal of the person's is queued. The Worker was not asked, and the route answered 503, or `on: false` with `failed: true` |
 | cire-api | `Musubi support forgets waiting` (`reason`, `waiting`, `age_hours`), span `cire.support.forgets.drain` | Rows the queue could not settle, and the age of the oldest |
 | cire-api | `Musubi support forgets drain failed` | cire's own database failed during the drain |
 | osn-api | Metric `osn.support.forgets` with `outcome`; span `musubi_support.forgets.drain` | How each queued profile's ask ended |

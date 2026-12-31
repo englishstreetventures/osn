@@ -384,7 +384,7 @@ describe("the limiter", () => {
     });
     expect(await answered(await as(ASKER, ...SUMMARY))).toEqual({
       status: 200,
-      body: { on: false, unread: 0 },
+      body: { on: false, unread: 0, failed: true },
     });
     for (const [method, path, body] of OTHERS) {
       // oxlint-disable-next-line no-await-in-loop -- one request at a time
@@ -447,22 +447,31 @@ describe("GET /api/support", () => {
     ]);
   });
 
-  it.each([...WAYS_TO_FAIL, ["is switched off", () => ({ ok: false, error: "off" })] as const])(
-    "says off, never a 5xx, when the Worker %s",
+  it.each(WAYS_TO_FAIL)(
+    "says off and that it failed, never a 5xx, when the Worker %s",
     async (_what, unread) => {
       const { as } = setUp({ worker: fakeSupportWorker({ unread }) });
       expect(await answered(await as(ASKER, ...SUMMARY))).toEqual({
         status: 200,
-        body: { on: false, unread: 0 },
+        body: { on: false, unread: 0, failed: true },
       });
     },
   );
 
-  it("says off when a Worker is expected and none is bound", async () => {
-    const { as } = setUp({ support: { binding: null } });
+  it("says off alone when the Worker is switched off", async () => {
+    const unread = () => ({ ok: false, error: "off" });
+    const { as } = setUp({ worker: fakeSupportWorker({ unread }) });
     expect(await answered(await as(ASKER, ...SUMMARY))).toEqual({
       status: 200,
       body: { on: false, unread: 0 },
+    });
+  });
+
+  it("says off and that it failed when a Worker is expected and none is bound", async () => {
+    const { as } = setUp({ support: { binding: null } });
+    expect(await answered(await as(ASKER, ...SUMMARY))).toEqual({
+      status: 200,
+      body: { on: false, unread: 0, failed: true },
     });
   });
 
@@ -1001,7 +1010,7 @@ describe("someone signed in again whose removal the queue still holds", () => {
         });
         expect(await answered(res!)).toEqual(
           path === SUMMARY[1]
-            ? { status: 200, body: { on: false, unread: 0 } }
+            ? { status: 200, body: { on: false, unread: 0, failed: true } }
             : { status: 503, body: { error: "support_unavailable" } },
         );
         // oxlint-enable no-await-in-loop

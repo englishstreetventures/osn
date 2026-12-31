@@ -3,7 +3,12 @@ import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import HelpPage from "../../src/help/help-page";
-import type { SupportRequests, SupportTicket, TicketRead } from "../../src/lib/support-requests";
+import {
+  createSupportRequests,
+  type SupportRequests,
+  type SupportTicket,
+  type TicketRead,
+} from "../../src/lib/support-requests";
 import { deferred } from "../test-support/deferred";
 
 afterEach(cleanup);
@@ -132,6 +137,65 @@ describe("the list", () => {
     again.resolve(false);
     expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
     expect(support.readTickets).toHaveBeenCalledTimes(2);
+  });
+
+  describe("when a second read is asked for before the first has answered", () => {
+    const LIST = () => Response.json({ tickets: [FIRST] });
+    const FAULT = () => Response.json({ error: "support_unavailable" }, { status: 503 });
+
+    function twoReads() {
+      const answers = [deferred<Response>(), deferred<Response>()] as const;
+      const reads: Promise<boolean | null>[] = [];
+      const support = createSupportRequests({
+        as: "host",
+        apiBase: "https://api.test",
+        authFetch: () => answers[reads.length === 0 ? 0 : 1].promise,
+        profile: "usr_anna",
+        onOtherPerson: () => {},
+      });
+      const readTickets = () => {
+        const read = support.readTickets();
+        reads.push(read);
+        return read;
+      };
+      const [sent, setSent] = createSignal(0);
+      render(() => (
+        <HelpPage
+          support={{ ...support, sent, readTickets }}
+          ticketId={undefined}
+          onOpen={() => {}}
+          onBack={() => {}}
+          pageWords={(key) => key}
+          supportEmail={EMAIL}
+          ask={null}
+        />
+      ));
+      flush();
+      setSent(1);
+      flush();
+      return async (which: 0 | 1, answer: Response) => {
+        answers[which].resolve(answer);
+        await reads[which];
+        await Promise.resolve();
+        flush();
+      };
+    }
+
+    it("goes on saying that the second failed, though the first then answers", async () => {
+      const land = twoReads();
+      await land(1, FAULT());
+      expect(screen.getByRole("alert")).toBeTruthy();
+      await land(0, LIST());
+      expect(screen.getByRole("alert")).toBeTruthy();
+    });
+
+    it("says nothing of the first failing, and shows the second's list", async () => {
+      const land = twoReads();
+      await land(0, FAULT());
+      expect(screen.queryByRole("alert")).toBeNull();
+      await land(1, LIST());
+      expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    });
   });
 });
 

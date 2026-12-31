@@ -150,6 +150,7 @@ export default function HelpPage(props: HelpPageProps): JSX.Element {
 
   async function readList() {
     const isRead = await props.support.readTickets();
+    if (isRead === null) return;
     setListFailed(!isRead);
     setChecking(false);
     flush();

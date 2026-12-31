@@ -79,9 +79,10 @@ export interface SupportRequests {
   /** How many requests this page has opened. */
   readonly sent: Accessor<number>;
   /**
-   * Whether the last write was refused because the session has ended. The words
-   * are still on the page then, so ask cire-api nothing whose 401 would take
-   * the page away.
+   * Whether the last write was refused for want of a session it can go out
+   * under: it has ended, is another person's, or is not this browser's own. The
+   * words are still on the page then, so ask cire-api nothing whose 401 would
+   * take the page away.
    */
   readonly signedOut: () => boolean;
   /**
@@ -92,8 +93,11 @@ export interface SupportRequests {
    */
   readonly watch: (when?: { readonly now?: boolean }) => () => void;
   readonly readSummary: () => Promise<void>;
-  /** Reads the list. `false` when it could not: what was read before stands. */
-  readonly readTickets: () => Promise<boolean>;
+  /**
+   * Reads the list. `false` when it could not: what was read before stands.
+   * `null` when a later read was asked for meanwhile, which has the say.
+   */
+  readonly readTickets: () => Promise<boolean | null>;
   /** Reads one request, which marks its answer read. */
   readonly readTicket: (id: string) => Promise<TicketRead>;
   readonly send: (request: NewSupportRequest) => Promise<SendOutcome>;
@@ -127,6 +131,7 @@ interface WrittenFields extends Partial<SupportPlace> {
 
 interface AnswerBody {
   readonly on?: unknown;
+  readonly failed?: unknown;
   readonly unread?: unknown;
   readonly tickets?: unknown;
   readonly ticket?: unknown;
@@ -270,19 +275,20 @@ export function createSupportRequests(options: {
     const isOn = answer?.status === 200 && answer.body.on === true;
     const count = answer?.body.unread;
     gap =
-      answer?.status === 200 && answer.body.on === false
+      answer?.status === 200 && answer.body.on === false && answer.body.failed !== true
         ? ASK_AGAIN_WHILE_OFF_MS
         : ASK_AGAIN_AFTER_MS;
     setOn(isOn);
     setUnread(isOn && typeof count === "number" ? count : 0);
   }
 
-  async function readTickets(): Promise<boolean> {
+  async function readTickets(): Promise<boolean | null> {
     lists += 1;
     const mine = lists;
     const answer = await read(url(`/tickets?as=${as}`));
+    if (mine !== lists) return null;
     if (answer?.status !== 200 || !Array.isArray(answer.body.tickets)) return false;
-    if (mine === lists) setTickets(answer.body.tickets as readonly SupportTicket[]);
+    setTickets(answer.body.tickets as readonly SupportTicket[]);
     return true;
   }
 

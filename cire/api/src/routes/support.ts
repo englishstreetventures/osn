@@ -35,6 +35,8 @@ const MAX_BODY_BYTES = 32 * 1024;
 
 const OFF = { on: false, unread: 0 } as const;
 
+const FAILED = { ...OFF, failed: true } as const;
+
 type StatusSet = { status?: number | string };
 
 type Reason = SupportRefusal | SupportNotAllowed["reason"] | "not_org_member" | "session_required";
@@ -149,11 +151,13 @@ export interface SupportDeps {
  * under the second nor shown to them.
  *
  * Refused in this order: 401 with no sign-in, 404 `support_off` while support
- * is off, then the limiter. So only someone signed in learns that support is
- * off, and a tier with no support Worker never asks its limiter. `GET
- * /api/support` answers `on: false` however the support Worker fails, and where
- * the limiter's binding is missing, so a portal hides Help; the other routes
- * answer 503 then. A limiter's binding that throws refuses, so every route
+ * is off, then the limiter; on a write, 403 `session_required` (the opening
+ * alone), 413, 400, 401 `other_profile`, and last what the ticket is about. So
+ * only someone signed in learns that support is off, and a tier with no support
+ * Worker never asks its limiter. `GET /api/support` answers `on: false` however
+ * the support Worker fails, and where the limiter's binding is missing, so a
+ * portal hides Help; `failed: true` beside it says that support is not off, so
+ * the portal asks again sooner. The other routes answer 503 then. A limiter's binding that throws refuses, so every route
  * answers 429. A read of cire's own database that errors answers 500 on every
  * route, so a portal must read anything but a 200 as off. The read of a waiting
  * removal alone has a time limit, and past it answers 503, or `on: false`.
@@ -202,7 +206,7 @@ export function createSupportRoutes(
       const held = await limited(ctx);
       if (held?.error === RATE_LIMITER_UNAVAILABLE) {
         set.status = 200;
-        return OFF;
+        return FAILED;
       }
       if (held) return held;
       return answer(
@@ -212,7 +216,7 @@ export function createSupportRoutes(
             unreadAnswers(support, client, { profile, sender: as }).pipe(
               Effect.provideService(DbService, db),
               Effect.map(({ count }) => ({ on: true, unread: count })),
-              Effect.catch(() => Effect.succeed(OFF)),
+              Effect.catch(({ reason }) => Effect.succeed(reason === "off" ? OFF : FAILED)),
             ),
           ),
         ),

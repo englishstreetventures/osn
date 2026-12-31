@@ -145,6 +145,7 @@ describe("when it asks", () => {
   });
 
   it.each([
+    ["a fault that hides Help", async () => answer({ on: false, unread: 0, failed: true })],
     ["a 503 that says off", async () => answer({ on: false }, 503)],
     ["another shape", async () => answer({})],
     ["no answer", () => Promise.reject(new TypeError("Failed to fetch"))],
@@ -380,7 +381,7 @@ describe("the list and one request", () => {
     authFetch.mockResolvedValueOnce(answer({ tickets: [TICKET] }));
     await support.readTickets();
     late(answer({ tickets: [] }));
-    expect(await first).toBe(true);
+    expect(await first).toBeNull();
     flush();
     expect(support.tickets()).toEqual([TICKET]);
   });
