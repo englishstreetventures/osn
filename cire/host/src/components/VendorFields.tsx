@@ -126,6 +126,7 @@ export default function VendorFields(props: VendorFieldsProps) {
             size="form-compact"
             {...field}
             rows={2}
+            resize="none"
             class="field-sizing-content max-h-60"
             readonly={props.saving}
             value={props.words.notes}

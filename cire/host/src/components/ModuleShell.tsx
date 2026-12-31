@@ -553,6 +553,7 @@ export default function ModuleShell(props: ModuleShellProps) {
   }
 
   const [codesRevision, setCodesRevision] = createSignal(0);
+  const [isUnreadBelow, setUnreadBelow] = createSignal(false);
 
   const [replacements, setReplacements] = createSignal(0, { ownedWrite: true });
   function replaceTabs(): () => void {
@@ -963,6 +964,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                         <RemintPanel
                           weddingId={props.weddingId}
                           onReminted={() => setCodesRevision((n) => n + 1)}
+                          isUnreadBelow={isUnreadBelow()}
                         />
                       </Show>
                       <Loading fallback={<PanelLoading />}>
@@ -976,6 +978,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                           onView={(view) => props.onSub(view)}
                           inviteMessageLinks={inviteMessageLinks("codes")}
                           codesRevision={codesRevision()}
+                          onHouseholdsUnread={setUnreadBelow}
                         />
                       </Loading>
                     </div>

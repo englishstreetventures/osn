@@ -72,7 +72,7 @@ import { dropWeddingCaches, openWeddingCaches } from "../lib/wedding-caches";
 import { deletedWeddingsOf, restoreUntilLabel } from "../lib/wedding-lifecycle";
 import { normaliseWeddingRole, surfacesFor } from "../lib/wedding-roles";
 import type { WeddingRole } from "../lib/wedding-roles";
-import type { DeletedWeddingSummary, WeddingSummary } from "../lib/wedding-summary";
+import { type DeletedWeddingSummary, raisedTo, type WeddingSummary } from "../lib/wedding-summary";
 import { whenNoModalOpen } from "../lib/when-no-modal";
 import { TipLayer } from "./ActionTip";
 import FinishSetupLink from "./FinishSetupLink";
@@ -705,19 +705,26 @@ function Dashboard(props: {
     }
   }
 
-  async function handleTierRaised(weddingId: string, tier: PaidTier) {
+  function handleTierRaised(weddingId: string, tier: PaidTier) {
     toast.success(`Code accepted. This wedding is now on ${TIER_LABEL[tier]}.`);
-    await raiseTier(weddingId, tier);
+    setTier(weddingId, tier);
   }
 
-  async function raiseTier(weddingId: string, tier: PaidTier | null) {
-    if (tier) {
-      setWeddings((prev) => {
-        const list = prev ?? [];
-        const at = list.findIndex((w) => w.id === weddingId);
-        return at === -1 ? list : list.with(at, { ...list[at]!, tier });
-      });
-    }
+  function setTier(weddingId: string, tier: PaidTier) {
+    setWeddings((prev) => {
+      const list = prev ?? [];
+      const at = list.findIndex((w) => w.id === weddingId);
+      return at === -1 ? list : list.with(at, raisedTo(list[at]!, tier));
+    });
+    invalidateCatalogue(weddingId);
+  }
+
+  async function refreshTier(weddingId: string, tier: PaidTier | null) {
+    if (tier) setTier(weddingId, tier);
+    await rereadTier(weddingId);
+  }
+
+  async function rereadTier(weddingId: string) {
     invalidateCatalogue(weddingId);
     try {
       await readListOutsideRecheck();
@@ -817,7 +824,8 @@ function Dashboard(props: {
     setWeddings,
     deleted: deletedWeddings,
     failed: () => loadError() !== null,
-    raiseTier,
+    setTier,
+    refreshTier,
     sayOutcome: sayPurchaseOutcome,
     recheck: () => void recheckWeddings(epochMilliseconds()),
     onShown: () => setPaletteOpen(false),
@@ -983,8 +991,8 @@ function Dashboard(props: {
                                   onWeddingDeleted={(restoreUntil) =>
                                     handleWeddingDeleted(weddingId, restoreUntil)
                                   }
-                                  onTierRaised={(tier) => void handleTierRaised(weddingId, tier)}
-                                  onTierOutdated={() => void raiseTier(weddingId, null)}
+                                  onTierRaised={(tier) => handleTierRaised(weddingId, tier)}
+                                  onTierOutdated={() => void rereadTier(weddingId)}
                                   onLeft={() => handleLeftWedding(weddingId)}
                                   onOwnRoleChanged={(role) => handleOwnRoleChanged(weddingId, role)}
                                   onFinishSetup={() => selectWedding(summary())}

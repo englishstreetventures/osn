@@ -177,6 +177,7 @@ export default function EventCard(props: {
                 src={apiUrl(url())}
                 alt=""
                 loading="lazy"
+                decoding="async"
                 style={{ "object-position": focusOf(props.event) }}
                 class="absolute inset-0 size-full object-cover"
               />

@@ -873,6 +873,7 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
                 <Textarea
                   {...field}
                   rows={3}
+                  resize="none"
                   value={message()}
                   maxlength={1000}
                   onInput={(event) => setMessage(event.currentTarget.value)}
@@ -893,6 +894,7 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
                 <Textarea
                   {...field}
                   rows={3}
+                  resize="none"
                   value={shippingAddress()}
                   maxlength={500}
                   onInput={(event) => setShippingAddress(event.currentTarget.value)}

@@ -432,7 +432,12 @@ cire/invites   worker  243314 15900   # measured shared 243714, atelier 14430, g
 # household codes, the downloads as a card of their own, and the price dialog that starts clean when it opens again. It
 # adds no dependency. The other 1457 B is main's own: its source at c46adc2b0, built beside this one, totals 852087 B.
 # The threshold is the measured total.
-cire/host      static  853692   # measured 853692
+# cire/host is then raised by 2084 B for Codes (2026-12-31): one list of households for the re-mint and the message, the
+# read as the confirmation opens, its focus, the line for a list that did not load, and the wait before codes are
+# offered after a re-mint nobody answered. It adds no dependency. The increase is against the threshold above, 853692;
+# main was not built again, so any change main made since that was measured is in it. The threshold is the measured
+# total.
+cire/host      static  855776   # measured 855776
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
