@@ -39,7 +39,6 @@ import {
   createUniqueId,
   flush,
   For,
-  lazy,
   Loading,
   onSettled,
   Show,
@@ -95,6 +94,7 @@ import { IconButton } from "./ActionTip";
 import { DownloadButton } from "./CsvExportButton";
 import { FilterSelect } from "./FilterField";
 import { Redo2, Undo2, X } from "./icons";
+import lazyPart from "./lazy-part";
 import PanelLoading, { PanelBlocks } from "./PanelLoading";
 import ReorderControls from "./ReorderControls";
 import DeleteTableDialog from "./seating/DeleteTableDialog";
@@ -104,7 +104,10 @@ import { createSeatFloor } from "./seating/seat-floor";
 
 import "./seating/seating-swap.css";
 
-const FloorView = lazy(() => import("./seating/FloorView"));
+const FloorView = lazyPart(() => import("./seating/FloorView"), {
+  what: "The floor plan",
+  besideForm: true,
+});
 
 type SeatingViewName = "list" | "floor";
 

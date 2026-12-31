@@ -20,8 +20,6 @@ import {
   createUniqueId,
   flush,
   For,
-  lazy,
-  Loading,
   omit,
   onCleanup,
   onSettled,
@@ -58,12 +56,17 @@ import {
   PanelLeftOpen,
   Search,
 } from "./icons";
+import { lazyDialog } from "./lazy-part";
 import LockedExport from "./LockedExport";
 import { LockBlurb, LockTitle } from "./LockWords";
 import ModuleIcon from "./ModuleIcon";
 import UpgradeDialog from "./UpgradeDialog";
 
-const MenuSheet = lazy(() => import("./MenuSheet"));
+const MenuSheet = lazyDialog(() => import("./MenuSheet"), {
+  what: "The menu",
+  isOpen: (props) => props.open,
+  close: (props) => props.onOpenChange(false),
+});
 
 const rowLayout = "font-body flex w-full items-center tracking-ui-normal";
 
@@ -1512,59 +1515,57 @@ export default function ModuleSidebar(props: {
                     </span>
                   </button>
                   <Show when={probed()}>
-                    <Loading>
-                      <MenuSheet
-                        open={sheetOpen()}
-                        onOpenChange={(open) => {
-                          if (!open) haptic("dismiss");
-                          setSheetOpen(open);
-                        }}
-                        returnFocus={returnFocus}
+                    <MenuSheet
+                      open={sheetOpen()}
+                      onOpenChange={(open) => {
+                        if (!open) haptic("dismiss");
+                        setSheetOpen(open);
+                      }}
+                      returnFocus={returnFocus}
+                    >
+                      <nav
+                        aria-label="All wedding modules"
+                        class="flex flex-col gap-4 px-4 pt-3 pb-5"
                       >
-                        <nav
-                          aria-label="All wedding modules"
-                          class="flex flex-col gap-4 px-4 pt-3 pb-5"
-                        >
-                          <Show when={props.onSearch}>
-                            {(search) => (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSheetOpen(false);
-                                  search()();
-                                }}
-                                class={`${menuRow} ${menuTileIdle} min-[20rem]:hidden`}
-                              >
-                                <ModuleIcon icon={Search} class="text-gold-dim" />
-                                Search
-                              </button>
-                            )}
-                          </Show>
-                          <For each={SHEET_GROUPS}>
-                            {(group) => {
-                              const headId = createUniqueId();
-                              return (
-                                <div class="flex flex-col gap-2">
-                                  <Show when={group.section.heading}>
-                                    {(heading) => (
-                                      <Eyebrow as="h3" tone="muted" id={headId} class="mx-1">
-                                        {heading()}
-                                      </Eyebrow>
-                                    )}
-                                  </Show>
-                                  <ul
-                                    aria-labelledby={group.section.heading ? headId : undefined}
-                                    class="grid grid-cols-4 gap-2 max-[20rem]:grid-cols-2"
-                                  >
-                                    <For each={group.modules}>{(mod) => sheetTile(mod)}</For>
-                                  </ul>
-                                </div>
-                              );
-                            }}
-                          </For>
-                        </nav>
-                      </MenuSheet>
-                    </Loading>
+                        <Show when={props.onSearch}>
+                          {(search) => (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSheetOpen(false);
+                                search()();
+                              }}
+                              class={`${menuRow} ${menuTileIdle} min-[20rem]:hidden`}
+                            >
+                              <ModuleIcon icon={Search} class="text-gold-dim" />
+                              Search
+                            </button>
+                          )}
+                        </Show>
+                        <For each={SHEET_GROUPS}>
+                          {(group) => {
+                            const headId = createUniqueId();
+                            return (
+                              <div class="flex flex-col gap-2">
+                                <Show when={group.section.heading}>
+                                  {(heading) => (
+                                    <Eyebrow as="h3" tone="muted" id={headId} class="mx-1">
+                                      {heading()}
+                                    </Eyebrow>
+                                  )}
+                                </Show>
+                                <ul
+                                  aria-labelledby={group.section.heading ? headId : undefined}
+                                  class="grid grid-cols-4 gap-2 max-[20rem]:grid-cols-2"
+                                >
+                                  <For each={group.modules}>{(mod) => sheetTile(mod)}</For>
+                                </ul>
+                              </div>
+                            );
+                          }}
+                        </For>
+                      </nav>
+                    </MenuSheet>
                   </Show>
                 </li>
               </Show>
