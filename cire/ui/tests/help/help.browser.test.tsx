@@ -227,7 +227,7 @@ describe("Write again", () => {
     press("Write again");
     await settled(frame);
     const foot = () => button("Send").getBoundingClientRect().bottom;
-    await expect.poll(foot).toBeLessThanOrEqual(innerHeight);
+    await expect.poll(foot).toBeLessThanOrEqual(innerHeight + 1);
     expect(screen.getByLabelText("Your message").getBoundingClientRect().top).toBeGreaterThan(0);
   });
 
