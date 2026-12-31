@@ -548,6 +548,12 @@ describe("drainAiEndings", () => {
       "failed",
       "answer_outside_contract",
     ],
+    [
+      "answers an error that starts as a code and goes on in free text",
+      () => ({ ok: false, error: `bad_request for ${P}` }),
+      "failed",
+      "answer_outside_contract",
+    ],
     ["refuses", () => ({ ok: false, error: "bad_request" }), "refused", "bad_request"],
     ["is unavailable", () => ({ ok: false, error: "unavailable" }), "unavailable", "unavailable"],
   ];
