@@ -737,11 +737,18 @@ describe("ImageCropModal in Chromium", () => {
     await boxOpened();
     haptic.mockClear();
 
+    // WARNING: a slow key press returns after the 150ms exit, so the page reads the dialog itself, a task after it hears the key.
+    const midExit = new Promise((resolve) => {
+      const read = () =>
+        resolve({
+          open: dialog.open,
+          closing: dialog.hasAttribute("data-closing"),
+          told: onClose.mock.calls.length,
+        });
+      window.addEventListener("keydown", () => setTimeout(read, 0), { capture: true, once: true });
+    });
     await userEvent.keyboard("{Escape}");
-    await new Promise(requestAnimationFrame);
-    expect(dialog.open).toBe(true);
-    expect(dialog.hasAttribute("data-closing")).toBe(true);
-    expect(onClose).not.toHaveBeenCalled();
+    expect(await midExit).toEqual({ open: true, closing: true, told: 0 });
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(dialog.open).toBe(false);

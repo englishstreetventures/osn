@@ -14,7 +14,7 @@ packages:
   - "@musubi/social"
   - "@pulse/web"
   - "@shared/ui"
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 
 # Browser Tests
@@ -262,6 +262,15 @@ tiers have no such file, and each of their files restores what it changes:
 `@musubi/social`'s `SignUpFlow.browser.test.tsx` clears `localStorage` and
 `sessionStorage` after every test, so the files after it do not open on a
 sign-up it left pending.
+
+A server a browser command runs outlives each test too. `cleanup()` closes a
+page's socket, but the Vitest process hears of the close later, so a count of
+one socket at the start of the next test can be the last test's, and a frame
+sent then reaches nobody. Before a test opens its page, wait until the server
+holds none, as `openRemovableWedding` in `cire/host`'s
+`OrganiserApp.realtime.browser.test.tsx` does.
+
+*Measured 2027-01-01 — that file on macOS, with a throwaway stand-in for the server that hears each close 150ms late and admits each socket 100ms late: without the wait the third test failed in 6 of 6 runs and took the next three with it; with it, 10 of 10 runs passed.*
 
 The setup waits for nothing between tests: no overlay in `@shared/ui` leaves an
 `aria-hidden` or `inert` write on `<html>` or `<body>` queued past its test. A suite whose components do
@@ -1488,6 +1497,13 @@ Apple-silicon Mac_
   nothing to pause. Then act, and finish or play it. `heldOn` and
   `holdSettle` in `cire/invites`' `EventSheet.browser.test.tsx` do this for the
   sheet's slide and for a released swipe.
+- **To check a state that passes, read it inside the page.** `userEvent.keyboard`
+  can return later than a `Modal`'s 150ms exit has ended, and a test that then
+  asks whether the exit is running finds the dialog closed. Holding the exit is
+  no help: `Modal` closes on a timer when its animations overrun. Listen for the
+  key before the press, read a task after the page hears it, and assert on what
+  was read. `onEscape` in `cire/invites`'
+  [`on-escape.ts`](../../cire/invites/tests/test-support/on-escape.ts) does this.
 
 A wait for a lazy chunk's first arrival is the exception to the first rule's
 explicit `timeout`: it awaits the chunk's import inside the test or a hook,

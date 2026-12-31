@@ -132,6 +132,7 @@ afterEach(() => {
 async function openRemovableWedding(
   startAs = "editor",
 ): Promise<{ remove: () => void; narrow: () => void }> {
+  await expect.poll(() => commands.realtimeSocketCount()).toBe(0);
   history.replaceState(null, "", "#/w/wed_a");
   let removed = false;
   let role = startAs;

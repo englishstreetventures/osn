@@ -8,6 +8,7 @@ import { ConsentPreferences } from "../../../src/components/consent/ConsentPrefe
 import { readConsentFromDocument } from "../../../src/lib/consent/cookie";
 import { consentPreferencesOpen, openConsentPreferences } from "../../../src/lib/consent/store";
 import { resetConsentForTest } from "../../test-support/consent";
+import { onEscape } from "../../test-support/on-escape";
 
 describe("the consent dialog's dismissal gestures", () => {
   afterEach(() => {
@@ -33,9 +34,9 @@ describe("the consent dialog's dismissal gestures", () => {
   it("closes on Escape, and saves nothing", async () => {
     const dialog = open();
 
+    const closing = onEscape(() => dialog.hasAttribute("data-closing"));
     await userEvent.keyboard("{Escape}");
-    await afterTheCloseEvent();
-    expect(dialog.hasAttribute("data-closing")).toBe(true);
+    expect(await closing).toBe(true);
 
     await vi.waitFor(() => expect(dialog.isConnected).toBe(false));
     expect(dialog.open).toBe(false);

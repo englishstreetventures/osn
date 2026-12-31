@@ -11,6 +11,7 @@ import { EventSheet, type EventPanel } from "../../src/components/EventSheet";
 import { applyPaletteToRoot } from "../../src/components/invite-theme";
 import { velocityOf } from "../../src/components/sheet-swipe";
 import type { EventSummary, FamilyMember } from "../../src/components/types";
+import { onEscape } from "../test-support/on-escape";
 
 const emulate = (options: { reducedMotion?: "reduce" | "no-preference" }) =>
   (commands as unknown as { emulateMedia: (o: typeof options) => Promise<void> }).emulateMedia(
@@ -279,8 +280,6 @@ async function outlast(held: Animation): Promise<void> {
   expect(held.playState).toBe("paused");
 }
 
-const afterTheCloseEvent = () => new Promise((resolve) => setTimeout(resolve, 0));
-
 afterEach(async () => {
   testEnd.abort();
   testEnd = new AbortController();
@@ -340,9 +339,9 @@ describe("EventSheet — moving between the panels", () => {
     await userEvent.click(badge("Give RSVP"));
     await settle();
 
+    const closing = onEscape(() => document.querySelector("dialog")?.hasAttribute("data-closing"));
     await userEvent.keyboard("{Escape}");
-    await afterTheCloseEvent();
-    expect(document.querySelector("dialog")?.hasAttribute("data-closing")).toBe(true);
+    expect(await closing).toBe(true);
 
     await vi.waitFor(() => expect(document.querySelector("dialog")).toBeNull());
     expect(document.activeElement).toBe(opener);
@@ -358,9 +357,9 @@ describe("EventSheet — moving between the panels", () => {
     await userEvent.click(badge("See details"));
     await settle();
 
+    const closing = onEscape(() => document.querySelector("dialog")?.hasAttribute("data-closing"));
     await userEvent.keyboard("{Escape}");
-    await afterTheCloseEvent();
-    expect(document.querySelector("dialog")?.hasAttribute("data-closing")).toBe(true);
+    expect(await closing).toBe(true);
 
     await vi.waitFor(() => expect(document.querySelector("dialog")).toBeNull());
     expect(document.activeElement).toBe(opener);

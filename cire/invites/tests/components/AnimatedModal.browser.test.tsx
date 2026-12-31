@@ -5,6 +5,7 @@ import { page, userEvent } from "vitest/browser";
 import "../../src/styles/page.css";
 import { AnimatedModal } from "../../src/components/AnimatedModal";
 import { setBrowserText } from "../test-support/browser-text";
+import { onEscape } from "../test-support/on-escape";
 
 describe("the guest sheet, in a real engine", () => {
   afterEach(() => {
@@ -81,13 +82,15 @@ describe("the guest sheet, in a real engine", () => {
       </AnimatedModal>
     ));
     const dialog = getByRole("dialog") as HTMLDialogElement;
+    const midExit = onEscape(() => ({
+      open: dialog.open,
+      closing: dialog.hasAttribute("data-closing"),
+      told: onClose.mock.calls.length,
+    }));
 
     await userEvent.keyboard("{Escape}");
-    await afterTheCloseEvent();
 
-    expect(dialog.open).toBe(true);
-    expect(dialog.hasAttribute("data-closing")).toBe(true);
-    expect(onClose).not.toHaveBeenCalled();
+    expect(await midExit).toEqual({ open: true, closing: true, told: 0 });
     await told;
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(dialog.open).toBe(false);
