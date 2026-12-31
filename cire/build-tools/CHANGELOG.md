@@ -1,5 +1,11 @@
 # @cire/build-tools
 
+## 0.2.3
+
+### Patch Changes
+
+- c37631b: Raise the `ws` override to 8.23.4, which fixes four high advisories.
+
 ## 0.2.2
 
 ### Patch Changes
