@@ -20,6 +20,49 @@ function openMenu() {
 describe("ProfileMenu", () => {
   afterEach(cleanup);
 
+  it("shows no Help, and no mark on its button, while Help is closed", () => {
+    render(() => (
+      <ProfileMenu
+        session={SESSION}
+        unreadAnswers={2}
+        onSecurity={() => {}}
+        onRemoveData={() => {}}
+        onSignOut={() => {}}
+      />
+    ));
+    expect(screen.getByRole("button", { name: "Account menu" }).textContent).toBe("A");
+    openMenu();
+    expect(screen.queryByRole("menuitem", { name: /help/i })).toBeNull();
+  });
+
+  it("opens Help from the row above Security, and says how many answers wait", () => {
+    const [unread, setUnread] = createSignal(0);
+    const onHelp = vi.fn();
+    render(() => (
+      <ProfileMenu
+        session={SESSION}
+        onHelp={onHelp}
+        unreadAnswers={unread()}
+        onSecurity={() => {}}
+        onRemoveData={() => {}}
+        onSignOut={() => {}}
+      />
+    ));
+    expect(screen.getByRole("button", { name: "Account menu" }).textContent).toBe("A");
+    setUnread(1);
+    flush();
+    expect(screen.getByRole("button", { name: "Account menu, 1 unread answer" })).toBeTruthy();
+    setUnread(2);
+    flush();
+    expect(screen.getByRole("button", { name: "Account menu, 2 unread answers" })).toBeTruthy();
+    openMenu();
+    const rows = screen.getAllByRole("menuitem").map((row) => row.textContent);
+    expect(rows[0]).toMatch(/^Help\s*2 unread answers$/);
+    expect(rows[1]).toBe("Security & passkeys");
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Help/ }));
+    expect(onHelp).toHaveBeenCalledTimes(1);
+  });
+
   it("renders an initial from the display name when there is no avatar image", () => {
     render(() => (
       <ProfileMenu

@@ -20,7 +20,9 @@ const wedding = (id: string, displayName: string, slug: string): WeddingSummary 
 const RUTH = wedding("wed_1", "Ruth & Vik", "ruth-and-vik");
 const MAYA = wedding("wed_2", "Maya & Sol", "maya-and-sol");
 
-function mount(opts: { open?: boolean; wedding?: WeddingSummary | null } = {}) {
+function mount(
+  opts: { open?: boolean; wedding?: WeddingSummary | null; onHelp?: () => void } = {},
+) {
   const [open, setOpen] = createSignal(opts.open ?? true);
   const spies = {
     onModule: vi.fn<(module: Module) => void>(),
@@ -36,6 +38,7 @@ function mount(opts: { open?: boolean; wedding?: WeddingSummary | null } = {}) {
       onOpenChange={onOpenChange}
       wedding={opts.wedding === undefined ? RUTH : opts.wedding}
       weddings={[RUTH, MAYA]}
+      onHelp={opts.onHelp}
       {...spies}
     />
   ));
@@ -58,6 +61,16 @@ afterEach(() => {
 });
 
 describe("CommandPalette", () => {
+  it("offers Help while it is open, and not otherwise", () => {
+    mount();
+    expect(screen.queryByRole("option", { name: "Help" })).toBeNull();
+    cleanup();
+    const onHelp = vi.fn();
+    mount({ onHelp });
+    fireEvent.click(screen.getByRole("option", { name: "Help" }));
+    expect(onHelp).toHaveBeenCalledTimes(1);
+  });
+
   it("marks the theme row with the theme it switches to", () => {
     setThemePreference("dark");
     mount();

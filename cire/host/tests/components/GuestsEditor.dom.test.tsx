@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
@@ -37,6 +37,7 @@ import {
 } from "../../src/lib/households-store";
 import { ensureRsvpsLoaded, hasTableRsvps } from "../../src/lib/rsvps-store";
 import { confirmNavigation } from "../../src/lib/unsaved-guard";
+import { HELP_PLACE, WithHelp } from "../test-support/help";
 import {
   authFetchMock,
   redirectSpy,
@@ -1504,7 +1505,12 @@ describe("GuestsEditor", () => {
 
     it("keeps a preview refused before writing open, and names the cap inside it", async () => {
       primeLoad();
-      render(() => <GuestsEditor weddingId="wed_a" />);
+      const ask = vi.fn();
+      render(() => (
+        <WithHelp ask={ask}>
+          <GuestsEditor weddingId="wed_a" />
+        </WithHelp>
+      ));
       await waitFor(() => expect(screen.getByDisplayValue("Ada")).toBeTruthy());
       fireEvent.input(screen.getByDisplayValue("Ada"), { target: { value: "Adaeze" } });
       authFetchMock.mockImplementation((url: string) => {
@@ -1526,6 +1532,9 @@ describe("GuestsEditor", () => {
       expect(document.body.textContent).not.toMatch(/payment_required/);
       expect(document.body.textContent).not.toMatch(/may already be saved/);
       expect(screen.queryByRole("button", { name: /Reload and keep my edits/i })).toBeNull();
+      const inDialog = within(screen.getByRole("dialog"));
+      fireEvent.click(inDialog.getByRole("button", { name: "Ask for help" }));
+      expect(ask).toHaveBeenCalledWith({ ...HELP_PLACE, reason: "plan_full" });
     });
   });
 

@@ -21,6 +21,7 @@ import WeddingPlan from "../../src/components/WeddingPlan";
 import type { PlanUse } from "../../src/lib/plan-use";
 import { type PaidTier, type Tier, TIER_LABEL } from "../../src/lib/tiers";
 import { __resetUpgradeStore } from "../../src/lib/upgrade-store";
+import { HELP_PLACE, WithHelp } from "../test-support/help";
 import { authFetchMock, resetOrganiserMocks } from "../test-support/mocks";
 
 const LIMITS = {
@@ -160,9 +161,35 @@ describe("a wedding over its plan's limit", () => {
     show("ivory", { use: useOf("ivory", guests, people) });
     const lines = within(plan())
       .queryAllByText(/over its plan's/)
-      .map((line) => line.textContent);
+      .map((line) => line.textContent?.replace(/^Warning: /, ""));
     expect(lines).toEqual(said);
     expect(within(plan()).queryAllByText(/^Warning:/)).toHaveLength(said.length);
+  });
+});
+
+describe("asking for help from a limit", () => {
+  const showWithHelp = (use: PlanUse, on?: boolean) => {
+    const ask = vi.fn();
+    render(() => (
+      <WithHelp ask={ask} on={on}>
+        <WeddingPlan weddingId="wed_1" tier="ivory" use={use} canManage={false} />
+      </WithHelp>
+    ));
+    return ask;
+  };
+
+  it("offers it once, however many limits are passed", () => {
+    const ask = showWithHelp(useOf("ivory", 140, 9));
+    fireEvent.click(within(plan()).getByRole("button", { name: "Ask for help" }));
+    expect(ask).toHaveBeenCalledWith({ ...HELP_PLACE, reason: "plan_full" });
+  });
+
+  it("offers nothing within the limits, or while Help is closed", () => {
+    showWithHelp(useOf("ivory", 100, 6));
+    expect(buttons()).toEqual([]);
+    cleanup();
+    showWithHelp(useOf("ivory", 140, 9), false);
+    expect(buttons()).toEqual([]);
   });
 });
 

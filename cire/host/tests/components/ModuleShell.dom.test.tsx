@@ -2,7 +2,7 @@ import { epochMillisecondsToIso, isoToEpochMilliseconds } from "@shared/temporal
 import { epochMilliseconds } from "@shared/temporal/now";
 import type { JSX } from "@solidjs/web";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
-import { createEffect, createSignal, flush, onSettled } from "solid-js";
+import { createEffect, createSignal, flush, onSettled, Show } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
@@ -13,6 +13,7 @@ import {
   invalidateEvents,
   setCachedEvents,
 } from "../../src/lib/events-store";
+import type { HelpPlace } from "../../src/lib/help";
 import type { InAppLink } from "../../src/lib/link-click";
 import { MODULE_NAV } from "../../src/lib/module-nav";
 import { __resetRsvpsCache, ensureRsvpsLoaded } from "../../src/lib/rsvps-store";
@@ -462,6 +463,7 @@ vi.mock("../../src/components/EnquiriesView", () => ({
 
 import ModuleShell, { PANEL_LOADER_KEYS } from "../../src/components/ModuleShell";
 import { addDays, localDay } from "../../src/lib/days";
+import { WithHelp } from "../test-support/help";
 import { lineRow, NO_BUDGET } from "../test-support/vendor-budget-server";
 
 function renderShell(opts: {
@@ -478,6 +480,7 @@ function renderShell(opts: {
   onTierOutdated?: () => void;
   pageEvent?: string;
   onPageEvent?: (eventId: string) => void;
+  help?: { ask: (place: HelpPlace) => void; on?: boolean | null };
 }) {
   const [module, setModule] = createSignal<Module>(opts.module ?? "overview");
   const [sub, setSub] = createSignal(opts.sub ?? "index");
@@ -498,7 +501,7 @@ function renderShell(opts: {
     );
   });
   const onSub = vi.fn((s: string) => setSub(s));
-  const utils = render(() => (
+  const shell = () => (
     <ModuleShell
       weddingId="wed_1"
       weddingName="R & V"
@@ -522,6 +525,15 @@ function renderShell(opts: {
       pageEvent={opts.pageEvent}
       onPageEvent={opts.onPageEvent}
     />
+  );
+  const utils = render(() => (
+    <Show when={opts.help} fallback={shell()}>
+      {(help) => (
+        <WithHelp ask={(place) => help().ask(place)} on={help().on}>
+          {shell()}
+        </WithHelp>
+      )}
+    </Show>
   ));
   return {
     ...utils,
@@ -544,6 +556,38 @@ function renderShell(opts: {
 
 describe("ModuleShell", () => {
   afterEach(() => cleanup());
+
+  describe("help with the page it shows", () => {
+    const link = () => screen.queryByRole("button", { name: "Help with this page" });
+
+    it("asks about the page on screen, by its key, and the wedding", () => {
+      const ask = vi.fn();
+      const { setModule, setSub } = renderShell({ help: { ask }, module: "guests", sub: "list" });
+      fireEvent.click(link()!);
+      expect(ask).toHaveBeenLastCalledWith({
+        page: "host/guests/list",
+        weddingId: "wed_1",
+        weddingName: "R & V",
+      });
+      setSub("rsvps");
+      fireEvent.click(link()!);
+      expect(ask.mock.lastCall![0].page).toBe("host/guests/rsvps");
+      setModule("budget");
+      expect(screen.getAllByRole("button", { name: "Help with this page" })).toHaveLength(1);
+    });
+
+    it("names the page a locked module falls back to, which is what is on screen", () => {
+      const ask = vi.fn();
+      renderShell({ help: { ask }, module: "registry", sub: "gifts", tier: "ivory" });
+      fireEvent.click(link()!);
+      expect(ask.mock.lastCall![0].page).toBe("host/overview/index");
+    });
+
+    it.each([false, null])("is not there while Help reads %s", (on) => {
+      renderShell({ help: { ask: vi.fn(), on } });
+      expect(link()).toBeNull();
+    });
+  });
 
   describe("the rail's counts", () => {
     const named = (name: string) => within(rail()).queryByRole("button", { name });

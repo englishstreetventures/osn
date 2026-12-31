@@ -41,6 +41,7 @@ vi.mock("../../src/lib/schedule-changed", () => ({ scheduleChanged: scheduleChan
 import ImportPanel from "../../src/components/ImportPanel";
 import { resetImportHelpSeen } from "../../src/lib/import-help";
 import { ensureRsvpsLoaded, hasTableRsvps } from "../../src/lib/rsvps-store";
+import { HELP_PLACE, WithHelp } from "../test-support/help";
 import { authFetchMock, resetOrganiserMocks } from "../test-support/mocks";
 
 const createdBlobs: Blob[] = [];
@@ -438,7 +439,12 @@ describe("ImportPanel — surfacing import failures", () => {
         }),
       );
 
-    render(() => <ImportPanel weddingId="wed_a" kind="guests" />);
+    const ask = vi.fn();
+    render(() => (
+      <WithHelp ask={ask}>
+        <ImportPanel weddingId="wed_a" kind="guests" />
+      </WithHelp>
+    ));
     choose(csvFile("guests.csv"));
     fireEvent.click(previewButton());
     await waitFor(() => expect(screen.getByText(/diff preview/i)).toBeTruthy());
@@ -446,6 +452,8 @@ describe("ImportPanel — surfacing import failures", () => {
     fireEvent.click(screen.getByRole("button", { name: /apply import/i }));
     await waitFor(() => expect(document.body.textContent).toMatch(/limit of 100 guests/i));
     expect(document.body.textContent).not.toMatch(/payment_required/);
+    fireEvent.click(screen.getByRole("button", { name: "Ask for help" }));
+    expect(ask).toHaveBeenCalledWith({ ...HELP_PLACE, reason: "plan_full" });
     expect(screen.getByRole("button", { name: /apply import/i })).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/may already be saved/);
     expect(invalidateEventsMock).not.toHaveBeenCalled();

@@ -286,6 +286,11 @@ describe("the list and one request", () => {
     expect(authFetch).toHaveBeenCalledTimes(1);
   });
 
+  it.each([".", ".."])("asks the API nothing for %s, which would climb its path", async (id) => {
+    expect(await requests().readTicket(id)).toEqual({ ok: false, reason: "not_found" });
+    expect(authFetch).not.toHaveBeenCalled();
+  });
+
   it("writes again under a key of that request, kept while no answer came", async () => {
     const support = requests();
     written.mockRejectedValueOnce(new TypeError("Failed to fetch"));
