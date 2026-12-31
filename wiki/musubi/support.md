@@ -44,7 +44,7 @@ It runs on dev with support on. **Support is closed to customers everywhere that
 | Worker | `musubi-support-dev` on dev, on `support.musubi.<DEV_DOMAIN>`. No cron, no `workers.dev` host |
 | Database | `musubi-support-db-dev`, logical id `MusubiSupportDb`, migrated from `musubi/support/migrations` |
 | Stack | `musubi/infra`, declared before osn-api, which binds it ([[infrastructure-as-code#The stacks]]) |
-| Spec and plan | [`2026-12-30-customer-support-design.md`](../../docs/superpowers/specs/2026-12-30-customer-support-design.md), [`2026-12-30-customer-support-1-service-and-inbox.md`](../../docs/superpowers/plans/2026-12-30-customer-support-1-service-and-inbox.md) |
+| Spec and plans | [`2026-12-30-customer-support-design.md`](../../docs/superpowers/specs/2026-12-30-customer-support-design.md), [`2026-12-30-customer-support-1-service-and-inbox.md`](../../docs/superpowers/plans/2026-12-30-customer-support-1-service-and-inbox.md), [`2026-12-30-customer-support-2-cire-hosts-and-vendors.md`](../../docs/superpowers/plans/2026-12-30-customer-support-2-cire-hosts-and-vendors.md) |
 
 ## The contract
 
@@ -152,14 +152,15 @@ A refusal comes in this order: 401 with no sign-in, 404 `support_off`, 429 past 
 | 404 `wedding_not_found`, `not_found` | No such wedding or ticket. Someone else's ticket answers as one that does not exist, to the byte |
 | 409 `ticket_full`, 429 `too_many` | The Worker's own limits ([[#Limits]]) |
 | 413 | The body is over 32 KiB |
-| 503 `support_unavailable` | The Worker could not be asked |
-| 503 `rate_limiter_unavailable` | The rate limit's binding is missing. One that throws answers 429 |
+| 429 `Too many requests` | Past the rate limit, or its binding threw |
+| 503 `support_unavailable` | The Worker could not be asked, or could not first delete what a removal took |
+| 503 `rate_limiter_unavailable` | The rate limit's binding is missing |
 
 To open a ticket, cire-api asks its own database once, on the primary: that this session still stands, that the wedding is live, that the person holds a seat on it, what it is called, or which listing the organisation named owns, and what time it is there. That time is `begunAt`. So the name of the wedding or the listing in a ticket comes from cire's database, never from the browser, and a session a removal has ended opens nothing.
 
 The `sendKey` cire-api sends with it is a SHA-256 over the session's id and the browser's own key. A send repeated in one session gets its first ticket. One repeated after a removal and a new sign-in opens a new ticket: under the browser's key alone, the Worker would answer with the ticket the removal is about to delete. A message is sent under the browser's key, which the Worker holds to one ticket.
 
-Every other route first looks in cire-api's queue ([[#The two queues]]) for a removal of the person's own. While one is there, answered or not, the route has the Worker delete the tickets that removal took, and only then makes its own call. So a person who signs in again is never shown those tickets, and a message to one is a 404 `not_found`. If that first call fails, the route answers 503 `support_unavailable`, or `on: false`. No row costs one read and no extra call.
+Every other route first looks in cire-api's queue ([[#The two queues]]) for a removal of the person's own. While one is there, answered or not, the route has the Worker delete the tickets that removal took, and only then makes its own call. So a person who signs in again is never shown those tickets, and a message to one is a 404 `not_found`. If that first call fails, the route answers 503 `support_unavailable`, or `on: false`. Where no row is there, that costs one read and no extra call. `GET /` gives the read, the deletes and the count 2 seconds in all.
 
 ### The two queues
 

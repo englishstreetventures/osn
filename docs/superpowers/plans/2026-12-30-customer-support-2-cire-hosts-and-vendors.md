@@ -37,7 +37,7 @@ Cire holds no mark that says a deletion has begun, so the outline's check is mad
 **"Remove my Cire data".** `eraseAccountRows` deletes the person's `organiser_sessions` in the same batch as their last seats (`cire/api/src/services/account-erasure.ts:900`, scope `host`, on `noSeatOf(p)`).
 
 1. `open` runs only for a cookie session. A Bearer caller has `organiserSession: null` (`cire/api/src/middleware/osn-auth.ts`) and gets 403 `session_required`: the browser never uses Bearer.
-2. Before it calls the Worker, the route makes **one D1 statement** that returns the database's own clock in milliseconds, only while that session's row still exists, with the wedding's name and the seat in the same statement. No row: 401, and no ticket.
+2. Before it calls the Worker, the route makes **one D1 statement** that returns the database's own clock in milliseconds, only while that session's row still exists, with the wedding's name and the seat, or the organisation's listing, in the same statement. No row: 401, and no ticket.
 3. The erasure's batch queues the person with the **same database clock**, read in the statement that writes the row.
 4. D1 runs the two one after the other. So a check that passed before the removal carries a time at or before the removal's, and one that passed after it belongs to a new sign-in and carries a later time.
 5. The route sends that time as `begunAt`. The Worker refuses one more than 5 minutes old or 1 minute ahead of its own clock as `bad_request`, and stores any other as the ticket's `created_at`, unchanged. Step 6 then compares two readings of cire's database clock, and the support Worker's clock takes no part. A replay after a restore is the exception: it queues the time in the deletion's record, which cire-api's own Worker read from its clock.
@@ -133,7 +133,7 @@ All under `/api/support`, after the origin guard, with `osnAuth` and a per-profi
 
 | Route | Answers |
 |---|---|
-| `GET /api/support?as=host\|vendor` | `{ on: boolean, unread: number }`. `on: false` when `SUPPORT_OPEN` is not `"true"`, nothing is bound, or the Worker answers `off`, fails or takes over 2 seconds for a call. It is one call, or two while a removal of the person's is queued. A failure of cire's own database still answers 500, here and on every route below, so a page reads anything but a 200 as off |
+| `GET /api/support?as=host\|vendor` | `{ on: boolean, unread: number }`. `on: false` when `SUPPORT_OPEN` is not `"true"`, nothing is bound, the Worker answers `off` or fails, or the answer takes over 2 seconds in all: the read of the person's own queued removal, the deletes it asks for and the count share that limit. A failure of cire's own database still answers 500, here and on every route below, so a page reads anything but a 200 as off |
 | `GET /api/support/tickets?as=` | `{ tickets }`, the newest 50 of this sender |
 | `POST /api/support/tickets` | 201 `{ id, reference }` |
 | `GET /api/support/tickets/:id` | `{ ticket, messages }`; marks the answer read |
@@ -143,7 +143,7 @@ All under `/api/support`, after the origin guard, with `osnAuth` and a per-profi
 `POST /tickets` takes `{ as, sendKey, text, page, reason?, replyTo?, weddingId? , orgId? }`, bounded to 32 KiB by `readBoundedJson`, decoded with Effect Schema. `sendKey` is 1 to 256 characters. `as: "host"` may carry `weddingId`, `as: "vendor"` may carry `orgId`; the other is a 400. A browser never sends a name, a listing id, a limit or a profile.
 
 - **Wedding:** any live seat, `helper` included, on a wedding that is not deleted, read in the statement of §How a deletion and a late ticket meet. No seat answers 403 `forbidden`, and an unknown or deleted wedding 404 `wedding_not_found`, as `weddingMember` does.
-- **Listing:** `orgMembership(orgId, profile)` gives any role, as `GET /orgs/:orgId/listing` asks (`routes/vendor-portal.ts`), then `directoryService.getListingByOrg`. No role answers 403 `not_org_member`; an organisation with no listing sends the ticket with no subject. Both come **before** the clock is read.
+- **Listing:** `orgMembership(orgId, profile)` gives any role, as `GET /orgs/:orgId/listing` asks (`routes/vendor-portal.ts`), **before** the clock is read. No role answers 403 `not_org_member`. The statement that reads the clock also finds the listing the organisation owns. An organisation with none, or whose claim an operator has yet to confirm, sends the ticket with no subject.
 - **Refusals:** `bad_request` 400; `not_found` 404; `too_many` 429; `ticket_full` 409; `off`, `SUPPORT_OPEN` not `"true"`, or nothing bound where none is expected, 404 `support_off`; nothing bound where one is expected, `unavailable`, a throw, a timeout (10 seconds) or an answer outside the contract 503 `support_unavailable`.
 - Every answer is `Cache-Control: no-store`.
 - A ticket's wire form leaves out nothing the person wrote and adds nothing: `about`, `status`, `reference`, dates, `unread`.
@@ -205,7 +205,7 @@ Failure list, in `cire/api/tests/services/support-forgets.test.ts`: a row asked 
 - [ ] `drainSupportForgets` runs after `drainAiForgets`, on its own: 1 read and 1 batch, one pass of 200 rows, so neither queue's failure stops the other. `services/sweeps.ts` runs it too.
 - [ ] Room for its 2 D1 calls: the six-hourly run on dev is at 48 of its 50, 50 with a key replaced (`wiki/shared/free-tier-limits.md:414`). `ROTATED_SESSION_SWEEP_MAX_CHUNKS` (`services/auth/constants.ts:210`) goes from 8 to 6, which only a tier that sets no `OSN_ROTATED_SESSION_SWEEP_MAX_CHUNKS` reads: dev and local. Production sets 100. What a run leaves goes at the next.
 - [ ] `REPLAY_STEP_COST.profile_deleted` (`services/deletion-replay.ts:58`) goes from 14 to 15.
-- [ ] `osn/api/tests/d1/ai-forgets.test.ts:290`, the run's budget, also fills the support queue, and stays at or under 50. Its rotated rows left go from 2,000 to 3,000. `wiki/osn/sessions.md:457` says 8 too.
+- [ ] `osn/api/tests/d1/cron-budget.test.ts`, the run's budget, also fills the support queue, and stays at or under 50. Its rotated rows left go from 2,000 to 3,000. `wiki/osn/sessions.md:457` says 8 too.
 - [ ] Export: after `aiLines`, `supportLines` pages `exportRows` for the account's profiles, writes `musubi_support.tickets` records, and stops at **10 pages** with a `degraded` line `truncated`: the AI pages may start 20 Workers and an invocation 32. A refusal, a throw or a timeout writes a `degraded` line, as `missingFrom` does. `EXPORT_SECTIONS` gains `musubi_support.tickets` where the AI's stand. Leave the internal profile id in: it is the person's own.
 - [ ] `SupportBinding` (`support-account.ts`) gains `forget` and `exportRows`. `osn/` imports nothing from `musubi/`.
 
@@ -228,21 +228,24 @@ In `cire/ui/src/help/`, as the outline says: they are product views with cire's 
 
 | Component | Props it must have |
 |---|---|
-| `HelpForm` | `about: { page: string; subject?: string; reason?: string }` in words; `onRemoveAbout()`; `address: "optional" \| "required"`; `supportEmail`; `onSend({ text, replyTo, withAbout }) => Promise<{ ok: true; reference } \| { ok: false; reason: "too_many" \| "off" \| "failed" }>` |
+| `HelpForm` | `about: { page: string; subject?: string; reason?: string }` in words; `onRemoveAbout()`; `address: "optional" \| "required"`; `supportEmail`; `onSend({ text, replyTo, withAbout }) => Promise<{ ok: true; reference } \| { ok: false; reason: "too_many" \| "bad_address" \| "signed_out" \| "off" \| "failed" }>` |
 | `TicketList` | `tickets`, each with its first line of context, status, date and unread mark; `onOpen(id)`; an empty state |
-| `TicketEntry` | The messages under their dates, "Answer from support" over each answer, `onWriteAgain`, `onClose` |
+| `TicketEntry` | The messages under their dates, "Answer from support" over each answer, `onWriteAgain(text) => Promise<{ ok: true } \| { ok: false; reason: "ticket_full" \| "too_many" \| "signed_out" \| "off" \| "failed" }>`, `onClose` |
 | `UnreadDot` | `count`; it has words for a screen reader |
 
 - Copy, from the spec: "Please leave out card numbers and health details." under the box. "A person reads every request. Only you can see this one." under Send. "We couldn't send this. Your message is still here." with the support address when a send fails. Statuses **Sent**, **Answered**, **Closed**. "Write again" and "That fixed it".
 - The text limit is 4,000 characters, shown as it nears.
 - The address field asks the person to check what they typed. It is empty.
+- What the routes answer: `status` is `new`, `answered` or `closed` (**Sent**, **Answered**, **Closed**); a message's `author` is `customer` or `support`; `about.page` is a key, so each portal maps keys to words, with words for a key it does not know. The list holds no message text.
+- The browser needs three rules the Worker holds: 4,000 characters counted after trimming (`musubi/support/src/answer.ts:18`), the page key's pattern (`musubi/support/src/tickets.ts:85`) and the address rule (`replyToProblem` in `@shared/email`). Share or copy each, with a test that both sides agree.
 
 | Trigger | Expected | Test |
 |---|---|---|
 | Send pressed twice | One call | `HelpForm.dom.test.tsx` |
 | Send fails | Text and address kept, the error announced, focus on the error | same |
 | Sent | The reference shown, focus on it | same |
-| About removed | It is not sent, and focus moves to the box | same |
+| About removed | `withAbout: false`, and focus moves to the box | same |
+| A bad address | The words sit by the address field, and focus goes there | same |
 | Closing an answered ticket | Status **Closed**, focus stays on the entry | `TicketEntry.dom.test.tsx` |
 
 - [ ] Each component has its entry in `cire/ui/package.json` `exports`, its story in `tools/lab`, and its line in `wiki/shared/component-library.md`.
@@ -254,14 +257,17 @@ In `cire/ui/src/help/`, as the outline says: they are product views with cire's 
 
 # Part C — Help in both portals, and the flow
 
-- [ ] `SUPPORT_OPEN: "true"` for cire-api on `dev` (`cire/infra/src/declaration.ts`), allowed in parity on dev alone, and taken off the list in `cire/infra/tests/reads.test.ts`. This line is what lets people write, so it stays in the pull request the owner marks ready.
+- [ ] `SUPPORT_OPEN: "true"` for cire-api on `dev` (`cire/infra/src/declaration.ts`), allowed in parity on dev alone, and taken off the list in `cire/infra/tests/reads.test.ts`. This line is what lets people write, so it stays in the pull request the owner marks ready. KA1 in `cire/infra/tests/stack.test.ts` asserts that no stage sets it: dev becomes the exception. It waits for the owner's Art. 9(2) choice, which `wiki/compliance/data-map.md` says comes before support opens.
+- [ ] Both portals always send a `page`, since the route and the Worker require one. When the person removes what the ticket is about, that is `host/help` or `vendor/help`, with no wedding, listing or reason. One test in each portal.
+- [ ] A refusal is read by its `error`, not its status: 429 is `too_many` (10 messages a day) or the limiter's `Too many requests` (60 requests a minute); 404 is `support_off` or `not_found`.
+- [ ] `dev:cire` starts `@cire/vendor` too, with `README.md` and `wiki/cire/cire.md`; `cire/vendor` depends on `@shared/legal` for the support address.
 
 ## Host (`cire/host`)
 
 - [ ] `lib/support-store.ts`: `on`, `unread` and the list, account-level, over `createSharedSignal`. Read once when the app is idle, again when the window regains focus after a minute or more, and after a ticket is read. No timer.
 - [ ] `ProfileMenu`: "Help" above "Security & passkeys", with `UnreadDot`, and a dot on the avatar button named in its label. The palette gets "Help" too.
 - [ ] Route: views `help` and one ticket, `#/help` and `#/help/<ticket id>`, account-level as `security` is (`lib/dashboard-route.ts:92`, `:193`, `:241`).
-- [ ] "Help with this page" once at the foot of the panel in `ModuleShell`, and in `RunSheetSeat` (`OrganiserApp.tsx:231`), which bypasses it. It opens the form without leaving the page.
+- [ ] "Help with this page" once at the foot of the panel in `ModuleShell`, and in `RunSheetSeat` (`OrganiserApp.tsx:235`), which bypasses it. It opens the form without leaving the page.
 - [ ] Page keys: `host/<module>/<sub>`, in the Worker's form `[a-z0-9-/]{1,64}`. A test walks every module and sub.
 - [ ] "Our plan is full" (`reason: "plan_full"`) from the notices that say a plan's limit is reached: `HostsPanel.tsx:604` (people), `WeddingPlan.tsx:144` (over plan), and guests, through `lib/import-errors.ts` in `GuestsEditor.tsx:768` and `ImportPanel.tsx`. Not from the seating or gift-list notices, which no plan raises.
 - [ ] `sendKey` is made once for each message and kept until it is sent, so pressing Send again after a lost answer is safe.
@@ -285,6 +291,7 @@ The email's link goes through sign-in with its hash kept: `redirectToLogin` in b
 ## Docs
 
 - [ ] `cire/host/DESIGN.md` and `cire/vendor/DESIGN.md`, one section each. `wiki/musubi/support.md` §What people see. Cire's overview page. One changeset.
+- [ ] Pages that say support is closed on dev: `wiki/musubi/support.md`, `wiki/shared/{dev-environment,rate-limiting}.md`, `wiki/compliance/{data-map,access-control,subprocessors}.md`. Find them with `grep -rn SUPPORT_OPEN wiki/`.
 
 **Check:** `bun run --cwd cire/host test:run` and `test:browser`, the same for `cire/vendor`, and CI's E2E job.
 
