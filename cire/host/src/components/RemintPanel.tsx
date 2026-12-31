@@ -1,5 +1,6 @@
 import Button from "@cire/ui/button";
 import { cardBoxClass, cardClass } from "@cire/ui/card";
+import { keepFocusThrough } from "@cire/ui/lib/panel-focus";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Fieldset } from "@shared/ui/ui/field";
@@ -29,7 +30,6 @@ import {
   releaseHouseholds,
   rereadHouseholds,
 } from "../lib/households-store";
-import { keepFocusThrough } from "../lib/panel-focus";
 import { haptic } from "../lib/touch-feedback";
 import type { CodeStyle } from "../lib/wedding-summary";
 import SectionIntro from "./SectionIntro";

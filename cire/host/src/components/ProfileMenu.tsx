@@ -48,9 +48,10 @@ function buildVersion(): string {
 /**
  * The top bar's account affordance: an avatar button opening a menu with
  * everything scoped to the person rather than to a wedding — appearance,
- * haptics, help, security, removing their Cire data, sign out. Those used to sit in a portal-wide nav row next
- * to Weddings, which put "who am I" housekeeping on the same axis as "what am I
- * working on"; an avatar menu splits the two and leaves the bar for the work.
+ * haptics, help, security, removing their Cire data, sign out. In a portal-wide
+ * nav row next to Weddings they would put "who am I" housekeeping on the same
+ * axis as "what am I working on"; an avatar menu splits the two and leaves the
+ * bar for the work.
  *
  * The trigger shows the account's avatar when the session carries one, else the
  * first letter of whatever identifies the account best (display name, then
@@ -65,6 +66,8 @@ export default function ProfileMenu(props: {
   session: RpSession | null | undefined;
   /** Opens Help. Absent while Help is closed, and the row and the dot with it. */
   onHelp?: (() => void) | undefined;
+  /** The Help row is under the pointer, or highlighted: a press may follow. */
+  onHelpNear?: () => void;
   /** How many answers to the person's requests wait unread. */
   unreadAnswers?: number;
   onSecurity: () => void;
@@ -139,7 +142,12 @@ export default function ProfileMenu(props: {
 
         <DropdownMenuSeparator />
         <Show when={props.onHelp}>
-          <DropdownMenuItem class="justify-between" onSelect={() => props.onHelp?.()}>
+          <DropdownMenuItem
+            class="justify-between"
+            onPointerEnter={() => props.onHelpNear?.()}
+            onFocus={() => props.onHelpNear?.()}
+            onSelect={() => props.onHelp?.()}
+          >
             Help <UnreadDot count={unread()} />
           </DropdownMenuItem>
         </Show>

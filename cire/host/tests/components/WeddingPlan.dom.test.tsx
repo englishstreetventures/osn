@@ -168,7 +168,7 @@ describe("a wedding over its plan's limit", () => {
 });
 
 describe("asking for help from a limit", () => {
-  const showWithHelp = (use: PlanUse, on?: boolean) => {
+  const showWithHelp = (use: PlanUse, on?: boolean | null) => {
     const ask = vi.fn();
     render(() => (
       <WithHelp ask={ask} on={on}>
@@ -184,11 +184,13 @@ describe("asking for help from a limit", () => {
     expect(ask).toHaveBeenCalledWith({ ...HELP_PLACE, reason: "plan_full" });
   });
 
-  it("offers nothing within the limits, or while Help is closed", () => {
+  it("offers nothing within the limits", () => {
     showWithHelp(useOf("ivory", 100, 6));
     expect(buttons()).toEqual([]);
-    cleanup();
-    showWithHelp(useOf("ivory", 140, 9), false);
+  });
+
+  it.each([false, null])("offers nothing past them while Help reads %s", (on) => {
+    showWithHelp(useOf("ivory", 140, 9), on);
     expect(buttons()).toEqual([]);
   });
 });

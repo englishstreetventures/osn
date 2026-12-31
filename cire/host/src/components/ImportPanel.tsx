@@ -168,9 +168,6 @@ const KIND = {
 const WITHJOY_SCOPE_HINT =
   "Guests only — your guest list will be updated from this file. Your events won't be touched.";
 
-const ROOM_FOR_THE_BAR =
-  "pb-[max(9rem,var(--save-bar-h,0px))] md:pb-[max(6rem,var(--save-bar-h,0px))] max-[20rem]:pb-[40svh]";
-
 const answerFirst = (open: number) =>
   open === 1
     ? "Answer the open question above first."
@@ -461,14 +458,7 @@ export default function ImportPanel(props: {
   }
 
   return (
-    <div
-      ref={panel}
-      class={[
-        "flex flex-col gap-6",
-        CLEAR_OF_SAVE_BAR,
-        { [ROOM_FOR_THE_BAR]: Boolean(preview()?.withJoy) },
-      ]}
-    >
+    <div ref={panel} class={`flex flex-col gap-6 ${CLEAR_OF_SAVE_BAR}`}>
       <Show when={copy().title}>{(title) => <SectionIntro title={title()} />}</Show>
 
       <div class="flex flex-wrap items-center gap-3">

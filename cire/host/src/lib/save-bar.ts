@@ -6,13 +6,14 @@ import { sticks } from "./scroll-to-results";
  * A control that takes focus under `target` stops clear of a save bar fixed or
  * stuck to the foot of the window: the phone's tab bar the save bar stands on
  * (`--foot-h`), the save bar's measured height (`--save-bar-h`, written by
- * `saveBarHeight`) and half a rem. A browser counts a control behind the bar as
+ * `saveBarHeight`) and half a rem. Outside the box that names, a bar fixed over
+ * the page still counts (`--fixed-bar-h`). A browser counts a control behind the bar as
  * in view and scrolls nowhere for it; the margin makes it scroll (WCAG 2.4.11).
  * Goes on the box that holds the rows, never on the bar, whose own buttons must
  * not move the page.
  */
 export const CLEAR_OF_SAVE_BAR =
-  "[&_:is(button,input,select,textarea,a,summary,[tabindex])]:scroll-mb-[calc(var(--foot-h,0px)+var(--save-bar-h,0px)+0.5rem)]";
+  "[&_:is(button,input,select,textarea,a,summary,[tabindex])]:scroll-mb-[calc(var(--foot-h,0px)+var(--save-bar-h,var(--fixed-bar-h,0px))+0.5rem)]";
 
 /** The same for the bars stuck to the top of the window: the top bar and the
  *  view's own (`--chrome-h`, `--bar-h`). */
@@ -35,6 +36,12 @@ export const FIXED_BAR =
   "border-border bg-surface/95 bar-rise fixed start-(--save-bar-edge,0px) end-0 bottom-(--foot-h) z-40 border-t backdrop-blur max-[20rem]:max-h-[40svh] max-[20rem]:overflow-y-auto max-[20rem]:overscroll-contain";
 
 /**
+ * The room a {@link FIXED_BAR} takes, kept after whatever ends the page, so the
+ * last of it scrolls clear of the bar. Nothing while no such bar shows.
+ */
+export const ROOM_FOR_FIXED_BAR = "pb-(--fixed-bar-h,0px)";
+
+/**
  * A ref for the save bar that writes its height as `--save-bar-h` on the box
  * `target` names, and again whenever it changes (an error row joins the bar,
  * its line wraps) or the window does. A bar in the page's flow, as the
@@ -46,6 +53,10 @@ export const FIXED_BAR =
  * While the bar sticks, the toasts stand on it: `--toast-lift` on the root is
  * how far above the window's foot, or the tab bar there, its top edge is. A bar
  * in a page's side column stands as far up as the column's own foot.
+ *
+ * A bar fixed over the page also writes its height as `--fixed-bar-h` on the
+ * root, the room the page keeps after its last row ({@link ROOM_FOR_FIXED_BAR}).
+ * A stuck one keeps its own room in the page's flow and writes none.
  *
  * With `column`, a `FIXED_BAR` also learns where the sidebar ends
  * (`--save-bar-edge`) and how far in from each of its own ends that box stands
@@ -81,6 +92,7 @@ export function saveBarHeight(
       const under = side ? Math.max(0, root.clientHeight - side.getBoundingClientRect().bottom) : 0;
       set(box, "--save-bar-h", height);
       set(root, "--toast-lift", height > 0 ? height + under : 0);
+      set(root, "--fixed-bar-h", getComputedStyle(bar).position === "fixed" ? at.height : 0);
     };
     const lineUp = () => {
       const rows = box.getBoundingClientRect();
@@ -114,6 +126,7 @@ export function saveBarHeight(
       window.removeEventListener("resize", place);
       box.style.removeProperty("--save-bar-h");
       root.style.removeProperty("--toast-lift");
+      root.style.removeProperty("--fixed-bar-h");
     };
   };
 }

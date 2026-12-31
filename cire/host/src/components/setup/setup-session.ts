@@ -1,3 +1,4 @@
+import { whenIdle } from "@cire/ui/lib/when-idle";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { type Accessor, createEffect, flush, onCleanup, onSettled, untrack } from "solid-js";
@@ -25,7 +26,6 @@ import {
   type UpgradeReturn,
 } from "../../lib/upgrade-return";
 import type { WeddingSummary } from "../../lib/wedding-summary";
-import { whenIdle } from "../../lib/when-idle";
 import { holdPage } from "./hold-page";
 import type { LastWave } from "./last-wave";
 import type { Envelope } from "./scene/beat";

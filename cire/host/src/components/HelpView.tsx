@@ -5,7 +5,7 @@ import { LEGAL_ENTITY } from "@shared/legal";
 
 import { HELP_PAGE, useHelp } from "../lib/help";
 import { helpPageWords } from "../lib/help-words";
-import PanelLoading from "./PanelLoading";
+import { CLEAR_OF_SAVE_BAR, CLEAR_OF_STUCK_STACK } from "../lib/save-bar";
 
 /** The host's Help page: their own requests, and the one `ticketId` names. */
 export default function HelpView(props: {
@@ -16,26 +16,27 @@ export default function HelpView(props: {
 }) {
   const help = useHelp();
   return (
-    <HelpPage
-      support={props.support}
-      ticketId={props.ticketId}
-      onOpen={(id) => props.onOpen(id)}
-      onBack={() => props.onBack()}
-      pageWords={helpPageWords}
-      supportEmail={LEGAL_ENTITY.supportEmail}
-      ask={
-        <Button
-          variant="primary"
-          size="sm"
-          type="button"
-          onPointerEnter={() => help.warm()}
-          onFocus={() => help.warm()}
-          onClick={() => help.ask({ page: HELP_PAGE })}
-        >
-          Ask for help
-        </Button>
-      }
-      wait={(says) => <PanelLoading says={says} />}
-    />
+    <div class={`${CLEAR_OF_STUCK_STACK} ${CLEAR_OF_SAVE_BAR}`}>
+      <HelpPage
+        support={props.support}
+        ticketId={props.ticketId}
+        onOpen={(id) => props.onOpen(id)}
+        onBack={() => props.onBack()}
+        pageWords={helpPageWords}
+        supportEmail={LEGAL_ENTITY.supportEmail}
+        ask={
+          <Button
+            variant="primary"
+            size="sm"
+            type="button"
+            onPointerEnter={() => help.warm()}
+            onFocus={() => help.warm()}
+            onClick={() => help.ask({ page: HELP_PAGE })}
+          >
+            Ask for help
+          </Button>
+        }
+      />
+    </div>
   );
 }

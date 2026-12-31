@@ -1,9 +1,19 @@
 import Button from "@cire/ui/button";
 import type { SupportReason } from "@cire/ui/lib/support-requests";
 import { NoticeAction } from "@shared/ui/ui/notice";
-import { Show } from "solid-js";
+import { type ParentProps, Show } from "solid-js";
 
-import { useHelp, useHelpPlace } from "../lib/help";
+import { type HostHelp, useHelp, useHelpPlace } from "../lib/help";
+import { CLEAR_OF_SAVE_BAR, CLEAR_OF_STUCK_STACK } from "../lib/save-bar";
+
+function Warms(props: ParentProps<{ help: HostHelp }>) {
+  const warm = () => props.help.warm();
+  return (
+    <span class="contents" onPointerEnter={warm} onFocusIn={warm}>
+      {props.children}
+    </span>
+  );
+}
 
 /**
  * The way to Help at the foot of a page, under a hairline: one quiet button
@@ -17,13 +27,13 @@ export default function HelpWithPage() {
     <Show when={help.on() === true && place()}>
       {(about) => (
         <footer
-          class="border-border mt-10 flex border-t pt-4"
-          onPointerEnter={() => help.warm()}
-          onFocusIn={() => help.warm()}
+          class={`border-border mt-10 flex border-t pt-4 print:hidden ${CLEAR_OF_STUCK_STACK} ${CLEAR_OF_SAVE_BAR}`}
         >
-          <Button variant="quiet" size="sm" type="button" onClick={() => help.ask(about())}>
-            Help with this page
-          </Button>
+          <Warms help={help}>
+            <Button variant="quiet" size="sm" type="button" onClick={() => help.ask(about())}>
+              Help with this page
+            </Button>
+          </Warms>
         </footer>
       )}
     </Show>
@@ -42,23 +52,25 @@ export function PlanFullHelp(props: { look: "line" | "button" }) {
   return (
     <Show when={help.on() === true && place()}>
       {(about) => (
-        <Show
-          when={props.look === "button"}
-          fallback={
-            <NoticeAction onClick={() => help.ask({ ...about(), reason })}>
-              Ask for help
-            </NoticeAction>
-          }
-        >
-          <Button
-            variant="quiet"
-            size="sm"
-            type="button"
-            onClick={() => help.ask({ ...about(), reason })}
+        <Warms help={help}>
+          <Show
+            when={props.look === "button"}
+            fallback={
+              <NoticeAction onClick={() => help.ask({ ...about(), reason })}>
+                Ask for help
+              </NoticeAction>
+            }
           >
-            Ask for help
-          </Button>
-        </Show>
+            <Button
+              variant="quiet"
+              size="sm"
+              type="button"
+              onClick={() => help.ask({ ...about(), reason })}
+            >
+              Ask for help
+            </Button>
+          </Show>
+        </Warms>
       )}
     </Show>
   );

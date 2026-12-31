@@ -4,7 +4,7 @@ import { type Accessor, createContext, useContext } from "solid-js";
 import type { Module } from "./dashboard-route";
 
 /** What a request for help is about: a page, and the wedding it was open on. */
-export interface HelpPlace extends Pick<SupportPlace, "page" | "weddingId" | "reason"> {
+export interface HostHelpPlace extends Pick<SupportPlace, "page" | "weddingId" | "reason"> {
   readonly weddingName?: string | undefined;
 }
 
@@ -12,7 +12,7 @@ export interface HostHelp {
   /** Whether support answers here. `null` until it is known. Draw Help only when it is `true`. */
   readonly on: Accessor<boolean | null>;
   /** Opens the form over the page, about `place`. */
-  readonly ask: (place: HelpPlace) => void;
+  readonly ask: (place: HostHelpPlace) => void;
   /** Fetches the form's code before it is asked for. */
   readonly warm: () => void;
 }
@@ -27,9 +27,9 @@ export const HelpContext = createContext<HostHelp>({
 export const useHelp = (): HostHelp => useContext(HelpContext);
 
 /** The page the views under it are on, and its wedding. */
-export const HelpPlaceContext = createContext<Accessor<HelpPlace | null>>(() => null);
+export const HelpPlaceContext = createContext<Accessor<HostHelpPlace | null>>(() => null);
 
-export const useHelpPlace = (): Accessor<HelpPlace | null> => useContext(HelpPlaceContext);
+export const useHelpPlace = (): Accessor<HostHelpPlace | null> => useContext(HelpPlaceContext);
 
 /** The key support knows a page by. */
 export const helpPageKey = (module: Module, sub: string): string => `host/${module}/${sub}`;

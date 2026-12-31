@@ -1478,7 +1478,12 @@ describe("GuestsEditor", () => {
     it("closes a preview refused while writing, marks the draft stale and drops the cached rows", async () => {
       primeLoad();
       await ensureRsvpsLoaded("wed_a", async () => ({ events: [], withBadges: true }));
-      render(() => <GuestsEditor weddingId="wed_a" />);
+      const ask = vi.fn();
+      render(() => (
+        <WithHelp ask={ask}>
+          <GuestsEditor weddingId="wed_a" />
+        </WithHelp>
+      ));
       await waitFor(() => expect(screen.getByDisplayValue("Ada")).toBeTruthy());
       fireEvent.input(screen.getByDisplayValue("Ada"), { target: { value: "Adaeze" } });
       authFetchMock.mockImplementation((url: string) => {
@@ -1505,6 +1510,8 @@ describe("GuestsEditor", () => {
       expect(hasCachedGuests("wed_a")).toBe(false);
       expect(hasCachedHouseholds("wed_a")).toBe(false);
       expect(hasTableRsvps("wed_a")).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Ask for help" }));
+      expect(ask).toHaveBeenCalledWith({ ...HELP_PLACE, reason: "plan_full" });
     });
 
     it("keeps a preview refused before writing open, and names the cap inside it", async () => {
@@ -1539,6 +1546,13 @@ describe("GuestsEditor", () => {
       const inDialog = within(screen.getByRole("dialog"));
       fireEvent.click(inDialog.getByRole("button", { name: "Ask for help" }));
       expect(ask).toHaveBeenCalledWith({ ...HELP_PLACE, reason: "plan_full" });
+
+      fireEvent.click(inDialog.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const bar = screen.getByRole("button", { name: "Discard changes" }).closest(".fixed")!;
+      fireEvent.click(within(bar as HTMLElement).getByRole("button", { name: "Ask for help" }));
+      expect(ask).toHaveBeenCalledTimes(2);
+      expect(ask).toHaveBeenLastCalledWith({ ...HELP_PLACE, reason: "plan_full" });
     });
   });
 

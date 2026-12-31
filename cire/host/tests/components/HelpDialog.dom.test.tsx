@@ -5,11 +5,12 @@ import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import HelpDialog from "../../src/components/HelpDialog";
-import { HELP_PAGE, type HelpPlace } from "../../src/lib/help";
+import { HELP_PAGE, type HostHelpPlace } from "../../src/lib/help";
+import { deferred } from "../test-support/deferred";
 
 afterEach(cleanup);
 
-const GUESTS: HelpPlace = {
+const GUESTS: HostHelpPlace = {
   page: "host/guests/edit",
   weddingId: "wed_a",
   weddingName: "Anna & Ben",
@@ -17,12 +18,12 @@ const GUESTS: HelpPlace = {
 
 function dialog(outcome: SendOutcome = { ok: true, reference: "CS-7K4M2Q" }) {
   const send = vi.fn<(request: NewSupportRequest) => Promise<SendOutcome>>(async () => outcome);
-  const [asked, setAsked] = createSignal<HelpPlace>(GUESTS);
+  const [asked, setAsked] = createSignal<HostHelpPlace>(GUESTS);
   const [open, setOpen] = createSignal(true);
   render(() => (
     <HelpDialog open={open()} place={asked()} send={send} onClose={() => setOpen(false)} />
   ));
-  const ask = async (place: HelpPlace) => {
+  const ask = async (place: HostHelpPlace) => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     setAsked(place);
     setOpen(true);
@@ -102,6 +103,51 @@ describe("asking for help", () => {
     expect(box().value).toBe("Half a thought");
     expect(address().value).toBe("anna@example.test");
     expect(screen.getByRole("dialog").textContent).toContain("Budget");
+  });
+
+  it("keeps the words and the address through a close after a send that failed", async () => {
+    const { ask } = dialog({ ok: false, reason: "failed" });
+    type("Still here");
+    fireEvent.input(address(), { target: { value: "anna@example.test" } });
+    press("Send");
+    await screen.findByRole("alert");
+    press("Close");
+    await ask(GUESTS);
+    expect(box().value).toBe("Still here");
+    expect(address().value).toBe("anna@example.test");
+  });
+
+  it("shows, and sends, what the next ask is about, though the last was removed", async () => {
+    const { send, ask } = dialog();
+    press("Remove");
+    type("We have more guests.");
+    press("Close");
+    await ask({ ...GUESTS, reason: "plan_full" });
+    expect(screen.getByRole("dialog").textContent).toContain("Our plan is full");
+    expect(box().value).toBe("We have more guests.");
+    press("Send");
+    await screen.findByText("CS-7K4M2Q");
+    expect(send.mock.calls[0]![0].about).toEqual({
+      page: "host/guests/edit",
+      weddingId: "wed_a",
+      reason: "plan_full",
+    });
+  });
+
+  it("shows the reference on reopening, when it was closed while the message was going", async () => {
+    const { send, ask } = dialog();
+    const going = deferred<SendOutcome>();
+    send.mockReturnValueOnce(going.promise);
+    type("On its way");
+    press("Send");
+    press("Close");
+    going.resolve({ ok: true, reference: "CS-7K4M2Q" });
+    await going.promise;
+    await ask(GUESTS);
+    expect(await screen.findByText("CS-7K4M2Q")).toBeTruthy();
+    press("Close");
+    await ask(GUESTS);
+    expect(box().value).toBe("");
   });
 
   it("starts afresh after one is sent", async () => {

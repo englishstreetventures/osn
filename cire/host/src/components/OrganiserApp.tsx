@@ -1,4 +1,6 @@
 import { proseLinkClass } from "@cire/ui/button";
+import { HelpOutline, HelpWait } from "@cire/ui/help/help-outline";
+import lazyPart, { lazyDialog } from "@cire/ui/lazy-part";
 import { createSupportRequests } from "@cire/ui/lib/support-requests";
 import RequireAuth from "@cire/ui/require-auth";
 import { LEGAL_ENTITY } from "@shared/legal";
@@ -46,7 +48,7 @@ import {
 import { stateFor } from "../lib/entry-state";
 import { onEventTimesChanged } from "../lib/event-times-changed";
 import { watchForbidden } from "../lib/forbidden-watch";
-import { HelpContext, type HelpPlace, HelpPlaceContext, helpPageKey } from "../lib/help";
+import { HelpContext, HelpPlaceContext, helpPageKey, type HostHelpPlace } from "../lib/help";
 import { invalidateHosts } from "../lib/hosts-store";
 import { invalidateInvite } from "../lib/invite-store";
 import { MembersChangedContext } from "../lib/members-changed";
@@ -79,7 +81,6 @@ import { TipLayer } from "./ActionTip";
 import FinishSetupLink from "./FinishSetupLink";
 import { GuestDataBoundBanner } from "./GuestDataBoundNotice";
 import HelpWithPage from "./HelpWithPage";
-import lazyPart, { lazyDialog } from "./lazy-part";
 import LeaveWedding from "./LeaveWedding";
 import ModuleShell, { warmPanel } from "./ModuleShell";
 import ModuleSidebar, { BESIDE_RAIL } from "./ModuleSidebar";
@@ -104,12 +105,15 @@ const RunSheetView = lazyPart(() => import("./RunSheetView"));
 
 const RemoveCireData = lazyPart(() => import("./RemoveCireData"));
 
-const HelpView = lazyPart(() => import("./HelpView"));
+const { supportEmail } = LEGAL_ENTITY;
+
+const HelpView = lazyPart(() => import("./HelpView"), { supportEmail });
 
 const HelpDialog = lazyDialog(() => import("./HelpDialog"), {
   what: "The Help form",
   isOpen: (props) => props.open,
   close: (props) => props.onClose(),
+  supportEmail,
 });
 
 const HELPER_MODULES: readonly Module[] = ["run-sheet"];
@@ -250,7 +254,7 @@ function RunSheetSeat(props: {
   onModule: (module: Module) => void;
   askedForExport: boolean;
 }) {
-  const helpPlace = createMemo<HelpPlace>(() => ({
+  const helpPlace = createMemo<HostHelpPlace>(() => ({
     page: helpPageKey("run-sheet", "index"),
     weddingId: props.weddingId,
     weddingName: props.wedding.displayName,
@@ -298,6 +302,12 @@ function RunSheetSeat(props: {
   );
 }
 
+const HelpWaiting = (props: { one: boolean }) => (
+  <HelpWait says="Opening Help…">
+    <HelpOutline one={props.one} />
+  </HelpWait>
+);
+
 function initialRoute(): DashboardRoute {
   if (typeof window === "undefined") return LIST_ROUTE;
   return parseRoute(window.location.hash);
@@ -310,7 +320,7 @@ function Dashboard(props: {
   startedAt: number;
 }) {
   const auth = useAuth();
-  const { authFetch, logout, session } = auth;
+  const { authFetch, dropSession, logout, session } = auth;
   const [weddings, writeWeddings] = createSignal<WeddingSummary[] | null>(null);
   const [deletedWeddings, setDeletedWeddings] = createSignal<DeletedWeddingSummary[]>([]);
 
@@ -329,7 +339,7 @@ function Dashboard(props: {
   }) as Setter<WeddingSummary[] | null>;
 
   function recheckWeddings(changedAt?: number, retry = true): Promise<void> {
-    if (untrack(weddings) === null) return Promise.resolve();
+    if (untrack(weddings) === null || support.signedOut()) return Promise.resolve();
     if (
       recheck &&
       epochMilliseconds() - recheck.startedAt < RECHECK_ABANDONED_AFTER_MS &&
@@ -531,6 +541,8 @@ function Dashboard(props: {
         throw err;
       }
     },
+    profile: untrack(session)?.osnProfileId ?? "",
+    onOtherPerson: dropSession,
   });
   onSettled(() => support.watch({ now: untrack(view) === "help" }));
 
@@ -544,11 +556,11 @@ function Dashboard(props: {
     },
   );
 
-  const [helpPlace, setHelpPlace] = createSignal<HelpPlace | null>(null);
+  const [helpPlace, setHelpPlace] = createSignal<HostHelpPlace | null>(null);
   const [helpOpen, setHelpOpen] = createSignal(false);
   const help = {
     on: support.on,
-    ask: (place: HelpPlace) => {
+    ask: (place: HostHelpPlace) => {
       setHelpPlace(place);
       setHelpOpen(true);
     },
@@ -558,6 +570,7 @@ function Dashboard(props: {
     const r = route();
     return r.view === "help" ? r.ticketId : undefined;
   };
+  const isOneTicket = () => untrack(ticketId) !== undefined;
   const openHelp = () => (support.on() === true ? () => selectView("help") : undefined);
 
   function selectTicket(id?: string) {
@@ -945,6 +958,7 @@ function Dashboard(props: {
                 onWedding={selectWedding}
                 onAll={backToList}
                 onHelp={openHelp()}
+                onHelpNear={HelpView.warm}
                 unreadAnswers={support.unread()}
                 onSecurity={() => selectView("security")}
                 onRemoveData={() => selectView("remove-data")}
@@ -962,6 +976,7 @@ function Dashboard(props: {
                   onWedding={selectWedding}
                   onAll={backToList}
                   onHelp={openHelp()}
+                  onHelpNear={HelpView.warm}
                   onSecurity={() => selectView("security")}
                   onSignOut={() => void signOut()}
                 />
@@ -990,8 +1005,8 @@ function Dashboard(props: {
 
                 <Show when={view() === "help"}>
                   <div class="page-measure">
-                    <Show when={showsHelp()} fallback={<PanelLoading />}>
-                      <LoadingBoundary fallback={<PanelLoading />}>
+                    <Show when={showsHelp()} fallback={<HelpWaiting one={isOneTicket()} />}>
+                      <LoadingBoundary fallback={<HelpWaiting one={isOneTicket()} />}>
                         <HelpView
                           support={support}
                           ticketId={ticketId()}
@@ -1160,6 +1175,7 @@ function Portal(props: { removalCode: string | undefined; onRemoved: () => void 
     return () => window.removeEventListener("hashchange", follow);
   });
   const opensAt = untrack(route);
+  if (opensAt.view === "help") HelpView.warm();
   warmPanel(opensAt.module, opensAt.sub);
   warmSetupAt(opensAt);
 

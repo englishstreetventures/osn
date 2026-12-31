@@ -1,4 +1,7 @@
+import lazyPart from "@cire/ui/lazy-part";
 import { createAutoSize } from "@cire/ui/lib/auto-size";
+import { keepFocusThrough } from "@cire/ui/lib/panel-focus";
+import { whenIdle } from "@cire/ui/lib/when-idle";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Notice } from "@shared/ui/ui/notice";
@@ -27,11 +30,10 @@ import {
 } from "../lib/dashboard-route";
 import { createDayClock } from "../lib/day-clock";
 import { ensureEvents, eventsAccessor, eventsFailedAccessor } from "../lib/events-store";
-import { type HelpPlace, HelpPlaceContext, helpPageKey } from "../lib/help";
+import { HelpPlaceContext, helpPageKey, type HostHelpPlace } from "../lib/help";
 import { keepFieldInView } from "../lib/keep-field-in-view";
 import type { InAppLink } from "../lib/link-click";
 import { isModuleLocked, moduleDef, vendorListOpen } from "../lib/module-nav";
-import { keepFocusThrough } from "../lib/panel-focus";
 import { railCard } from "../lib/rail-card";
 import { railCounts } from "../lib/rail-counts";
 import { rootFontPx } from "../lib/root-font";
@@ -41,6 +43,7 @@ import {
   rsvpsFailedAccessor,
   watchReplies,
 } from "../lib/rsvps-store";
+import { ROOM_FOR_FIXED_BAR } from "../lib/save-bar";
 import { scrollDelta, sticks } from "../lib/scroll-to-results";
 import {
   ensureSettings,
@@ -52,7 +55,6 @@ import { ensureTasks, tasksAccessor } from "../lib/tasks-store";
 import type { PaidTier, Tier } from "../lib/tiers";
 import { ensureVendors, vendorsAccessor } from "../lib/vendors-store";
 import type { WeddingRole } from "../lib/wedding-roles";
-import { whenIdle } from "../lib/when-idle";
 import { TipLayer } from "./ActionTip";
 import BudgetView from "./BudgetView";
 import ChecklistView from "./ChecklistView";
@@ -83,7 +85,6 @@ import {
   UsersRound,
 } from "./icons";
 import InviteMessageLinks, { type InviteMessagePlace } from "./InviteMessageLinks";
-import lazyPart from "./lazy-part";
 import LockedVendorList from "./LockedVendorList";
 import ModuleSidebar, { BESIDE_RAIL } from "./ModuleSidebar";
 import Overview from "./Overview";
@@ -683,7 +684,7 @@ export default function ModuleShell(props: ModuleShellProps) {
     );
   }
 
-  const helpPlace = createMemo<HelpPlace>(() => ({
+  const helpPlace = createMemo<HostHelpPlace>(() => ({
     page: helpPageKey(module(), active()),
     weddingId: props.weddingId,
     weddingName: props.weddingName,
@@ -713,7 +714,7 @@ export default function ModuleShell(props: ModuleShellProps) {
 
           <div
             ref={panelEl}
-            class={`${SHELL_PANEL} has-[>h2:focus-visible]:outline-focus has-[>h2:focus-visible]:outline-2 has-[>h2:focus-visible]:outline-offset-2`}
+            class={`${SHELL_PANEL} ${ROOM_FOR_FIXED_BAR} has-[>h2:focus-visible]:outline-focus has-[>h2:focus-visible]:outline-2 has-[>h2:focus-visible]:outline-offset-2`}
           >
             <h2 ref={heading} tabindex="-1" class="sr-only">
               {moduleDef(module()).label}

@@ -13,7 +13,7 @@ import {
   invalidateEvents,
   setCachedEvents,
 } from "../../src/lib/events-store";
-import type { HelpPlace } from "../../src/lib/help";
+import type { HostHelpPlace } from "../../src/lib/help";
 import type { InAppLink } from "../../src/lib/link-click";
 import { MODULE_NAV } from "../../src/lib/module-nav";
 import { __resetRsvpsCache, ensureRsvpsLoaded } from "../../src/lib/rsvps-store";
@@ -480,7 +480,7 @@ function renderShell(opts: {
   onTierOutdated?: () => void;
   pageEvent?: string;
   onPageEvent?: (eventId: string) => void;
-  help?: { ask: (place: HelpPlace) => void; on?: boolean | null };
+  help?: { ask: (place: HostHelpPlace) => void; on?: boolean | null };
 }) {
   const [module, setModule] = createSignal<Module>(opts.module ?? "overview");
   const [sub, setSub] = createSignal(opts.sub ?? "index");

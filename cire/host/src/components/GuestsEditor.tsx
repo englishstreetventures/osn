@@ -804,7 +804,7 @@ export default function GuestsEditor(props: {
   }
 
   return (
-    <div class="flex flex-col gap-8 pb-24">
+    <div class="flex flex-col gap-8">
       <SectionIntro title="Edit households & guests" />
 
       <Show when={store.loaded()}>
@@ -1050,8 +1050,15 @@ export default function GuestsEditor(props: {
                       tone="danger"
                       alert
                       action={
-                        <div class="mt-3 flex flex-wrap gap-2 empty:hidden">
-                          <Show when={stale()}>
+                        <Show
+                          when={stale()}
+                          fallback={
+                            <Show when={isPlanFull()}>
+                              <PlanFullHelp look="line" />
+                            </Show>
+                          }
+                        >
+                          <div class="mt-3 flex flex-wrap gap-2">
                             <Button
                               variant="outline"
                               size="sm"
@@ -1060,11 +1067,11 @@ export default function GuestsEditor(props: {
                             >
                               Reload and keep my edits
                             </Button>
-                          </Show>
-                          <Show when={isPlanFull()}>
-                            <PlanFullHelp look="button" />
-                          </Show>
-                        </div>
+                            <Show when={isPlanFull()}>
+                              <PlanFullHelp look="button" />
+                            </Show>
+                          </div>
+                        </Show>
                       }
                     >
                       <p>{saveError()}</p>

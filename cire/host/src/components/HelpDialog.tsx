@@ -1,11 +1,11 @@
-import Button from "@cire/ui/button";
 import HelpForm, { type SendOutcome } from "@cire/ui/help/help-form";
 import { type NewSupportRequest, supportReasonWords } from "@cire/ui/lib/support-requests";
 import { LEGAL_ENTITY } from "@shared/legal";
 import { Modal } from "@shared/ui/ui/modal";
+import { ModalClose, ModalHeader } from "@shared/ui/ui/modal-parts";
 import { createMemo, createSignal, createUniqueId, untrack } from "solid-js";
 
-import { HELP_PAGE, type HelpPlace } from "../lib/help";
+import { HELP_PAGE, type HostHelpPlace } from "../lib/help";
 import { helpPageWords } from "../lib/help-words";
 
 /**
@@ -14,18 +14,24 @@ import { helpPageWords } from "../lib/help-words";
  * The form outlives a close: `Modal` takes its body off the page as it closes,
  * so the form is built once, out here, and set back in when it opens. The words
  * and the address stay until they are sent, whatever closes it, and the page
- * they are about is the one Help was last asked from. After a request is sent,
- * the next opening starts a form afresh. Nothing is kept past the page.
+ * they are about is the one Help was last asked from. Once a request is sent
+ * and the form has been closed on its reference, the next opening starts a form
+ * afresh; one that is sent after a close shows its reference on the next
+ * opening. Nothing is kept past the page.
+ *
+ * Each opening puts focus on the title. The title row stays in place while the
+ * form scrolls under it.
  */
 export default function HelpDialog(props: {
   open: boolean;
-  place: HelpPlace;
+  place: HostHelpPlace;
   send: (request: NewSupportRequest) => Promise<SendOutcome>;
   onClose: () => void;
 }) {
   const titleId = createUniqueId();
   const [round, setRound] = createSignal(0);
   let isSent = false;
+  let isDone = false;
 
   async function send(message: { text: string; replyTo: string | undefined; withAbout: boolean }) {
     const { page, weddingId, reason } = props.place;
@@ -51,7 +57,6 @@ export default function HelpDialog(props: {
                 reason: props.place.reason && supportReasonWords(props.place.reason),
               }
         }
-        onRemoveAbout={() => {}}
         address="optional"
         supportEmail={LEGAL_ENTITY.supportEmail}
         onSend={send}
@@ -59,8 +64,14 @@ export default function HelpDialog(props: {
     ));
   });
 
+  function close() {
+    isDone = isSent;
+    props.onClose();
+  }
+
   function startAfresh() {
-    if (!isSent) return;
+    if (!isDone) return;
+    isDone = false;
     isSent = false;
     setRound((n) => n + 1);
   }
@@ -68,27 +79,29 @@ export default function HelpDialog(props: {
   return (
     <Modal
       open={props.open}
-      onClose={() => props.onClose()}
+      onClose={close}
       afterClose={startAfresh}
       dismissable={false}
       labelledBy={titleId}
-      class="mt-[7.5vh] w-full max-w-lg gap-5 overflow-y-auto open:flex open:flex-col"
+      frame
+      class="mt-[7.5vh] w-full max-w-lg"
     >
-      <header class="flex items-start justify-between gap-4">
-        <h2 id={titleId} class="font-display text-text text-ui-lg leading-ui-tight font-light">
-          Ask for help
-        </h2>
-        <Button
-          variant="bare"
-          type="button"
-          aria-label="Close"
-          class="shrink-0"
-          onClick={() => props.onClose()}
-        >
-          ✕
-        </Button>
-      </header>
-      {form()}
+      <div class="min-h-0 overflow-y-auto overscroll-contain">
+        <ModalHeader class="items-start">
+          <h2
+            id={titleId}
+            tabindex="-1"
+            autofocus
+            class="font-display text-text text-ui-lg leading-ui-tight rounded-ui-sm me-4 font-light"
+          >
+            Ask for help
+          </h2>
+          <ModalClose aria-label="Close" class="-m-2 size-10 shrink-0">
+            ✕
+          </ModalClose>
+        </ModalHeader>
+        <div class="px-4 pt-1 pb-4">{form()}</div>
+      </div>
     </Modal>
   );
 }

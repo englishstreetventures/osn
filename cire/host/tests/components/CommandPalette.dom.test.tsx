@@ -21,7 +21,12 @@ const RUTH = wedding("wed_1", "Ruth & Vik", "ruth-and-vik");
 const MAYA = wedding("wed_2", "Maya & Sol", "maya-and-sol");
 
 function mount(
-  opts: { open?: boolean; wedding?: WeddingSummary | null; onHelp?: () => void } = {},
+  opts: {
+    open?: boolean;
+    wedding?: WeddingSummary | null;
+    onHelp?: () => void;
+    onHelpNear?: () => void;
+  } = {},
 ) {
   const [open, setOpen] = createSignal(opts.open ?? true);
   const spies = {
@@ -39,6 +44,7 @@ function mount(
       wedding={opts.wedding === undefined ? RUTH : opts.wedding}
       weddings={[RUTH, MAYA]}
       onHelp={opts.onHelp}
+      onHelpNear={opts.onHelpNear}
       {...spies}
     />
   ));
@@ -69,6 +75,22 @@ describe("CommandPalette", () => {
     mount({ onHelp });
     fireEvent.click(screen.getByRole("option", { name: "Help" }));
     expect(onHelp).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the page that Help may be opened once its row is highlighted", async () => {
+    const onHelpNear = vi.fn();
+    mount({ onHelp: () => {}, onHelpNear });
+    type("sign");
+    expect(onHelpNear).not.toHaveBeenCalled();
+    type("support contact");
+    await waitFor(() => expect(activeRow()?.textContent).toBe("Help"));
+    expect(onHelpNear).toHaveBeenCalled();
+    cleanup();
+    onHelpNear.mockClear();
+    mount({ onHelp: () => {}, onHelpNear });
+    fireEvent.pointerMove(screen.getByRole("option", { name: "Help" }));
+    expect(activeRow()?.textContent).toBe("Help");
+    expect(onHelpNear).toHaveBeenCalled();
   });
 
   it("marks the theme row with the theme it switches to", () => {
