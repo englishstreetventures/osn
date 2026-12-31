@@ -43,6 +43,7 @@ Cire holds no mark that says a deletion has begun, so the outline's check is mad
 5. The route sends that time as `begunAt`. The Worker refuses one more than 5 minutes old or 1 minute ahead of its own clock as `bad_request`, and stores any other as the ticket's `created_at`, unchanged. Step 6 then compares two readings of cire's database clock, and the Worker's clock takes no part.
 6. `forgetPeople` deletes the profile's Cire tickets with `created_at` at or before the queued time.
 7. The Worker answers a `sendKey` it holds with the ticket that key opened, whatever `begunAt` comes with it. So the route sends a SHA-256 over the session's id and the browser's key, never the browser's key alone. A send repeated in one session gets its first ticket. One repeated after the removal and a new sign-in opens a ticket with a time of its own, which stays. A message needs none of this: the Worker holds its key to one ticket, and the message goes when that ticket does.
+8. Until the queue deletes the person's row, every route but the one that opens a ticket reads that row first, by its key. Where there is one, answered or not, the route calls `forgetPeople` with the row's time before its own call. So a person who has signed in again is shown no ticket from before the removal and can write on none. Where that ask fails the route serves nothing: 503 `support_unavailable`, or `on: false`. The row is left to the queue. Opening a ticket needs none of this, by step 4.
 
 **An account's deletion.** The sign-out sent to cire when it is requested is best effort (`osn/api/src/routes/account-erasure.ts:605`), so nothing rests on it: a session it missed can still write in the days before the deletion. What holds is the order at the end. Cire's erasure call deletes the sessions, a pending account cannot sign in again, and the hard delete queues for `forget` only once every app is done (`allAppsDone()`, `osn/api/src/services/account-erasure.ts:1578`). So every ticket there will ever be is there before the first ask.
 
@@ -132,7 +133,7 @@ All under `/api/support`, after the origin guard, with `osnAuth` and a per-profi
 
 | Route | Answers |
 |---|---|
-| `GET /api/support?as=host\|vendor` | `{ on: boolean, unread: number }`. `on: false` when `SUPPORT_OPEN` is not `"true"`, nothing is bound, or the Worker answers `off`, fails or takes over 2 seconds. A failure of cire's own database still answers 500, here and on every route below, so a page reads anything but a 200 as off |
+| `GET /api/support?as=host\|vendor` | `{ on: boolean, unread: number }`. `on: false` when `SUPPORT_OPEN` is not `"true"`, nothing is bound, or the Worker answers `off`, fails or takes over 2 seconds for a call. It is one call, or two while a removal of the person's is queued. A failure of cire's own database still answers 500, here and on every route below, so a page reads anything but a 200 as off |
 | `GET /api/support/tickets?as=` | `{ tickets }`, the newest 50 of this sender |
 | `POST /api/support/tickets` | 201 `{ id, reference }` |
 | `GET /api/support/tickets/:id` | `{ ticket, messages }`; marks the answer read |

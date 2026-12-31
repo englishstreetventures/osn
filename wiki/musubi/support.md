@@ -159,6 +159,8 @@ To open a ticket, cire-api asks its own database once, on the primary: that this
 
 The `sendKey` cire-api sends with it is a SHA-256 over the session's id and the browser's own key. A send repeated in one session gets its first ticket. One repeated after a removal and a new sign-in opens a new ticket: under the browser's key alone, the Worker would answer with the ticket the removal is about to delete. A message is sent under the browser's key, which the Worker holds to one ticket.
 
+Every other route first looks in cire-api's queue ([[#The two queues]]) for a removal of the person's own. While one is there, answered or not, the route has the Worker delete the tickets that removal took, and only then makes its own call. So a person who signs in again is never shown those tickets, and a message to one is a 404 `not_found`. If that first call fails, the route answers 503 `support_unavailable`, or `on: false`. No row costs one read and no extra call.
+
 ### The two queues
 
 The Worker learns that someone or something is gone from a queue in the caller's own database. Both tables are called `support_forgets`.
@@ -170,10 +172,10 @@ The Worker learns that someone or something is gone from a queue in the caller's
 | **Drained** | After the Musubi AI queue, in the run every six hours: at most 200 rows | At 04:30 UTC: at most 2 passes of 200 rows |
 | **Calls** | `forget` | `forgetPeople` with each row's time, and `forgetSubjects` |
 | **A row goes** | On the second `ok: true` | The same |
-| **Log lines** | `Musubi support forget failed`, `Musubi support forget drain failed` | `Musubi support forgets waiting`, `Musubi support forgets drain failed`, and `Musubi support forget failed` from the ask made at once |
+| **Log lines** | `Musubi support forget failed`, `Musubi support forget drain failed` | `Musubi support forgets waiting`, `Musubi support forgets drain failed`, and `Musubi support forget failed` from an ask made outside the queue's run |
 
 - **Each row is asked twice**, the second time at least an hour after the first answer, because a ticket opened just before a deletion can still be on its way to the Worker. In practice the second ask is the next run's.
-- **cire-api also asks at once**, after the removal, the erasure or the purge. That ask settles nothing: the row stays for the queue's own two.
+- **cire-api also asks at once**, after the removal, the erasure or the purge. It asks once more for a person who comes back while their row is there, before it serves them their tickets. Neither ask settles anything: the row stays for the queue's own two.
 - **A call that fails is split in two once**, so one row the Worker refuses does not hold back the rest. Rows that failed go behind the others.
 - **The restore stop holds both** ([[backup-dr#Runbook: replay the deletion records after a restore]]). cire-api reads it before each pass.
 - **A soft-deleted wedding queues nothing**, and nor does a seat or a guest link removed: the purge queues the wedding when it deletes it.

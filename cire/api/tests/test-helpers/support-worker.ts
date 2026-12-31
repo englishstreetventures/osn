@@ -6,7 +6,14 @@ import type {
 } from "../../src/lib/support-worker";
 
 /** The methods cire-api's routes call. */
-export type SupportMethod = "open" | "list" | "read" | "writeAgain" | "close" | "unread";
+export type SupportMethod =
+  | "open"
+  | "list"
+  | "read"
+  | "writeAgain"
+  | "close"
+  | "unread"
+  | "forgetPeople";
 
 /** One call the stand-in took. */
 export interface SupportCall {
@@ -71,8 +78,17 @@ export function fakeSupportWorker(answers: Partial<Record<SupportMethod, () => u
       found.unread = false;
       return { ok: true, ticket: found.ticket, messages: found.messages };
     },
-    writeAgain: (input: { profile: string; ticket: string }) =>
-      mine(input) ? { ok: true } : missing,
+    writeAgain: (input: { profile: string; ticket: string; text: string }) => {
+      const found = mine(input);
+      if (!found) return missing;
+      found.messages.push({
+        id: `msg_${found.messages.length}_${input.ticket}`,
+        author: "customer",
+        text: input.text,
+        createdAt: Number(found.ticket.lastMessageAt),
+      });
+      return { ok: true };
+    },
     close: (input: { profile: string; ticket: string }) => (mine(input) ? { ok: true } : missing),
     unread: (input: { profile: string; sender: string }) => ({
       ok: true,
@@ -81,6 +97,12 @@ export function fakeSupportWorker(answers: Partial<Record<SupportMethod, () => u
           unread && profile === input.profile && sender === input.sender,
       ).length,
     }),
+    forgetPeople: ({ people }: SupportForgetPeopleInput) => {
+      const goes = ({ profile, ticket }: Held) =>
+        people.some((one) => one.profile === profile && Number(ticket.createdAt) <= one.before);
+      held.splice(0, held.length, ...held.filter((one) => !goes(one)));
+      return { ok: true };
+    },
   };
 
   const answer = (method: SupportMethod) => async (input: never) => {
@@ -95,6 +117,7 @@ export function fakeSupportWorker(answers: Partial<Record<SupportMethod, () => u
     writeAgain: answer("writeAgain"),
     close: answer("close"),
     unread: answer("unread"),
+    forgetPeople: answer("forgetPeople"),
   } as unknown as SupportBinding;
 
   const reply = (id: string, text: string, createdAt: number) => {

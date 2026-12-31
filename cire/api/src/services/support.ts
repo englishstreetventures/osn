@@ -27,7 +27,8 @@ import { metricSupportCall, type SupportOperation } from "../metrics";
 
 const CALL_TIMEOUT_MS = 10_000;
 
-const UNREAD_TIMEOUT_MS = 2_000;
+/** How long each call behind the summary may take, since a page is drawn on it. */
+export const UNREAD_TIMEOUT_MS = 2_000;
 
 /**
  * A call that came to nothing. `unavailable` is also a Worker that is not

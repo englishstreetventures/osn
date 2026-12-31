@@ -1,9 +1,9 @@
 import { supportForgets, weddings } from "@cire/db";
 import { Temporal } from "@shared/temporal";
-import { isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { type Cause, Effect } from "effect";
 
-import { bound, commitBatch, type Db, DbService } from "../db";
+import { bound, commitBatch, type Db, dbQuery, DbService } from "../db";
 import { databaseNowMs } from "../db/clock";
 import {
   type SupportBinding,
@@ -11,7 +11,7 @@ import {
   type SupportForgetPeopleInput,
 } from "../lib/support-worker";
 import type { SupportOperation } from "../metrics";
-import { askSupport, type SupportFailure } from "./support";
+import { askSupport, type SupportFailure, SupportRefused } from "./support";
 
 /** The Worker's two calls that forget, as cire-api makes them over the binding. */
 export type SupportForgetBinding = Pick<SupportBinding, "forgetPeople" | "forgetSubjects">;
@@ -151,6 +151,13 @@ const askWeddings = (
   timeoutMs: number,
 ) => ask("forget_subjects", support && (() => support.forgetSubjects({ ids })), timeoutMs);
 
+const logForget =
+  (operation: SupportOperation) =>
+  ({ failure }: Outcome): Effect.Effect<void> =>
+    failure === null
+      ? Effect.void
+      : Effect.logError("Musubi support forget failed", { operation, reason: failure });
+
 /**
  * Asks the Worker once to forget what a deletion has just queued, for the
  * caller to run after its answer. It reads and writes nothing in the database
@@ -163,33 +170,58 @@ export const forgetAtOnce = (
     people = [],
     weddings: gone = [],
   }: { readonly people?: readonly ForgottenPerson[]; readonly weddings?: readonly string[] },
-): Effect.Effect<void> => {
-  const logged =
-    (operation: SupportOperation) =>
-    ({ failure }: Outcome) =>
-      failure === null
-        ? Effect.void
-        : Effect.logError("Musubi support forget failed", { operation, reason: failure });
-  return Effect.all(
+): Effect.Effect<void> =>
+  Effect.all(
     [
       ...(people.length > 0
         ? [
             askPeople(support, people, FORGET_TIMEOUT_MS).pipe(
-              Effect.flatMap(logged("forget_people")),
+              Effect.flatMap(logForget("forget_people")),
             ),
           ]
         : []),
       ...(gone.length > 0
         ? [
             askWeddings(support, gone, FORGET_TIMEOUT_MS).pipe(
-              Effect.flatMap(logged("forget_subjects")),
+              Effect.flatMap(logForget("forget_subjects")),
             ),
           ]
         : []),
     ],
     { concurrency: 2, discard: true },
   );
-};
+
+/**
+ * What runs before a route serves someone their tickets: where the queue holds
+ * a removal of theirs, answered or not, the Worker is asked again to delete the
+ * tickets it took. So a person who has signed in again is shown none of those,
+ * and can write on none. The row is left to the queue. Fails `unavailable`
+ * where that ask comes to nothing, so nothing is served, and logs one error
+ * with no id. Reads nothing where no support Worker is expected.
+ */
+export const forgetQueuedTickets = (
+  { binding, expected }: SupportForgetting,
+  profile: string,
+  timeoutMs: number = FORGET_TIMEOUT_MS,
+): Effect.Effect<void, SupportRefused, DbService> =>
+  Effect.gen(function* () {
+    if (!expected) return;
+    const db = yield* DbService;
+    const [row] = yield* dbQuery(() =>
+      db
+        .select({ before: supportForgets.askedAt })
+        .from(supportForgets)
+        .where(and(eq(supportForgets.kind, "person"), eq(supportForgets.id, profile)))
+        .all(),
+    );
+    if (row === undefined) return;
+    const { failure } = yield* askPeople(
+      binding,
+      [{ profile, before: row.before }],
+      timeoutMs,
+    ).pipe(Effect.tap(logForget("forget_people")));
+    if (failure !== null) return yield* new SupportRefused({ reason: "unavailable" });
+  });
 
 interface Queued {
   readonly kind: "person" | "wedding";

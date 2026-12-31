@@ -35,6 +35,7 @@ import { maintenanceSweeps } from "../../src/services/maintenance-sweeps";
 import {
   drainSupportForgets,
   forgetAtOnce,
+  forgetQueuedTickets,
   FORGET_PASSES,
   FORGETS_PER_PASS,
   queuePeopleForgets,
@@ -833,7 +834,7 @@ describe("drainSupportForgets", () => {
   it("gives each call 10 seconds", async () => {
     const db = createDb(":memory:");
     queue(db, "person", P);
-    await gives10Seconds(db, (binding) => drainSupportForgets(binding, { nowMs: NOW_MS }));
+    await givesUpAt(10_000, db, (binding) => drainSupportForgets(binding, { nowMs: NOW_MS }));
     expect(rowsOf(db)).toMatchObject([{ answeredAt: null, failedAt: NOW_MS }]);
   });
 
@@ -968,7 +969,7 @@ describe("forgetAtOnce", () => {
   );
 
   it("gives the call 10 seconds", async () => {
-    await gives10Seconds(createDb(":memory:"), (binding) => forgetAtOnce(binding, { people }));
+    await givesUpAt(10_000, createDb(":memory:"), (binding) => forgetAtOnce(binding, { people }));
   });
 });
 
@@ -980,7 +981,8 @@ const once = () => {
   });
 };
 
-const gives10Seconds = (
+const givesUpAt = (
+  limitMs: number,
   db: TestDb,
   work: (binding: SupportBinding) => Effect.Effect<unknown, never, DbService>,
 ) =>
@@ -995,7 +997,7 @@ const gives10Seconds = (
         });
         const working = yield* Effect.forkChild(work(binding));
         yield* Deferred.await(asked);
-        yield* TestClock.adjust("9999 millis");
+        yield* TestClock.adjust(`${limitMs - 1} millis`);
         yield* flushed;
         expect(working.pollUnsafe()).toBeUndefined();
         yield* TestClock.adjust("1 millis");
@@ -1005,6 +1007,27 @@ const gives10Seconds = (
       }).pipe(Effect.provide(TestClock.layer()), Effect.provideService(DbService, db)),
     ),
   );
+
+describe("forgetQueuedTickets", () => {
+  it.each([
+    [10_000, undefined],
+    [2_000, 2_000],
+  ])("waits %d ms for the Worker, and leaves the row as it was", async (limitMs, timeoutMs) => {
+    const db = createDb(":memory:");
+    queue(db, "person", P);
+    const before = rowsOf(db);
+    let refused: unknown;
+    await givesUpAt(limitMs, db, (binding) =>
+      forgetQueuedTickets({ binding, expected: true }, P, timeoutMs).pipe(
+        Effect.flip,
+        Effect.map((error) => (refused = error.reason)),
+        Effect.orDie,
+      ),
+    );
+    expect(refused).toBe("unavailable");
+    expect(rowsOf(db)).toEqual(before);
+  });
+});
 
 describe("queueWeddingForget", () => {
   let db: TestDb;

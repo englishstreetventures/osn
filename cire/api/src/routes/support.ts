@@ -27,7 +27,9 @@ import {
   type SupportNotAllowed,
   type SupportRefused,
   supportSubject,
+  UNREAD_TIMEOUT_MS,
 } from "../services/support";
+import { forgetQueuedTickets } from "../services/support-forgets";
 
 const manualParse = { parse: () => ({}) };
 
@@ -145,6 +147,11 @@ export interface SupportDeps {
  * {@link openingKey}, never the browser's own key. A message goes under the
  * browser's: the Worker holds that key to one ticket, and the message goes when
  * its ticket does.
+ *
+ * Every other route first has the Worker delete the tickets a removal took and
+ * the queue still holds ({@link forgetQueuedTickets}), and answers as if the
+ * Worker had failed where that ask fails. A ticket opened now is begun later
+ * than any removal, so opening one asks nothing.
  */
 export function createSupportRoutes(
   db: Db,
@@ -154,6 +161,16 @@ export function createSupportRoutes(
   const isOn = support.open && (support.binding !== null || support.expected);
   const client = createSupportClient(support.binding);
   const limited = limitByUser(limiter);
+
+  const served = <A>(
+    profile: string,
+    asked: Effect.Effect<A, SupportRefused>,
+    timeoutMs?: number,
+  ): Effect.Effect<A, SupportRefused> =>
+    forgetQueuedTickets(support, profile, timeoutMs).pipe(
+      Effect.andThen(asked),
+      Effect.provideService(DbService, db),
+    );
 
   const listingOf = (orgId: string, profile: string) =>
     Effect.gen(function* () {
@@ -184,7 +201,7 @@ export function createSupportRoutes(
         set,
         Schema.decodeUnknownEffect(SupportPortal)(query).pipe(
           Effect.flatMap(({ as }) =>
-            client.unread({ profile, sender: as }).pipe(
+            served(profile, client.unread({ profile, sender: as }), UNREAD_TIMEOUT_MS).pipe(
               Effect.map(({ count }) => ({ on: true, unread: count })),
               Effect.catch(() => Effect.succeed(OFF)),
             ),
@@ -199,7 +216,7 @@ export function createSupportRoutes(
       return answer(
         set,
         Schema.decodeUnknownEffect(SupportPortal)(query).pipe(
-          Effect.flatMap(({ as }) => client.list({ profile, sender: as })),
+          Effect.flatMap(({ as }) => served(profile, client.list({ profile, sender: as }))),
           Effect.map(({ tickets }) => ({ tickets: tickets.map(listedView) })),
         ),
       );
@@ -243,7 +260,7 @@ export function createSupportRoutes(
       if (!profile) return refuse(set, "signed_out");
       return answer(
         set,
-        client.read({ profile, ticket: params.id }).pipe(
+        served(profile, client.read({ profile, ticket: params.id })).pipe(
           Effect.map(({ ticket, messages }) => ({
             ticket: ticketView(ticket),
             messages: messages.map(messageView),
@@ -263,7 +280,7 @@ export function createSupportRoutes(
           set,
           Schema.decodeUnknownEffect(SupportMessageBody)(raw.value).pipe(
             Effect.flatMap(({ sendKey, text }) =>
-              client.writeAgain({ profile, ticket: params.id, sendKey, text }),
+              served(profile, client.writeAgain({ profile, ticket: params.id, sendKey, text })),
             ),
             Effect.map(() => ({ ok: true })),
           ),
@@ -274,7 +291,9 @@ export function createSupportRoutes(
       if (!profile) return refuse(set, "signed_out");
       return answer(
         set,
-        client.close({ profile, ticket: params.id }).pipe(Effect.map(() => ({ ok: true }))),
+        served(profile, client.close({ profile, ticket: params.id })).pipe(
+          Effect.map(() => ({ ok: true })),
+        ),
       );
     });
 }

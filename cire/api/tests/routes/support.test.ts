@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it, setSystemTime } from "bun:test";
 import { directoryVendors, organiserSessions, weddingHosts } from "@cire/db";
 import { createRateLimiter, type RateLimiterBackend } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { type AppOptions, createApp, organiserAuthOptions } from "../../src/app";
@@ -70,6 +70,7 @@ function seeded(): TestDb {
 const plenty = () => createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 });
 
 type Worker = ReturnType<typeof fakeSupportWorker>;
+type Answers = Parameters<typeof fakeSupportWorker>[0];
 
 function setUp({
   worker = fakeSupportWorker(),
@@ -586,7 +587,7 @@ describe("POST /api/support/tickets", () => {
         endSession();
         const statements = recordStatements(db);
         const rows = await read();
-        reads.push(statements.map(({ sql }) => sql));
+        reads.push(statements.map((statement) => statement.sql));
         return rows;
       },
     });
@@ -853,6 +854,143 @@ describe("a person's own tickets", () => {
   );
 });
 
+describe("someone signed in again whose removal the queue still holds", () => {
+  const BEFORE = 1_500;
+  const OLD = `${TICKETS}/ticket_1`;
+  const NEW = `${TICKETS}/ticket_2`;
+  const NOT_FOUND = { status: 404, body: { error: "not_found" } };
+  const DONE = { status: 200, body: { ok: true } };
+  const FORGET = {
+    method: "forgetPeople" as const,
+    input: { people: [{ profile: ASKER, before: BEFORE }] },
+  };
+
+  const SERVED: readonly [SupportMethod, string, string, unknown, object][] = [
+    ["unread", ...SUMMARY, { status: 200, body: { on: true, unread: 1 } }],
+    ["list", "GET", `${TICKETS}?as=host`, undefined, { body: { tickets: [{ id: "ticket_2" }] } }],
+    ["read", "GET", OLD, undefined, NOT_FOUND],
+    ["read", "GET", NEW, undefined, { status: 200, body: { ticket: { id: "ticket_2" } } }],
+    ["writeAgain", "POST", `${OLD}/messages`, MORE, NOT_FOUND],
+    ["writeAgain", "POST", `${NEW}/messages`, MORE, DONE],
+    ["close", "POST", `${OLD}/close`, undefined, NOT_FOUND],
+    ["close", "POST", `${NEW}/close`, undefined, DONE],
+  ];
+
+  const queue = (db: TestDb, kind: string, id: string, answeredAt: number | null = null) =>
+    void db.run(
+      sql`INSERT INTO support_forgets (kind, id, asked_at, answered_at) VALUES (${kind}, ${id}, ${BEFORE}, ${answeredAt})`,
+    );
+
+  const withTwo = async ({
+    answers,
+    support,
+  }: { answers?: Answers; support?: Partial<SupportConfig> } = {}) => {
+    const set = setUp({ worker: fakeSupportWorker(answers), ...(support && { support }) });
+    for (const begunAt of [1_000, 2_000]) {
+      // oxlint-disable-next-line no-await-in-loop -- one ticket at a time
+      await set.worker.binding.open({
+        profile: ASKER,
+        sender: "host",
+        sendKey: `key_${begunAt}`,
+        text: WORDS,
+        about: { page: "guests" },
+        begunAt,
+      });
+    }
+    for (const id of ["ticket_1", "ticket_2"]) set.worker.reply(id, ANSWER, 9_000);
+    set.worker.calls.length = 0;
+    return set;
+  };
+
+  const rows = (db: TestDb) => db.all(sql`SELECT * FROM support_forgets`);
+
+  it.each(SERVED)(
+    "%s by %s %s: the Worker deletes what the removal took first, then answers, and the row is left to the queue",
+    async (method, verb, path, body, answer) => {
+      for (const answeredAt of [null, 5]) {
+        // oxlint-disable no-await-in-loop -- one app at a time
+        const { db, worker, as } = await withTwo();
+        queue(db, "person", ASKER, answeredAt);
+        const before = rows(db);
+        expect(await answered(await as(ASKER, verb, path, body))).toMatchObject(answer);
+        // oxlint-enable no-await-in-loop
+        expect(worker.calls).toEqual([FORGET, { method, input: expect.any(Object) }]);
+        expect(rows(db)).toEqual(before);
+      }
+    },
+  );
+
+  it.each(WAYS_TO_FAIL)(
+    "is told that support is unavailable where that ask %s, and nothing is served or written",
+    async (_what, forgetPeople) => {
+      for (const [, verb, path, body] of SERVED) {
+        // oxlint-disable no-await-in-loop -- one app at a time
+        const { db, worker, as } = await withTwo({ answers: { forgetPeople } });
+        queue(db, "person", ASKER);
+        let res: Response | undefined;
+        const logs = await captureLogs(async () => {
+          res = await as(ASKER, verb, path, body);
+        });
+        expect(await answered(res!)).toEqual(
+          path === SUMMARY[1]
+            ? { status: 200, body: { on: false, unread: 0 } }
+            : { status: 503, body: { error: "support_unavailable" } },
+        );
+        // oxlint-enable no-await-in-loop
+        expect(worker.calls).toEqual([FORGET]);
+        expect(logs.match(/ERROR/g)).toHaveLength(1);
+        expect(logs).toContain("Musubi support forget failed");
+        expect(logs).toContain('{"operation":"forget_people","reason":"');
+        expect(logs).not.toContain(ASKER);
+      }
+    },
+  );
+
+  it("costs no call where the row is another person's, or a wedding's", async () => {
+    for (const [method, verb, path, body] of SERVED) {
+      // oxlint-disable no-await-in-loop -- one app at a time
+      const { db, worker, as } = await withTwo();
+      queue(db, "person", COHOST);
+      queue(db, "wedding", ASKER);
+      expect((await as(ASKER, verb, path, body)).status).toBe(200);
+      // oxlint-enable no-await-in-loop
+      expect(worker.calls.map((call) => call.method)).toEqual([method]);
+    }
+  });
+
+  it("is looked for only where a support Worker is expected", async () => {
+    for (const expected of [true, false]) {
+      // oxlint-disable no-await-in-loop -- one app at a time
+      const { db, worker, as, cookieOf } = await withTwo({ support: { expected } });
+      queue(db, "person", ASKER);
+      await cookieOf(ASKER);
+      const statements = recordStatements(db);
+      expect((await as(ASKER, "GET", NEW)).status).toBe(200);
+      // oxlint-enable no-await-in-loop
+      const reads = statements.filter(({ sql: text }) => text.includes("support_forgets"));
+      expect([reads.length, worker.calls.length]).toEqual(expected ? [1, 2] : [0, 1]);
+    }
+  });
+
+  it("is not looked for where a ticket is opened, which begins after any removal", async () => {
+    const { db, worker, as } = await withTwo();
+    queue(db, "person", ASKER);
+    expect((await as(ASKER, "POST", TICKETS, FROM_HOST)).status).toBe(201);
+    expect(worker.calls.map(({ method }) => method)).toEqual(["open"]);
+  });
+
+  it("is served nothing where the queue cannot be read", async () => {
+    const { db, worker, as } = await withTwo();
+    const failing = failStatements(db, (text) => text.includes("support_forgets"));
+    for (const [, verb, path, body] of SERVED) {
+      // oxlint-disable-next-line no-await-in-loop -- one request at a time
+      expect((await as(ASKER, verb, path, body)).status).toBe(500);
+    }
+    expect(failing.failed()).toBe(SERVED.length);
+    expect(worker.calls).toEqual([]);
+  });
+});
+
 describe("what leaves the process", () => {
   it("counts each call the Worker answers, and names its span, with the outcome", async () => {
     const { as } = setUp();
@@ -893,7 +1031,7 @@ describe("what leaves the process", () => {
       setUp({ support: { binding: null } }),
       unread,
     ];
-    const check = failStatements(unread.db, (sql) => sql.includes("subsec"));
+    const check = failStatements(unread.db, (text) => text.includes("subsec"));
     const bodies: string[] = [];
     const failed: number[] = [];
     let spans: unknown;

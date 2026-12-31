@@ -329,14 +329,14 @@ const openUnder = async (profile: string, page: string, sendKey: string, wedding
   });
   const { id, reference } = opened.body as { readonly id: string; readonly reference: string };
   const support = await supportDb();
-  const held = await support
+  const row = await support
     .prepare("SELECT send_key AS key FROM tickets WHERE id = ?1")
     .bind(id)
     .first<{ readonly key: string }>();
   Object.assign(names, {
     [id]: `ticket of ${page}`,
     [reference]: `reference of ${page}`,
-    [String(held?.key)]: `key of ${page}`,
+    [String(row?.key)]: `key of ${page}`,
   });
   return { status: opened.status, id };
 };
@@ -344,13 +344,13 @@ const openUnder = async (profile: string, page: string, sendKey: string, wedding
 const open = async (profile: string, page: string, weddingId: string) =>
   (await openUnder(profile, page, `key_support_${page}`, weddingId)).status;
 
-async function whileTheWorkerFails<A>(work: () => Promise<A>): Promise<A> {
+async function whileTheWorkerFails<A>(act: () => Promise<A>): Promise<A> {
   const support = await supportDb();
   const failures = () => booted.logs.join("").split("Musubi support forget failed").length;
   const before = failures();
   await support.prepare("ALTER TABLE tickets RENAME TO tickets_away").run();
   try {
-    const done = await work();
+    const done = await act();
     await expect.poll(failures, { timeout: 15_000 }).toBeGreaterThan(before);
     return done;
   } finally {
@@ -477,7 +477,7 @@ test("a purged wedding is taken off each ticket that names it, which stays", asy
     .toBe(true);
 });
 
-test("a ticket sent again under one key after a removal and a new sign-in is a new ticket, and stays when the removal's are deleted", async () => {
+test("a ticket sent again under one key after a removal and a new sign-in is a new ticket, and the only one shown; it stays when the queue is answered", async () => {
   const KEY = "key_support_kept_by_the_tab";
   const first = await openUnder(HOST, "before-removal", KEY);
   expect((await openUnder(HOST, "before-removal", KEY)).id).toBe(first.id);
@@ -489,13 +489,26 @@ test("a ticket sent again under one key after a removal and a new sign-in is a n
   const second = await openUnder(HOST, "after-removal", KEY);
   expect([first.status, second.status]).toEqual([201, 201]);
   expect(second.id).not.toBe(first.id);
+  const shown = await told(HOST, "GET", "/tickets?as=host");
+  const written = await told(HOST, "POST", `/tickets/${first.id}/messages`, {
+    sendKey: "key_support_late_message",
+    text: MORE,
+  });
+  expect(shown).toMatchObject({ status: 200, body: { tickets: [{ id: second.id }] } });
+  expect(written).toEqual({ status: 404, body: { error: "not_found" } });
+  expect(await forgets()).toContainEqual(expect.objectContaining({ id: HOST, answered: 0 }));
 
   await runCron(HAND_BACK_CRON);
   const pages = async () =>
     (await tickets()).filter(({ profile }) => profile === HOST).map(({ page }) => page);
   await expect.poll(pages, { timeout: 15_000 }).toEqual(["after-removal"]);
   Object.assign(proof, {
-    "one key, before a removal and after a new sign-in": { kept, after: await tickets() },
+    "one key, before a removal and after a new sign-in": {
+      kept,
+      shown,
+      written,
+      after: await tickets(),
+    },
   });
 });
 
