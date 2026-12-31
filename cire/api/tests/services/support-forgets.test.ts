@@ -32,6 +32,7 @@ import {
 } from "../../src/services/account-erasure";
 import { replayCireRecords } from "../../src/services/deletion-replay";
 import { maintenanceSweeps } from "../../src/services/maintenance-sweeps";
+import { createSupportClient } from "../../src/services/support";
 import {
   drainSupportForgets,
   forgetAtOnce,
@@ -1045,11 +1046,43 @@ describe("forgetQueuedTickets", () => {
     expect(refused).toBe("unavailable");
     expect(rowsOf(db)).toEqual(before);
   });
+
+  it("waits 10 seconds for its read of the queue, and then asks no Worker", async () => {
+    const worker = fakeForgetWorker();
+    const never = { all: () => new Promise(() => {}) };
+    const db = {
+      select: () => ({ from: () => ({ where: () => never }) }),
+    } as unknown as TestDb;
+    let refused: unknown;
+    const logs = await captureLogs(() =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const flushed = Effect.promise(
+            () => new Promise<void>((resolve) => setImmediate(resolve)),
+          );
+          const working = yield* Effect.forkChild(
+            Effect.flip(forgetQueuedTickets({ binding: worker.binding, expected: true }, P)),
+          );
+          yield* flushed;
+          yield* TestClock.adjust("9999 millis");
+          yield* flushed;
+          expect(working.pollUnsafe()).toBeUndefined();
+          yield* TestClock.adjust("1 millis");
+          yield* flushed;
+          expect(working.pollUnsafe()).toBeDefined();
+          refused = yield* Fiber.join(working);
+        }).pipe(Effect.provide(TestClock.layer()), Effect.provideService(DbService, db)),
+      ),
+    );
+    expect(refused).toMatchObject({ reason: "unavailable" });
+    expect(worker.calls).toEqual([]);
+    expect(logs).toContain("Musubi support queue read timed out");
+  });
 });
 
 describe("unreadAnswers", () => {
   const STAGES = [
-    ["read", "Musubi support forget failed", "forget_people"],
+    ["read", "Musubi support queue read timed out", null],
     ["forgetPeople", "Musubi support forget failed", "forget_people"],
     ["unread", "Musubi support call failed", "unread"],
   ] as const;
@@ -1084,7 +1117,10 @@ describe("unreadAnswers", () => {
             );
             const working = yield* Effect.forkChild(
               Effect.flip(
-                unreadAnswers({ binding, expected: true }, { profile: P, sender: "host" }),
+                unreadAnswers({ binding, expected: true }, createSupportClient(binding), {
+                  profile: P,
+                  sender: "host",
+                }),
               ),
             );
             yield* flushed;
@@ -1108,7 +1144,8 @@ describe("unreadAnswers", () => {
       expect(asked.at(-1)).toBe(stuck);
       expect(logs.match(/ERROR/g)).toHaveLength(1);
       expect(logs).toContain(line);
-      expect(logs).toContain(`{"operation":"${operation}","reason":"timed_out"}`);
+      if (operation === null) expect(logs).not.toContain("operation");
+      else expect(logs).toContain(`{"operation":"${operation}","reason":"timed_out"}`);
       expect(logs).not.toContain(P);
     },
   );

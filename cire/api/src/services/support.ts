@@ -140,7 +140,8 @@ const supportSubject = (id: string, stored: string): Pick<SupportAbout, "subject
  * the session it came in. A send repeated in one session is answered with the
  * first ticket. One repeated after a removal and a new sign-in opens a ticket
  * of its own, where the browser's key alone would be answered with the ticket
- * the removal deletes.
+ * the removal deletes. Signing out and in between two sends makes a second
+ * ticket too.
  */
 export const openingKey = (sessionId: string, sendKey: string): string =>
   createHash("sha256")

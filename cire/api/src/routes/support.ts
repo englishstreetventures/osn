@@ -134,8 +134,9 @@ export interface SupportDeps {
  * /api/support` answers `on: false` however the support Worker fails, and where
  * the limiter's binding is missing, so a portal hides Help; the other routes
  * answer 503 then. A limiter's binding that throws refuses, so every route
- * answers 429. A failure of cire's own database answers 500 on every route. So
- * a portal must read anything but a 200 as off.
+ * answers 429. A read of cire's own database that errors answers 500 on every
+ * route, so a portal must read anything but a 200 as off. The read of a waiting
+ * removal alone has a time limit, and past it answers 503, or `on: false`.
  *
  * Opening a ticket takes this browser's own session, not an access token: a
  * removal of the person's data ends the session, and `beginTicket` looks for it
@@ -146,9 +147,10 @@ export interface SupportDeps {
  *
  * Every other route first has the Worker delete the tickets a removal took and
  * the queue still holds ({@link forgetQueuedTickets}), and answers as if the
- * Worker had failed where that ask fails. The summary gives all of it 2
- * seconds together. A ticket opened now is begun later
- * than any removal, so opening one asks nothing.
+ * Worker had failed where that ask fails. The summary gives all of it 2 seconds
+ * together. Any other request may wait up to 10 seconds for each of three
+ * steps: the read of the queue, the deletes and its own call. A ticket opened
+ * now is begun later than any removal, so opening one asks nothing.
  */
 export function createSupportRoutes(
   db: Db,
@@ -187,7 +189,7 @@ export function createSupportRoutes(
         set,
         Schema.decodeUnknownEffect(SupportPortal)(query).pipe(
           Effect.flatMap(({ as }) =>
-            unreadAnswers(support, { profile, sender: as }).pipe(
+            unreadAnswers(support, client, { profile, sender: as }).pipe(
               Effect.provideService(DbService, db),
               Effect.map(({ count }) => ({ on: true, unread: count })),
               Effect.catch(() => Effect.succeed(OFF)),

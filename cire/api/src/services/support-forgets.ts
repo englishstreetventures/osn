@@ -8,6 +8,7 @@ import { databaseNowMs } from "../db/clock";
 import {
   type SupportAsker,
   type SupportBinding,
+  type SupportConfig,
   SupportDoneAnswer,
   type SupportForgetPeopleInput,
 } from "../lib/support-worker";
@@ -15,7 +16,7 @@ import type { SupportOperation } from "../metrics";
 import {
   askSupport,
   countdown,
-  createSupportClient,
+  type createSupportClient,
   type SupportFailure,
   SupportRefused,
   UNREAD_TIMEOUT_MS,
@@ -161,7 +162,7 @@ const askWeddings = (
 
 const logForget =
   (operation: SupportOperation) =>
-  ({ failure }: Pick<Outcome, "failure">): Effect.Effect<void> =>
+  ({ failure }: Outcome): Effect.Effect<void> =>
     failure === null
       ? Effect.void
       : Effect.logError("Musubi support forget failed", { operation, reason: failure });
@@ -204,10 +205,11 @@ export const forgetAtOnce = (
  * a removal of theirs, answered or not, the Worker is asked again to delete the
  * tickets it took. So a person who has signed in again is shown none of those,
  * and can write on none. The row is left to the queue. Fails `unavailable`
- * where the read or that ask runs out of time or the ask comes to nothing, so
- * nothing is served, and logs one error with no id. Each of the two may take
- * `timeLeft`, read as it starts: 10 seconds, or what a caller's own limit has
- * left. Reads nothing where no support Worker is expected.
+ * where the read of the queue runs out of time or that ask comes to nothing, so
+ * nothing is served, and logs one error with no id, a line of its own for each.
+ * A read that errors is a defect. Each of the two may take `timeLeft`, read as
+ * it starts: 10 seconds, or what a caller's own limit has left. Reads nothing
+ * where no support Worker is expected.
  */
 export const forgetQueuedTickets = (
   { binding, expected }: SupportForgetting,
@@ -218,7 +220,6 @@ export const forgetQueuedTickets = (
     if (!expected) return;
     const db = yield* DbService;
     const unavailable = new SupportRefused({ reason: "unavailable" });
-    const log = logForget("forget_people");
     const [row] = yield* dbQuery(() =>
       db
         .select({ before: supportForgets.askedAt })
@@ -228,12 +229,17 @@ export const forgetQueuedTickets = (
     ).pipe(
       Effect.timeoutOrElse({
         duration: Duration.millis(yield* timeLeft),
-        orElse: () => Effect.andThen(log({ failure: "timed_out" }), Effect.fail(unavailable)),
+        orElse: () =>
+          Effect.logError("Musubi support queue read timed out").pipe(
+            Effect.andThen(Effect.fail(unavailable)),
+          ),
       }),
     );
     if (row === undefined) return;
     const people = [{ profile, before: row.before }];
-    const { failure } = yield* askPeople(binding, people, yield* timeLeft).pipe(Effect.tap(log));
+    const { failure } = yield* askPeople(binding, people, yield* timeLeft).pipe(
+      Effect.tap(logForget("forget_people")),
+    );
     if (failure !== null) return yield* unavailable;
   });
 
@@ -243,13 +249,14 @@ export const forgetQueuedTickets = (
  * between them, however many calls they come to.
  */
 export const unreadAnswers = (
-  support: { readonly binding: SupportBinding | null; readonly expected: boolean },
+  support: Pick<SupportConfig, "binding" | "expected">,
+  client: Pick<ReturnType<typeof createSupportClient>, "unread">,
   asker: SupportAsker,
 ) =>
   Effect.gen(function* () {
     const timeLeft = yield* countdown(UNREAD_TIMEOUT_MS);
     yield* forgetQueuedTickets(support, asker.profile, timeLeft);
-    return yield* createSupportClient(support.binding).unread(asker, yield* timeLeft);
+    return yield* client.unread(asker, yield* timeLeft);
   });
 
 interface Queued {

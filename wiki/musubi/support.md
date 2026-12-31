@@ -136,7 +136,7 @@ All are under `/api/support` ([`routes/support.ts`](../../cire/api/src/routes/su
 |---|---|---|
 | `GET /?as=` | Says whether support is open here, and counts the answers not yet read | 200 `{ on, unread }`. `on` is `false` too when the Worker cannot be asked, or the rate limit's binding is missing |
 | `GET /tickets?as=` | Lists the newest 50 the person sent from that portal | 200 `{ tickets }` |
-| `POST /tickets` | Opens a ticket, about a wedding (host) or an organisation (vendor) if one is named. The ticket names that organisation's listing once an operator has confirmed it, and none before | 201 `{ id, reference }` |
+| `POST /tickets` | Opens a ticket, about a wedding (host) or an organisation (vendor) if one is named. The ticket names the listing the organisation owns, and none while a claim waits for an operator. The organisation writes its listing's name itself | 201 `{ id, reference }` |
 | `GET /tickets/:id` | Reads one with its messages, and marks its answer read | 200 `{ ticket, messages }` |
 | `POST /tickets/:id/messages` | Adds a message | 200 `{ ok: true }` |
 | `POST /tickets/:id/close` | Closes it | 200 `{ ok: true }` |
@@ -153,14 +153,15 @@ A refusal comes in this order: 401 with no sign-in, 404 `support_off`, 429 past 
 | 409 `ticket_full`, 429 `too_many` | The Worker's own limits ([[#Limits]]) |
 | 413 | The body is over 32 KiB |
 | 429 `Too many requests` | Past the rate limit, or its binding threw |
-| 503 `support_unavailable` | The Worker could not be asked, or could not first delete what a removal took |
+| 500 | A read of cire's own database errored |
+| 503 `support_unavailable` | The Worker could not be asked, or could not first delete what a removal took, or cire's read of its queue for that removal ran out of time. The summary answers `on: false` in each case |
 | 503 `rate_limiter_unavailable` | The rate limit's binding is missing |
 
 To open a ticket, cire-api asks its own database once, on the primary: that this session still stands, that the wedding is live, that the person holds a seat on it, what it is called, or which listing the organisation named owns, and what time it is there. That time is `begunAt`. So the name of the wedding or the listing in a ticket comes from cire's database, never from the browser, and a session a removal has ended opens nothing.
 
-The `sendKey` cire-api sends with it is a SHA-256 over the session's id and the browser's own key. A send repeated in one session gets its first ticket. One repeated after a removal and a new sign-in opens a new ticket: under the browser's key alone, the Worker would answer with the ticket the removal is about to delete. A message is sent under the browser's key, which the Worker holds to one ticket.
+The `sendKey` cire-api sends with it is a SHA-256 over the session's id and the browser's own key. A send repeated in one session gets its first ticket. One repeated after a removal and a new sign-in opens a new ticket: under the browser's key alone, the Worker would answer with the ticket the removal is about to delete. Signing out and in between two sends makes a second ticket too. A message is sent under the browser's key, which the Worker holds to one ticket.
 
-Every other route first looks in cire-api's queue ([[#The two queues]]) for a removal of the person's own. While one is there, answered or not, the route has the Worker delete the tickets that removal took, and only then makes its own call. So a person who signs in again is never shown those tickets, and a message to one is a 404 `not_found`. If that first call fails, the route answers 503 `support_unavailable`, or `on: false`. Where no row is there, that costs one read and no extra call. `GET /` gives the read, the deletes and the count 2 seconds in all.
+Every other route first looks in cire-api's queue ([[#The two queues]]) for a removal of the person's own. While one is there, answered or not, the route has the Worker delete the tickets that removal took, and only then makes its own call. So a person who signs in again is not shown those tickets, and a message to one is a 404 `not_found`. One that lands inside a request, after the deletes, shows until the next request. If that first call fails, or the look in the queue runs out of time, the route answers 503 `support_unavailable`, or `on: false`. Where no row is there, that costs one read and no extra call. `GET /` gives the read, the deletes and the count 2 seconds in all.
 
 ### The two queues
 
@@ -176,7 +177,7 @@ The Worker learns that someone or something is gone from a queue in the caller's
 | **Log lines** | `Musubi support forget failed`, `Musubi support forget drain failed` | `Musubi support forgets waiting`, `Musubi support forgets drain failed`, and `Musubi support forget failed` from an ask made outside the queue's run |
 
 - **Each row is asked twice**, the second time at least an hour after the first answer, because a ticket opened just before a deletion can still be on its way to the Worker. In practice the second ask is the next run's.
-- **cire-api also asks at once**, after the removal, the erasure or the purge. It asks once more for a person who comes back while their row is there, before it serves them their tickets. Neither ask settles anything: the row stays for the queue's own two.
+- **cire-api also asks at once**, after the removal, the erasure or the purge. For a person who comes back, it asks on every request while their row is there, but for one that opens a ticket, before it serves them their tickets. None of these asks settles anything: the row stays for the queue's own two.
 - **A call that fails is split in two once**, so one row the Worker refuses does not hold back the rest. Rows that failed go behind the others.
 - **The restore stop holds both** ([[backup-dr#Runbook: replay the deletion records after a restore]]). cire-api reads it before each pass.
 - **A soft-deleted wedding queues nothing**, and nor does a seat or a guest link removed: the purge queues the wedding when it deletes it.
@@ -410,6 +411,7 @@ The callers watch their own side. None of these holds an id, a name or a ticket'
 | cire-api | Metric `cire.support.calls` with `operation` and `outcome`; spans `cire.support.<operation>` and `cire.support.check` | How each call ended |
 | cire-api | `Musubi support call failed` (`operation`, `reason`) | A person's request got no usable answer |
 | cire-api | `Musubi support forget failed` (`operation`, `reason`) | An ask made outside the queue's run failed: at once after a deletion, or before a person with a queued removal was served their tickets. The queue asks again at 04:30 UTC |
+| cire-api | `Musubi support queue read timed out` | cire's own database did not say in time whether a removal of the person's is queued. The Worker was not asked, and the route answered 503, or `on: false` |
 | cire-api | `Musubi support forgets waiting` (`reason`, `waiting`, `age_hours`), span `cire.support.forgets.drain` | Rows the queue could not settle, and the age of the oldest |
 | cire-api | `Musubi support forgets drain failed` | cire's own database failed during the drain |
 | osn-api | Metric `osn.support.forgets` with `outcome`; span `musubi_support.forgets.drain` | How each queued profile's ask ended |
