@@ -659,6 +659,7 @@ describe("GET /api/organiser/weddings/:weddingId/hosts (list)", () => {
         weddingId: WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: OWNER,
+        role: "editor",
         createdAt: Temporal.Now.instant(),
       })
       .run();
@@ -896,6 +897,7 @@ describe("GET /api/organiser/weddings/:weddingId/hosts (list)", () => {
         weddingId: WEDDING_ID,
         osnProfileId: "usr_ghost",
         addedByOsnProfileId: OWNER,
+        role: "editor",
         createdAt: Temporal.Instant.fromEpochMilliseconds(
           Temporal.Now.instant().epochMilliseconds + 1000,
         ),
@@ -1185,6 +1187,7 @@ describe("DELETE /api/organiser/weddings/:weddingId/hosts/:osnProfileId (remove)
         weddingId: WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: OWNER,
+        role: "editor",
         createdAt: Temporal.Now.instant(),
       })
       .run();
@@ -1482,6 +1485,7 @@ describe("PUT /api/organiser/weddings/:weddingId/hosts/:osnProfileId/role", () =
         osnProfileId: COHOST,
         addedByOsnProfileId: OWNER,
         ...(role ? { role } : {}),
+        role: "editor",
         createdAt: Temporal.Now.instant(),
       })
       .run();
@@ -1802,8 +1806,10 @@ describe("PUT /api/organiser/weddings/:weddingId/hosts/:osnProfileId/run-sheet-s
     seedHostSeat(db, "usr_second_owner", "owner");
     seedHostSeat(db, "usr_editor", "editor");
     seedHostSeat(db, "usr_viewer", "viewer");
-    db.$client.exec(
-      `INSERT INTO wedding_hosts (id, wedding_id, osn_profile_id, added_by_osn_profile_id, role, run_sheet_scope, created_at) VALUES ('whost_legacy', '${WEDDING_ID}', 'usr_legacy', '${OWNER}', 'host', 'own', 0)`,
+    storedBeforeGuard(db.$client, "wedding_hosts_role_values", () =>
+      db.$client.exec(
+        `INSERT INTO wedding_hosts (id, wedding_id, osn_profile_id, added_by_osn_profile_id, role, run_sheet_scope, created_at) VALUES ('whost_legacy', '${WEDDING_ID}', 'usr_legacy', '${OWNER}', 'host', 'own', 0)`,
+      ),
     );
     const before = await scopeChanged("not_a_helper", "full");
     const targets = [OWNER, "usr_second_owner", "usr_editor", "usr_viewer", "usr_legacy"];
@@ -1967,6 +1973,7 @@ describe("co-host dashboard access (weddingMember)", () => {
         weddingId: WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: OWNER,
+        role: "editor",
         createdAt: now,
       })
       .run();

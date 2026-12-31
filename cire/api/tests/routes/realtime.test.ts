@@ -376,11 +376,11 @@ describe("createRealtimeRoute — admits exactly whom the run-sheet gate admits"
   ] as const)("%s", async (_label, stored) => {
     const { db, route, hub } = setup();
     const who = "usr_probe";
-    if (stored) {
+    if (stored === "host" || stored === "superuser") {
       storedBeforeGuard(db.$client, "wedding_hosts_role_values", () =>
         seat(db, who, stored as AssignableHostRole),
       );
-    }
+    } else if (stored) seat(db, who, stored);
     const gate = await appRequest(runSheetGate(db, who), `/weddings/${WEDDING_ID}/probe`);
     const res = await upgrade(route, await bearer(who));
     expect(res === hub.response).toBe(gate.status === 200);

@@ -176,6 +176,7 @@ describe("weddingsService.listForMember", () => {
         weddingId: "wed_cohosted",
         osnProfileId: "usr_member",
         addedByOsnProfileId: "usr_other_owner",
+        role: "editor",
         createdAt: Temporal.Instant.fromEpochMilliseconds(now + 5_000),
       })
       .run();

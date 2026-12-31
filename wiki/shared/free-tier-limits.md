@@ -293,8 +293,8 @@ churn even when the table is empty. Of the 200 heaviest queries on `cire-db-dev`
 
 *Measured 2026-09-10 — `bunx wrangler d1 insights cire-db-dev --time-period=7d --sort-by=writes`, and the same with `--sort-by=reads`.*
 
-With 291 schema objects, one `DROP COLUMN` on `tasks` or `guests` writes 226
-rows, plus one per row of the table.
+With 291 rows in `sqlite_master` (`SELECT count(*) FROM sqlite_master`), one
+`DROP COLUMN` on `tasks` or `guests` writes 226 rows, plus one per row of the table.
 
 *Measured 2027-01-01 — Miniflare D1 over the live chain: `rows_written` of the
 drop on each table at 0, 500 and 5,000 rows (226, 726 and 5,226).*

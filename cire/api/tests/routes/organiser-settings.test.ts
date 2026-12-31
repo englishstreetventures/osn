@@ -43,7 +43,7 @@ function buildApp() {
       weddingId: BOOTSTRAP_WEDDING_ID,
       osnProfileId: CO_HOST,
       addedByOsnProfileId: OWNER,
-      role: "host",
+      role: "editor",
       createdAt: now,
     })
     .run();

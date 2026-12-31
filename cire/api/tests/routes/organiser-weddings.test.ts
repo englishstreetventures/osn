@@ -1262,7 +1262,7 @@ describe("POST /api/organiser/weddings/:weddingId/families/:familyId/deactivate 
         weddingId: BOOTSTRAP_WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
-        role: "host",
+        role: "editor",
         createdAt: Temporal.Now.instant(),
       })
       .run();
@@ -1384,7 +1384,7 @@ describe("GET /api/organiser/weddings/:weddingId/rsvps.csv", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
-        role: "host",
+        role: "editor",
         createdAt: Temporal.Now.instant(),
       })
       .run();
@@ -1480,7 +1480,7 @@ describe("GET /api/organiser/weddings/:weddingId/guests.csv", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
-        role: "host",
+        role: "editor",
         createdAt: Temporal.Now.instant(),
       })
       .run();
@@ -1542,7 +1542,7 @@ describe("GET /api/organiser/weddings/:weddingId/events.csv", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
-        role: "host",
+        role: "editor",
         createdAt: Temporal.Now.instant(),
       })
       .run();
@@ -1637,7 +1637,7 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
-        role: "host",
+        role: "editor",
         createdAt: Temporal.Now.instant(),
       })
       .run();
@@ -2216,7 +2216,7 @@ describe("GET /api/organiser/weddings/:weddingId/rsvps (read-only JSON view)", (
         weddingId: BOOTSTRAP_WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
-        role: "host",
+        role: "editor",
         createdAt: Temporal.Now.instant(),
       })
       .run();
@@ -2322,7 +2322,7 @@ describe("GET /api/organiser/weddings/:weddingId/export/{events,guests}.csv", ()
         weddingId: BOOTSTRAP_WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
-        role: "host",
+        role: "editor",
         createdAt: Temporal.Now.instant(),
       })
       .run();
@@ -2517,7 +2517,7 @@ describe("the dashboard's RSVP read and its own per-user limit", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         osnProfileId: cohost,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
-        role: "host",
+        role: "editor",
         createdAt: Temporal.Now.instant(),
       })
       .run();

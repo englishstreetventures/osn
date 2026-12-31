@@ -11,7 +11,7 @@ BEGIN
 END;
 --> statement-breakpoint
 CREATE TRIGGER `wedding_hosts_role_values` BEFORE INSERT ON `wedding_hosts`
-WHEN NEW.`role` NOT IN ('host', 'owner', 'editor', 'viewer', 'helper') OR NEW.`run_sheet_scope` NOT IN ('own', 'full')
+WHEN NEW.`role` NOT IN ('owner', 'editor', 'viewer', 'helper') OR NEW.`run_sheet_scope` NOT IN ('own', 'full')
 BEGIN
 	SELECT RAISE(ABORT, 'seat role or run sheet scope is not a known value');
 END;

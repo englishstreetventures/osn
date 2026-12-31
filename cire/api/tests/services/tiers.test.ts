@@ -136,13 +136,14 @@ describe("the tier ladder", () => {
     const stored = { wed_i: "ivory", wed_g: "gold", wed_c: "crimson", wed_x: "platinum" } as const;
     for (const [id, tier] of Object.entries(stored)) {
       seedWedding(db, id);
-      storedBeforeGuard(db.$client, "weddings_tier_values", () =>
+      const store = () =>
         db
           .update(weddings)
           .set({ tier: tier as Tier })
           .where(eq(weddings.id, id))
-          .run(),
-      );
+          .run();
+      if (tier === "platinum") storedBeforeGuard(db.$client, "weddings_tier_values", store);
+      else store();
     }
     const limits = Object.fromEntries(
       Object.keys(stored).map((id) => [
@@ -184,13 +185,14 @@ describe("the tier ladder", () => {
       ["wed_x", "platinum"],
     ] as const) {
       seedWedding(db, id);
-      storedBeforeGuard(db.$client, "weddings_tier_values", () =>
+      const store = () =>
         db
           .update(weddings)
           .set({ tier: tier as Tier })
           .where(eq(weddings.id, id))
-          .run(),
-      );
+          .run();
+      if (tier === "platinum") storedBeforeGuard(db.$client, "weddings_tier_values", store);
+      else store();
     }
     const ranks = db
       .select({ id: weddings.id, rank: tierRankSql(weddings.tier) })
