@@ -763,6 +763,20 @@ describe("drainSupportForgets", () => {
     expect(queued(db)).toEqual(["person_bad"]);
   });
 
+  it("asks for a refused batch again as two halves that hold each of its people once", async () => {
+    const db = createDb(":memory:");
+    queue(db, "person", "person_bad");
+    queueMany(db, "person", 4);
+    const support = fakeForgetWorker(refusing("person_bad"));
+    await captureLogs(() => drain(db, support.binding, { mayRun: once() }));
+    const [whole, ...halves] = support.calls.map((call) =>
+      peopleOf([call]).map(({ profile }) => profile),
+    );
+    expect(whole).toHaveLength(5);
+    expect(halves).toHaveLength(2);
+    expect(halves.flat().toSorted()).toEqual(whole!.toSorted());
+  });
+
   it("two refused people, first and last by id among rows of one time, hold back no one else for good", async () => {
     const db = createDb(":memory:");
     queue(db, "person", "a_bad");
@@ -783,7 +797,14 @@ describe("drainSupportForgets", () => {
     const { binding } = fakeForgetWorker(({ method }) =>
       method === "forgetSubjects" ? { ok: false, error: "bad_request" } : { ok: true },
     );
-    await captureLogs(() => drain(db, binding));
+    const logs = await captureLogs(async () => {
+      expect(await drain(db, binding, { mayRun: once() })).toEqual({
+        called: 2,
+        answered: 1,
+        waiting: 1,
+      });
+    });
+    expect(logs).toContain(`{"reason":"bad_request","waiting":1,"age_hours":2}`);
     expect(rowsOf(db)).toMatchObject([
       { kind: "person", answeredAt: NOW_MS, failedAt: null },
       { kind: "wedding", answeredAt: null, failedAt: NOW_MS },

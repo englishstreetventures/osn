@@ -258,7 +258,6 @@ export default function DatePicker(props: {
             flipAlign={false}
             sideOffset={8}
             initialFocus="none"
-            focusRing={false}
             motion="menu-pop"
             variant="accent"
             padding="loose"

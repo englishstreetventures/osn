@@ -13,7 +13,6 @@ import {
   createSignal,
   flush,
   For,
-  lazy,
   Loading as LoadingBoundary,
   onCleanup,
   onSettled,
@@ -43,13 +42,16 @@ import { invalidateVendors, upsertCachedVendor, type VendorRow } from "../lib/ve
 import EnquireDialog from "./EnquireDialog";
 import { FilterSearch, FilterSelect } from "./FilterField";
 import { Globe } from "./icons";
+import lazyPart from "./lazy-part";
 import { InstagramMark, LINK_PILL_ROW, LinkPill } from "./LinkPill";
 import ListingContact from "./ListingContact";
 import ListingEnquiry from "./ListingEnquiry";
 import PanelLoading from "./PanelLoading";
 
-const loadListingAvailability = () => import("./ListingAvailability");
-const ListingAvailability = lazy(loadListingAvailability);
+const ListingAvailability = lazyPart(() => import("./ListingAvailability"), {
+  what: "This vendor's calendar",
+  size: "sm",
+});
 
 const LISTING_CLASS = cardClass({ padding: "sm" });
 
@@ -139,7 +141,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
   createEffect(
     () => listings().length > 0,
     (some) => {
-      if (some) void loadListingAvailability();
+      if (some) ListingAvailability.warm();
     },
   );
 

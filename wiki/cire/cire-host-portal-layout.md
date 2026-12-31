@@ -954,6 +954,32 @@ change by opening their invitation; the budget's per-head refetch
 ([[cire-budget]]); and reads a person asks for — a thread, a filtered directory
 page, a later page of gifts, a download.
 
+### A chunk that does not load
+
+It offers another try. Every part with a chunk of its own goes through
+[`lazy-part.tsx`](../../cire/host/src/components/lazy-part.tsx), never
+Solid's `lazy`: `lazyPart` for a view, `lazyDialog` for a dialog. Two parts draw
+their own failure and keep `lazy`: Settings' country and currency fields, and
+setup. `tests/lib/lazy-parts.node.test.ts` holds the list. Three facts shape it:
+
+- **Only the import is caught.** It becomes a value, not an error, so there is no
+  `Errored` to take an error the loaded view throws for a failed load.
+- **A second `import()` of the same address may not ask the network.** Chromium
+  asks again. WebKit asks again for the chunk itself, but not for a chunk it
+  imports or one whose `modulepreload` failed
+  ([bug 327747](https://bugs.webkit.org/show_bug.cgi?id=327747)). Firefox asks
+  again from 155 ([bug 2055211](https://bugzilla.mozilla.org/show_bug.cgi?id=2055211)).
+  After a deploy the old file is gone for all of them. So a retry that fails
+  offers a reload while the browser is online. Only the guests editor, the invite
+  builder and the Events form hold a `beforeunload` that asks first; every other
+  draft goes, so the failed dialog says that a reload loses anything not saved.
+- **An early load (`warm`) stays quiet**, and the part asks again when it is drawn.
+
+*Measured 2026-12-31 — a page on a local server importing one module twice, its first request aborted or answered 404, in Playwright's Chromium 156 and WebKit 27.2, counting requests; Firefox read from its bug and `ModuleLoaderBase.cpp`, not run*
+
+The words and the focus are in `cire/host/DESIGN.md` §4. The `cire-host-lazy-retry`
+flow blocks the Events page, the run sheet, the phone menu, Search and the crop tool.
+
 ### Lifetime: one wedding on screen, one wedding in memory
 
 The caches hold guest names, vendor emails and phone numbers, budget figures

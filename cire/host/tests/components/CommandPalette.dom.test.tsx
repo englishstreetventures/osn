@@ -105,13 +105,6 @@ describe("CommandPalette", () => {
     expect(onModule).toHaveBeenCalledWith("vendors");
   });
 
-  it("reads the tier from the legacy keys when the API sent none", () => {
-    const { tier: _omitted, ...legacy } = RUTH;
-    mount({ wedding: { ...legacy, entitlements: ["vendors", "registry"] } });
-    expect(screen.getByText("Vendors")).toBeTruthy();
-    expect(screen.getByText("Budget")).toBeTruthy();
-  });
-
   it("drops the module group when no wedding is open", () => {
     mount({ wedding: null });
     expect(screen.queryByText("Go to")).toBeNull();

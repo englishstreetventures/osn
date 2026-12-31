@@ -14,7 +14,6 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  lazy,
   Loading as LoadingBoundary,
   onCleanup,
   onSettled,
@@ -77,6 +76,7 @@ import { whenNoModalOpen } from "../lib/when-no-modal";
 import { TipLayer } from "./ActionTip";
 import FinishSetupLink from "./FinishSetupLink";
 import { GuestDataBoundBanner } from "./GuestDataBoundNotice";
+import lazyPart, { lazyDialog } from "./lazy-part";
 import LeaveWedding from "./LeaveWedding";
 import ModuleShell, { warmPanel } from "./ModuleShell";
 import ModuleSidebar, { BESIDE_RAIL } from "./ModuleSidebar";
@@ -91,11 +91,15 @@ import TopBar from "./TopBar";
 import { OwnerOnlyNote } from "./WeddingExport";
 import WeddingList from "./WeddingList";
 
-const CommandPalette = lazy(() => import("./CommandPalette"));
+const CommandPalette = lazyDialog(() => import("./CommandPalette"), {
+  what: "Search",
+  isOpen: (props) => props.open,
+  close: (props) => props.onOpenChange(false),
+});
 
-const RunSheetView = lazy(() => import("./RunSheetView"));
+const RunSheetView = lazyPart(() => import("./RunSheetView"));
 
-const RemoveCireData = lazy(() => import("./RemoveCireData"));
+const RemoveCireData = lazyPart(() => import("./RemoveCireData"));
 
 const HELPER_MODULES: readonly Module[] = ["run-sheet"];
 
@@ -433,7 +437,7 @@ function Dashboard(props: {
   });
 
   onSettled(() => {
-    const warm = () => void import("./CommandPalette");
+    const warm = () => CommandPalette.warm();
     if (typeof requestIdleCallback === "function") {
       const id = requestIdleCallback(warm, { timeout: 4000 });
       return () => cancelIdleCallback(id);
@@ -871,19 +875,17 @@ function Dashboard(props: {
             />
 
             <Show when={paletteSummoned()}>
-              <LoadingBoundary>
-                <CommandPalette
-                  open={paletteOpen()}
-                  onOpenChange={setPalette}
-                  wedding={selected()}
-                  weddings={weddings() ?? []}
-                  onModule={selectModule}
-                  onWedding={selectWedding}
-                  onAll={backToList}
-                  onSecurity={() => selectView("security")}
-                  onSignOut={() => void signOut()}
-                />
-              </LoadingBoundary>
+              <CommandPalette
+                open={paletteOpen()}
+                onOpenChange={setPalette}
+                wedding={selected()}
+                weddings={weddings() ?? []}
+                onModule={selectModule}
+                onWedding={selectWedding}
+                onAll={backToList}
+                onSecurity={() => selectView("security")}
+                onSignOut={() => void signOut()}
+              />
             </Show>
 
             <main

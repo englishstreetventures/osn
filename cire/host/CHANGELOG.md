@@ -1,5 +1,29 @@
 # @cire/host
 
+## 0.106.24
+
+### Patch Changes
+
+- 0938a9b: Two browser tests of growing panels read each panel's height at set points of its animation, not by counting the frames drawn.
+
+## 0.106.23
+
+### Patch Changes
+
+- 9bd8652: The date picker, colour picker and locked-module panels use the shared panel's focus look. The command palette draws the focus ring on the command Enter runs, unless the pointer picked it, and its search row takes an outline under a contrast theme.
+
+## 0.106.22
+
+### Patch Changes
+
+- a473580: A page, part or menu of the host portal whose code did not load says so and offers another try, then a reload, instead of staying blank.
+
+## 0.106.21
+
+### Patch Changes
+
+- 1862878: A migration deletes the entitlement rows the plan tiers replaced (`vendors`, `registry`, `capacity_500`, `capacity_1000`, `ai`). The wedding list's `entitlements` names `premium_templates` alone, the guest limit's 402 drops its `entitlement` field, and the portal reads a wedding listed with no tier as Ivory.
+
 ## 0.106.20
 
 ### Patch Changes

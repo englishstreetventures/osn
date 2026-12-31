@@ -6,10 +6,15 @@ import { commands, page, userEvent } from "vitest/browser";
 import "../../src/styles/global.css";
 import ColorPicker from "../../src/components/ColorPicker";
 import DatePicker from "../../src/components/DatePicker";
+import { focusInk } from "../test-support/focus-ink";
 
 afterEach(async () => {
   cleanup();
-  await commands.emulateMedia({ forcedColors: "none", reducedMotion: "no-preference" });
+  await commands.emulateMedia({
+    colorScheme: "no-preference",
+    forcedColors: "none",
+    reducedMotion: "no-preference",
+  });
 });
 
 function mount(value: string | null = "#808080") {
@@ -133,7 +138,7 @@ describe("ColorPicker's panel", () => {
       .toBe(screen.getByLabelText("Accent saturation and brightness"));
   });
 
-  it("draws no outline on its panel under a contrast theme after a press on a blank part of it and a key", async () => {
+  it("outlines its panel under a contrast theme after a press on a blank part of it and a key", async () => {
     await commands.emulateMedia({ forcedColors: "active" });
     const trigger = mount();
     await userEvent.click(trigger);
@@ -143,8 +148,41 @@ describe("ColorPicker's panel", () => {
     expect(document.activeElement).toBe(panel);
     await userEvent.keyboard("x");
     expect(panel.matches(":focus-visible")).toBe(true);
-    expect(getComputedStyle(panel).outlineStyle).toBe("none");
+    const style = getComputedStyle(panel);
+    expect([style.outlineStyle, style.outlineWidth, style.outlineOffset]).toEqual([
+      "solid",
+      "2px",
+      "2px",
+    ]);
   });
+
+  it.each(["light", "dark"] as const)(
+    "rings its panel only while the panel itself holds keyboard focus, %s",
+    async (scheme) => {
+      await commands.emulateMedia({ colorScheme: scheme });
+      const trigger = mount();
+      await userEvent.click(trigger);
+      const panel = await screen.findByRole("dialog");
+      await Promise.all(panel.getAnimations().map((a) => a.finished));
+      const thumb = screen.getByLabelText("Accent saturation and brightness");
+      await expect.poll(() => document.activeElement).toBe(thumb);
+      const ringShadow = `${focusInk()} 0px 0px 0px 2px`;
+      const rest = getComputedStyle(panel).boxShadow;
+      expect(rest).not.toContain(ringShadow);
+
+      await userEvent.keyboard("{Tab}");
+      expect(panel.contains(document.activeElement)).toBe(true);
+      expect(getComputedStyle(panel).boxShadow).toBe(rest);
+
+      await userEvent.click(panel, { position: { x: 4, y: 4 } });
+      expect(document.activeElement).toBe(panel);
+      expect(getComputedStyle(panel).boxShadow).toBe(rest);
+
+      await userEvent.keyboard("x");
+      expect(panel.matches(":focus-visible")).toBe(true);
+      expect(getComputedStyle(panel).boxShadow).toContain(ringShadow);
+    },
+  );
 
   it("leaves in one frame with a transition running inside it", async () => {
     const trigger = mount();

@@ -133,6 +133,7 @@ export function startZapServer(port: number, now: () => number, seededAt: number
   const server = Bun.serve({
     port,
     hostname: "127.0.0.1",
+    idleTimeout: 255,
     async fetch(request) {
       const url = new URL(request.url);
       if (request.method === "GET" && url.pathname === "/__e2e/zap/chats") {

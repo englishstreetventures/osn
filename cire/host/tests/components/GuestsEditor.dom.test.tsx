@@ -1464,7 +1464,6 @@ describe("GuestsEditor", () => {
   describe("the guest cap refusing the apply", () => {
     const CAP_402 = {
       error: "payment_required",
-      entitlement: "capacity",
       tier: "gold",
       limit: 100,
       current: 100,

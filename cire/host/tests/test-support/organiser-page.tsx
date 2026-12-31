@@ -117,6 +117,7 @@ const WEDDING: WeddingSummary = {
   slug: "rosa-and-viktor",
   displayName: "Rosa & Viktor",
   role: "owner",
+  tier: "ivory",
   entitlements: [],
   guestCap: 1000,
 };
