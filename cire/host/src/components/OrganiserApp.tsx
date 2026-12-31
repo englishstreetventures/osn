@@ -107,7 +107,7 @@ const RECHECK_AFTER_MS = 60_000;
 
 const RECHECK_ABANDONED_AFTER_MS = 30_000;
 
-const RESUME_REOPEN_MS = 1_000;
+const SOCKET_WAIT_MS = 1_000;
 
 type WeddingsState =
   | { kind: "error"; message: string }
@@ -299,8 +299,6 @@ function Dashboard(props: {
   let recheckSeq = 0;
   let lastRecheckedAt = epochMilliseconds();
   let appliedSeq = 0;
-  let shownAt = Number.NEGATIVE_INFINITY;
-  let shownSeq = 0;
   const setWeddings = ((value: Parameters<Setter<WeddingSummary[] | null>>[0]) => {
     listVersion += 1;
     recheck = null;
@@ -372,67 +370,101 @@ function Dashboard(props: {
     if (epochMilliseconds() - lastRecheckedAt >= RECHECK_AFTER_MS) void recheckWeddings();
   }
 
-  function reopenedForReturn(): boolean {
-    return performance.now() - shownAt <= RESUME_REOPEN_MS;
-  }
-
-  async function recheckAfterReturn(): Promise<void> {
-    await readsSince(shownSeq);
-    if (appliedSeq > shownSeq) return;
-    await recheckWeddings(epochMilliseconds());
-  }
-
   async function readsSince(seq: number): Promise<void> {
     const inFlight = recheck;
     if (inFlight === null || recheckSeq <= seq) return;
     const newest = recheckSeq;
-    const abandoned = new Promise<void>((resolve) =>
-      setTimeout(resolve, inFlight.startedAt + RECHECK_ABANDONED_AFTER_MS - epochMilliseconds()),
-    );
+    let giveUp: ReturnType<typeof setTimeout> | undefined;
+    const abandoned = new Promise<void>((resolve) => {
+      giveUp = setTimeout(
+        resolve,
+        inFlight.startedAt + RECHECK_ABANDONED_AFTER_MS - epochMilliseconds(),
+      );
+    });
     await Promise.race([inFlight.done, abandoned]);
+    clearTimeout(giveUp);
     await readsSince(newest);
   }
 
-  let promptedAt = Number.NEGATIVE_INFINITY;
-  let promptTimer: ReturnType<typeof setTimeout> | undefined;
-  let openingTimer: ReturnType<typeof setTimeout> | undefined;
+  const tabShown = () => document.visibilityState === "visible";
+
+  let rereadOwed = false;
+  let lastRereadAt = Number.NEGATIVE_INFINITY;
+  let rereadTimer: ReturnType<typeof setTimeout> | undefined;
+  let socketTimer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => {
-    clearTimeout(promptTimer);
-    clearTimeout(openingTimer);
+    clearTimeout(rereadTimer);
+    clearTimeout(socketTimer);
   });
 
+  const untilReread = () => Math.max(0, lastRereadAt + RECHECK_AFTER_MS - performance.now());
+
   function rereadSoon(): void {
-    if (promptTimer !== undefined || stop.signal.aborted) return;
-    promptTimer = setTimeout(
-      () => {
-        promptTimer = undefined;
-        promptedAt = performance.now();
-        void rereadAccess();
-      },
-      Math.max(0, promptedAt + RECHECK_AFTER_MS - performance.now()),
-    );
+    if (stop.signal.aborted) return;
+    rereadOwed = true;
+    armReread();
   }
 
-  async function rereadAccess(): Promise<void> {
+  function armReread(): void {
+    if (!rereadOwed || rereadTimer !== undefined || !tabShown()) return;
+    rereadTimer = setTimeout(() => {
+      takeOwedReread();
+      void rereadAccess();
+    }, untilReread());
+  }
+
+  function disarmReread(): void {
+    clearTimeout(rereadTimer);
+    rereadTimer = undefined;
+  }
+
+  function takeOwedReread(): void {
+    disarmReread();
+    rereadOwed = false;
+    lastRereadAt = performance.now();
+  }
+
+  function rereadAccess(): Promise<void> {
+    void recheckWeddings(epochMilliseconds());
+    return followReads(recheckSeq - 1);
+  }
+
+  async function followReads(since: number): Promise<void> {
     const wedding = untrack(selected);
-    const since = recheckSeq;
-    await recheckWeddings(epochMilliseconds());
+    await readsSince(since);
     if (appliedSeq <= since) {
-      promptedAt = performance.now();
+      lastRereadAt = performance.now();
       return rereadSoon();
     }
     if (wedding && !surfacesFor(wedding.role).canOpenDashboard) {
-      markRunSheetStale(wedding.id);
       setMembersChanged((count) => count + 1);
     }
   }
 
+  function recheckOnceConnected(): void {
+    const since = recheckSeq;
+    clearTimeout(socketTimer);
+    socketTimer = setTimeout(() => {
+      socketTimer = undefined;
+      recheckSince(since);
+    }, SOCKET_WAIT_MS);
+  }
+
+  function recheckSince(since: number): void {
+    if (!tabShown()) return;
+    if (!rereadOwed || untilReread() > 0) {
+      armReread();
+      return recheckIfDue();
+    }
+    takeOwedReread();
+    void (recheckSeq > since ? followReads(since) : rereadAccess());
+  }
+
   onSettled(() => {
     const onVisibility = () => {
-      if (document.visibilityState !== "visible") return;
-      shownAt = performance.now();
-      shownSeq = recheckSeq;
-      recheckIfDue();
+      if (!tabShown()) return disarmReread();
+      if (untrack(topicUrl) === null) recheckSince(recheckSeq);
+      else recheckOnceConnected();
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
@@ -637,11 +669,8 @@ function Dashboard(props: {
 
   const [membersChanged, setMembersChanged] = createSignal(0);
   const [tasksChanged, setTasksChanged] = createSignal(0);
-  const seatsChanged = (
-    wedding: WeddingSummary | null,
-    reread: () => Promise<void> = () => recheckWeddings(epochMilliseconds()),
-  ) => {
-    void reread();
+  const seatsChanged = (wedding: WeddingSummary | null) => {
+    void recheckWeddings(epochMilliseconds());
     if (wedding && surfacesFor(wedding.role).canOpenDashboard) invalidateHosts(wedding.id);
     if (wedding && surfacesFor(wedding.role).canListen) markRunSheetStale(wedding.id);
     setMembersChanged((count) => count + 1);
@@ -662,7 +691,7 @@ function Dashboard(props: {
       case "message":
         return signalled(event.signal.kind, wedding);
       case "reconnected":
-        seatsChanged(wedding, reopenedForReturn() ? recheckAfterReturn : undefined);
+        seatsChanged(wedding);
         return checklistChanged(wedding);
       case "dropped":
         return void recheckWeddings(undefined);
@@ -691,12 +720,10 @@ function Dashboard(props: {
     (now, before) => {
       if (before === undefined || now.at === before.at) return;
       if (now.url !== null && now.url !== before.url) {
-        clearTimeout(openingTimer);
-        openingTimer = setTimeout(() => {
-          openingTimer = undefined;
-          recheckIfDue();
-        }, RESUME_REOPEN_MS);
-      } else if (now.url === null || openingTimer === undefined) recheckIfDue();
+        recheckOnceConnected();
+      } else if (now.url === null || socketTimer === undefined) {
+        recheckIfDue();
+      }
     },
   );
 

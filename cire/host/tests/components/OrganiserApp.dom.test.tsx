@@ -184,17 +184,24 @@ vi.mock("@shared/realtime/solid", () => ({
   },
 }));
 
-vi.mock("../../src/components/RunSheetView", () => ({
-  default: (p: { weddingId: string; tier: string; callerRole: string; canEdit: boolean }) => (
-    <div
-      data-testid="run-sheet"
-      data-wedding={p.weddingId}
-      data-tier={p.tier}
-      data-role={p.callerRole}
-      data-can-edit={String(p.canEdit)}
-    />
-  ),
-}));
+vi.mock("../../src/components/RunSheetView", async () => {
+  const { useMembersChanged } = await import("../../src/lib/members-changed");
+  return {
+    default: (p: { weddingId: string; tier: string; callerRole: string; canEdit: boolean }) => {
+      const membersChanged = useMembersChanged();
+      return (
+        <div
+          data-testid="run-sheet"
+          data-wedding={p.weddingId}
+          data-tier={p.tier}
+          data-role={p.callerRole}
+          data-can-edit={String(p.canEdit)}
+          data-members-changed={String(membersChanged())}
+        />
+      );
+    },
+  };
+});
 
 import OrganiserApp from "../../src/components/OrganiserApp";
 import { eventTimesChanged } from "../../src/lib/event-times-changed";
@@ -2030,24 +2037,25 @@ describe("OrganiserApp Dashboard", () => {
   });
 
   it("rechecks when the tab comes back into view, at most once a minute", async () => {
-    const start = 1_900_000_000_000;
-    vi.setSystemTime(start);
+    history.replaceState(null, "", "#/w/wed_a");
+    authFetchMock.mockResolvedValue(
+      listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }]),
+    );
+    render(() => <OrganiserApp />);
+    await waitFor(() => expect(shell().textContent).toContain("wed_a"));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "Temporal", "performance"] });
     try {
-      history.replaceState(null, "", "#/w/wed_a");
-      authFetchMock.mockResolvedValue(
-        listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }]),
-      );
-      render(() => <OrganiserApp />);
-      await waitFor(() => expect(shell().textContent).toContain("wed_a"));
       expect(listCalls()).toBe(1);
 
-      vi.setSystemTime(start + 30_000);
+      await vi.advanceTimersByTimeAsync(30_000);
       document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(1_000);
       expect(listCalls()).toBe(1);
 
-      vi.setSystemTime(start + 61_000);
+      await vi.advanceTimersByTimeAsync(30_000);
       document.dispatchEvent(new Event("visibilitychange"));
-      await waitFor(() => expect(listCalls()).toBe(2));
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(listCalls()).toBe(2);
     } finally {
       vi.useRealTimers();
     }
@@ -2356,7 +2364,7 @@ describe("OrganiserApp Dashboard", () => {
     afterEach(() => vi.useRealTimers());
 
     const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
-    const say = async (reason: "opened" | "unreachable") => {
+    const say = async (reason: "opened" | "stopped" | "unreachable") => {
       topic.onSignal?.({ reason });
       await pass(0);
     };
@@ -2444,6 +2452,78 @@ describe("OrganiserApp Dashboard", () => {
       expect(listCalls()).toBe(4);
     });
 
+    it("moves inside such a wedding without a read of its own", async () => {
+      await openFromAnOldList();
+      fireEvent.click(screen.getByText("go-guests"));
+      await pass(100);
+      expect(listCalls()).toBe(1);
+      await say("opened");
+      expect(listCalls()).toBe(2);
+      await pass(2 * MINUTE);
+      expect(listCalls()).toBe(2);
+    });
+
+    it.each(["opened", "stopped"] as const)(
+      "lets %s share a signal's read when both come in the same millisecond",
+      async (reason) => {
+        await show("#/w/wed_a", "module-shell");
+        topic.onSignal?.(message("members-changed"));
+        await say(reason);
+        expect(listCalls()).toBe(2);
+        await pass(3 * MINUTE);
+        expect(listCalls()).toBe(2);
+      },
+    );
+
+    it("takes the answer of a newer read that overtook the first open's", async () => {
+      await show("#/w/wed_a", "module-shell");
+      const early = heldList();
+      const newer = heldList();
+      authFetchMock.mockImplementationOnce(() => early.promise);
+      authFetchMock.mockImplementationOnce(() => newer.promise);
+      await say("opened");
+      await pass(10);
+      topic.onSignal?.(message("members-changed"));
+      expect(listCalls()).toBe(3);
+      early.answer(listResponse([wedA]));
+      await pass(100);
+      newer.answer(listResponse([wedA]));
+      await pass(3 * MINUTE);
+      expect(listCalls()).toBe(3);
+    });
+
+    it("reads again a minute after the first open's read has gone unanswered for thirty seconds", async () => {
+      await show("#/w/wed_a", "module-shell");
+      authFetchMock.mockImplementationOnce(() => new Promise<Response>(() => {}));
+      await say("opened");
+      listed = [];
+      await pass(MINUTE + 30_000 - 1);
+      expect(listCalls()).toBe(2);
+      await pass(1);
+      expect(listCalls()).toBe(3);
+      expect(screen.getByTestId("wedding-list")).toBeTruthy();
+    });
+
+    it("sends no read for a wedding opened just before the page has gone", async () => {
+      const page = await show("#/weddings", "wedding-list");
+      await pass(MINUTE);
+      window.location.hash = "#/w/wed_a";
+      fireEvent(window, new HashChangeEvent("hashchange"));
+      await pass(100);
+      page.unmount();
+      await pass(2 * MINUTE);
+      expect(listCalls()).toBe(1);
+    });
+
+    it("lets a read that fails after the page has gone be the last", async () => {
+      const page = await show("#/w/wed_a", "module-shell");
+      failing = true;
+      topic.onSignal?.({ reason: "opened" });
+      page.unmount();
+      await pass(3 * MINUTE);
+      expect(listCalls()).toBe(2);
+    });
+
     it("sends nothing once the page has gone", async () => {
       const page = await show("#/w/wed_a", "module-shell");
       await say("unreachable");
@@ -2457,239 +2537,341 @@ describe("OrganiserApp Dashboard", () => {
   });
 
   describe("returning to the tab", () => {
-    const start = 1_900_000_000_000;
     const RETURN = 70_000;
-    let monotonic: { mockReturnValue(value: number): unknown; mockRestore(): void };
-    const at = (ms: number, real = ms) => {
-      vi.setSystemTime(start + ms);
-      monotonic.mockReturnValue(real);
+    const wedding = (more: { tier?: string; role?: string } = {}) => [
+      { id: "wed_a", slug: "a", displayName: "Alice & Bob", tier: "gold", ...more },
+    ];
+    const onGold = () => Promise.resolve(listResponse(wedding()));
+    const failed = () => new Response(null, { status: 500 });
+    const tier = () => shell().getAttribute("data-tier");
+    const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+    const look = () => document.dispatchEvent(new Event("visibilitychange"));
+    const reconnect = async () => {
+      topic.onSignal?.({ reason: "reconnected" });
+      await pass(0);
     };
-    beforeEach(() => {
-      vi.setSystemTime(start);
-      monotonic = vi.spyOn(performance, "now").mockReturnValue(0);
-    });
+    const hide = () => {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => "hidden",
+      });
+      look();
+    };
+    const show = () => {
+      Reflect.deleteProperty(document, "visibilityState");
+      look();
+    };
     afterEach(() => {
       vi.useRealTimers();
-      monotonic.mockRestore();
+      Reflect.deleteProperty(document, "visibilityState");
     });
 
-    const wedding = (tier: string) => [
-      { id: "wed_a", slug: "a", displayName: "Alice & Bob", tier },
-    ];
-    const onGold = () => Promise.resolve(listResponse(wedding("gold")));
-    const landed = () => waitFor(() => expect(shell().getAttribute("data-tier")).toBe("gold"));
-    const show = () => document.dispatchEvent(new Event("visibilitychange"));
-    const reconnect = () => topic.onSignal?.({ reason: "reconnected" });
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-
-    async function openWedding(reread: (read: number) => Promise<Response> = onGold) {
-      history.replaceState(null, "", "#/w/wed_a");
+    async function openWedding(
+      reread: (read: number) => Promise<Response> = onGold,
+      hash = "#/w/wed_a",
+    ) {
+      history.replaceState(null, "", hash);
       let reads = 0;
       authFetchMock.mockImplementation((url: string) => {
         if (url !== LIST_URL) {
           return Promise.resolve(new Response(JSON.stringify({ error: "x" }), { status: 403 }));
         }
         reads += 1;
-        return reads === 1 ? Promise.resolve(listResponse(wedding("ivory"))) : reread(reads);
+        return reads === 1
+          ? Promise.resolve(listResponse(wedding({ tier: "ivory" })))
+          : reread(reads);
       });
       render(() => <OrganiserApp />);
-      await waitFor(() => expect(shell().textContent).toContain("wed_a"));
-      await settle();
+      await waitFor(() =>
+        expect(
+          screen.queryByTestId("module-shell") ?? screen.queryByTestId("wedding-list"),
+        ).toBeTruthy(),
+      );
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout", "Date", "Temporal", "performance"],
+      });
       expect(listCalls()).toBe(1);
     }
 
-    it("lets a reconnect just after the return join the return's read", async () => {
-      const returned = heldList();
-      await openWedding(() => returned.promise);
-      at(RETURN);
+    async function returnAfter(ms: number) {
+      hide();
+      await pass(ms);
+      expect(listCalls()).toBe(1);
       show();
-      at(RETURN + 300);
-      expect(listCalls()).toBe(2);
-      reconnect();
-      await settle();
-      expect(listCalls()).toBe(2);
+      await pass(0);
+    }
 
-      returned.answer(listResponse(wedding("gold")));
-      await landed();
-      expect(listCalls()).toBe(2);
-    });
-
-    it.each([0, 300, 1_000])(
-      "reads nothing on a reconnect %i ms after the return once the return's read has landed",
+    it.each([0, 300, 999])(
+      "reads once on a return whose socket reopens after %i ms, as it reopens",
       async (gap) => {
         await openWedding();
-        at(RETURN);
-        show();
-        await landed();
-        at(RETURN + gap);
+        await returnAfter(RETURN);
+        await pass(gap);
+        expect(listCalls()).toBe(1);
+        await reconnect();
         expect(listCalls()).toBe(2);
-        reconnect();
-        await settle();
+        expect(tier()).toBe("gold");
+        await pass(5_000);
         expect(listCalls()).toBe(2);
       },
     );
 
-    it("reads once more when the read a reconnect joined fails", async () => {
-      const returned = heldList();
-      await openWedding((read) => (read === 2 ? returned.promise : onGold()));
-      at(RETURN);
-      show();
-      at(RETURN + 300);
-      expect(listCalls()).toBe(2);
-      reconnect();
-      await settle();
+    it("lets the return join the reconnect's read when it is still out after a second", async () => {
+      const reopened = heldList();
+      await openWedding(() => reopened.promise);
+      await returnAfter(RETURN);
+      await pass(300);
+      await reconnect();
+      await pass(5_000);
       expect(listCalls()).toBe(2);
 
-      returned.answer(new Response(null, { status: 500 }));
-      await landed();
+      reopened.answer(listResponse(wedding()));
+      await pass(5_000);
+      expect(tier()).toBe("gold");
+      expect(listCalls()).toBe(2);
+    });
+
+    it("reads a second after the return when no socket has reopened", async () => {
+      await openWedding();
+      await returnAfter(RETURN);
+      await pass(999);
+      expect(listCalls()).toBe(1);
+      await pass(1);
+      expect(listCalls()).toBe(2);
+      expect(tier()).toBe("gold");
+    });
+
+    it("reads at once on a return to a page with no wedding open", async () => {
+      await openWedding(onGold, "#/weddings");
+      await returnAfter(RETURN);
+      expect(listCalls()).toBe(2);
+      await pass(5_000);
+      expect(listCalls()).toBe(2);
+    });
+
+    it("shows the helper's seat when the role changes between the return and the reconnect", async () => {
+      let role = "editor";
+      await openWedding(() => Promise.resolve(listResponse(wedding({ role }))));
+      await returnAfter(RETURN);
+      await pass(60);
+      role = "helper";
+      await pass(40);
+      await reconnect();
+      expect(screen.getByTestId("run-sheet-seat")).toBeTruthy();
+      expect(screen.queryByTestId("module-shell")).toBeNull();
+    });
+
+    it("reads nothing for a return the tab has left again within the second", async () => {
+      await openWedding();
+      await returnAfter(RETURN);
+      await pass(500);
+      hide();
+      await pass(RETURN);
+      expect(listCalls()).toBe(1);
+      show();
+      await pass(1_000);
+      expect(listCalls()).toBe(2);
+    });
+
+    it("reads on a reconnect while the return's own read is still out", async () => {
+      const returned = heldList();
+      await openWedding((read) => (read === 2 ? returned.promise : onGold()));
+      await returnAfter(RETURN);
+      await pass(1_300);
+      expect(listCalls()).toBe(2);
+      await reconnect();
+      expect(listCalls()).toBe(3);
+      expect(tier()).toBe("gold");
+
+      returned.answer(listResponse(wedding({ tier: "ivory" })));
+      await pass(0);
+      expect(tier()).toBe("gold");
       expect(listCalls()).toBe(3);
     });
 
     it("reads on a reconnect after the return's read failed", async () => {
-      await openWedding((read) =>
-        read === 2 ? Promise.resolve(new Response(null, { status: 500 })) : onGold(),
-      );
-      at(RETURN);
-      show();
-      await settle();
-      at(RETURN + 300);
+      await openWedding((read) => (read === 2 ? Promise.resolve(failed()) : onGold()));
+      await returnAfter(RETURN);
+      await pass(1_300);
       expect(listCalls()).toBe(2);
-      reconnect();
-      await landed();
+      await reconnect();
       expect(listCalls()).toBe(3);
+      expect(tier()).toBe("gold");
     });
 
     it("reads on a reconnect after the list was written locally", async () => {
       await openWedding();
-      at(RETURN);
-      show();
-      await landed();
+      await returnAfter(RETURN);
+      await pass(1_000);
+      expect(tier()).toBe("gold");
       fireEvent.click(screen.getByText("rename"));
-      at(RETURN + 300);
+      await pass(300);
       expect(listCalls()).toBe(2);
-      reconnect();
-      await waitFor(() => expect(listCalls()).toBe(3));
+      await reconnect();
+      expect(listCalls()).toBe(3);
     });
 
     it("reads on a reconnect more than a second after the return", async () => {
       await openWedding();
-      at(RETURN);
-      show();
-      await landed();
-      at(RETURN + 1_001);
+      await returnAfter(RETURN);
+      await pass(1_001);
+      expect(tier()).toBe("gold");
       expect(listCalls()).toBe(2);
-      reconnect();
-      await waitFor(() => expect(listCalls()).toBe(3));
+      await reconnect();
+      expect(listCalls()).toBe(3);
     });
 
     it("reads nothing when the tab is hidden, however long since the last read", async () => {
       await openWedding();
-      at(RETURN);
-      Object.defineProperty(document, "visibilityState", {
-        configurable: true,
-        get: () => "hidden",
-      });
-      try {
-        document.dispatchEvent(new Event("visibilitychange"));
-      } finally {
-        Reflect.deleteProperty(document, "visibilityState");
-      }
-      await settle();
+      await pass(RETURN);
+      hide();
+      await pass(5_000);
       expect(listCalls()).toBe(1);
     });
 
     it("reads on a reconnect after a return too soon to read", async () => {
       await openWedding();
-      at(30_000);
-      show();
-      at(30_300);
+      await returnAfter(30_000);
+      await pass(300);
       expect(listCalls()).toBe(1);
-      reconnect();
-      await waitFor(() => expect(listCalls()).toBe(2));
+      await reconnect();
+      expect(listCalls()).toBe(2);
     });
 
     it("reads on a reconnect ten seconds after the return, the wall clock set back meanwhile", async () => {
       await openWedding();
-      at(RETURN);
-      show();
-      await landed();
-      at(RETURN + 500, RETURN + 10_000);
+      await returnAfter(RETURN);
+      await pass(1_000);
+      expect(tier()).toBe("gold");
+      await pass(9_000);
+      vi.setSystemTime(epochMilliseconds() - 9_500);
       expect(listCalls()).toBe(2);
-      reconnect();
-      await waitFor(() => expect(listCalls()).toBe(3));
-    });
-
-    it("reads on a reconnect whose joined read is still unanswered when abandoned", async () => {
-      const returned = heldList();
-      await openWedding((read) => (read === 2 ? returned.promise : onGold()));
-      vi.useFakeTimers({ toFake: ["setTimeout", "Date", "Temporal"] });
-      try {
-        at(RETURN);
-        show();
-        at(RETURN + 300);
-        expect(listCalls()).toBe(2);
-        reconnect();
-        await vi.advanceTimersByTimeAsync(0);
-        expect(listCalls()).toBe(2);
-
-        monotonic.mockReturnValue(RETURN + 29_999);
-        await vi.advanceTimersByTimeAsync(29_699);
-        expect(epochMilliseconds()).toBe(start + RETURN + 29_999);
-        expect(listCalls()).toBe(2);
-        monotonic.mockReturnValue(RETURN + 30_000);
-        await vi.advanceTimersByTimeAsync(1);
-        expect(listCalls()).toBe(3);
-      } finally {
-        vi.useRealTimers();
-        returned.answer(listResponse(wedding("ivory")));
-      }
+      await reconnect();
+      expect(listCalls()).toBe(3);
     });
 
     it("reads on a reconnect when the read in flight started before the return", async () => {
       const hidden = heldList();
       await openWedding((read) => (read === 2 ? hidden.promise : onGold()));
-      at(RETURN - 1_000);
+      await pass(RETURN - 1_000);
       fireEvent.click(screen.getByText("read-vendors"));
-      await waitFor(() => expect(listCalls()).toBe(2));
-      at(RETURN);
-      show();
-      at(RETURN + 300);
+      await pass(1_000);
       expect(listCalls()).toBe(2);
-      reconnect();
-      await settle();
+      show();
+      await pass(300);
+      expect(listCalls()).toBe(2);
+      await reconnect();
       expect(listCalls()).toBe(3);
 
-      hidden.answer(listResponse(wedding("ivory")));
-      await landed();
+      hidden.answer(listResponse(wedding({ tier: "ivory" })));
+      await pass(1_000);
+      expect(tier()).toBe("gold");
       expect(listCalls()).toBe(3);
     });
 
-    it("lets a reconnect follow the read that overtook the one it joined", async () => {
-      const returned = heldList();
-      const newer = heldList();
-      await openWedding((read) =>
-        read === 2 ? returned.promise : read === 3 ? newer.promise : onGold(),
-      );
-      at(RETURN);
-      show();
-      at(RETURN + 300);
-      expect(listCalls()).toBe(2);
-      reconnect();
-      await settle();
-      expect(listCalls()).toBe(2);
+    describe("with a read owed", () => {
+      const MINUTE = 60_000;
+      const gaveUp = async () => {
+        topic.onSignal?.({ reason: "unreachable" });
+        await pass(0);
+      };
+      const helper = () => Promise.resolve(listResponse(wedding({ role: "helper" })));
+      const sheetTold = () => screen.getByTestId("run-sheet").dataset.membersChanged;
 
-      at(RETURN + 400);
-      topic.onSignal?.(message("members-changed"));
-      expect(listCalls()).toBe(3);
+      async function owedWhileFailing(reread: (read: number) => Promise<Response>) {
+        await openWedding((read) => (read === 2 ? Promise.resolve(failed()) : reread(read)));
+        topic.onSignal?.({ reason: "opened" });
+        await pass(0);
+        expect(listCalls()).toBe(2);
+      }
 
-      at(RETURN + 500);
-      returned.answer(listResponse(wedding("ivory")));
-      await settle();
-      expect(listCalls()).toBe(3);
+      it("holds it while the tab is hidden, then sends it once for the return", async () => {
+        await owedWhileFailing(onGold);
+        hide();
+        await pass(60 * MINUTE);
+        expect(listCalls()).toBe(2);
+        show();
+        await pass(999);
+        expect(listCalls()).toBe(2);
+        await pass(1);
+        expect(listCalls()).toBe(3);
+        expect(tier()).toBe("gold");
+        await pass(5 * MINUTE);
+        expect(listCalls()).toBe(3);
+      });
 
-      newer.answer(listResponse(wedding("gold")));
-      await landed();
-      expect(listCalls()).toBe(3);
+      it("holds one that arises while the tab is hidden", async () => {
+        await openWedding();
+        hide();
+        await gaveUp();
+        await pass(5 * MINUTE);
+        expect(listCalls()).toBe(1);
+        show();
+        await pass(1_000);
+        expect(listCalls()).toBe(2);
+        await pass(5 * MINUTE);
+        expect(listCalls()).toBe(2);
+      });
+
+      it.each([
+        ["has been answered", 0],
+        ["is still out", 3_000],
+      ])("lets the reconnect's read serve for it when that %s", async (_label, wait) => {
+        await owedWhileFailing(
+          () => new Promise((answer) => setTimeout(() => answer(listResponse(wedding())), wait)),
+        );
+        hide();
+        await pass(5 * MINUTE);
+        show();
+        await pass(300);
+        await reconnect();
+        expect(listCalls()).toBe(3);
+        await pass(5 * MINUTE);
+        expect(tier()).toBe("gold");
+        expect(listCalls()).toBe(3);
+      });
+
+      it("sends it a minute later when the reconnect's read fails", async () => {
+        await owedWhileFailing((read) => (read === 3 ? Promise.resolve(failed()) : onGold()));
+        hide();
+        await pass(5 * MINUTE);
+        show();
+        await reconnect();
+        await pass(1_000);
+        expect(listCalls()).toBe(3);
+        await pass(MINUTE - 1);
+        expect(listCalls()).toBe(3);
+        await pass(1);
+        expect(listCalls()).toBe(4);
+        expect(tier()).toBe("gold");
+      });
+
+      it("keeps it to the minute when the tab comes back sooner", async () => {
+        await owedWhileFailing(onGold);
+        await pass(10_000);
+        hide();
+        await pass(10_000);
+        show();
+        await pass(MINUTE - 20_001);
+        expect(listCalls()).toBe(2);
+        await pass(1);
+        expect(listCalls()).toBe(3);
+      });
+
+      it("tells a helper's run sheet once the held read is answered", async () => {
+        await openWedding(helper);
+        await reconnect();
+        await vi.waitFor(() => expect(screen.getByTestId("run-sheet")).toBeTruthy());
+        const told = Number(sheetTold());
+        hide();
+        await gaveUp();
+        await pass(5 * MINUTE);
+        expect(sheetTold()).toBe(String(told));
+        show();
+        await pass(1_000);
+        expect(listCalls()).toBe(3);
+        expect(sheetTold()).toBe(String(told + 1));
+      });
     });
   });
 

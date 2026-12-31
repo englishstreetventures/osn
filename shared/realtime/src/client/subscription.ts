@@ -103,11 +103,10 @@ function originOf(url: string): string {
  * it stops and calls `onFallback("exhausted")`; a 1008 close stops it at once
  * with `onFallback("refused")`. Either way it emits one last event, `stopped`
  * or `unreachable`, and the product's own refetch triggers are left as the
- * only ones; if no socket had opened, later subscriptions to
- * the same origin in this page make one attempt for `fallbackMemoryMs`. In a
- * hidden tab it pauses without counting a failure. It never throws and never
- * logs: a browser that cannot hold the socket behaves exactly as one without
- * push.
+ * only ones. If no socket had opened, later subscriptions to the same origin
+ * in this page make one attempt for `fallbackMemoryMs`. In a hidden tab it
+ * pauses without counting a failure. It never throws and never logs: a
+ * browser that cannot hold the socket behaves exactly as one without push.
  */
 export function createTopicSubscription(
   url: string,
