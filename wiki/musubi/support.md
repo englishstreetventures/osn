@@ -88,7 +88,7 @@ While support is off, `open`, `openSignedOut`, `list`, `read`, `writeAgain`, `cl
 | `replyTo` | At most 320 characters, one address. Optional when signed in, required when signed out |
 | `begunAt` | On `CireSupport`'s `open` alone, and required there: when the caller checked that the person is signed in, in Unix milliseconds. More than 5 minutes before the Worker's own time, or more than 1 minute after it, is a `bad_request` |
 
-`begunAt` becomes the ticket's `createdAt`, unchanged. cire-api reads it from cire's database, whose clock also times a removal, so `forgetPeople` compares two readings of one clock. Every other time on a ticket is the Worker's own: a portal ticket's `createdAt`, which the inbox shows as **Sent**, can be up to 5 minutes before its first message or 1 minute after it.
+`begunAt` becomes the ticket's `createdAt`, unchanged. cire-api reads it from cire's database, whose clock also times a removal, so `forgetPeople` compares two readings of one clock. A replay after a restore is the exception: it queues the time in the deletion's record, which is a Worker's. Every other time on a ticket is the Worker's own: a portal ticket's `createdAt`, which the inbox shows as **Sent**, can be up to 5 minutes before its first message or 1 minute after it.
 
 `sendKey` is what makes a call safe to send again. A key the Worker holds answers as the first call did, even when what came with it would now be refused, so a caller whose answer was lost gets the first ticket back. It is unique to a product: the same profile gets its first ticket, and any other gets `bad_request`. A `writeAgain` whose key the ticket already holds adds nothing and answers `ok`.
 
@@ -408,7 +408,7 @@ The callers watch their own side. None of these holds an id, a name or a ticket'
 |---|---|---|
 | cire-api | Metric `cire.support.calls` with `operation` and `outcome`; spans `cire.support.<operation>` and `cire.support.check` | How each call ended |
 | cire-api | `Musubi support call failed` (`operation`, `reason`) | A person's request got no usable answer |
-| cire-api | `Musubi support forget failed` (`operation`, `reason`) | The ask made at once failed. The queue asks again at 04:30 UTC |
+| cire-api | `Musubi support forget failed` (`operation`, `reason`) | An ask made outside the queue's run failed: at once after a deletion, or before a person with a queued removal was served their tickets. The queue asks again at 04:30 UTC |
 | cire-api | `Musubi support forgets waiting` (`reason`, `waiting`, `age_hours`), span `cire.support.forgets.drain` | Rows the queue could not settle, and the age of the oldest |
 | cire-api | `Musubi support forgets drain failed` | cire's own database failed during the drain |
 | osn-api | Metric `osn.support.forgets` with `outcome`; span `musubi_support.forgets.drain` | How each queued profile's ask ended |

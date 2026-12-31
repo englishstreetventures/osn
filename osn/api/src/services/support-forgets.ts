@@ -43,6 +43,16 @@ const FORGETS_PER_PASS = 200;
 
 const HOUR_MS = 3_600_000;
 
+const queuedAgain = {
+  target: supportForgets.profileId,
+  set: {
+    // WARNING: keep this later than the row's own time, even by one; a call that is out settles only the time it read.
+    queuedAt: sql`max(excluded.queued_at, ${supportForgets.queuedAt} + 1)`,
+    answeredAt: null,
+    failedAt: null,
+  },
+};
+
 /**
  * The statement that queues every profile `which` selects. The deleting batch
  * runs it before the statement that deletes those profiles, on the same
@@ -66,15 +76,7 @@ export const queueSupportForgets = (
         .from(users)
         .where(which),
     )
-    .onConflictDoUpdate({
-      target: supportForgets.profileId,
-      set: {
-        // WARNING: keep this later than the row's own time, even by one; a call that is out settles only the time it read.
-        queuedAt: sql`max(excluded.queued_at, ${supportForgets.queuedAt} + 1)`,
-        answeredAt: null,
-        failedAt: null,
-      },
-    });
+    .onConflictDoUpdate(queuedAgain);
 
 interface Queued {
   readonly profileId: string;

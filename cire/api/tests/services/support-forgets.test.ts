@@ -525,6 +525,26 @@ describe("a replay after a restore", () => {
     expect(rowsOf(db).map(({ id, askedAt }) => [id, askedAt])).toEqual([[P, at(9)]]);
   });
 
+  it("queues again a person whose row stands, at the record's time or 1 ms after the row's own, and finishes each time it is run", async () => {
+    const db = createDb(":memory:");
+    queue(db, "person", "usr_later", { askedAt: at(9), answeredAt: at(10), failedAt: at(11) });
+    queue(db, "person", "usr_earlier", { askedAt: at(1), answeredAt: at(10), failedAt: at(11) });
+    const records = [
+      record("cire_data_erased", at(3), "acc_1", ["usr_later", "usr_earlier"], { doneAt: at(4) }),
+    ];
+    const row = (id: string, askedAt: number) => ({
+      kind: "person" as const,
+      id,
+      askedAt,
+      answeredAt: null,
+      failedAt: null,
+    });
+    await replay(db, records);
+    expect(rowsOf(db)).toEqual([row("usr_earlier", at(4)), row("usr_later", at(9) + 1)]);
+    await replay(db, records);
+    expect(rowsOf(db)).toEqual([row("usr_earlier", at(4) + 1), row("usr_later", at(9) + 2)]);
+  });
+
   it("queues an account's deletion with its own time too, and one with no time of its end with the time it began", async () => {
     const db = createDb(":memory:");
     await replay(db, [

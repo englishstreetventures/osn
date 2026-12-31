@@ -22,7 +22,7 @@ export interface SupportForgetting {
   readonly expected: boolean;
 }
 
-/** A person whose tickets go: those begun at `before`, by cire's database's clock, or earlier. */
+/** A person whose tickets go: those begun at `before`, the `asked_at` of their row, or earlier. */
 export type ForgottenPerson = SupportForgetPeopleInput["people"][number];
 
 /** Rows one pass reads: as many people, or weddings, as one call to the Worker takes. */
@@ -237,8 +237,10 @@ interface Asked extends Outcome {
 /**
  * What the passes of one run did, but for one the database failed: rows asked
  * for, counted again in each pass that asked, rows the Worker answered
- * `ok: true`, and every row still due after the last of them. All are 0 when no
- * pass was made, so `waiting: 0` is then no empty queue.
+ * `ok: true`, and every row the last of them found due and got no answer for.
+ * A row queued again while the Worker was asked counts as answered and not as
+ * waiting, though it is due again. All are 0 when no pass was made, so
+ * `waiting: 0` is then no empty queue.
  */
 export interface ForgetsDrained {
   readonly called: number;

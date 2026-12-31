@@ -1956,9 +1956,10 @@ export const supportForgets = sqliteTable(
     /** A profile's id, or a wedding's. */
     id: text("id").notNull(),
     /**
-     * Unix milliseconds, by this database's clock: when the data went from
-     * here, and not when the Worker was asked. A person's tickets begun by then
-     * go, and later ones stay.
+     * Unix milliseconds: when the data went from here, and not when the
+     * Worker was asked. A person's tickets begun by then go, and later ones
+     * stay. It is this database's clock, but for a replay after a restore,
+     * which writes the time in the deletion's record, by a Worker's clock.
      */
     askedAt: integer("asked_at").notNull(),
     /** Unix milliseconds: the Worker's first `ok: true`. NULL until then. */
