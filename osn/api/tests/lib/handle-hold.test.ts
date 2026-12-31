@@ -56,7 +56,10 @@ describe("makeHeldHandleDigest", () => {
 function makeSites() {
   const email = makeLogEmailLive();
   const registration = createAuthService(config);
-  const profiles = createProfileService(createAuthService(config), { aiExpected: false });
+  const profiles = createProfileService(createAuthService(config), {
+    aiExpected: false,
+    supportExpected: false,
+  });
   const orgs = createOrganisationService({
     heldHandleDigest: createAuthService(config).heldHandleDigest,
   });
@@ -211,9 +214,12 @@ const erasedHolder = (sites: Sites) =>
     const [job] = yield* Effect.promise(() =>
       db.select().from(deletionJobs).where(eq(deletionJobs.accountId, holder.accountId)),
     );
-    expect((yield* hardDeleteAccount(job!, HARD_DELETED_AT, { aiExpected: false })).deleted).toBe(
-      true,
-    );
+    expect(
+      (yield* hardDeleteAccount(job!, HARD_DELETED_AT, {
+        aiExpected: false,
+        supportExpected: false,
+      })).deleted,
+    ).toBe(true);
     const holds = yield* Effect.promise(() => db.select().from(handleHolds));
     expect(holds).toEqual([
       expect.objectContaining({

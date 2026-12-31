@@ -26,7 +26,9 @@ describe("S1: opening a ticket", () => {
 
   test("S1: a ticket is stored as new with its first message, and the owner gets one email that holds nothing of it", () =>
     scenario("S1 open", async (s) => {
+      const begunAt = now() - 5_000;
       const answer = await s.open({
+        begunAt,
         text: "  My import stopped halfway.\n",
         about: ABOUT,
         replyTo: "host@example.test",
@@ -53,11 +55,12 @@ describe("S1: opening a ticket", () => {
         limit_day: null,
         status: "new",
         read_at: null,
+        created_at: begunAt,
+        waiting_since: row.last_message_at,
       });
-      expect(row.last_message_at).toBe(row.created_at);
       const messages = await s.messages(answer.id);
       expect(messages).toMatchObject([
-        { author: "customer", body: "My import stopped halfway.", created_at: row.created_at },
+        { author: "customer", body: "My import stopped halfway.", created_at: row.last_message_at },
       ]);
       expect(messages[0]?.id).not.toBe(answer.id);
 
@@ -183,6 +186,7 @@ describe("S1: opening a ticket", () => {
     sender: "host" as const,
     text: "The page will not open.",
     about: { page: "guests" },
+    begunAt: now(),
   });
 
   const states = async (s: Scenario) =>
@@ -302,6 +306,7 @@ describe("S1: opening again with the same key", () => {
           sender: "host",
           text: "The page will not open.",
           about: { page: "guests" },
+          begunAt: now(),
         });
         expect(answer).toMatchObject({ ok: true, reference: expect.stringMatching(REFERENCE) });
         expect(answer.ok && answer.reference).not.toBe(referenceOf(1));
@@ -326,6 +331,7 @@ describe("S1: opening again with the same key", () => {
         sender: "host",
         text: "The page will not open.",
         about: { page: "guests" },
+        begunAt: now(),
       });
       expect(answer).toEqual(UNAVAILABLE);
       expect(
@@ -343,6 +349,7 @@ describe("S1: opening again with the same key", () => {
         sender: "host",
         text: "The page will not open.",
         about: { page: "guests" },
+        begunAt: now(),
       } as const;
       const out = {
         sendKey: "key_out",
@@ -483,6 +490,7 @@ describe("S2: ten messages a day from one profile", () => {
                   sendKey,
                   sender: "host",
                   about: { page: "guests" },
+                  begunAt: now(),
                 })
               : s.support.cire.call("writeAgain", { ...mine, sendKey, ticket: String(seeded?.id) }),
           ),
@@ -612,6 +620,7 @@ describe("S19: each class takes its own senders", () => {
         sender,
         text: "Hello.",
         about: { page: "help" },
+        begunAt: now(),
       });
       const signedOut = (sender: string) => ({
         sendKey: `key_out_${sender}`,

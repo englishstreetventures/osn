@@ -8,6 +8,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { now as clockNow, toEpochSeconds } from "../../src/lib/clock";
 import { NO_AI } from "../../src/services/ai-forgets";
 import { NO_DELETION_APPS } from "../../src/services/deletion-apps";
+import { NO_SUPPORT } from "../../src/services/support-forgets";
 
 vi.mock("@simplewebauthn/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@simplewebauthn/server")>();
@@ -121,6 +122,7 @@ function harness() {
     config,
     COOKIE_CONFIG,
     NO_AI,
+    NO_SUPPORT,
     layer,
     Layer.empty,
     undefined,

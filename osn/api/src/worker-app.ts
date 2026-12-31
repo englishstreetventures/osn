@@ -18,7 +18,7 @@ import { runSecretOf } from "./lib/run-secret";
 import { osnLoggerLayer } from "./observability";
 import type { AiAccountBinding } from "./services/ai-account";
 import type { OrganisationBillingBinding } from "./services/organisation-billing";
-import type { SupportBinding } from "./services/support-tidy";
+import type { SupportBinding } from "./services/support-account";
 
 /**
  * Worker bindings + vars. Mirrors `wrangler.toml` ([[d1_databases]], [vars],
@@ -34,6 +34,7 @@ export interface Env {
   AI?: AiAccountBinding;
   AI_EXPECTED?: string;
   SUPPORT?: SupportBinding;
+  SUPPORT_EXPECTED?: string;
   RL_AUTH_IP_5_60?: WorkersRateLimitBinding;
   RL_AUTH_IP_10_60?: WorkersRateLimitBinding;
   RL_AUTH_IP_20_60?: WorkersRateLimitBinding;

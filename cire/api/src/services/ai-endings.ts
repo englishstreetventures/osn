@@ -4,7 +4,8 @@ import { and, eq, ne, notExists, or, sql, type SQL } from "drizzle-orm";
 import { type Cause, Effect } from "effect";
 
 import { bound, commitBatch, type Db, DbService } from "../db";
-import { AiDone, askAi, type AiBinding } from "../lib/ai-worker";
+import type { AiBinding } from "../lib/ai-worker";
+import { askWorker, WorkerDone } from "../lib/ask-worker";
 import { type AiEndingOutcome, metricAiEndings } from "../metrics";
 
 /** The Worker's `endAccess`, as cire-api calls it over the binding. */
@@ -16,7 +17,9 @@ export const ENDINGS_PER_PASS = 200;
 /**
  * Passes one run makes at most. A pass is 3 statements and 3 calls to the
  * Worker at most, so a run is 15 and 15, in an invocation where the hand-back
- * may spend 20 of the 50 statements, and that may start 32 Workers with its own.
+ * may spend 20 of the 50 statements and the support forgets
+ * (`services/support-forgets.ts`) 8, with 12 calls to their Worker, and that
+ * may start 32 Workers with its own.
  * The daily run also reads the restore's stop before each pass, 5 R2 reads.
  */
 export const ENDING_PASSES = 5;
@@ -121,7 +124,7 @@ const send = (
     .filter((row) => !isGroup(row))
     .map((row) => ({ group: row.weddingId, profile: row.profileId }));
   const groups = rows.filter(isGroup).map((row) => row.weddingId);
-  return askAi(() => ai.endAccess({ loans, groups }), AiDone, timeoutMs).pipe(
+  return askWorker(() => ai.endAccess({ loans, groups }), WorkerDone, timeoutMs).pipe(
     Effect.map((answer): Failure | null =>
       answer.ok
         ? null

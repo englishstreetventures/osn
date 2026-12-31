@@ -16,6 +16,9 @@ export class RateLimiterUnbound extends Error {
   }
 }
 
+/** The `error` a per-user route answers with its 503 where its limiter has no counter to consult. */
+export const RATE_LIMITER_UNAVAILABLE = "rate_limiter_unavailable";
+
 /**
  * Elysia plugin enforcing per-IP rate limiting via @shared/rate-limit.
  * Returns 429 with Retry-After when the limit is exceeded.
@@ -72,7 +75,7 @@ export function limitByUser(limiter: RateLimiterBackend) {
     } catch (error) {
       if (!(error instanceof RateLimiterUnbound)) throw error;
       set.status = 503;
-      return { error: "rate_limiter_unavailable" };
+      return { error: RATE_LIMITER_UNAVAILABLE };
     }
 
     if (!allowed) {

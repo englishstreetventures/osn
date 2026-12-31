@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { registryOutboundLimiters } from "../../src/lib/registry-limiters";
+import { registryOutboundLimiters, supportLimiters } from "../../src/lib/registry-limiters";
 import type { RegistryLimiterBindings } from "../../src/lib/registry-limiters";
 import { RateLimiterUnbound } from "../../src/middleware/rate-limit";
 import { captureLogs } from "../test-helpers/capture-logs";
@@ -68,5 +68,30 @@ describe("registryOutboundLimiters", () => {
     const limiters = registryOutboundLimiters(env, true);
     expect(await limiters.registryPreviewLimiter!.check("usr_a")).toBe(true);
     expect(await limiters.registryImageLimiter!.check("usr_a")).toBe(true);
+  });
+});
+
+describe("supportLimiters", () => {
+  it("uses the native binding when it is present", async () => {
+    const native = binding(false);
+    const { supportLimiter } = supportLimiters({ SUPPORT_RATE_LIMITER: native }, true);
+    expect(await supportLimiter!.check("usr_a")).toBe(false);
+    expect(native.keys).toEqual(["usr_a"]);
+  });
+
+  it("refuses and logs an error in a deployed tier when it is missing", async () => {
+    let thrown: unknown;
+    const logs = await captureLogs(async () => {
+      thrown = await Promise.resolve(
+        supportLimiters({}, true).supportLimiter!.check("usr_a"),
+      ).catch((e) => e);
+    });
+    expect(thrown).toBeInstanceOf(RateLimiterUnbound);
+    expect((thrown as RateLimiterUnbound).binding).toBe("SUPPORT_RATE_LIMITER");
+    expect(logs).toContain("SUPPORT_RATE_LIMITER binding missing in a deployed tier");
+  });
+
+  it("leaves the in-memory default to createApp in the local tier", () => {
+    expect(supportLimiters({}, false)).toEqual({});
   });
 });

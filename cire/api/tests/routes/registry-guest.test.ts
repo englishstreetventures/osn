@@ -624,7 +624,12 @@ describe("cash funds, as a guest sees them", () => {
       seatHolder(db, "owner");
       await Effect.runPromise(
         accountErasureService
-          .erase({ accountId: "acc_gift_holder", profileIds: [HOLDER], aiExpected: false })
+          .erase({
+            accountId: "acc_gift_holder",
+            profileIds: [HOLDER],
+            aiExpected: false,
+            supportExpected: false,
+          })
           .pipe(Effect.provideService(DbService, db)),
       );
       await offersNoMoney(app);

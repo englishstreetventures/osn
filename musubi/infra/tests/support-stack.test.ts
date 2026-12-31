@@ -93,9 +93,9 @@ describe("the Musubi support Worker on dev", () => {
         SUPPORT_INBOX_ORIGIN: `https://support.musubi.${base}`,
         SUPPORT_FROM_CIRE: `support@cire.${base}`,
         SUPPORT_FROM_MUSUBI: `support@musubi.${base}`,
-        SUPPORT_HOST_ORIGIN: `https://host.cire.${base}`,
-        SUPPORT_VENDOR_ORIGIN: `https://vendor.cire.${base}`,
-        SUPPORT_ACCOUNT_ORIGIN: `https://musubi.${base}`,
+        SUPPORT_HOST_HELP_URL: `https://host.cire.${base}/#/help`,
+        SUPPORT_VENDOR_HELP_URL: `https://vendor.cire.${base}/#/help`,
+        SUPPORT_ACCOUNT_HELP_URL: `https://musubi.${base}/`,
       };
       expect(Object.keys(held).toSorted()).toEqual(
         ["DB", "EMAIL", ...Object.keys(vars), ...SECRETS].toSorted(),
@@ -210,6 +210,12 @@ describe("the Musubi support Worker on dev", () => {
           return bound?.worker === support ? `: ${bound?.entrypoint}` : null;
         }),
       ).toEqual(["OsnApi.SUPPORT: MusubiSupport"]);
+    }
+  });
+
+  test("SU11: osn-api is told to expect the Worker on every stage that binds it", () => {
+    for (const evaluation of [dev, probe]) {
+      expect(resourcesOf(evaluation).OsnApi?.Props.env?.SUPPORT_EXPECTED).toBe("true");
     }
   });
 

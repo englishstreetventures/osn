@@ -29,10 +29,15 @@ export type InboxPage =
   | "style"
   | "unknown";
 
-/** `refused` is a request Access, or the check on where a form came from, did not pass. */
+/**
+ * `refused` is a request Access, or the check on where a form came from, did not
+ * pass. `stale` changed nothing: something the form does not name has happened
+ * since.
+ */
 export type InboxOutcome =
   | "ok"
   | "refused"
+  | "stale"
   | Exclude<SupportError, "off" | "too_many" | "ticket_full">;
 
 const tickets = createCounter<{

@@ -24,6 +24,7 @@ import {
   exportLines,
   ndjsonStream,
   type AiExportConfig,
+  type SupportExportConfig,
 } from "../services/account-export";
 import { createAuthService, type AuthConfig } from "../services/auth";
 import { isAuthError } from "../services/auth/errors";
@@ -58,6 +59,7 @@ export function createAccountExportRoutes(
   authConfig: AuthConfig,
   cookieConfig: CookieSessionConfig,
   ai: AiExportConfig,
+  support: SupportExportConfig,
   dbLayer: Layer.Layer<Db> = DbLive,
   loggerLayer: Layer.Layer<never> = Layer.empty,
   exportRateLimiter: RateLimiterBackend = memoryLimiter(OSN_RATE_LIMITS.accountExport),
@@ -193,6 +195,7 @@ export function createAccountExportRoutes(
             accountId: profile.accountId,
             downstreams,
             ai,
+            support,
             run,
             fetchStream: (ds, body) =>
               key === null

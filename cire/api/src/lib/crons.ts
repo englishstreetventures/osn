@@ -16,10 +16,12 @@ import type { Temporal } from "@shared/temporal";
  * - {@link HAND_BACK_CRON}: 04:30 UTC, the retired Standard account hand-back
  *   (`maintenanceSweeps.handBackRetiredAccounts`) and, where the Musubi AI
  *   Worker is expected, the endings queued for it (`services/ai-endings.ts`),
- *   so their calls and queries stay out of the daily invocation. Not declared:
+ *   and, where the Musubi support Worker is, the people and weddings queued for
+ *   it to forget (`services/support-forgets.ts`), so their calls and queries
+ *   stay out of the daily invocation. Not declared:
  *   an earlier version declared it, and the code knows it while that trigger may
  *   still fire.
- * - {@link HOURLY_CRON}: those two jobs at 04:30 UTC, and at any other hour the
+ * - {@link HOURLY_CRON}: those jobs at 04:30 UTC, and at any other hour the
  *   guest emails that wait (`services/saved-address-mail.ts`).
  */
 export const DAILY_CRON = "0 4 * * *";

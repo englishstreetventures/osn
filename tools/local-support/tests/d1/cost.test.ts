@@ -138,6 +138,19 @@ describe("S20: how many rows a statement may read", () => {
       expect(answer.ok && [answer.tickets.length, answer.next]).toEqual([200, "ticket_00199"]);
       expect(readBy(s, statements.slice(0, 1))).toBeLessThanOrEqual(4_000);
     }));
+
+  test("S20: forgetting a person looks their tickets up, and reads no one else's", () =>
+    scenario("S20 rows of forgetPeople", async (s) => {
+      const theirs = (place: number) => ({ profile: `usr_${place}` });
+      await s.seed(...many(1_000, theirs), { id: TICKET });
+      const here = await inProcess(s.support);
+      const people = [{ profile: "usr_host", before: now() }];
+      const { answer, statements } = await here.cire("forgetPeople", { people });
+      expect(answer).toEqual(OK);
+      expect(await s.ticket(TICKET)).toEqual({});
+      expect(await s.rows("tickets")).toHaveLength(1_000);
+      expect(readBy(s, statements)).toBeLessThanOrEqual(40);
+    }));
 });
 
 describe("S20: how many round trips a write takes", () => {
@@ -165,7 +178,10 @@ describe("S20: how many round trips a write takes", () => {
       scenario(`S20 trips of ${method}`, async (s) => {
         await s.seed({ id: TICKET, createdAt: now() - HOUR });
         const here = await inProcess(s.support);
-        const { answer, statements } = await here.cire(method, input as never);
+        const { answer, statements } = await here.cire(method, {
+          ...input,
+          begunAt: now(),
+        } as never);
         expect(answer).toMatchObject(OK);
         const first = statements.filter(({ trip }) => trip === 1);
         expect(first).toHaveLength(4);

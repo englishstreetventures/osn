@@ -515,6 +515,13 @@ seat made since its first read, or seats below owner past its 200) leaves
 them signed in to call again.
 The person can sign in to cire again later and starts with no weddings.
 
+Where the Musubi support Worker is expected, as on dev, the call that leaves no
+seat also queues every profile of the account in `support_forgets`, in the same
+batch, and asks the Worker at once to delete the tickets they sent from either
+portal ([[support#The two queues]]). A deployed cire-api answers without waiting for the Worker.
+There a call takes at most 5 owner seats and not 6, so that it stays inside 50
+D1 statements ([[free-tier-limits]]).
+
 A person who asks by email instead, and holds a wedding's payout account they
 have not handed on by the time the answer is due, is erased by an operator:
 `POST /internal/erase-cire-data`

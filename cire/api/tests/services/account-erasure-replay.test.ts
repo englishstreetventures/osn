@@ -1254,6 +1254,7 @@ describe("REPLAY_ERASURE_COST", () => {
           now: NOW,
           scope,
           aiExpected: false,
+          supportExpected: false,
         }),
       );
       const replayDb = makeDb();

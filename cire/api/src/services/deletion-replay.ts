@@ -84,6 +84,7 @@ import { dropAllWaitingStatement } from "./guest-mail-waiting";
 import { clearViaLinkFor } from "./linked-account-email";
 import { endReplacedStatements, type EndedCode } from "./removed-households";
 import { digestStopQuery, stopDigestStatement } from "./rsvp-changes";
+import { type ForgottenPerson, queueReplayedForgets } from "./support-forgets";
 
 /** The kinds cire-api records, the only ones its replay applies. */
 export const CIRE_REPLAY_KINDS = [
@@ -148,6 +149,8 @@ export const CIRE_REPLAY_COST = {
   seatsLeft: 1,
   /** The hold on the weddings an account's records list as deleted. */
   holdDeleted: 1,
+  /** The people an account's finished erasures ended, queued where the Musubi support Worker is expected. */
+  queueForgets: 1,
   /** The read of the deleters the clean-up's "no seat left" guard kept. */
   deletersKept: 1,
   /**
@@ -275,6 +278,8 @@ export interface CireReplayInput extends ReplayCallInput {
   readonly statementBudget?: number;
   /** Whether the Musubi AI Worker is expected here (`aiExpected`), so each seat taken is queued for it. */
   readonly aiExpected: boolean;
+  /** Whether the Musubi support Worker is expected here (`supportExpected`), so each person a finished erasure ended is queued for it. */
+  readonly supportExpected: boolean;
 }
 
 export interface CireReplayResult {
@@ -387,6 +392,7 @@ interface SubjectStep {
   readonly sinceMs: number;
   readonly untilMs: number;
   readonly aiExpected: boolean;
+  readonly supportExpected: boolean;
   readonly record: (evaluated: Evaluated<CireReplayKind>) => void;
   readonly toOperator: (entry: OperatorEntry) => void;
 }
@@ -437,6 +443,7 @@ interface AccountPlan {
   } | null;
   readonly sessions: BoundedProfiles;
   readonly finished: BoundedProfiles;
+  readonly forget: ReadonlyArray<ForgottenPerson>;
   readonly links: BoundedProfiles | null;
   readonly needsOperator: ReadonlyMap<string, CireReplayReason>;
   readonly cost: number;
@@ -459,7 +466,7 @@ const writtenBefore = ({ record }: ReadRecord<AccountRecord>, untilMs: number): 
 function planAccount(
   records: ReadonlyArray<ReadRecord<AccountRecord>>,
   untilMs: number,
-  aiExpected: boolean,
+  { aiExpected, supportExpected }: Pick<SubjectStep, "aiExpected" | "supportExpected">,
 ): AccountPlan {
   const bounded = (entries: ReadonlyArray<ReadRecord<AccountRecord>>): BoundedProfiles => ({
     profileIds: profilesOf(entries),
@@ -529,6 +536,14 @@ function planAccount(
     ),
   );
   const linkRemovals = records.filter((r) => r.record.kind === "guest_links_removed");
+  const forget = supportExpected
+    ? finished.flatMap(({ record }) =>
+        record.profileIds.map((profile) => ({
+          profile,
+          before: record.outcome?.doneAt ?? record.at,
+        })),
+      )
+    : [];
 
   const cost =
     (deletes.length > 0 ? REPLAY_ERASURE_COST.deleteWeddings : 0) +
@@ -542,7 +557,8 @@ function planAccount(
         ? 0
         : CIRE_REPLAY_COST.deletersKept) +
     (sessions.profileIds.length > 0 ? REPLAY_ERASURE_COST.endSessions : 0) +
-    (linkRemovals.length === 0 ? 0 : REPLAY_ERASURE_COST.removeGuestLinks);
+    (linkRemovals.length === 0 ? 0 : REPLAY_ERASURE_COST.removeGuestLinks) +
+    (forget.length > 0 ? CIRE_REPLAY_COST.queueForgets : 0);
   const dryCost =
     CIRE_REPLAY_DRY_COST.accountStage *
     [
@@ -566,6 +582,7 @@ function planAccount(
     cleanUp,
     sessions,
     finished: bounded(finished),
+    forget,
     links: linkRemovals.length === 0 ? null : bounded(linkRemovals),
     needsOperator,
     cost,
@@ -719,6 +736,7 @@ const liveAccount = (accountId: string, plan: AccountPlan, step: SubjectStep) =>
         ? { statements: [], answer: () => ({ removedLinks: 0, clearedReplies: 0 }) }
         : replayRemoveGuestLinksStage(db, { accountId, ...plan.links }),
     );
+    if (plan.forget.length > 0) statements.push(queueReplayedForgets(db, plan.forget));
     const results = yield* Effect.tryPromise({
       try: () => commitBatchResults(db, statements),
       catch: () => new CireReplayDbError({ step: "account" }),
@@ -744,7 +762,7 @@ const liveAccount = (accountId: string, plan: AccountPlan, step: SubjectStep) =>
 const applyAccount = (subject: ReplaySubject<AccountRecord>, step: SubjectStep) =>
   Effect.gen(function* () {
     const accountId = idOf(subject.id);
-    const plan = planAccount(subject.records, step.untilMs, step.aiExpected);
+    const plan = planAccount(subject.records, step.untilMs, step);
     yield* Effect.annotateCurrentSpan({ cost: plan.cost });
     if (plan.cost > step.budget) {
       const ends = plan.sessions.profileIds.length > 0 && !step.dryRun;
@@ -1538,6 +1556,7 @@ const cireReplay = (
         sinceMs: input.sinceMs,
         untilMs: input.untilMs,
         aiExpected: input.aiExpected,
+        supportExpected: input.supportExpected,
         record,
         toOperator,
       };

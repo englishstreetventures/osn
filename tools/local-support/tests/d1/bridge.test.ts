@@ -6,7 +6,20 @@ import { join } from "node:path";
 
 import type { CireSupportCalls, MusubiSupportCalls } from "@musubi/support/contract";
 import { DEV_APPS, devUrls } from "@shared/dev-urls";
+import { Effect, type Schema } from "effect";
 
+import { askWorker } from "../../../../cire/api/src/lib/ask-worker";
+import { localSupportBinding } from "../../../../cire/api/src/lib/local-support";
+import {
+  SupportDoneAnswer,
+  SupportListAnswer,
+  SupportOpenAnswer,
+  SupportReadAnswer,
+  SupportUnreadAnswer,
+} from "../../../../cire/api/src/lib/support-worker";
+import { WorkerDone } from "../../../../osn/api/src/lib/ask-worker";
+import { localSupportBinding as osnBinding } from "../../../../osn/api/src/lib/local-support";
+import { SupportExportAnswer } from "../../../../osn/api/src/services/support-account";
 import { createAccessStandIn, OPERATOR } from "../../src/access";
 import { type Bridge, type Bridged, startBridge } from "../../src/bridge";
 import { readConfig } from "../../src/config";
@@ -17,6 +30,9 @@ import {
   startLocalSupport,
   TOKEN_HEADER,
 } from "../../src/runner";
+import { ownerAt, ROUTES, TEXT_FIELD } from "./support/inbox";
+import { OK } from "./support/scenario";
+import { now } from "./support/time";
 
 setDefaultTimeout(120_000);
 
@@ -180,6 +196,152 @@ describe("the bridge's two classes", () => {
     } finally {
       await broken.stop();
     }
+  });
+});
+
+const decoded = <Answer>(call: () => Promise<unknown>, answer: Schema.Codec<Answer>) =>
+  Effect.runPromise(askWorker(call, answer, 30_000));
+
+describe("osn-api's local binding, over the bridge", () => {
+  test("exports a person's tickets and then forgets them, and each answer is one osn-api takes", async () => {
+    const cire = localSupportBinding({ SUPPORT_HTTP_URL: bridge.url })!;
+    const osn = osnBinding({ SUPPORT_HTTP_URL: bridge.url })!;
+    const profile = "usr_osn_bridge";
+    const begunAt = now();
+    const opened = await decoded(
+      () =>
+        cire.open({
+          profile,
+          sender: "host",
+          sendKey: "key_osn_bridge",
+          text: "The guest list is empty.",
+          about: { page: "guests" },
+          begunAt,
+        }),
+      SupportOpenAnswer,
+    );
+    if (!opened.ok) throw new Error(`open answered ${opened.error}`);
+
+    const rows = (after?: string) =>
+      decoded(
+        () => osn.exportRows({ profiles: [profile], ...(after === undefined ? {} : { after }) }),
+        SupportExportAnswer,
+      );
+    expect(await rows()).toEqual({
+      ok: true,
+      tickets: [
+        {
+          reference: opened.reference,
+          product: "cire",
+          sender: "host",
+          profile,
+          replyTo: null,
+          status: "new",
+          about: { page: "guests" },
+          createdAt: begunAt,
+          lastMessageAt: expect.any(Number),
+          readAt: null,
+          messages: [
+            {
+              author: "customer",
+              text: "The guest list is empty.",
+              createdAt: expect.any(Number),
+            },
+          ],
+        },
+      ],
+      next: null,
+    });
+    expect(await rows(opened.id)).toEqual({ ok: true, tickets: [], next: null });
+    expect(await decoded(() => osn.forget({ profiles: [profile] }), WorkerDone)).toEqual(OK);
+    expect(await rows()).toEqual({ ok: true, tickets: [], next: null });
+    expect(await decoded(() => osn.health(), WorkerDone)).toEqual(OK);
+    expect(await decoded(() => osn.tidy(), WorkerDone)).toEqual(OK);
+  });
+});
+
+describe("cire-api's local binding, over the bridge", () => {
+  const PROFILE = "usr_bridge";
+  const WEDDING = { id: "wed_bridge", name: "Ana and Ben" };
+
+  test("carries a host's ticket from opening to forgetting, and each answer is one cire-api takes", async () => {
+    const cire = localSupportBinding({ SUPPORT_HTTP_URL: bridge.url })!;
+    const owner = ownerAt(support.inbox, () => support.access.token());
+    const host = { profile: PROFILE, sender: "host" } as const;
+    const list = () => decoded(() => cire.list(host), SupportListAnswer);
+    const begunAt = now();
+
+    const opened = await decoded(
+      () =>
+        cire.open({
+          ...host,
+          sendKey: "key_bridge",
+          text: "The guest list is empty.",
+          about: { page: "guests", subject: WEDDING, reason: "plan_full" },
+          replyTo: "host@example.test",
+          begunAt,
+        }),
+      SupportOpenAnswer,
+    );
+    if (!opened.ok) throw new Error(`open answered ${opened.error}`);
+    const mine = { profile: PROFILE, ticket: opened.id };
+
+    const page = await owner.open(ROUTES.ticket(opened.id));
+    await owner.press(page, ROUTES.answerTicket(opened.id), { [TEXT_FIELD]: "It is back." });
+    const answered = await list();
+    const unread = await decoded(() => cire.unread(host), SupportUnreadAnswer);
+    const read = await decoded(() => cire.read(mine), SupportReadAnswer);
+    const wrote = await decoded(
+      () => cire.writeAgain({ ...mine, sendKey: "key_bridge_2", text: "Thank you." }),
+      SupportDoneAnswer,
+    );
+    const closed = await decoded(() => cire.close(mine), SupportDoneAnswer);
+    const forgotSubject = await decoded(
+      () => cire.forgetSubjects({ ids: [WEDDING.id] }),
+      SupportDoneAnswer,
+    );
+    const after = await list();
+    const forgotPerson = await decoded(
+      () => cire.forgetPeople({ people: [{ profile: PROFILE, before: begunAt }] }),
+      SupportDoneAnswer,
+    );
+
+    const ticket = {
+      id: opened.id,
+      reference: opened.reference,
+      sender: "host",
+      status: "answered",
+      about: { page: "guests", subject: WEDDING, reason: "plan_full" },
+      createdAt: begunAt,
+      lastMessageAt: expect.any(Number),
+    } as const;
+    const message = (author: "customer" | "support", text: string) => ({
+      id: expect.any(String),
+      author,
+      text,
+      createdAt: expect.any(Number),
+    });
+    const without = { page: "guests", reason: "plan_full" } as const;
+    expect(answered).toEqual({ ok: true, tickets: [{ ...ticket, unread: true }] });
+    expect(unread).toEqual({ ok: true, count: 1 });
+    expect(read).toEqual({
+      ok: true,
+      ticket,
+      messages: [
+        message("customer", "The guest list is empty."),
+        message("support", "It is back."),
+      ],
+    });
+    expect([wrote, closed, forgotSubject, forgotPerson]).toEqual([OK, OK, OK, OK]);
+    expect(after).toEqual({
+      ok: true,
+      tickets: [{ ...ticket, status: "closed", about: without, unread: false }],
+    });
+    expect(await list()).toEqual({ ok: true, tickets: [] });
+    expect(await decoded(() => cire.read(mine), SupportReadAnswer)).toEqual({
+      ok: false,
+      error: "not_found",
+    });
   });
 });
 
@@ -402,9 +564,9 @@ describe("the command", () => {
     const behind = devUrls("@tools/local-support", portless);
     expect(readConfig(portless).variablesOn(4123)).toEqual({
       SUPPORT_INBOX_ORIGIN: "https://feat.support.musubi.localhost",
-      SUPPORT_HOST_ORIGIN: behind["@cire/host"],
-      SUPPORT_VENDOR_ORIGIN: behind["@cire/vendor"],
-      SUPPORT_ACCOUNT_ORIGIN: behind["@musubi/social"],
+      SUPPORT_HOST_HELP_URL: `${behind["@cire/host"]}/#/help`,
+      SUPPORT_VENDOR_HELP_URL: `${behind["@cire/vendor"]}/#/help`,
+      SUPPORT_ACCOUNT_HELP_URL: `${behind["@musubi/social"]}/`,
     });
     expect(readConfig({}).variablesOn(PORT).SUPPORT_INBOX_ORIGIN).toBe(
       devUrls("@tools/local-support", {})["@tools/local-support"],

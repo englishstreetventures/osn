@@ -27,7 +27,7 @@ related:
   - "[[cire-guest-comms]]"
   - "[[account-deletion]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # Cire
@@ -83,7 +83,7 @@ Two separate systems by design — full contract in [[cire-auth]]:
 ## Local dev
 
 ```bash
-bun run dev:cire   # @cire/api + @cire/invites + @cire/host + @osn/api + the local billing and Musubi AI Workers
+bun run dev:cire   # @cire/api + @cire/invites + @cire/host + @osn/api + the local billing, Musubi AI and Musubi support Workers
 ```
 
 `@osn/api` is included because organiser sign-in redirects to the OSN issuer. Every

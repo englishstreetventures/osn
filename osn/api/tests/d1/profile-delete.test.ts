@@ -48,6 +48,7 @@ beforeAll(async () => {
   layer = Layer.succeed(Db, { db: held.db });
   profiles = createProfileService(createAuthService(await makeTestAuthConfig()), {
     aiExpected: false,
+    supportExpected: false,
   });
 });
 

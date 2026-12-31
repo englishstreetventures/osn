@@ -61,6 +61,8 @@ export interface DeletionReplayRouteOptions {
   readonly limiter: RateLimiterBackend;
   /** Whether the Musubi AI Worker is expected here (`aiExpected`), so each seat that goes is queued for it. */
   readonly aiExpected: boolean;
+  /** Whether the Musubi support Worker is expected here (`supportExpected`), so each person a finished erasure ended is queued for it. */
+  readonly supportExpected: boolean;
 }
 
 type SetStatus = { status?: number | string; headers: HTTPHeaders };
@@ -113,7 +115,7 @@ const refuse = <A>(set: SetStatus, status: number, body: A): A => {
  */
 export const createInternalDeletionReplayRoutes = (
   db: Db,
-  { secret: runSecret, bucket, limiter, aiExpected }: DeletionReplayRouteOptions,
+  { secret: runSecret, bucket, limiter, aiExpected, supportExpected }: DeletionReplayRouteOptions,
 ) =>
   new Elysia({ prefix: PREFIX }).post(
     "/replay",
@@ -198,6 +200,7 @@ export const createInternalDeletionReplayRoutes = (
           cursor,
           nowMs,
           aiExpected,
+          supportExpected,
         }).pipe(
           Effect.map((answer) => ({
             ok: true as const,

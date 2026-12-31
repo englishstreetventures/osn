@@ -20,6 +20,7 @@ import { createOwnerNotices } from "./lib/owner-notice-email";
 import { sendReconcileAlert, type OperatorReconcileAlert } from "./lib/reconcile-alert-email";
 import { otherEmailConfig, resendEmailConfig, workerEmailLayer } from "./lib/resend-email";
 import { setRunSecrets } from "./lib/run-secret";
+import { supportExpected } from "./lib/support-worker";
 import {
   DEFAULT_VENDOR_PORTAL_ORIGIN,
   siteOriginOptions,
@@ -58,6 +59,7 @@ import { sessionService } from "./services/session";
 import { sheetReconcileService } from "./services/sheet-reconcile";
 import { createStripeClientFromEnv } from "./services/stripe";
 import { stripeConnectOAuthFromEnv } from "./services/stripe-connect-oauth";
+import { drainSupportForgets } from "./services/support-forgets";
 import { settlePurchaseChanges } from "./services/upgrade-queue";
 import { createPurchaseSettler } from "./services/upgrade-settle";
 import {
@@ -252,18 +254,22 @@ const handler: ExportedHandler<Env> = {
       return;
     }
     if (cronRun === "hand_back") {
+      const mayRun = Effect.suspend(() =>
+        sweepMayRun({
+          bucket: env.DELETION_RECORDS,
+          deployed: isDeployedTier(env),
+          nowMs: Temporal.Now.instant().epochMilliseconds,
+        }),
+      );
       if (aiExpected(env)) {
         runSweep("Musubi AI endings", () =>
+          runCire(drainAiEndings(env.AI ?? null, { mayRun }).pipe(Effect.provide(dbLayer))),
+        );
+      }
+      if (supportExpected(env)) {
+        runSweep("Musubi support forgets", () =>
           runCire(
-            drainAiEndings(env.AI ?? null, {
-              mayRun: Effect.suspend(() =>
-                sweepMayRun({
-                  bucket: env.DELETION_RECORDS,
-                  deployed: isDeployedTier(env),
-                  nowMs: Temporal.Now.instant().epochMilliseconds,
-                }),
-              ),
-            }).pipe(Effect.provide(dbLayer)),
+            drainSupportForgets(env.SUPPORT ?? null, { mayRun }).pipe(Effect.provide(dbLayer)),
           ),
         );
       }
@@ -470,7 +476,10 @@ const handler: ExportedHandler<Env> = {
               Temporal.Now.instant(),
               { sheets: env.SHEETS, assets: env.ASSETS },
               { deauthorize: stripeConnectOAuthFromEnv(env).oauth?.deauthorize },
-              { aiExpected: aiExpected(env) },
+              {
+                aiExpected: aiExpected(env),
+                support: { binding: env.SUPPORT ?? null, expected: supportExpected(env) },
+              },
             ),
           ).pipe(
             Effect.asVoid,

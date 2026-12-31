@@ -489,6 +489,13 @@ const NOT_WEDDING_SCOPED: Record<string, string> = {
     "the caller's own guest links, a deleted wedding's included by design: they belong to the person; tests/routes/organiser-account.test.ts",
   "DELETE /api/organiser/account/guest-links":
     "removes the caller's own guest links on every wedding, a deleted one's included by design; tests/routes/organiser-account.test.ts",
+  "GET /api/support/": "the caller's own unread answers; names no wedding",
+  "GET /api/support/tickets": "the caller's own tickets, which stay theirs; names no wedding",
+  "POST /api/support/tickets":
+    "refuses a deleted wedding its body names; tests/routes/support.test.ts",
+  "GET /api/support/tickets/:id": "the caller's own ticket, which stays theirs",
+  "POST /api/support/tickets/:id/messages": "the caller's own ticket, which stays theirs",
+  "POST /api/support/tickets/:id/close": "the caller's own ticket, which stays theirs",
   "POST /api/organiser/weddings/:weddingId/restore":
     "the one organiser route that must reach a deleted wedding; tests/routes/wedding-lifecycle.test.ts",
 };

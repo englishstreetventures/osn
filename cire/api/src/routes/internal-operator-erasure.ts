@@ -13,6 +13,7 @@ import { DbService } from "../db";
 import type { Db } from "../db";
 import { getClientIp, isUnresolvedIp } from "../lib/client-ip";
 import {
+  afterWrite,
   erasureOutcome,
   instrumentDeletionRecords,
   settleDeletionRecord,
@@ -31,6 +32,7 @@ import { linkOrigin } from "../services/account-export";
 import { accountRemovalService, MAX_LISTED_HOLDS } from "../services/account-removal";
 import type { OsnAccountResolution, OsnRemovalBridge } from "../services/osn-bridge";
 import type { WeddingSignals } from "../services/realtime";
+import { forgetAtOnce, type SupportForgetting } from "../services/support-forgets";
 
 const PREFIX = "/internal";
 
@@ -86,6 +88,8 @@ export interface OperatorErasureRouteOptions {
   readonly signals?: WeddingSignals;
   /** Whether the Musubi AI Worker is expected here (`aiExpected`), so each seat that goes is queued for it. */
   readonly aiExpected: boolean;
+  /** The Musubi support Worker, asked at once to forget the people an erasure ends, and queued to be asked again where it is expected. */
+  readonly support: SupportForgetting;
 }
 
 type SetStatus = { status?: number | string; headers: HTTPHeaders };
@@ -141,6 +145,7 @@ export const createInternalOperatorErasureRoutes = (
     deletionRecords,
     signals,
     aiExpected,
+    support,
   }: OperatorErasureRouteOptions,
 ) => {
   const records = instrumentDeletionRecords(deletionRecords ?? missingDeletionRecordStore());
@@ -222,7 +227,7 @@ export const createInternalOperatorErasureRoutes = (
           }
 
           const progress = erasureProgress();
-          const { result, owned, lowerSeatWeddings } = yield* accountErasureService
+          const { result, owned, lowerSeatWeddings, forget } = yield* accountErasureService
             .eraseWithOutcomes(
               {
                 accountId,
@@ -230,6 +235,7 @@ export const createInternalOperatorErasureRoutes = (
                 scope: "all_but_payout",
                 answeredDeletes: answeredDeletes(body.choices, body.deleteEverything),
                 aiExpected,
+                supportExpected: support.expected,
                 marketingOrigin,
               },
               progress,
@@ -246,6 +252,9 @@ export const createInternalOperatorErasureRoutes = (
             ...erasure,
             outcome: erasureOutcome(progress, result.status === "done"),
           });
+          yield* Effect.promise(() =>
+            afterWrite(request, forgetAtOnce(support.binding, { people: forget })),
+          );
 
           const held = yield* accountRemovalService.payoutHolds(profileIds, MAX_LISTED_HOLDS + 1);
           if (signals) {

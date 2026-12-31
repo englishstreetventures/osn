@@ -10,6 +10,7 @@ import { Elysia } from "elysia";
 import { DbService } from "../db";
 import type { Db } from "../db";
 import {
+  afterWrite,
   erasureOutcome,
   instrumentDeletionRecords,
   settleDeletionRecord,
@@ -23,6 +24,7 @@ import {
 import { metricAccountDeletionErasure, metricAccountDeletionPreview } from "../metrics";
 import { runCire } from "../observability";
 import { accountErasureService, erasureProgress } from "../services/account-erasure";
+import { forgetAtOnce, type SupportForgetting } from "../services/support-forgets";
 
 const MAX_PROFILE_IDS = 100;
 
@@ -77,6 +79,8 @@ export interface InternalAccountDeletionOptions {
   readonly ownerNoticeMarkers?: OwnerNoticeMarkerStore;
   /** Whether the Musubi AI Worker is expected here (`aiExpected`), so each seat that goes is queued for it. */
   readonly aiExpected: boolean;
+  /** The Musubi support Worker, asked at once to forget the people an erasure ends, and queued to be asked again where it is expected. */
+  readonly support: SupportForgetting;
 }
 
 const refused = (set: { status?: number | string }) => {
@@ -99,6 +103,7 @@ export const createInternalAccountDeletionRoutes = (
     deletionRecords = missingDeletionRecordStore(),
     ownerNoticeMarkers = missingOwnerNoticeMarkers(),
     aiExpected,
+    support,
   }: InternalAccountDeletionOptions,
 ) => {
   const records = instrumentDeletionRecords(deletionRecords);
@@ -187,6 +192,7 @@ export const createInternalAccountDeletionRoutes = (
                 profileIds: body.profileIds,
                 onPayoutHolderLeft,
                 aiExpected,
+                supportExpected: support.expected,
                 marketingOrigin,
               },
               progress,
@@ -203,6 +209,9 @@ export const createInternalAccountDeletionRoutes = (
             ...erasure,
             outcome: erasureOutcome(progress, erased.result.status === "done"),
           });
+          yield* Effect.promise(() =>
+            afterWrite(request, forgetAtOnce(support.binding, { people: erased.forget })),
+          );
           return erased.result;
         }).pipe(
           Effect.catchTag("AccountErasureError", () =>
