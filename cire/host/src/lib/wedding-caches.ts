@@ -18,18 +18,26 @@ import { dropCatalogue } from "./upgrade-store";
 import { dropVendors } from "./vendors-store";
 import { closeWeddingScope, openWeddingScope } from "./wedding-scope";
 
-/** Let the stores load and write for this wedding again. */
+/**
+ * Let the stores load and write for this wedding. A second scope opens when
+ * the role changes the seat: the rows are released here, before the new seat's
+ * views read the stores.
+ */
 export function openWeddingCaches(weddingId: string): void {
-  openWeddingScope(weddingId);
+  if (openWeddingScope(weddingId) > 1) releaseRows(weddingId);
 }
 
 /**
- * Release every row held for this wedding and refuse new ones until it is
- * opened again. Closing comes first, so a load that settles while the stores
- * are being emptied cannot refill one already emptied.
+ * End one scope of this wedding. With the last, release every row held for it
+ * and refuse new ones until it is opened again. Closing comes first, so a load
+ * that settles while the stores are being emptied cannot refill one already
+ * emptied.
  */
 export function dropWeddingCaches(weddingId: string): void {
-  closeWeddingScope(weddingId);
+  if (closeWeddingScope(weddingId)) releaseRows(weddingId);
+}
+
+function releaseRows(weddingId: string): void {
   dropBudget(weddingId);
   dropBasis(weddingId);
   dropDirectoryPage(weddingId);

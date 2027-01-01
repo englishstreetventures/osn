@@ -27,7 +27,7 @@ related:
   - "[[cire-guest-comms]]"
   - "[[account-deletion]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 
 # Cire
@@ -215,6 +215,8 @@ Open tabs catch up on their next refetch.
 
 Push is off when cire-api has no `REALTIME_HUB` binding: `/realtime/*` answers
 503, publishes do nothing, and tabs fall back to their own refetch triggers.
+A tab also reads the wedding list once when an open wedding's subscription
+gives up, then at most once a minute however many weddings are opened.
 Each deployed isolate then logs `REALTIME_HUB binding missing in a deployed
 tier` once, as an error ([`src/index.ts`](../../cire/api/src/index.ts)), which
 is expected while push is off. No var turns push off; the binding is the

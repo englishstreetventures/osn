@@ -274,10 +274,10 @@ drains them before the next test ([[testing-patterns#Writes queued past a test's
 A server a browser command runs outlives each test too. `cleanup()` closes a
 page's socket, but the Vitest process hears of the close later, so a count of
 one socket at the start of the next test can be the last test's, and a frame
-sent then reaches nobody. End the file's `afterEach` by waiting until the server
-holds none, as `cire/host`'s `OrganiserApp.realtime.browser.test.tsx` does. A
-test that leaves a socket open is then the one that fails, whatever runs after
-it.
+sent then reaches nobody. In the file's `afterEach`, wait until the server holds
+none, then stop it, as `cire/host`'s `OrganiserApp.realtime.browser.test.tsx`
+does; its `beforeEach` starts a new one. A test that leaves a socket open is
+then the one that fails, whatever runs after it.
 
 *Measured 2027-01-01 — that file on macOS, with a throwaway stand-in for the server that hears each close 150ms late and admits each socket 100ms late: without the wait the third test failed in 6 of 6 runs and took the next three with it; with it, 10 of 10 runs passed.*
 
