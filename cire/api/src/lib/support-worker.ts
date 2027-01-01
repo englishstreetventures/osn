@@ -1,3 +1,4 @@
+import { createTurnstileVerifier, type TurnstileVerifier } from "@shared/turnstile";
 import { Schema } from "effect";
 
 /** The two portals a person asks from. */
@@ -222,3 +223,12 @@ export type SupportBotCheck = "required" | "not-needed";
 /** `not-needed` where `OSN_ENV` is exactly `"local"`. One that is lost or unknown shuts the form where there is no secret to check with. */
 export const supportBotCheck = (env: { readonly OSN_ENV?: string | undefined }): SupportBotCheck =>
   env.OSN_ENV === "local" ? "not-needed" : "required";
+
+/** What checks a send's token, or null with no secret. Where the check is `required` it refuses what one of Cloudflare's published test secrets passes. */
+export const supportTurnstileVerifier = (env: {
+  readonly OSN_ENV?: string | undefined;
+  readonly SUPPORT_TURNSTILE_SECRET_KEY?: string | undefined;
+}): TurnstileVerifier | null =>
+  createTurnstileVerifier(env.SUPPORT_TURNSTILE_SECRET_KEY, undefined, {
+    refuseTestingSecret: supportBotCheck(env) === "required",
+  });

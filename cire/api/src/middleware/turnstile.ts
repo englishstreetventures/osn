@@ -1,10 +1,10 @@
-import type { TurnstileVerifier } from "@shared/turnstile";
+import { TESTING_SECRET, type TurnstileVerifier } from "@shared/turnstile";
 import { Effect } from "effect";
 
 import { metricTurnstileRejected, type TurnstileEndpoint } from "../metrics";
 import { runCire } from "../observability";
 
-const BAD_SECRET_CODES = new Set(["invalid-input-secret", "missing-input-secret"]);
+const BAD_SECRET_CODES = new Set(["invalid-input-secret", "missing-input-secret", TESTING_SECRET]);
 
 /**
  * Turnstile bot-protection gate for the public surfaces (claim, rsvp, support).
@@ -24,7 +24,8 @@ const BAD_SECRET_CODES = new Set(["invalid-input-secret", "missing-input-secret"
  *    unreachable siteverify) fails CLOSED → returns `{ status, error }` for the
  *    caller to short-circuit on. The secret is never logged or echoed. A secret
  *    Cloudflare does not know refuses everyone, as a bot is refused, so it also
- *    logs one error that names the endpoint.
+ *    logs one error that names the endpoint. So does one of Cloudflare's test
+ *    secrets, where the verifier is built to refuse them.
  *
  * Returns `null` to proceed, or a `{ status, error }` rejection the route turns
  * into a response.

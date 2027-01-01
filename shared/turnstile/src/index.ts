@@ -23,6 +23,18 @@ export interface TurnstileVerifyResult {
   errorCodes: readonly string[];
 }
 
+/** The error code of an answer that Cloudflare marks as made with one of the test secrets it publishes. */
+export const TESTING_SECRET = "testing-secret";
+
+/** How a verifier treats what Cloudflare answers. */
+export interface TurnstileOptions {
+  /**
+   * Refuses, as {@link TESTING_SECRET}, an answer Cloudflare marks as made with
+   * one of its published test secrets, which can pass any token. Off by default.
+   */
+  readonly refuseTestingSecret?: boolean;
+}
+
 export interface TurnstileVerifier {
   /**
    * Verify a client-supplied Turnstile token. Fail-closed: a missing/blank
@@ -42,6 +54,7 @@ export interface TurnstileVerifier {
 interface SiteverifyResponse {
   success?: boolean;
   "error-codes"?: unknown;
+  metadata?: { result_with_testing_key?: unknown } | null;
 }
 
 const codesIn = (data: SiteverifyResponse): readonly string[] => {
@@ -69,6 +82,7 @@ export async function siteverify(
   token: string,
   remoteip: string | null | undefined,
   fetchImpl: FetchLike = globalFetch,
+  { refuseTestingSecret = false }: TurnstileOptions = {},
 ): Promise<TurnstileVerifyResult> {
   const form = new URLSearchParams();
   form.set("secret", secret);
@@ -86,6 +100,9 @@ export async function siteverify(
       return { ok: false, errorCodes: [`http-${res.status}`, ...(await codesOf(res))] };
     }
     const data = (await res.json()) as SiteverifyResponse;
+    if (refuseTestingSecret && data.metadata?.result_with_testing_key === true) {
+      return { ok: false, errorCodes: [...codesIn(data), TESTING_SECRET] };
+    }
     return {
       ok: data.success === true,
       errorCodes: codesIn(data),
@@ -104,10 +121,12 @@ export async function siteverify(
  *
  * @param secret   the widget's secret, from the Worker secret of the gate it is for, or undefined.
  * @param fetchImpl test seam; defaults to the global fetch.
+ * @param options  how to treat an answer, off by default ({@link TurnstileOptions}).
  */
 export function createTurnstileVerifier(
   secret: string | undefined | null,
   fetchImpl: FetchLike = globalFetch,
+  options: TurnstileOptions = {},
 ): TurnstileVerifier | null {
   const trimmed = secret?.trim();
   if (!trimmed) return null;
@@ -117,7 +136,7 @@ export function createTurnstileVerifier(
       if (!token || token.trim() === "") {
         return { ok: false, errorCodes: ["missing-input-response"] };
       }
-      return siteverify(trimmed, token, remoteip ?? null, fetchImpl);
+      return siteverify(trimmed, token, remoteip ?? null, fetchImpl, options);
     },
   };
 }

@@ -28,6 +28,7 @@ import {
   supportBotCheck,
   supportExpected,
   supportOpen,
+  supportTurnstileVerifier,
 } from "./lib/support-worker";
 import { siteOriginOptions } from "./lib/web-origin";
 import { runCire } from "./observability";
@@ -352,7 +353,7 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
       expected: supportExpected(env),
       open: supportOpen(env),
     },
-    supportTurnstileVerifier: createTurnstileVerifier(env.SUPPORT_TURNSTILE_SECRET_KEY),
+    supportTurnstileVerifier: supportTurnstileVerifier(env),
     supportBotCheck: supportBotCheck(env),
     deployedTier: isDeployedTier(env),
     vendorBillingCheckoutEnabled: billingFlags.checkoutEnabled,
