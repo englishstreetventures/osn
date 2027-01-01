@@ -15,12 +15,12 @@ export function localSupportBinding(env: {
 
   const call = async <Answer>(
     method: keyof SupportBinding,
-    input: Parameters<SupportBinding[keyof SupportBinding]>[0],
+    ...input: Parameters<SupportBinding[keyof SupportBinding]>
   ): Promise<Answer> => {
     const response = await fetch(`${origin}/cire/${method}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify([input]),
+      body: JSON.stringify(input),
     });
     if (!response.ok) {
       throw new Error(`local Musubi support Worker: ${method} answered ${response.status}`);
@@ -30,6 +30,8 @@ export function localSupportBinding(env: {
 
   return {
     open: (input) => call("open", input),
+    openSignedOut: (input) => call("openSignedOut", input),
+    status: () => call("status"),
     list: (input) => call("list", input),
     read: (input) => call("read", input),
     writeAgain: (input) => call("writeAgain", input),

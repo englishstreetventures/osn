@@ -3,11 +3,13 @@ import { describe, it, expect, beforeAll } from "bun:test";
 import { guests } from "@cire/db";
 import { events as seedEvents } from "@cire/db/seed";
 import { createRateLimiter } from "@shared/rate-limit";
-import type { TurnstileVerifier } from "@shared/turnstile";
+import { createTurnstileVerifier, type TurnstileVerifier } from "@shared/turnstile";
 import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
+import { captureLogs } from "../test-helpers/capture-logs";
+import { fakeSupportWorker } from "../test-helpers/support-worker";
 
 const db = createDb(":memory:");
 beforeAll(() => seedDb(db));
@@ -142,5 +144,77 @@ describe("Turnstile is NOT enforced on /api/rsvp — claimed guests are already 
     );
     expect(res.status).toBe(200);
     expect(verifier.calls.length).toBe(callsAfterClaim);
+  });
+});
+
+describe("what is logged when Cloudflare refuses a send", () => {
+  const SECRET = "a-secret-that-is-wrong";
+  const TOKEN = "a-token-from-the-widget";
+  const LINE = "Turnstile refused our secret";
+
+  const claiming = async (verifier: TurnstileVerifier | null) =>
+    (
+      await appWith(verifier).fetch(
+        new Request("http://localhost/api/claim", {
+          method: "POST",
+          headers: headers(),
+          body: JSON.stringify({ publicId: "TESTONE-IVY-AA11", turnstileToken: TOKEN }),
+        }),
+      )
+    ).status;
+  const askingForHelp = async (verifier: TurnstileVerifier | null) =>
+    (
+      await createApp(db, {
+        support: { binding: fakeSupportWorker().binding, expected: true, open: true },
+        supportTurnstileVerifier: verifier,
+      }).fetch(
+        new Request("http://localhost/api/support/open", {
+          method: "POST",
+          headers: headers(),
+          body: JSON.stringify({
+            from: "guest",
+            slug: "any-invite",
+            page: "invite",
+            sendKey: "00000000-0000-4000-8000-000000000001",
+            text: "Help",
+            replyTo: "guest@example.test",
+            turnstileToken: TOKEN,
+          }),
+        }),
+      )
+    ).status;
+
+  const logged = async (
+    ask: typeof claiming,
+    status: number,
+    ...codes: readonly string[]
+  ): Promise<string> => {
+    const verifier = createTurnstileVerifier(SECRET, async () =>
+      Response.json({ success: false, "error-codes": codes }, { status }),
+    );
+    return captureLogs(async () => {
+      expect(await ask(verifier)).toBe(403);
+    });
+  };
+
+  it.each([
+    ["claim", claiming, "invalid-input-secret"],
+    ["claim", claiming, "missing-input-secret"],
+    ["support", askingForHelp, "invalid-input-secret"],
+    ["support", askingForHelp, "missing-input-secret"],
+  ] as const)("names the %s gate once, as an error: %#", async (endpoint, ask, code) => {
+    const logs = await logged(ask, 400, code);
+    expect(logs.split(LINE)).toHaveLength(2);
+    expect(logs).toContain("ERROR");
+    expect(logs).toContain(JSON.stringify({ endpoint }));
+    for (const hidden of [SECRET, TOKEN, "203.0.113.7"]) expect(logs).not.toContain(hidden);
+  });
+
+  it("is nothing of our secret for a token that is wrong or spent, or a Cloudflare that is down", async () => {
+    for (const ask of [claiming, askingForHelp]) {
+      expect(await logged(ask, 200, "invalid-input-response")).not.toContain(LINE);
+      expect(await logged(ask, 200, "timeout-or-duplicate")).not.toContain(LINE);
+      expect(await logged(ask, 503)).not.toContain(LINE);
+    }
   });
 });

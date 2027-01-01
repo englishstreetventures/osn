@@ -18,9 +18,11 @@ type RegistryLimiterOptions = Pick<
   "registryPreviewLimiter" | "registryImageLimiter" | "registryThumbLimiter"
 >;
 
-/** The native binding behind the support routes, which reach another Worker and its database. */
+/** The native bindings behind the support routes, which reach another Worker and its database. */
 export interface SupportLimiterBindings {
   SUPPORT_RATE_LIMITER?: WorkersRateLimitBinding | undefined;
+  /** Sends from people with no session. */
+  SUPPORT_OPEN_RATE_LIMITER?: WorkersRateLimitBinding | undefined;
 }
 
 function unboundLimiter(
@@ -71,14 +73,23 @@ export function registryOutboundLimiters(
 }
 
 /**
- * The limiter of `/api/support`: the native one, one that refuses in a deployed
- * tier where the binding is missing, or nothing locally, as
- * {@link registryOutboundLimiters} picks its own.
+ * The limiters of `/api/support` and of a send to its open form. For each: the
+ * native one, one that refuses in a deployed tier where the binding is missing,
+ * or nothing locally, as {@link registryOutboundLimiters} picks its own.
  */
 export function supportLimiters(
-  { SUPPORT_RATE_LIMITER: binding }: SupportLimiterBindings,
+  env: SupportLimiterBindings,
   deployed: boolean,
-): Pick<AppOptions, "supportLimiter"> {
-  if (binding) return { supportLimiter: createWorkersRateLimiter(binding) };
-  return deployed ? { supportLimiter: unboundLimiter("SUPPORT_RATE_LIMITER") } : {};
+): Pick<AppOptions, "supportLimiter" | "supportOpenLimiter"> {
+  const pick = (name: keyof SupportLimiterBindings): RateLimiterBackend | undefined => {
+    const binding = env[name];
+    if (binding) return createWorkersRateLimiter(binding);
+    return deployed ? unboundLimiter(name) : undefined;
+  };
+  const out: Pick<AppOptions, "supportLimiter" | "supportOpenLimiter"> = {};
+  const support = pick("SUPPORT_RATE_LIMITER");
+  const openSend = pick("SUPPORT_OPEN_RATE_LIMITER");
+  if (support) out.supportLimiter = support;
+  if (openSend) out.supportOpenLimiter = openSend;
+  return out;
 }

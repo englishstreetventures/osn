@@ -16,6 +16,7 @@ describe("baseEnv", () => {
     NODE_ENV: "test",
     CLAUDECODE: "1",
     TURNSTILE_SECRET_KEY: "real-secret",
+    SUPPORT_TURNSTILE_SECRET_KEY: "real-secret",
     DEV_LOGIN_SECRET: "x",
   };
 
@@ -40,6 +41,7 @@ describe("baseEnv", () => {
   test("blanks every CAPTCHA key, overriding the shell", () => {
     const env = baseEnv(shell, 0);
     expect(env["TURNSTILE_SECRET_KEY"]).toBe("");
+    expect(env["SUPPORT_TURNSTILE_SECRET_KEY"]).toBe("");
     expect(env["VITE_TURNSTILE_SITEKEY"]).toBe("");
     expect(env["PUBLIC_TURNSTILE_SITEKEY"]).toBe("");
   });
@@ -91,6 +93,13 @@ describe("appSpecs", () => {
     expect(billing?.env["BILLING_LOCAL_HOST"]).toBe("127.0.0.1");
     expect(billing?.command).not.toContain(CLOCK_MODULE);
     expect(billing?.command).toContain("--no-env-file");
+  });
+
+  test("cire-api is told the marketing site is where the landing runs", () => {
+    const specs = appSpecs();
+    const landing = specs.find((s) => s.name === "cireLanding");
+    const cire = specs.find((s) => s.name === "cireApi");
+    expect(cire?.env["MARKETING_ORIGIN"]).toBe(new URL(landing?.readyUrl ?? "").origin);
   });
 
   test("the support Worker runs off the suite clock its workerd cannot share, with a database of the run's own", () => {

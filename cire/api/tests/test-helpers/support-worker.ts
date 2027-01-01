@@ -3,11 +3,14 @@ import type {
   SupportForgetPeopleInput,
   SupportForgetSubjectsInput,
   SupportOpenInput,
+  SupportOpenSignedOutInput,
 } from "../../src/lib/support-worker";
 
 /** The methods cire-api's routes call. */
 export type SupportMethod =
   | "open"
+  | "openSignedOut"
+  | "status"
   | "list"
   | "read"
   | "writeAgain"
@@ -33,13 +36,15 @@ interface Held {
  * A stand-in for the Musubi support Worker that keeps its contract: a ticket is
  * its writer's alone, listed under the portal it was sent from, and one that is
  * someone else's answers as one that does not exist. A ticket is unread from an
- * answer of support's, which `reply` writes, until its writer reads it.
+ * answer of support's, which `reply` writes, until its writer reads it. One from
+ * someone signed out is told apart by its `sendKey` alone, and no one lists it.
  * `answers` replaces a method's answer, to refuse, throw or answer outside the
  * contract.
  */
 export function fakeSupportWorker(answers: Partial<Record<SupportMethod, () => unknown>> = {}) {
   const calls: SupportCall[] = [];
   const held: Held[] = [];
+  const signedOut = new Map<string, string>();
 
   const mine = (input: { profile: string; ticket: string }) =>
     held.find(({ profile, ticket }) => profile === input.profile && ticket.id === input.ticket);
@@ -66,6 +71,12 @@ export function fakeSupportWorker(answers: Partial<Record<SupportMethod, () => u
       });
       return { ok: true, id, reference };
     },
+    openSignedOut: ({ sendKey }: SupportOpenSignedOutInput) => {
+      const reference = signedOut.get(sendKey) ?? `CS-22222${signedOut.size + 2}`;
+      signedOut.set(sendKey, reference);
+      return { ok: true, reference };
+    },
+    status: () => ({ ok: true, signedOutFull: false }),
     list: (input: { profile: string; sender: string }) => ({
       ok: true,
       tickets: held
@@ -112,6 +123,8 @@ export function fakeSupportWorker(answers: Partial<Record<SupportMethod, () => u
   };
   const binding = {
     open: answer("open"),
+    openSignedOut: answer("openSignedOut"),
+    status: answer("status"),
     list: answer("list"),
     read: answer("read"),
     writeAgain: answer("writeAgain"),

@@ -3941,6 +3941,7 @@ describe("support at the Worker entry", () => {
             cookie,
             "content-type": "application/json",
             "cf-connecting-ip": "203.0.113.41",
+            ...init.headers,
           },
         }) as Parameters<NonNullable<typeof handler.fetch>>[0],
         env,
@@ -3990,6 +3991,85 @@ describe("support at the Worker entry", () => {
     });
     expect(await summaryAndList({ ...support, SUPPORT_RATE_LIMITER: undefined })).toMatchObject({
       list: 503,
+    });
+  });
+
+  describe("for someone with no session", () => {
+    const LANDING = "https://marketing.example.com";
+    const OPEN = "/api/support/open";
+    const SEND = {
+      method: "POST",
+      body: JSON.stringify({
+        from: "signed_out",
+        sendKey: "00000000-0000-4000-8000-000000000002",
+        text: "Help",
+        page: "help",
+        replyTo: "someone@example.test",
+      }),
+    };
+    const FULLY = () => ({
+      SUPPORT: fakeSupportWorker().binding,
+      SUPPORT_OPEN: "true",
+      SUPPORT_TURNSTILE_SECRET_KEY: "support-secret",
+      SUPPORT_OPEN_RATE_LIMITER: fakeRateLimiter,
+      MARKETING_ORIGIN: LANDING,
+    });
+
+    const openForm = async (support: Record<string, unknown>) => {
+      const { send } = await at({ ...FULLY(), ...support });
+      const read = await jsonBody(await send(OPEN));
+      const sent = await send(OPEN, { ...SEND, headers: { origin: LANDING } });
+      return { read, sent: { status: sent.status, body: await jsonBody(sent) } };
+    };
+    const SHUT = { read: { on: false }, sent: { status: 404, body: { error: "support_off" } } };
+    const NO_TOKEN = {
+      read: { on: true },
+      sent: { status: 403, body: { error: "turnstile_failed" } },
+    };
+
+    it("needs SUPPORT_TURNSTILE_SECRET_KEY wherever OSN_ENV is not local, and the claims' secret is not it", async () => {
+      for (const OSN_ENV of ["dev", "production", undefined, "Local"]) {
+        expect([OSN_ENV, await openForm({ OSN_ENV })]).toEqual([OSN_ENV, NO_TOKEN]);
+        const none = {
+          OSN_ENV,
+          SUPPORT_TURNSTILE_SECRET_KEY: undefined,
+          TURNSTILE_SECRET_KEY: "claims-secret",
+        };
+        expect([OSN_ENV, await openForm(none)]).toEqual([OSN_ENV, SHUT]);
+      }
+      const local = { OSN_ENV: "local", SUPPORT_TURNSTILE_SECRET_KEY: undefined };
+      expect(await openForm(local)).toEqual({
+        read: { on: true },
+        sent: { status: 201, body: { reference: "CS-222222" } },
+      });
+    });
+
+    it("leaves the claims' own check off when support's secret alone is set", async () => {
+      const { send } = await at(FULLY());
+      const claim = await send("/api/claim", {
+        method: "POST",
+        body: JSON.stringify({ publicId: "NOBODY-2345" }),
+      });
+      expect(claim.status).toBe(401);
+      expect(await jsonBody(claim)).toEqual({ error: "Invalid credentials" });
+    });
+
+    it("asks SUPPORT_OPEN_RATE_LIMITER, is 503 where a deployed tier has none, and 429 where it throws", async () => {
+      const limiterThat = async (SUPPORT_OPEN_RATE_LIMITER: unknown) =>
+        (await openForm({ SUPPORT_OPEN_RATE_LIMITER })).sent;
+      const over = { status: 429, body: { error: "Too many requests" } };
+      expect(await limiterThat({ limit: async () => ({ success: false }) })).toEqual(over);
+      expect(
+        await limiterThat({
+          limit: async () => {
+            throw new Error("the limiter is down");
+          },
+        }),
+      ).toEqual(over);
+      expect(await limiterThat(undefined)).toEqual({
+        status: 503,
+        body: { error: "rate_limiter_unavailable" },
+      });
     });
   });
 

@@ -24,12 +24,12 @@ import { deriveDigestStopKey } from "./lib/digest-stop";
 import { guestLinkKeysFor } from "./lib/guest-comms-links";
 import type { OpsAlertChannel } from "./lib/guest-mail-alert";
 import { DEFAULT_ORGANISER_ORIGIN } from "./lib/organiser-origin";
-import { originGuard } from "./lib/origin-guard";
+import { originGuard, pathnameOf } from "./lib/origin-guard";
 import { createOwnerNotices } from "./lib/owner-notice-email";
 import type { OwnerNoticeMarkerStore } from "./lib/owner-notice-markers";
 import { rsvpBasisKeyFor } from "./lib/rsvp-basis";
 import type { RunSecret } from "./lib/run-secret";
-import { NO_SUPPORT, type SupportConfig } from "./lib/support-worker";
+import { NO_SUPPORT, type SupportBotCheck, type SupportConfig } from "./lib/support-worker";
 import { vendorInviteTagsFor } from "./lib/vendor-invite-tags";
 import { DEFAULT_VENDOR_PORTAL_ORIGIN } from "./lib/web-origin";
 import type { OsnAuthOptions } from "./middleware/osn-auth";
@@ -119,6 +119,7 @@ import { createRunSheetRoutes } from "./routes/run-sheet";
 import { createSeatingRoutes } from "./routes/seating";
 import { createStripeWebhookRoutes } from "./routes/stripe-webhook";
 import { createSupportRoutes } from "./routes/support";
+import { createSupportOpenRoutes, SUPPORT_OPEN_PATH } from "./routes/support-open";
 import { createTaskReadRoutes, createTaskWriteRoutes } from "./routes/tasks";
 import { createUnlockCodeRoutes } from "./routes/unlock-code";
 import { createUpgradeRoutes } from "./routes/upgrade";
@@ -206,6 +207,7 @@ const defaultUpgradeLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_
 const defaultUpgradePollLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 const defaultUnlockCodeLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000 });
 const defaultSupportLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
+const defaultSupportOpenLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000 });
 const defaultRegistryContributeLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultOidcStartLimiter = createRateLimiter({ maxRequests: 15, windowMs: 60_000 });
 const defaultOidcSessionLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
@@ -237,7 +239,9 @@ export interface AppOptions {
   organiserOrigin?: string;
   /**
    * The marketing site (`MARKETING_ORIGIN`), whose hosts' privacy notice a
-   * kept item of an erasure links. Absent or not `https:`, it has no link.
+   * kept item of an erasure links. Absent or not `https:`, it has no link. It
+   * is also the one origin that may send a signed-out request for help, and that
+   * path is the only one CORS admits it to; absent, nobody signed out can send.
    */
   marketingOrigin?: string;
   /**
@@ -731,8 +735,20 @@ export interface AppOptions {
    * `/api/support` says it is off and a deletion queues no one.
    */
   support?: SupportConfig;
-  /** Override the support routes' per-profile limiter (useful for testing). */
+  /**
+   * Override the support routes' limiter (useful for testing): per profile, and
+   * per address for whether the open form may be offered.
+   */
   supportLimiter?: RateLimiterBackend;
+  /** Override the open support form's per-address limiter on a send (useful for testing). */
+  supportOpenLimiter?: RateLimiterBackend;
+  /**
+   * Checks a send to the open support form, from `SUPPORT_TURNSTILE_SECRET_KEY`.
+   * Without one the form is shut, unless {@link supportBotCheck} is `not-needed`.
+   */
+  supportTurnstileVerifier?: TurnstileVerifier | null;
+  /** `supportBotCheck` of `lib/support-worker.ts`. Absent, the check is required. */
+  supportBotCheck?: SupportBotCheck;
   /**
    * A deployed tier (`isDeployedTier` of `worker-app.ts`). There a missing
    * `deletionRecordBucket` reads as a restore's stop that stands, so a removed
@@ -829,6 +845,9 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     ai = NO_AI,
     support = NO_SUPPORT,
     supportLimiter = defaultSupportLimiter,
+    supportOpenLimiter = defaultSupportOpenLimiter,
+    supportTurnstileVerifier = null,
+    supportBotCheck = "required",
     deployedTier = false,
     vendorBillingCheckoutEnabled = false,
     vendorBillingEnforced = false,
@@ -1027,7 +1046,14 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     .decorate("flags", flags)
     .use(
       cors({
-        origin: (request) => corsOriginSet.has(request.headers.get("origin") ?? ""),
+        origin: (request) => {
+          const origin = request.headers.get("origin");
+          if (!origin) return false;
+          return (
+            corsOriginSet.has(origin) ||
+            (origin === marketingOrigin && pathnameOf(request.url) === SUPPORT_OPEN_PATH)
+          );
+        },
         methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allowedHeaders: ["Content-Type", "Authorization"],
         exposeHeaders: [CHANGE_REVISION_HEADER, "Retry-After"],
@@ -1131,6 +1157,15 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       }),
     )
     .use(createInviteResolveRoutes(db))
+    .use(
+      createSupportOpenRoutes(db, {
+        origins: { guest: webOrigin, signed_out: marketingOrigin },
+        support,
+        botCheck: supportBotCheck,
+        turnstileVerifier: supportTurnstileVerifier,
+        limiters: { read: supportLimiter, send: supportOpenLimiter },
+      }),
+    )
     // WARNING: originGuard covers only the routes mounted after it.
     .use(originGuard(corsOrigins))
     .use(

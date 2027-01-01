@@ -73,6 +73,7 @@ export const DEV_ENV = {
   },
   "@cire/api": (urls: Urls, self: DevAppId, env: DevEnv) => ({
     WEB_ORIGIN: devOriginList(["@cire/invites", "@cire/host", "@cire/vendor"], self, env),
+    MARKETING_ORIGIN: urls["@cire/landing"],
     OSN_ISSUER_URL: urls["@osn/api"],
     OSN_JWKS_URL: `${urls["@osn/api"]}/.well-known/jwks.json`,
     CIRE_API_ORIGIN: urls["@cire/api"],

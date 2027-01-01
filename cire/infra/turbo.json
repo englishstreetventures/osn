@@ -90,7 +90,8 @@
       "outputs": [
         "e2e-artifacts/k11.json",
         "$TURBO_ROOT$/e2e-artifacts/musubi-ai-connect/cire.json",
-        "$TURBO_ROOT$/e2e-artifacts/support-connect/cire.json"
+        "$TURBO_ROOT$/e2e-artifacts/support-connect/cire.json",
+        "$TURBO_ROOT$/e2e-artifacts/support-connect/cire-open.json"
       ]
     }
   }

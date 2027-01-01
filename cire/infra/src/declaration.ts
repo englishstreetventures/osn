@@ -262,6 +262,7 @@ const RATE_LIMITS: readonly {
   { name: "REGISTRY_THUMB_RATE_LIMITER", namespaceId: 1106, limit: 60 },
   { name: "REGISTRY_GUEST_RATE_LIMITER", namespaceId: 1105, limit: 20 },
   { name: "SUPPORT_RATE_LIMITER", namespaceId: 1107, limit: 60 },
+  { name: "SUPPORT_OPEN_RATE_LIMITER", namespaceId: 1108, limit: 5 },
 ];
 
 const DEV_OBSERVABILITY: ApiWorkerObservability = {

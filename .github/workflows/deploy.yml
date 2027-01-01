@@ -912,8 +912,9 @@ jobs:
           CIRE_DEV_OWNER_PROFILE_ID: ${{ vars.CIRE_DEV_OWNER_PROFILE_ID }}
           # cire-api's dev Worker secrets. OSN_ARC_KID_SECRET is shared with
           # osn-api and zap-api; CIRE_INTERNAL_REVOKE_SECRET (shared with
-          # osn-api), CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS, CIRE_OPS_EMAIL and
-          # STRIPE_CONNECT_CLIENT_ID are declared only while they hold a value.
+          # osn-api), CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS, CIRE_OPS_EMAIL,
+          # STRIPE_CONNECT_CLIENT_ID and SUPPORT_TURNSTILE_SECRET_KEY are
+          # declared only while they hold a value.
           # RESEND_API_KEY is osn-api's too. The guest site holds none.
           CIRE_API_ARC_KEY_ID: ${{ secrets.CIRE_API_ARC_KEY_ID }}
           CIRE_API_ARC_PRIVATE_KEY: ${{ secrets.CIRE_API_ARC_PRIVATE_KEY }}
@@ -928,6 +929,7 @@ jobs:
           STRIPE_CONNECT_CLIENT_ID: ${{ secrets.STRIPE_CONNECT_CLIENT_ID }}
           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
           STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+          SUPPORT_TURNSTILE_SECRET_KEY: ${{ secrets.SUPPORT_TURNSTILE_SECRET_KEY }}
           # The billing Worker's dev Worker secrets: its own test-mode Stripe
           # key and the signing secret of its Stripe webhook endpoint.
           BILLING_STRIPE_SECRET_KEY: ${{ secrets.BILLING_STRIPE_SECRET_KEY }}

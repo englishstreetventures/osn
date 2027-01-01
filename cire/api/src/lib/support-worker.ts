@@ -42,6 +42,18 @@ export interface SupportOpenInput extends SupportAsker {
   readonly begunAt: number;
 }
 
+/** A ticket from someone with no session, who reads the answer by email alone. */
+export interface SupportOpenSignedOutInput {
+  /** The browser's own random UUID. Sent again, it answers with the first ticket. */
+  readonly sendKey: string;
+  /** Someone on an invite, or someone on the marketing site. */
+  readonly sender: "guest" | "signed_out";
+  readonly text: string;
+  readonly about: Pick<SupportAbout, "page" | "subject">;
+  /** Where the answer is sent. */
+  readonly replyTo: string;
+}
+
 /** One more message on a ticket, under a key that makes a second send add nothing. */
 export interface SupportWriteAgainInput extends SupportTicketInput {
   readonly sendKey: string;
@@ -102,6 +114,18 @@ export const SupportOpenAnswer = Schema.Union([
   Refused,
 ]);
 
+/** What `openSignedOut` answers. */
+export const SupportOpenSignedOutAnswer = Schema.Union([
+  Schema.Struct({ ok: Schema.Literal(true), reference: Schema.String }),
+  Refused,
+]);
+
+/** What `status` answers. `signedOutFull` is whether the UTC day takes no more tickets from people with no session. */
+export const SupportStatusAnswer = Schema.Union([
+  Schema.Struct({ ok: Schema.Literal(true), signedOutFull: Schema.Boolean }),
+  Refused,
+]);
+
 /** What `list` answers. */
 export const SupportListAnswer = Schema.Union([
   Schema.Struct({
@@ -145,6 +169,8 @@ type Done = Promise<typeof SupportDoneAnswer.Type>;
  */
 export interface SupportBinding {
   open(input: SupportOpenInput): Promise<typeof SupportOpenAnswer.Type>;
+  openSignedOut(input: SupportOpenSignedOutInput): Promise<typeof SupportOpenSignedOutAnswer.Type>;
+  status(): Promise<typeof SupportStatusAnswer.Type>;
   /** The newest 50 of the asker's tickets. */
   list(input: SupportAsker): Promise<typeof SupportListAnswer.Type>;
   /** One ticket with its messages. It marks the answer read. */
@@ -189,3 +215,10 @@ export const supportExpected = (env: {
  */
 export const supportOpen = (env: { readonly SUPPORT_OPEN?: string | undefined }): boolean =>
   env.SUPPORT_OPEN === "true";
+
+/** Whether a send from someone with no session must pass Turnstile. */
+export type SupportBotCheck = "required" | "not-needed";
+
+/** `not-needed` where `OSN_ENV` is exactly `"local"`. One that is lost or unknown shuts the form where there is no secret to check with. */
+export const supportBotCheck = (env: { readonly OSN_ENV?: string | undefined }): SupportBotCheck =>
+  env.OSN_ENV === "local" ? "not-needed" : "required";

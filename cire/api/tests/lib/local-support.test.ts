@@ -72,8 +72,17 @@ describe("localSupportBinding", () => {
     const again = { ...mine, sendKey: "key_b", text: "More" };
     const people = { people: [{ profile: "usr_a", before: 1_000 }] };
     const subjects = { ids: ["wed_a"] };
+    const signedOut = {
+      sender: "guest",
+      sendKey: "key_c",
+      text: "Help",
+      about: { page: "invite" },
+      replyTo: "guest@example.test",
+    } as const;
     const answers = [
       await binding.open(opening),
+      await binding.openSignedOut(signedOut),
+      await binding.status(),
       await binding.list(asker),
       await binding.read(mine),
       await binding.writeAgain(again),
@@ -87,6 +96,8 @@ describe("localSupportBinding", () => {
       (
         [
           ["open", opening],
+          ["openSignedOut", signedOut],
+          ["status"],
           ["list", asker],
           ["read", mine],
           ["writeAgain", again],
@@ -95,11 +106,11 @@ describe("localSupportBinding", () => {
           ["forgetPeople", people],
           ["forgetSubjects", subjects],
         ] as const
-      ).map(([method, input]) => ({
+      ).map(([method, ...input]) => ({
         method: "POST",
         path: `/cire/${method}`,
         type: "application/json",
-        body: [input],
+        body: input,
       })),
     );
   });

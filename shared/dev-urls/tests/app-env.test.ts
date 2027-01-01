@@ -30,10 +30,11 @@ describe("buildDevEnv", () => {
     );
   });
 
-  it("gives @cire/api the three guest/organiser origins and the JWKS path", () => {
+  it("gives @cire/api the three guest/organiser origins, the marketing site's and the JWKS path", () => {
     expect(buildDevEnv("@cire/api", urlFor("@cire/api"))).toEqual({
       WEB_ORIGIN:
         "https://invite.cire.localhost,https://host.cire.localhost,https://vendor.cire.localhost",
+      MARKETING_ORIGIN: "https://cire.localhost",
       OSN_ISSUER_URL: "https://id.musubi.localhost",
       OSN_JWKS_URL: "https://id.musubi.localhost/.well-known/jwks.json",
       CIRE_API_ORIGIN: "https://api.cire.localhost",

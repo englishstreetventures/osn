@@ -72,26 +72,40 @@ describe("registryOutboundLimiters", () => {
 });
 
 describe("supportLimiters", () => {
-  it("uses the native binding when it is present", async () => {
+  const SUPPORT_BINDINGS = [
+    ["SUPPORT_RATE_LIMITER", "supportLimiter"],
+    ["SUPPORT_OPEN_RATE_LIMITER", "supportOpenLimiter"],
+  ] as const;
+
+  it.each(SUPPORT_BINDINGS)("uses the native %s when it is present", async (name, option) => {
     const native = binding(false);
-    const { supportLimiter } = supportLimiters({ SUPPORT_RATE_LIMITER: native }, true);
-    expect(await supportLimiter!.check("usr_a")).toBe(false);
+    const limiters = supportLimiters({ [name]: native }, true);
+    expect(await limiters[option]!.check("usr_a")).toBe(false);
     expect(native.keys).toEqual(["usr_a"]);
   });
 
-  it("refuses and logs an error in a deployed tier when it is missing", async () => {
-    let thrown: unknown;
-    const logs = await captureLogs(async () => {
-      thrown = await Promise.resolve(
-        supportLimiters({}, true).supportLimiter!.check("usr_a"),
-      ).catch((e) => e);
-    });
-    expect(thrown).toBeInstanceOf(RateLimiterUnbound);
-    expect((thrown as RateLimiterUnbound).binding).toBe("SUPPORT_RATE_LIMITER");
-    expect(logs).toContain("SUPPORT_RATE_LIMITER binding missing in a deployed tier");
-  });
+  it.each(SUPPORT_BINDINGS)(
+    "refuses and logs an error in a deployed tier when %s is missing",
+    async (name, option) => {
+      const others = Object.fromEntries(
+        SUPPORT_BINDINGS.filter(([other]) => other !== name).map(([other]) => [
+          other,
+          binding(true),
+        ]),
+      );
+      let thrown: unknown;
+      const logs = await captureLogs(async () => {
+        thrown = await Promise.resolve(supportLimiters(others, true)[option]!.check("usr_a")).catch(
+          (e) => e,
+        );
+      });
+      expect(thrown).toBeInstanceOf(RateLimiterUnbound);
+      expect((thrown as RateLimiterUnbound).binding).toBe(name);
+      expect(logs).toContain(`${name} binding missing in a deployed tier`);
+    },
+  );
 
-  it("leaves the in-memory default to createApp in the local tier", () => {
+  it("leaves the in-memory defaults to createApp in the local tier", () => {
     expect(supportLimiters({}, false)).toEqual({});
   });
 });
