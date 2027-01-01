@@ -119,7 +119,7 @@ const lend = (wallet: string, profile: string, group: string) =>
 
 async function wedding(
   id: string,
-  seats: Readonly<Record<string, "owner" | "host">>,
+  seats: Readonly<Record<string, "owner" | "editor">>,
   deletedAt: number | null = null,
 ): Promise<void> {
   const db = await cireDb();
@@ -259,7 +259,7 @@ test("a probe is answered and charged to the profile's own credits, and one for 
 test("a host who leaves a wedding has the loan they made it ended, and keeps their own approval", async () => {
   await openWallet("wallet_ai_leaver", LEAVER);
   await lend("wallet_ai_leaver", LEAVER, LEFT);
-  await wedding(LEFT, { [OWNER]: "owner", [LEAVER]: "host" });
+  await wedding(LEFT, { [OWNER]: "owner", [LEAVER]: "editor" });
   const before = await permissionsOf(LEAVER);
   const status = await leave(LEAVER, LEFT);
   await expect.poll(endings, { timeout: 15_000 }).toEqual([]);

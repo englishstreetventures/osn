@@ -27,6 +27,7 @@ import type {
 import { registryService } from "../../src/services/registry";
 import { TIER_PEOPLE_LIMIT, TIERS } from "../../src/services/tiers";
 import { failLikeD1, recordStatements, setTier } from "../test-helpers";
+import { storedBeforeGuard } from "../test-helpers/stored-before-guard";
 import { insertWedding } from "../test-helpers/wedding";
 
 const STORED_ROLES = Object.keys(STORED_HOST_ROLES) as StoredHostRole[];
@@ -393,7 +394,9 @@ describe("the people limit", () => {
     seat(db, "usr_e", "editor");
     seat(db, "usr_v", "viewer");
     seat(db, "usr_h", "helper");
-    seat(db, "usr_legacy", "host");
+    storedBeforeGuard(db.$client, "wedding_hosts_role_values", () =>
+      seat(db, "usr_legacy", "host"),
+    );
     expect(await usage(db)).toEqual({ used: 4, limit: 6, tier: "ivory" });
   });
 
@@ -687,6 +690,7 @@ describe("hostsService.list", () => {
         weddingId: "wed_other",
         osnProfileId: "usr_leak",
         addedByOsnProfileId: "usr_other",
+        role: "editor",
         createdAt: now,
       })
       .run();
@@ -796,6 +800,7 @@ describe("hostsService.remove", () => {
         weddingId: "wed_b",
         osnProfileId: ALICE,
         addedByOsnProfileId: "usr_b",
+        role: "editor",
         createdAt: now,
       })
       .run();
@@ -1022,17 +1027,9 @@ describe("hostsService.authorize", () => {
     expect(result?.role).toBe("viewer");
   });
 
-  it("normalises a legacy 'host' seat (DDL default) to editor", async () => {
+  it("normalises a legacy 'host' seat to editor", async () => {
     const db = buildDb();
-    db.insert(weddingHosts)
-      .values({
-        id: "whost_legacy",
-        weddingId: WEDDING_ID,
-        osnProfileId: ALICE,
-        addedByOsnProfileId: OWNER,
-        createdAt: Temporal.Now.instant(),
-      })
-      .run();
+    storedBeforeGuard(db.$client, "wedding_hosts_role_values", () => seat(db, ALICE, "host"));
     const result = await run(db, hostsService.authorize(WEDDING_ID, ALICE));
     expect(result?.role).toBe("editor");
   });
@@ -1074,7 +1071,9 @@ describe("hostsService.authorize", () => {
 
   it("reads a stored tier it does not recognise as ivory", async () => {
     const db = buildDb();
-    db.$client.exec(`UPDATE weddings SET tier = 'platinum' WHERE id = '${WEDDING_ID}'`);
+    storedBeforeGuard(db.$client, "weddings_tier_values", () =>
+      db.$client.exec(`UPDATE weddings SET tier = 'platinum' WHERE id = '${WEDDING_ID}'`),
+    );
     expect((await run(db, hostsService.authorize(WEDDING_ID, OWNER)))?.weddingTier).toBe("ivory");
   });
 });

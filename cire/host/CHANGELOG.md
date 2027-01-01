@@ -1,5 +1,28 @@
 # @cire/host
 
+## 0.106.29
+
+### Patch Changes
+
+- a181b16: The portal reads the wedding list when a wedding's live connection first opens, each time it reopens, and when it gives up. A helper's run sheet is read again on a first open and a give-up too. A return to the tab with a wedding open waits up to a second for the connection, whose read is then the only one, and reads the list itself if none has opened. A connection that cannot open costs at most one read a minute, however many weddings are opened. A list read that fails or is never answered goes again a minute later, whether the connection, a signal, a return or a move sent it. An owed read waits while the tab is hidden.
+- a181b16: When a role moves to or from helper with the wedding open, the new screen loads its own rows. The portal counts the open screens of a wedding, empties its stores as the new one opens, and closes them when the last one goes.
+- Updated dependencies [a181b16]
+  - @shared/realtime@0.4.0
+
+## 0.106.28
+
+### Patch Changes
+
+- ad0ec80: Steady three tests of the replies' order: two jump to a guest instead of paging down 600 rows, and one that opened five editors in a row is now a test for each guest.
+
+## 0.106.27
+
+### Patch Changes
+
+- a1a93f8: Three browser tests no longer fail when the machine is busy. The realtime test ends by waiting until its page's socket has gone, and the crop dialog's and household menu's tests read the closing panel inside the page.
+- Updated dependencies [a1a93f8]
+  - @cire/ui@0.21.9
+
 ## 0.106.26
 
 ### Patch Changes

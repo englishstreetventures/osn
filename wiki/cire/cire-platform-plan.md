@@ -6,7 +6,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[monorepo-structure]]"
   - "[[cire-guest-event-editor]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2027-01-01
 ---
 # Platform Plan — from digital invite to wedding management platform
 
@@ -104,7 +104,7 @@ The import stays (it's a strength) but stops being the only writer.
 | Codes (mint/regenerate/deactivate), hosts add/remove, settings, delete wedding | — | — | ✅ |
 | …except the **RSVP-by deadline** in Settings (2026-08-01) | — | ✅ | ✅ |
 
-Existing co-hosts map to `editor` (they already have import + invite-builder write via `weddingMember()`). This closes the root-TODO co-host-roles item and matters doubly here: a hired *wedding planner* is exactly an `editor`. Cheap change: `wedding_hosts.role` has no DB CHECK constraint (`0013_wedding_hosts.sql` — enum is app-layer), so it's a data `UPDATE 'host' → 'editor'` + Drizzle enum widening + the new gate; no table rebuild.
+Existing co-hosts map to `editor` (they already have import + invite-builder write via `weddingMember()`). This closes the root-TODO co-host-roles item and matters doubly here: a hired *wedding planner* is exactly an `editor`. `wedding_hosts.role` has no CHECK; two triggers hold its values ([[cire-auth]]), so another role takes a Drizzle enum widening, a migration that creates the triggers again with the new list, and its gate; no table rebuild.
 
 ### 3.6 Phase 0 PR slicing
 
@@ -288,7 +288,7 @@ the phase's epic in GitHub Issues + the phase's section above; skim the rest.
 
 ### Per-phase entry points
 
-- **Phase 0** — start from §3.6's PR table. PR 0/1/2 are independent; PR 4 (the `families` rebuild) is the only risky migration — read §3.2's mechanics note first. The roles PR extends `middleware/wedding-member.ts` + `wedding_hosts.role` (no CHECK constraint — data UPDATE + Drizzle enum widening only). The IA PR restructures `OrganiserApp.tsx`/`DashboardTabs.tsx` + `dashboard-route.ts` and must fold in the guests and events fetch lift (Performance Backlog item).
+- **Phase 0** — start from §3.6's PR table. PR 0/1/2 are independent; PR 4 (the `families` rebuild) is the only risky migration — read §3.2's mechanics note first. The roles PR extends `middleware/wedding-member.ts` + `wedding_hosts.role` (no CHECK constraint, so no table rebuild; a new value also replaces the two triggers that hold the list). The IA PR restructures `OrganiserApp.tsx`/`DashboardTabs.tsx` + `dashboard-route.ts` and must fold in the guests and events fetch lift (Performance Backlog item).
 - **Phase 1** — greenfield tables (`tasks`, `budget_items`, `payments`) + the shared category enum (`cire/api/src/lib/service-categories.ts`, mirror the pulse `shareSource` single-source-of-truth pattern). No auth changes; everything rides `weddingMember()`/`weddingEditor()`. Checklist template is a TS module resolved against `weddings.wedding_month` and the wedding's events (with neither, the seeded tasks have no due date until one is set; re-anchor open seeded tasks on change).
 - **Phase 2** — CRM first (`vendors`, wedding-scoped, §5.1) — it is deliberately shippable without the directory. Directory (§5.2) introduces the third principal (vendor = OSN account + `directory_vendors.owner_osn_profile_id` authz) and the D1 geo query (bounding-box prefilter on indexed lat/lng, haversine order). The event point this searches around is **no longer stored** (the `events` location columns were retired by 0036) — geocode `events.address` on-demand at search time. Check [[decisions/deferred-decisions]] for the open vendor-identity decision before building self-serve.
 - **Phase 3** — pure-function engine (`services/pricing.ts`) over a versioned dataset (`lib/pricing-baselines.ts`). The old Phase 0 `pricing_region` column + its geocoding flow were **retired by migration 0036** (redundant, unbuilt-only); when this phase is built, **geocode `events.address` on-demand** to derive the region then (no stored copy). v2 (directory quote blending) needs the k-anonymity floor from §6 — do not ship aggregates without it.

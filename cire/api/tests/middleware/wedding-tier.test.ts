@@ -15,6 +15,7 @@ import { weddingTier } from "../../src/middleware/wedding-tier";
 import type { PaidTier, Tier } from "../../src/services/tiers";
 import { appRequest, countingDb, jsonBody, setTier } from "../test-helpers";
 import { counterValue } from "../test-helpers/metrics-harness";
+import { storedBeforeGuard } from "../test-helpers/stored-before-guard";
 import { insertWedding } from "../test-helpers/wedding";
 
 const WEDDING_ID = "wed_tier";
@@ -124,7 +125,9 @@ describe("weddingTier", () => {
 
   it("reads a tier it does not recognise as Ivory", async () => {
     const db = buildDb("crimson");
-    db.$client.exec(`UPDATE weddings SET tier = 'platinum' WHERE id = '${WEDDING_ID}'`);
+    storedBeforeGuard(db.$client, "weddings_tier_values", () =>
+      db.$client.exec(`UPDATE weddings SET tier = 'platinum' WHERE id = '${WEDDING_ID}'`),
+    );
     const res = await appRequest(gated(db, OWNER, "member", "gold"), path);
     expect(res.status).toBe(402);
   });

@@ -18,7 +18,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-seating]]"
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 # Plan tiers — what a wedding has paid for
 
@@ -58,7 +58,7 @@ configured per deployment — see [[cire-upgrades]].
 
 | Column | Type | Notes |
 |---|---|---|
-| `tier` | `text NOT NULL DEFAULT 'ivory'` | `ivory` \| `gold` \| `crimson` |
+| `tier` | `text NOT NULL DEFAULT 'ivory'` | `ivory` \| `gold` \| `crimson`; two triggers refuse any other value here or in `tier_source` (migration `20261231200016`) |
 | `tier_source` | `text` | How the wedding reached its tier: `purchase`, `comp`, `code` or `migration`. NULL on a wedding that has never left Ivory |
 | `tier_granted_by` | `text` | `stripe:<purchase id>` for a purchase (the buyer is on that purchase row), `script:<operator>` for a comp, `code:<unlock code id>` for a code (the owner who redeemed it is on the redemption row). NULL on a migrated wedding |
 

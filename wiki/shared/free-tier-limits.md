@@ -194,9 +194,11 @@ What a publish costs beyond itself is the re-reads it prompts, from the Workers 
 - **`tasks-changed`**: only a tab showing the tasks re-reads them: Overview, the dashboard's default module, or the checklist, on a Gold wedding. Every other tab marks its cache stale and sends nothing. A task re-read is 1 Worker request and 4 D1 statements (the session lookup, the seat lookup, and the two-statement list batch), reading about 3 + T + A rows, T being the wedding's tasks and A its holder rows; the list has no LIMIT. Signals coalesce in each tab: however many land while a re-read is out, one more read follows it.
 - So one task write costs, beyond its own request, 1 Durable Object request and at most 50 Worker requests and 200 D1 statements. With 5 tabs showing tasks and T + A = 50, it is 5 Worker requests, 20 statements and about 265 rows read; a busy wedding's 100 task writes a day are 100 Durable Object requests, 500 Worker requests, 2,000 statements and about 26,500 rows read.
 
-Two kinds of subscribe come on top of a tab's first. The hub closes, at the next publish, any socket accepted more than an hour ago (`TopicHub.maxSocketAgeMs`), so the reconnect re-checks the session and the seat; with checklist writes publishing, every listening tab on an active wedding meets this about once an hour. Each reconnect is a subscribe (1 Worker request, 1 Durable Object request, about 4 D1 statements, 1 D1 row written), two wedding-list reads (the client's `dropped` and `reconnected`), and a task re-read where the tab shows tasks: 10 tabs over an 8-hour day are about 80 Durable Object requests, 80 rows written and 240 to 320 Worker requests. And a tab hidden for two ping intervals closes its socket, so a helper's phone subscribes again on every return to the page. Such a return sends no `dropped`; it costs the subscribe, a task re-read where the tab shows tasks, and one wedding-list read. When the last list read is a minute old the return sends that read itself, and the `reconnected` relies on it if the socket reopens within a second of the page being shown; a slower reopening reads the list a second time. Otherwise the `reconnected` sends it. The daily ceiling bounds both: at most 300 Durable Object requests a day per organiser, a helper's included.
+A wedding opened costs its subscribe and one wedding-list read when the socket first opens: 2 Worker requests, 1 Durable Object request, about 7 D1 statements and one row written (about 4 for the subscribe; 3 for the list: the session, the seats with their weddings, and the premium templates, plus one more where a wedding near its three years has an event Cire cannot date). A page opened at a wedding's address has also read the list to draw it. The list is read once more where the socket takes over a second on a list a minute old, or the topic is full. A helper's seat on a Gold wedding reads the run sheet once more. Where the socket cannot open, the list is read when the client gives up, then at most once a minute however many weddings are opened. A list read sent for a first open, a `members-changed` signal, a reconnect, a stop, a give-up, a return or a move goes again a minute after it fails, or 90 seconds after it was sent if nothing answers: while the API is down, each shown tab sends one such repeat a minute for all of them together (1 Worker request, and 3 D1 statements if it reaches D1). It goes even where another read has been answered meanwhile. A give-up's read and these repeats wait while the tab is hidden, and the one owed goes when the tab is shown, in place of the return's own read.
 
-*Counted from the code on 2026-10-21 (`socketCap`, `maxSocketAgeMs` and the ping interval in `@shared/realtime`, the statements each cire route runs), not measured.*
+Two kinds of subscribe come on top of a tab's first. The hub closes, at the next publish, any socket accepted more than an hour ago (`TopicHub.maxSocketAgeMs`), so the reconnect re-checks the session and the seat; with checklist writes publishing, every listening tab on an active wedding meets this about once an hour. Each reconnect is a subscribe (1 Worker request, 1 Durable Object request, about 4 D1 statements, 1 D1 row written), two wedding-list reads (the client's `dropped` and `reconnected`), and a task re-read where the tab shows tasks: 10 tabs over an 8-hour day are about 80 Durable Object requests, 80 rows written and 240 to 320 Worker requests. And a tab hidden for two ping intervals closes its socket, so a helper's phone subscribes again on every return to the page. Such a return sends no `dropped`; it costs the subscribe, a task re-read where the tab shows tasks, and one wedding-list read. The `reconnected` sends that read. Where the last list read is a minute old and the socket takes over a second to reopen, the return has sent one of its own, so it costs two. The daily ceiling bounds both: at most 300 Durable Object requests a day per organiser, a helper's included.
+
+*A wedding opened: counted from the code on 2027-01-01, not measured. The rest: counted from the code on 2026-10-21 (`socketCap`, `maxSocketAgeMs` and the ping interval in `@shared/realtime`, the statements each cire route runs), not measured.*
 
 Pings are not counted (below), so a helper who keeps a phone open on the day costs about one request a connection, plus one for each reconnect. A helper's screen is the run sheet ([[cire-run-sheet]]), and every `tasks-changed` or `members-changed` sends each open one to read `GET …/run-sheet` again: one cire-api request with three D1 round trips — the session lookup, the seat lookup (which carries the tier) and one batch of four statements, six statements in all — bounded per organiser at 120 a minute by its limiter. A read whose answer names anyone also asks osn-api over ARC for the names the Worker isolate has not cached in the last five minutes: that is a second Worker request on the same account, with osn-api's own D1 reads. Within five minutes of a first read, a burst of publishes costs no ARC call in that isolate.
 
@@ -293,11 +295,11 @@ churn even when the table is empty. Of the 200 heaviest queries on `cire-db-dev`
 
 *Measured 2026-09-10 — `bunx wrangler d1 insights cire-db-dev --time-period=7d --sort-by=writes`, and the same with `--sort-by=reads`.*
 
-With 281 schema objects, one `DROP COLUMN` on `tasks` or `guests` writes 216
-rows, plus one per row of the table.
+With 291 rows in `sqlite_master` (`SELECT count(*) FROM sqlite_master`), one
+`DROP COLUMN` on `tasks` or `guests` writes 226 rows, plus one per row of the table.
 
-*Measured 2026-12-31 — Miniflare D1 over the live chain: `rows_written` of the
-drop on each table at 0, 500 and 5,000 rows (216, 716 and 5,216).*
+*Measured 2027-01-01 — Miniflare D1 over the live chain: `rows_written` of the
+drop on each table at 0, 500 and 5,000 rows (226, 726 and 5,226).*
 
 No job rebuilds a database from zero. The dev stacks migrate each dev database
 forward, as production does, and import a seed only when its file changes. A
@@ -312,9 +314,9 @@ the amount of data, and that number only grows. Before adding one, work out its
 cost against 100K/day. `scripts/guard-d1-migration-cost.ts` works the cire chain
 out on every pull request — replaying it offline into an in-memory SQLite and
 failing when the estimate passes the budget in
-`scripts/d1-migration-cost-budgets.txt`. The chain is **229 schema writes**,
+`scripts/d1-migration-cost-budgets.txt`. The chain is **239 schema writes**,
 the baseline squashed on 2026-12-30 and the migrations since, against a line of
-250; priced at 27 rows each that is about 6,183 written and roughly 16 replays a
+250; priced at 27 rows each that is about 6,453 written and roughly 15 replays a
 day, but the price per schema write is only pinned to about 22–27, so read the
 row figure as indicative and the schema-write count as exact. When the chain reaches the
 line, a squash brings it back to its baseline, one write per table, index and
@@ -322,7 +324,7 @@ trigger (`cire/db/README.md`).
 Method, calibration and how to re-baseline: [[bundle-size-guards]], which also
 sets out why the "89% / 11%" split above cannot be read as a share of one
 rebuild.
-*Measured 2026-12-31 — `bun run scripts/guard-d1-migration-cost.ts --all`.*
+*Measured 2027-01-01 — `bun run scripts/guard-d1-migration-cost.ts --all`.*
 
 **Seating plan copies have a daily ceiling.** One copy of a seating plan writes
 the plan, up to 100 tables and a seat for every guest seated in it, and D1

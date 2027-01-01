@@ -26,6 +26,7 @@ import {
 } from "../../src/services/tiers";
 import type { Tier } from "../../src/services/tiers";
 import { boundParameterCount, recordStatements, setTier } from "../test-helpers";
+import { storedBeforeGuard } from "../test-helpers/stored-before-guard";
 import { insertRetiredEntitlement, insertWedding } from "../test-helpers/wedding";
 
 type TestDb = ReturnType<typeof createDb>;
@@ -135,10 +136,14 @@ describe("the tier ladder", () => {
     const stored = { wed_i: "ivory", wed_g: "gold", wed_c: "crimson", wed_x: "platinum" } as const;
     for (const [id, tier] of Object.entries(stored)) {
       seedWedding(db, id);
-      db.update(weddings)
-        .set({ tier: tier as Tier })
-        .where(eq(weddings.id, id))
-        .run();
+      const store = () =>
+        db
+          .update(weddings)
+          .set({ tier: tier as Tier })
+          .where(eq(weddings.id, id))
+          .run();
+      if (tier === "platinum") storedBeforeGuard(db.$client, "weddings_tier_values", store);
+      else store();
     }
     const limits = Object.fromEntries(
       Object.keys(stored).map((id) => [
@@ -180,10 +185,14 @@ describe("the tier ladder", () => {
       ["wed_x", "platinum"],
     ] as const) {
       seedWedding(db, id);
-      db.update(weddings)
-        .set({ tier: tier as Tier })
-        .where(eq(weddings.id, id))
-        .run();
+      const store = () =>
+        db
+          .update(weddings)
+          .set({ tier: tier as Tier })
+          .where(eq(weddings.id, id))
+          .run();
+      if (tier === "platinum") storedBeforeGuard(db.$client, "weddings_tier_values", store);
+      else store();
     }
     const ranks = db
       .select({ id: weddings.id, rank: tierRankSql(weddings.tier) })

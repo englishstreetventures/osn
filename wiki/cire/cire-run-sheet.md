@@ -8,7 +8,7 @@ related:
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
   - "[[realtime]]"
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 # Run sheet
 
@@ -348,9 +348,11 @@ write tracker (`task-writes.ts`): a read across one of the tab's own task
 writes is dropped and sent again, and a run sheet cached before one reads
 again the next time it opens, push or no push. Every listening tab marks it
 stale on `tasks-changed`, `members-changed` and a reconnect; a mounted view
-reads again on both signals. A tab that applied or reverted a schedule change
-drops the checklist and the run sheet (`scheduleChanged`). See
-[[cire-host-portal-layout]].
+reads again on each. A helper's tab does the same when its socket first opens,
+stops or gives up, once the wedding list has been read again
+([[cire-host-portal-layout#Noticing a lost wedding]]). A tab that applied or
+reverted a schedule change drops the checklist and the run sheet
+(`scheduleChanged`).
 
 ### Setting a time on the checklist
 

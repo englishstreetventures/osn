@@ -37,6 +37,7 @@ import {
 } from "../../src/services/rsvp-digest";
 import { beforeStatement, recordStatements } from "../test-helpers";
 import { counterValue } from "../test-helpers/metrics-harness";
+import { storedBeforeGuard } from "../test-helpers/stored-before-guard";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OWNER = "usr_dev_bootstrap_owner";
@@ -70,16 +71,20 @@ function fixture() {
     ["whost_d_viewer", VIEWER, "viewer"],
     ["whost_d_helper", HELPER, "helper"],
   ] as const) {
-    db.insert(weddingHosts)
-      .values({
-        id,
-        weddingId: BOOTSTRAP_WEDDING_ID,
-        osnProfileId,
-        addedByOsnProfileId: OWNER,
-        role,
-        createdAt: created,
-      })
-      .run();
+    const seat = () =>
+      db
+        .insert(weddingHosts)
+        .values({
+          id,
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          osnProfileId,
+          addedByOsnProfileId: OWNER,
+          role,
+          createdAt: created,
+        })
+        .run();
+    if (role === "host") storedBeforeGuard(db.$client, "wedding_hosts_role_values", seat);
+    else seat();
   }
   const guest = (firstName: string) =>
     db

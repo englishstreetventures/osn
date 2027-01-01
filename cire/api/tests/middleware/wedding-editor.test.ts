@@ -4,10 +4,10 @@ import { weddingHosts } from "@cire/db";
 import { Temporal } from "@shared/temporal";
 import { Elysia } from "elysia";
 
-import type { Db } from "../../src/db";
 import { createDb } from "../../src/db/setup";
 import { weddingEditor } from "../../src/middleware/wedding-editor";
 import { appRequest, jsonBody } from "../test-helpers";
+import { storedBeforeGuard } from "../test-helpers/stored-before-guard";
 import { insertWedding } from "../test-helpers/wedding";
 
 const WEDDING_ID = "wed_alice";
@@ -17,7 +17,7 @@ const VIEWER = "usr_carol";
 const LEGACY_HOST = "usr_dora";
 const HELPER = "usr_erin";
 
-function buildDb(): Db {
+function buildDb() {
   const db = createDb(":memory:");
   const now = Temporal.Now.instant();
   insertWedding(db, {
@@ -58,15 +58,19 @@ function buildDb(): Db {
       createdAt: now,
     })
     .run();
-  db.insert(weddingHosts)
-    .values({
-      id: "whost_dora",
-      weddingId: WEDDING_ID,
-      osnProfileId: LEGACY_HOST,
-      addedByOsnProfileId: OWNER,
-      createdAt: now,
-    })
-    .run();
+  storedBeforeGuard(db.$client, "wedding_hosts_role_values", () =>
+    db
+      .insert(weddingHosts)
+      .values({
+        id: "whost_dora",
+        weddingId: WEDDING_ID,
+        osnProfileId: LEGACY_HOST,
+        addedByOsnProfileId: OWNER,
+        role: "host",
+        createdAt: now,
+      })
+      .run(),
+  );
   return db;
 }
 

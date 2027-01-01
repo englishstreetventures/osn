@@ -271,6 +271,16 @@ drains them before the next test ([[testing-patterns#Writes queued past a test's
 
 *Measured 2026-12-16 — `bunx --bun vitest run --project browser` in `shared/ui`, macOS on Apple silicon, `chromium_headless_shell-1248` (HeadlessChrome 156.0.8078.4), with a throwaway `beforeEach` in the setup that watched `<html>` and `<body>` for `aria-hidden` and `inert` writes across a task, a frame, a task and a frame and failed the test on one: with no wait in the setup, none of 831 tests opened on a write; with a late `aria-hidden` write planted in the `afterEach`, 7 of the 8 tests in `dropdown-menu-default` failed. With the setup above, three runs passed all 831 tests in 48s each. Shuffled (`--sequence.shuffle --sequence.seed=1` and `=7`), `modal-escape.browser.test.tsx` "plays the exit, then closes, calling `onClose` once" failed under both seeds and `control.browser.test.tsx` "grows a touch field and the claim code with the root, never under 44px" under seed 1, with the old two-task-two-frame wait and without it alike. They fail the same way at `1af6360fe`, whose setup waits two tasks and two frames between tests: there, `--sequence.seed=1` failed those two tests and passed 790, and `--sequence.seed=7` failed the `modal-escape` test and passed 791.*
 
+A server a browser command runs outlives each test too. `cleanup()` closes a
+page's socket, but the Vitest process hears of the close later, so a count of
+one socket at the start of the next test can be the last test's, and a frame
+sent then reaches nobody. In the file's `afterEach`, wait until the server holds
+none, then stop it, as `cire/host`'s `OrganiserApp.realtime.browser.test.tsx`
+does; its `beforeEach` starts a new one. A test that leaves a socket open is
+then the one that fails, whatever runs after it.
+
+*Measured 2027-01-01 — that file on macOS, with a throwaway stand-in for the server that hears each close 150ms late and admits each socket 100ms late: without the wait the third test failed in 6 of 6 runs and took the next three with it; with it, 10 of 10 runs passed.*
+
 ### Rendering
 
 `@tools/solid-testing` works unchanged in browser mode — same `render`,
@@ -666,14 +676,20 @@ holds on a Mac can fail there:
   the way, and the time grows with the load beside it. `bringHousehold` and
   `bringCard` in [`guests-stack.ts`](../../cire/host/tests/test-support/guests-stack.ts)
   work out where a numbered row is and scroll there, on a list that is whole
-  and in order. `revealWhere` pages from the top: for a searched list, or a row
-  that only its content tells apart.
+  and in order. A test that asks which place a guest was filed at, and
+  may have to scroll to them, uses
+  `revealAt` in [`guests-stack-replies.ts`](../../cire/host/tests/test-support/guests-stack-replies.ts):
+  it jumps to the place the guest should have, and pages only if the guest is
+  not there, so a wrong place is still reported. `revealWhere` pages from the
+  top: for a searched list, or a row that only its content tells apart.
 
 *Measured 2026-12-26 — CI run 51914035068, `Browser tests (cire-host)`: eight tests in `ModuleSidebar.card` and `ModuleSidebar.keyboard` ran 1.2 to 5.2 s longer than on `main`, each beside a failing save-bar case of `GuestsStack.cards` (200 households, 1280 to 3440px wide); at 3440px the picture hit its 4,979 ms limit. The same cases took 3.7 s failing and 0.15 s passing on a Mac. In 15 runs of `main` no test in those two files ran long*
 
 *Measured 2026-12-30 — `StatusMark.browser.test.tsx` on a 10-core Mac: with 12 pictures it ran out of its 15 seconds in one run at a load near 250; with one picture of the same 36 circles it passed in each of 4 runs at loads from about 100 to 260*
 
 *Measured 2026-12-30 — "keeps the open menu's household drawn" in `GuestsStack.households.browser.test.tsx`, which goes to three households, on a 10-core Mac: 9.2 s paging, 1.2 s jumping. Paging took 9.3 to 16.8 s in `Browser tests (cire-host-1)` (CI runs 52644508312, 52644723889, 52659212075 and 52659423178)*
+
+*Measured 2027-01-01 — "draws the order afresh" in `GuestsStack.replies-order.browser.test.tsx`, which looks for two guests in a list of 600: 7.9 s paging and 0.8 s jumping on a 10-core Mac. With the CPU throttled sixfold and two copies of `Setup.pictures.browser.test.tsx` looping beside it, paging failed 3 of 3 runs, two of them at the 15 s limit, and jumping took 2.6 to 3.8 s in 20 of 20. In CI, paging took longer the longer `Setup.pictures` ran beside it, and went past 15 s in runs 52541133613 and 52566890101*
 
 To slow a Mac's Chromium to the runner's pace, a throwaway browser command can
 send `Emulation.setCPUThrottlingRate` through
@@ -1512,6 +1528,15 @@ Apple-silicon Mac_
   nothing to pause. Then act, and finish or play it. `heldOn` and
   `holdSettle` in `cire/invites`' `EventSheet.browser.test.tsx` do this for the
   sheet's slide and for a released swipe.
+- **To check a state that passes, read it inside the page.** `userEvent.keyboard`
+  can return later than a `Modal`'s 150ms exit has ended, and a test that then
+  asks whether the exit is running finds the dialog closed. Holding the exit is
+  no help: `Modal` closes on a timer when its animations overrun. For Escape,
+  `readAfterEscape` in `cire/ui`'s
+  [`read-after-escape.ts`](../../cire/ui/tests/test-support/read-after-escape.ts)
+  presses the key and has the page do the reading a task after it hears it. A
+  step that must land during the exit, such as a click on the next menu's
+  button, goes in the same reading.
 
 A wait for a lazy chunk's first arrival is the exception to the first rule's
 explicit `timeout`: it awaits the chunk's import inside the test or a hook,

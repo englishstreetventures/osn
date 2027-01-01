@@ -1,5 +1,13 @@
 # @cire/invites
 
+## 0.48.6
+
+### Patch Changes
+
+- a1a93f8: The browser tests that check a sheet or dialog closing on Escape read it inside the page, so a slow key press no longer fails them.
+- Updated dependencies [a1a93f8]
+  - @cire/ui@0.21.9
+
 ## 0.48.5
 
 ### Patch Changes

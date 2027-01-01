@@ -19,6 +19,9 @@ const base = {
   },
 };
 
+const OPENED: SignalEvent = { reason: "opened" };
+const UNREACHABLE: SignalEvent = { reason: "unreachable" };
+
 let events: SignalEvent[];
 const onSignal = (event: SignalEvent) => events.push(event);
 
@@ -37,7 +40,18 @@ describe("createTopicSubscription", () => {
     createTopicSubscription(URL, onSignal, base);
     latest().serverOpen();
     latest().serverSend(SIGNAL);
-    expect(events).toEqual([{ reason: "message", signal: JSON.parse(SIGNAL) }]);
+    expect(events).toEqual([OPENED, { reason: "message", signal: JSON.parse(SIGNAL) }]);
+  });
+
+  it("says once when its first socket opens, and nothing before", () => {
+    createTopicSubscription(URL, onSignal, base);
+    expect(events).toEqual([]);
+    latest().serverClose(1006);
+    vi.advanceTimersByTime(50);
+    expect(events).toEqual([]);
+    latest().serverOpen();
+    latest().serverSend("pong");
+    expect(events).toEqual([OPENED]);
   });
 
   it.each([
@@ -52,7 +66,7 @@ describe("createTopicSubscription", () => {
     createTopicSubscription(URL, onSignal, base);
     latest().serverOpen();
     latest().serverSend(frame);
-    expect(events).toEqual([]);
+    expect(events).toEqual([OPENED]);
   });
 
   it("drops a socket whose ping went unanswered, and reconnects", () => {
@@ -62,22 +76,22 @@ describe("createTopicSubscription", () => {
     vi.advanceTimersByTime(1_000);
     vi.advanceTimersByTime(1_000);
     expect(first.closedWith?.code).toBe(1000);
-    expect(events).toEqual([{ reason: "dropped" }]);
+    expect(events).toEqual([OPENED, { reason: "dropped" }]);
 
     first.serverClose(1006);
-    expect(events).toEqual([{ reason: "dropped" }]);
+    expect(events).toEqual([OPENED, { reason: "dropped" }]);
 
     vi.advanceTimersByTime(50);
     expect(FakeWebSocket.instances).toHaveLength(2);
     latest().serverOpen();
-    expect(events).toEqual([{ reason: "dropped" }, { reason: "reconnected" }]);
+    expect(events).toEqual([OPENED, { reason: "dropped" }, { reason: "reconnected" }]);
   });
 
   it("reconnects after an eviction (4001)", () => {
     createTopicSubscription(URL, onSignal, base);
     latest().serverOpen();
     latest().serverClose(4001);
-    expect(events).toEqual([{ reason: "dropped" }]);
+    expect(events).toEqual([OPENED, { reason: "dropped" }]);
     vi.advanceTimersByTime(50);
     expect(FakeWebSocket.instances).toHaveLength(2);
   });
@@ -101,7 +115,7 @@ describe("createTopicSubscription", () => {
     expect(vi.getTimerCount()).toBe(0);
     vi.advanceTimersByTime(60_000);
     expect(FakeWebSocket.instances).toHaveLength(3);
-    expect(events).toEqual([]);
+    expect(events).toEqual([UNREACHABLE]);
   });
 
   it("never waits longer than maxDelayMs", () => {
@@ -119,7 +133,7 @@ describe("createTopicSubscription", () => {
     latest().serverOpen();
     latest().serverClose(1008);
     expect(onFallback.mock.calls).toEqual([["refused"]]);
-    expect(events).toEqual([{ reason: "stopped" }]);
+    expect(events).toEqual([OPENED, { reason: "stopped" }]);
     vi.advanceTimersByTime(60_000);
     expect(FakeWebSocket.instances).toHaveLength(1);
   });
@@ -134,7 +148,7 @@ describe("createTopicSubscription", () => {
     latest().serverOpen();
     latest().serverClose(1008);
     expect(onFallback.mock.calls).toEqual([["refused"]]);
-    expect(events).toEqual([{ reason: "stopped" }]);
+    expect(events).toEqual([OPENED, { reason: "stopped" }]);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -147,7 +161,7 @@ describe("createTopicSubscription", () => {
       vi.advanceTimersByTime(1_000);
       latest().serverClose(1006);
     }
-    expect(events).toEqual([{ reason: "dropped" }, { reason: "stopped" }]);
+    expect(events).toEqual([OPENED, { reason: "dropped" }, { reason: "stopped" }]);
     expect(onFallback.mock.calls).toEqual([["exhausted"]]);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -168,12 +182,26 @@ describe("createTopicSubscription", () => {
 
   it("arms no retry when the subscriber closes the subscription from inside a signal", () => {
     const holder: { subscription?: { close(): void } } = {};
-    holder.subscription = createTopicSubscription(URL, () => holder.subscription?.close(), base);
+    holder.subscription = createTopicSubscription(
+      URL,
+      (event) => {
+        if (event.reason === "dropped") holder.subscription?.close();
+      },
+      base,
+    );
     latest().serverOpen();
     latest().serverClose(1006);
     expect(vi.getTimerCount()).toBe(0);
     vi.advanceTimersByTime(10_000);
     expect(FakeWebSocket.instances).toHaveLength(1);
+  });
+
+  it("leaves no ping timer when the subscriber closes the subscription as its first socket opens", () => {
+    const holder: { subscription?: { close(): void } } = {};
+    holder.subscription = createTopicSubscription(URL, () => holder.subscription?.close(), base);
+    latest().serverOpen();
+    expect(latest().closedWith?.code).toBe(1000);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("counts a constructor that throws (a blocked URL) as a failed attempt", () => {
@@ -182,6 +210,7 @@ describe("createTopicSubscription", () => {
     createTopicSubscription(URL, onSignal, { ...base, onFallback });
     vi.advanceTimersByTime(10_000);
     expect(onFallback.mock.calls).toEqual([["exhausted"]]);
+    expect(events).toEqual([UNREACHABLE]);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -206,7 +235,7 @@ describe("createTopicSubscription", () => {
     expect(vi.getTimerCount()).toBe(0);
     socket.serverSend(SIGNAL);
     socket.serverClose(1006);
-    expect(events).toEqual([]);
+    expect(events).toEqual([OPENED]);
     expect(FakeWebSocket.instances).toHaveLength(1);
   });
 
@@ -236,6 +265,7 @@ describe("createTopicSubscription", () => {
     latest().serverClose(1006);
     expect(onFallback.mock.calls).toEqual([["exhausted"]]);
     expect(events).toEqual([
+      OPENED,
       { reason: "dropped" },
       { reason: "reconnected" },
       { reason: "dropped" },
@@ -312,7 +342,7 @@ describe("createTopicSubscription in a hidden tab", () => {
     expect(socket.sent).toHaveLength(pings);
     expect(FakeWebSocket.instances).toHaveLength(1);
     expect(vi.getTimerCount()).toBe(0);
-    expect(events).toEqual([]);
+    expect(events).toEqual([OPENED]);
     expect(onFallback).not.toHaveBeenCalled();
   });
 
@@ -347,7 +377,7 @@ describe("createTopicSubscription in a hidden tab", () => {
     visibility.show();
     expect(FakeWebSocket.instances).toHaveLength(2);
     latest().serverOpen();
-    expect(events).toEqual([{ reason: "reconnected" }]);
+    expect(events).toEqual([OPENED, { reason: "reconnected" }]);
   });
 
   it("prompts a re-read on return even when no socket had opened before the pause", () => {
@@ -372,7 +402,7 @@ describe("createTopicSubscription in a hidden tab", () => {
     paused.serverSend("pong");
     vi.advanceTimersByTime(1_000);
     paused.serverClose(1006);
-    expect(events).toEqual([]);
+    expect(events).toEqual([OPENED]);
     expect(vi.getTimerCount()).toBe(0);
     expect(FakeWebSocket.instances).toHaveLength(1);
 
@@ -454,11 +484,13 @@ describe("createTopicSubscription after a fallback in the same tab", () => {
     const fallbackMemory = new Map<string, number>();
     exhaust(fallbackMemory);
     const before = FakeWebSocket.instances.length;
+    events = [];
 
     const onFallback = vi.fn();
     createTopicSubscription(OTHER, onSignal, { ...base, fallbackMemory, onFallback });
     latest().serverClose(1006);
     expect(onFallback).toHaveBeenCalledTimes(1);
+    expect(events).toEqual([UNREACHABLE]);
     expect(FakeWebSocket.instances).toHaveLength(before + 1);
   });
 
