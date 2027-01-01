@@ -200,7 +200,7 @@ A send is refused in this order, each before the next step's cost:
 | 429 `Too many requests`, 503 `rate_limiter_unavailable` | Past 5 sends a minute from one address, or an address that cannot be read; the rate limit's binding is missing. Both limits count an IPv6 address by its /64 ([[rate-limiting]]) |
 | 413, 400 `bad_request` | The body is too big, or does not decode |
 | 403 `forbidden` | The `Origin` is the other kind of sender's. The kind is in the body, so this comes after it |
-| 403 `turnstile_failed` | The token is missing, wrong or used, the secret is wrong, or Cloudflare did not answer ([[turnstile]]) |
+| 403 `turnstile_failed` | The token is missing, wrong or used, the secret is wrong or one of Cloudflare's test secrets, or Cloudflare did not answer ([[turnstile#The support form]]) |
 | 404 `wedding_not_found` | No live wedding has that slug |
 | 500 `Internal error` | cire's own database failed on the look for a guest's wedding. The token is spent, so a new try needs a new one |
 | 429 `too_many`, 400 `bad_request` | The Worker says so |
@@ -295,11 +295,13 @@ A run claims nothing while the mail binding or a setting it needs is missing, an
 |---|---|---|
 | Messages from one profile in a UTC day | 10, across both products | `too_many` |
 | Messages from its person in one ticket | 500. Support's answers do not count | `ticket_full` |
-| Signed-out and guest tickets in a UTC day | 200 | `too_many`. The owner is alerted when the 200th arrives, and again at a refusal while the day is still full if that alert was not written or they have cleared it. A delete frees room |
+| Signed-out and guest tickets in a UTC day | 200 | `too_many`. The owner is alerted when the 200th arrives. While the day is full, a refusal alerts them if that alert was not written or they have cleared it, and a repeat of an earlier send does only if it was not written. A delete frees room |
 
 The Worker has no rate limit by address and no bot check: a caller that takes a form from someone signed out puts its own in front, as cire-api does ([[#The open form]]).
 
 An **alert** is one row of `limits` for a limit and a day. Three kinds raise one: `cire_mail`, `cire_free_ai` and `signed_out_tickets`, the last from the Worker itself. A ticket can cite `cire_mail` alone. The words the owner is told for each are in [`src/limits.ts`](../../musubi/support/src/limits.ts). The inbox shows how many tickets cite each, and how many of those wait. The owner clears an alert by hand, which keeps its tickets.
+
+An open alert sends no second email. A ticket that fills the day again while the alert is open gives it a new time, and the inbox then refuses to clear it from a page drawn earlier, as it does after a higher cap: 409, with the alert as it now stands.
 
 ## The inbox
 
@@ -344,7 +346,7 @@ Dev runs on Workers Free.
 |---|---|
 | D1 queries in one invocation | 50 on Workers Free ([D1 limits](https://developers.cloudflare.com/d1/platform/limits/)). [`outbox.test.ts`](../../tools/local-support/tests/d1/outbox.test.ts) holds a group of 40 answered and emailed, a tidy-up, and a `forget` and a `forgetPeople` of 200 each within 50, counting every statement singly |
 | Emails in one run | 40, in 26 statements at most |
-| Statements in one `open`, `openSignedOut` or `writeAgain` | 4, sent together. A new signed-out or guest ticket sends 2 more after them, which write the alert if it filled the day |
+| Statements in one `open`, `openSignedOut` or `writeAgain` | 4, sent together. `openSignedOut` sends 2 more after them, for a repeat and for a full day's refusal too, which write the alert where one is due ([[#Limits]]) |
 | Statements in one `forget` or `forgetPeople` | 1, for up to 200 people |
 | Who dev can email | Addresses verified on the dev account only. An email to any other is refused |
 | Emails on Workers Paid, which production has | 3,000 a month included, then US$0.35 for each 1,000 ([pricing](https://developers.cloudflare.com/email-service/platform/pricing/)) |
@@ -359,10 +361,11 @@ Its D1 rows come out of the dev account's daily allowance of 5 million read, whi
 | A page of the waiting list, 500 plain tickets waiting | 207 |
 | A page of the waiting list, 1,000 plain tickets waiting and 30 that cite a limit | 267. It reads every waiting ticket that cites a limit, and counts every ticket that cites an alert still shown |
 | A page of an export, for a person with 1,000 tickets | 3,211, for the statement that picks and measures it |
+| `status`, on a day that is full, after 500 older guest and signed-out tickets | 203 |
 | The tidy-up's search for the owner's old emails, among 1,000 of answers | 3 |
 | `forgetPeople` for one person with one ticket, among 1,001 tickets | 8 |
 
-*Measured 2026-12-31 — `bun run --cwd tools/local-support test:d1`, D1's own count on Miniflare; the "S20 rows" cases of `e2e-artifacts/support/results.json`*
+*Measured 2027-01-01 — `bun run --cwd tools/local-support test:d1`, D1's own count on Miniflare; the "S20 rows" cases of `e2e-artifacts/support/results.json`*
 
 ## Turning it on
 

@@ -459,8 +459,9 @@ basis for those details, and the table below names it.
 
 An account export holds the tickets its profiles sent while signed in
 ([[dsar#Art. 15 — Right of access]]). A ticket sent while signed out names no
-profile, so neither an export nor a deletion finds it. The emails to the owner hold no ticket's words,
-address or reference.
+profile, so neither an export nor a deletion finds it: a request about one is met by
+hand, from the support inbox ([[dsar#Support tickets from someone with no account]]).
+The emails to the owner hold no ticket's words, address or reference.
 
 ## Observability (`@shared/observability` → Cloudflare; Grafana Cloud for Bun processes only)
 
