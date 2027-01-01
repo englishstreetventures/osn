@@ -1,5 +1,12 @@
 # @cire/api
 
+## 0.105.2
+
+### Patch Changes
+
+- Updated dependencies [a181b16]
+  - @shared/realtime@0.4.0
+
 ## 0.105.1
 
 ### Patch Changes
