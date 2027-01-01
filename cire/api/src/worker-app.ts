@@ -23,7 +23,13 @@ import { ownerNoticeMarkersFor, workerMarkSecret } from "./lib/owner-notice-mark
 import { registryOutboundLimiters, supportLimiters } from "./lib/registry-limiters";
 import { otherEmailConfig, resendEmailConfig, workerEmailLayer } from "./lib/resend-email";
 import { runSecretOf } from "./lib/run-secret";
-import { type SupportBinding, supportExpected, supportOpen } from "./lib/support-worker";
+import {
+  type SupportBinding,
+  supportBotCheck,
+  supportExpected,
+  supportOpen,
+  supportTurnstileVerifier,
+} from "./lib/support-worker";
 import { siteOriginOptions } from "./lib/web-origin";
 import { runCire } from "./observability";
 import { createRealtimeRoute, type RealtimeRoute } from "./routes/realtime";
@@ -55,7 +61,7 @@ export interface Env {
   CIRE_GUEST_LINK_SECRET?: string;
   IMAGES?: ImagesBinding;
   WEB_ORIGIN: string;
-  /** The marketing site's origin, for the privacy notice an erasure's kept item links. */
+  /** The marketing site's origin, for the privacy notice an erasure's kept item links, and for the support form there. */
   MARKETING_ORIGIN?: string;
   OSN_JWKS_URL: string;
   OSN_AUDIENCE: string;
@@ -93,8 +99,11 @@ export interface Env {
   REGISTRY_THUMB_RATE_LIMITER?: WorkersRateLimitBinding;
   REGISTRY_GUEST_RATE_LIMITER?: WorkersRateLimitBinding;
   SUPPORT_RATE_LIMITER?: WorkersRateLimitBinding;
+  SUPPORT_OPEN_RATE_LIMITER?: WorkersRateLimitBinding;
   REALTIME_HUB?: DurableObjectNamespace<TopicHub>;
   TURNSTILE_SECRET_KEY?: string;
+  /** Turnstile's secret for the open support form alone, which is shut on a deployed tier without it. */
+  SUPPORT_TURNSTILE_SECRET_KEY?: string;
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
   STRIPE_CONNECT_CLIENT_ID?: string;
@@ -344,6 +353,8 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
       expected: supportExpected(env),
       open: supportOpen(env),
     },
+    supportTurnstileVerifier: supportTurnstileVerifier(env),
+    supportBotCheck: supportBotCheck(env),
     deployedTier: isDeployedTier(env),
     vendorBillingCheckoutEnabled: billingFlags.checkoutEnabled,
     vendorBillingEnforced: billingFlags.enforced,

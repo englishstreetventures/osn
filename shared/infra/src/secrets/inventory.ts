@@ -258,6 +258,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS",
           "CIRE_OPS_EMAIL",
           "STRIPE_CONNECT_CLIENT_ID",
+          "SUPPORT_TURNSTILE_SECRET_KEY",
         ],
         forbidden: [
           "AI_HTTP_URL",
@@ -294,6 +295,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS",
           "CIRE_OPS_EMAIL",
           "RESEND_API_KEY",
+          "SUPPORT_TURNSTILE_SECRET_KEY",
         ],
         forbidden: [
           "AI_HTTP_URL",

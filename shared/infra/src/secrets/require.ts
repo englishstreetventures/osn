@@ -38,6 +38,11 @@ const isAddress = (value: string): boolean => {
   );
 };
 
+const WIDGET_SECRET: ValueRule = {
+  rule: "a Turnstile widget's own secret, not one of the test secrets Cloudflare publishes",
+  fits: (value) => !/^[1-3]x0+AA$/.test(value),
+};
+
 const TIER_DISTINCT_PAIRS = {
   dev: [["OSN_ARC_KID_SECRET", "INTERNAL_SERVICE_SECRET"]],
   production: [],
@@ -84,6 +89,7 @@ const TIER_VALUE_RULES = {
       "SUPPORT_OPERATOR_EMAIL",
       { rule: "one email address alone, with no display name", fits: isAddress },
     ],
+    ["SUPPORT_TURNSTILE_SECRET_KEY", WIDGET_SECRET],
     ["DEV_LOGIN_SECRET", AT_LEAST_32],
     ["CIRE_GUEST_LINK_SECRET", AT_LEAST_32],
     ["CIRE_INTERNAL_REVOKE_SECRET", AT_LEAST_32],
@@ -91,7 +97,7 @@ const TIER_VALUE_RULES = {
     ["INTERNAL_SERVICE_SECRET", AT_LEAST_32],
     ["OSN_ARC_KID_SECRET", AT_LEAST_32],
   ]),
-  production: new Map<string, ValueRule>(),
+  production: new Map<string, ValueRule>([["SUPPORT_TURNSTILE_SECRET_KEY", WIDGET_SECRET]]),
 } satisfies Record<Tier, ReadonlyMap<string, ValueRule>>;
 
 /**

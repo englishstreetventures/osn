@@ -151,7 +151,7 @@ on one fluent Elysia chain. Where a new route goes:
 
 | Where | What goes there |
 |---|---|
-| Before `originGuard` | A route no browser session authenticates, whose callers do not all send an allowed `Origin`: the CSP collector, the internal revoke back-channel, osn-api's two account-deletion calls and its account-export call (ARC, [[cire-auth#osn-api's ARC calls (account deletion)]]), the RSVP digest's stop link, guest email's unsubscribe and confirm links ([[cire-guest-comms#Links]]) and the invite lookup. A global `onBeforeHandle` covers only what is mounted after it, so these skip the guard with no entry in `EXEMPT_PATHS` |
+| Before `originGuard` | A route no browser session authenticates, whose callers do not all send an allowed `Origin`: the CSP collector, the internal revoke back-channel, osn-api's two account-deletion calls and its account-export call (ARC, [[cire-auth#osn-api's ARC calls (account deletion)]]), the RSVP digest's stop link, guest email's unsubscribe and confirm links ([[cire-guest-comms#Links]]), the invite lookup, and the open support form, which checks `Origin` itself ([[support#The open form]]). A global `onBeforeHandle` covers only what is mounted after it, so these skip the guard with no entry in `EXEMPT_PATHS` |
 | After the chain | The Stripe Connect webhook and the upgrade routes. The upgrade routes mount wherever the `BILLING` binding is, and sell only with `WEDDING_UPGRADES_ENABLED` ([[cire-upgrades#Buying through the billing Worker]]). No type limit keeps the webhook here |
 | Anywhere else | Inside the chain, after the guard. A route that exists only under a setting mounts as `setting ? routes : new Elysia()`, as Connect onboarding does |
 

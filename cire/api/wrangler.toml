@@ -333,15 +333,25 @@ type = "ratelimit"
 namespace_id = "1005"
 simple = { limit = 20, period = 60 }
 
-# The support routes' limiter (/api/support), per signed-in profile: each call
-# it lets through reaches the Musubi support Worker and its database. Production
-# binds no such Worker, so its routes answer before they ask this.
+# The support routes' limiter (/api/support), per signed-in profile, and per
+# address for whether the open form may be offered: each call it lets through can
+# reach the Musubi support Worker and its database. Production binds no such
+# Worker, so its routes answer before they ask this.
 # 60/60 mirrors `defaultSupportLimiter` in src/app.ts.
 [[unsafe.bindings]]
 name = "SUPPORT_RATE_LIMITER"
 type = "ratelimit"
 namespace_id = "1007"
 simple = { limit = 60, period = 60 }
+
+# A send to the open support form (POST /api/support/open), per address. Nobody
+# is signed in there, so it has a budget of its own, below the signed-in one.
+# 5/60 mirrors `defaultSupportOpenLimiter` in src/app.ts.
+[[unsafe.bindings]]
+name = "SUPPORT_OPEN_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1008"
+simple = { limit = 5, period = 60 }
 
 # Realtime push hub: `@shared/realtime`'s `TopicHub`, exported from
 # src/entry.ts, one Durable Object per wedding topic. Named environments do NOT
@@ -434,10 +444,10 @@ OSN_ENV = "production"
 # (`host.cireweddings.com`) MUST also be present or organiser writes to
 # /api/organiser/* fail the CORS origin guard with 403.
 # Domain reshuffle 2026-07-16: guest → `invite.`, organiser → `host.`, apex →
-# landing. Only the two origins that call this API remain: the guest site
-# (`invite.`) and the organiser portal (`host.`). The transitional `cireweddings.com`
-# (apex — now the static marketing landing, makes no API calls) and
-# `app.cireweddings.com` (old organiser origin) were pruned after the cutover.
+# landing. CORS admits the three origins here to every route: the guest site
+# (`invite.`), the organiser portal (`host.`) and the vendor portal (`vendor.`).
+# It admits the apex, the marketing site in MARKETING_ORIGIN below, to
+# /api/support/open alone, so the apex must stay out of this list.
 WEB_ORIGIN = "https://invite.cireweddings.com,https://host.cireweddings.com,https://vendor.cireweddings.com"
 MARKETING_ORIGIN = "https://cireweddings.com"
 # OSN identity (osn-api) prod origin — served on its own zone at id.musubi.social
@@ -576,6 +586,12 @@ name = "SUPPORT_RATE_LIMITER"
 type = "ratelimit"
 namespace_id = "1007"
 simple = { limit = 60, period = 60 }
+
+[[env.production.unsafe.bindings]]
+name = "SUPPORT_OPEN_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1008"
+simple = { limit = 5, period = 60 }
 
 [[env.production.durable_objects.bindings]]
 name = "REALTIME_HUB"

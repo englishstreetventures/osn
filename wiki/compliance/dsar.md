@@ -11,7 +11,7 @@ related:
   - "[[cire-auth]]"
   - "[[account-deletion]]"
   - "[[support]]"
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 
 # DSAR Runbook
@@ -44,7 +44,7 @@ runbook, two regimes, because the operational steps overlap.
    - **Do not** require government ID for a basic DSAR — over-collection.
 4. **Verify scope** — the request must specify the right exercised. "I want my data" = Art. 15 (access). "I want it deleted" = Art. 17. "I want it sent to Acme" = Art. 20 (portability). Document the inferred scope back to the requester before acting.
 5. **Authorised agent path** — verify notarised power-of-attorney + the underlying user's identity per step 3. CCPA also allows the user to confirm directly.
-6. **Execute** — see "Per-right execution" below.
+6. **Execute** — see "Per-right execution" below. For a request for access or erasure, also search the support inbox for the person's address, whether or not they have an account ([[#Support tickets from someone with no account]]).
 7. **Respond** — include what was provided / deleted, the format, the lawful basis to refuse anything refused (see "Refusals"), and the right to lodge a complaint with a supervisory authority (GDPR Art. 77 — list the relevant DPA based on user's residence).
 8. **Log** — add a row to `dsar_requests` (planned table) including: opened, closed, regime, right exercised, decisions, evidence path. Retain 24 months (CCPA min).
 
@@ -95,7 +95,7 @@ Use `GET /account/export`. The endpoint returns a JSON bundle:
   - `musubi_ai.permissions[]` — each approval of a product and each loan: `id`, `product`, `loan`, `profile`, `group`, `monthlyLimit`, `used`, `endedAt`.
   - `musubi_ai.free_use[]` — what each profile's free groups have spent: `product`, `profile`, `spent`.
   - `musubi_ai.calls[]` — each model call a profile ran, or that the wallet or a profile's free limit paid for. A call the person ran has `feature`, `model`, `paidBy`, `group`, `charged`, `inputTokens`, `outputTokens`, `outcome` and `at`; the model, the charge and the tokens are null where somebody else's loan paid. A call somebody else ran has only `paidBy`, `charged` and its UTC `day`, and never says who (Art. 15(4)); once its ids are cleared after 90 days ([[retention]]) it says `no_longer_known`. No prompt and no answer is kept, so none is here.
-- `musubi_support.tickets[]` — every support ticket the account's profiles sent while signed in, in every product, read over the service binding from the Musubi support Worker ([[support]]), on the tiers that bind it; production binds none, so its export has no such line. It also comes while the account's deletion is pending. Each has `reference`, `product`, `sender`, `profile`, `replyTo`, `status`, `about` (the page, the wedding or listing named, a reason and a limit cited), `createdAt`, `lastMessageAt`, `readAt`, and `messages`, each with its `author`, `text` and `createdAt`: the person's own words and the owner's answers. A ticket sent while signed out has no profile, so it is not here; a request about one is found by its reference or the address it gave, in the inbox. Test: `osn/api/tests/services/account-export.test.ts`.
+- `musubi_support.tickets[]` — every support ticket the account's profiles sent while signed in, in every product, read over the service binding from the Musubi support Worker ([[support]]), on the tiers that bind it; production binds none, so its export has no such line. It also comes while the account's deletion is pending. Each has `reference`, `product`, `sender`, `profile`, `replyTo`, `status`, `about` (the page, the wedding or listing named, a reason and a limit cited), `createdAt`, `lastMessageAt`, `readAt`, and `messages`, each with its `author`, `text` and `createdAt`: the person's own words and the owner's answers. A ticket sent while signed out has no profile, so it is not here; a request about one is met from the inbox ([[#Support tickets from someone with no account]]). Test: `osn/api/tests/services/account-export.test.ts`.
 - `consents[]` — once consent records ship.
 - `dsar_requests[]` — once the `dsar_requests` table ships.
 
@@ -110,6 +110,18 @@ Use `GET /account/export`. The endpoint returns a JSON bundle:
 - **Musubi support in pages** — after Musubi AI and before the apps, osn-api asks the support Worker for at most 200 tickets at a time, fewer when they hold much text, 10 s for each page and at most 10 pages. A page that fails ends the section with `{"degraded":"musubi_support","reason":"..."}` and the same reasons, `truncated` past 10 pages and `not_bound` where the tier runs the Worker (`SUPPORT_EXPECTED`) but has no binding to it. Each logs one error, `Musubi support export page failed`, with the reason and the page and no id. A fault in either Worker does not stop the other's section. A tier that does not run the Worker writes no line.
 
 Auth: bearer access token + step-up token. Rate-limit: 1 export per 24 h per account.
+
+### Support tickets from someone with no account
+
+Art. 15 and Art. 17. A guest on an invite and a visitor who is signed out can write to support ([[support#The open form]]). Their ticket holds the address they gave and what they wrote, for up to 12 months after its last message, and names no profile. So no export and no account deletion reaches it, and a search of accounts finds nothing. This applies on each tier that runs the Musubi support Worker; production runs none, so there is nothing to search there.
+
+1. **Check who is asking** as for any request by email: send the code to the address they say they wrote from. Support never checked that address when the ticket came, so do this before you say whether a ticket exists.
+2. **Search the inbox** for that address at `/search` on the tier's support host ([[support#The inbox]]). Capitals do not matter. It lists the newest 50 tickets and says when there are more. A person who has the reference of a ticket sent from another address can be found by it, once they have shown that address is theirs too.
+3. **Access (Art. 15).** Open each ticket and give the person what its page shows: the reference, product, status, page, wedding and times, and every message, theirs and ours. The inbox has no download, so copy it out. Someone else can have typed their address, and a message can name other people: leave out what is about somebody else (Art. 15(4)).
+4. **Erasure (Art. 17).** On each ticket's page choose "Delete this ticket", then "Delete the ticket". Its messages and the emails about it go with it. If a message arrived after the page was drawn, the inbox says so and deletes nothing: read it, then delete again. Search for the address once more, and stop when nothing is found.
+5. **Answer** with what was given or deleted, or that the search found no ticket.
+
+A ticket found this way can name a profile, when someone signed in also gave an address. It is in that account's export, and goes with the account ([[account-deletion#Musubi support]]).
 
 ### Art. 16 — Rectification
 
@@ -129,6 +141,8 @@ Status: **shipped**. Two flows:
 
 - **Flow A — full OSN account delete.** `DELETE /account` on osn-api, from Musubi's Settings. Soft-deletes the account at once; once the 7-day window has passed, the six-hourly cron calls every app over ARC with the person's answers, then hard-deletes the account ([[account-deletion]]).
 - **Flow B — per-app delete.** The OSN account stays, and each app's removal takes a passkey step-up ([[account-deletion#Leaving one app takes a passkey]]). A host removes their Cire data with `DELETE /api/organiser/account` on cire-api, at once, unless they hold a wedding's payout account (below, and [[#Cire (wedding-invite) data]]); to leave Pulse, `DELETE /account` on pulse-api, whose hosted events are kept 14 days for their guests ([[account-deletion#Leaving one app]]).
+
+Someone with no account can have written to support. Neither flow reaches that ticket, and the operator deletes it by hand ([[#Support tickets from someone with no account]]).
 
 How the flows work — the screens, the soft delete, the seven-day window and its limited session, the fan-out to every app, the hard delete, organisations, handle holds and emails — is in [[account-deletion]]. What a request needs from it:
 

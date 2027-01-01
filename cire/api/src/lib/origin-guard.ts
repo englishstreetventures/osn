@@ -6,7 +6,8 @@ const STATE_CHANGING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 const EXEMPT_PATHS = new Set(["/api/stripe/webhook"]);
 
-function pathnameOf(url: string): string {
+/** The path of a request's URL, as it was sent and without its query. */
+export function pathnameOf(url: string): string {
   const start = url.indexOf("/", url.indexOf("//") + 2);
   if (start < 0) return "/";
   const path = url.slice(start);

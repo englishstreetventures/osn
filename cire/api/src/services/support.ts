@@ -17,8 +17,11 @@ import {
   SupportListAnswer,
   SupportOpenAnswer,
   type SupportOpenInput,
+  SupportOpenSignedOutAnswer,
+  type SupportOpenSignedOutInput,
   SupportReadAnswer,
   type SupportRefusal,
+  SupportStatusAnswer,
   type SupportTicketInput,
   SupportUnreadAnswer,
   type SupportWriteAgainInput,
@@ -26,6 +29,8 @@ import {
 import { metricSupportCall, type SupportOperation } from "../metrics";
 
 const CALL_TIMEOUT_MS = 10_000;
+
+const STATUS_TIMEOUT_MS = 2_000;
 
 /** How long the summary may take in all, since a page is drawn on it. */
 export const UNREAD_TIMEOUT_MS = 2_000;
@@ -103,12 +108,12 @@ const calling = <Ok extends { readonly ok: true }, Raw>(
   );
 
 /**
- * cire-api's calls to the Musubi support Worker for one person, who the caller
- * has checked: the Worker takes the profile it is given. Each fails with a
- * {@link SupportRefused}. A call that got no answer it could read also logs one
- * error with a fixed reason, and never the text of an error, which may name a
- * person. `unread` waits 2 seconds or what its caller has left, and every
- * other call 10.
+ * cire-api's calls to the Musubi support Worker. Most are for one person, who
+ * the caller has checked: the Worker takes the profile it is given. Each fails
+ * with a {@link SupportRefused}. A call that got no answer it could read also
+ * logs one error with a fixed reason, and never the text of an error, which may
+ * name a person. `unread` waits 2 seconds or what its caller has left, `status`
+ * 2 seconds, and every other call 10.
  */
 export const createSupportClient = (binding: SupportBinding | null) => ({
   unread: (input: SupportAsker, timeoutMs: number = UNREAD_TIMEOUT_MS) =>
@@ -123,6 +128,14 @@ export const createSupportClient = (binding: SupportBinding | null) => ({
     calling("write_again", binding && (() => binding.writeAgain(input)), SupportDoneAnswer),
   close: (input: SupportTicketInput) =>
     calling("close", binding && (() => binding.close(input)), SupportDoneAnswer),
+  openSignedOut: (input: SupportOpenSignedOutInput) =>
+    calling(
+      "open_signed_out",
+      binding && (() => binding.openSignedOut(input)),
+      SupportOpenSignedOutAnswer,
+    ),
+  status: () =>
+    calling("status", binding && (() => binding.status()), SupportStatusAnswer, STATUS_TIMEOUT_MS),
 });
 
 /** Why a person may not open the ticket they asked for. */
@@ -130,7 +143,8 @@ export class SupportNotAllowed extends Data.TaggedError("SupportNotAllowed")<{
   readonly reason: "signed_out" | "wedding_not_found" | "forbidden";
 }> {}
 
-const supportSubject = (id: string, stored: string): Pick<SupportAbout, "subject"> => {
+/** What a ticket is about, by the name cire's database holds. A name that shows nothing gives none. */
+export const supportSubject = (id: string, stored: string): Pick<SupportAbout, "subject"> => {
   const name = singleLine(stored);
   return name === "" ? {} : { subject: { id, name } };
 };

@@ -25,7 +25,7 @@ import {
   memoryOwnerNoticeMarkers,
 } from "./lib/owner-notice-markers";
 import { localResendConfig } from "./lib/resend-email";
-import { supportOpen } from "./lib/support-worker";
+import { supportBotCheck, supportOpen, supportTurnstileVerifier } from "./lib/support-worker";
 import { siteOriginOptions } from "./lib/web-origin";
 import { runCire, runCireSync } from "./observability";
 import { createPurchaseClient, sellsWeddingUpgrades, vendorBillingFlags } from "./services/billing";
@@ -100,6 +100,7 @@ const ownerNoticeMarkSecret =
 const appOptions: Parameters<typeof createApp>[1] = {
   ...siteOriginOptions(origins),
   allowedOrigins: origins,
+  marketingOrigin: process.env.MARKETING_ORIGIN,
   ...localChangeLimiters(process.env.CIRE_E2E_UNMETERED_CHANGES === "1"),
   r2,
   assets,
@@ -208,6 +209,12 @@ if (supportBinding) {
     expected: true,
     open: supportOpen({ SUPPORT_OPEN: process.env.SUPPORT_OPEN }),
   };
+  const botCheck = {
+    OSN_ENV: process.env.OSN_ENV ?? "local",
+    SUPPORT_TURNSTILE_SECRET_KEY: process.env.SUPPORT_TURNSTILE_SECRET_KEY,
+  };
+  appOptions.supportTurnstileVerifier = supportTurnstileVerifier(botCheck);
+  appOptions.supportBotCheck = supportBotCheck(botCheck);
   runCireSync(Effect.logInfo("dev: support binding answered by a local Musubi support Worker"));
 }
 

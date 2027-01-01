@@ -37,6 +37,19 @@ const CALLS: readonly [
   ["read", 10_000, (client) => client.read(MINE)],
   ["writeAgain", 10_000, (client) => client.writeAgain({ ...MINE, sendKey: "key", text: "Help" })],
   ["close", 10_000, (client) => client.close(MINE)],
+  [
+    "openSignedOut",
+    10_000,
+    (client) =>
+      client.openSignedOut({
+        sendKey: "key",
+        sender: "guest",
+        text: "Help",
+        about: { page: "invite" },
+        replyTo: "guest@example.test",
+      }),
+  ],
+  ["status", 2_000, (client) => client.status()],
 ];
 
 const flushed = Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
@@ -117,6 +130,11 @@ const DONE = {
   tickets: [],
   ticket: TICKET,
   messages: [],
+  signedOutFull: false,
+};
+const OPERATIONS: Readonly<Record<string, string>> = {
+  writeAgain: "write_again",
+  openSignedOut: "open_signed_out",
 };
 
 describe("what a call to the Musubi support Worker logs", () => {
@@ -137,7 +155,7 @@ describe("what a call to the Musubi support Worker logs", () => {
         // oxlint-disable-next-line no-await-in-loop -- one capture at a time
         expect([answer, await logged(() => answer)]).toEqual([answer, ""]);
       }
-      const operation = method === "writeAgain" ? "write_again" : method;
+      const operation = OPERATIONS[method] ?? method;
       const failed = await logged(() => ({ ok: "yes" }));
       expect(failed.match(/ERROR/g)).toHaveLength(1);
       expect(failed).toContain("Musubi support call failed");

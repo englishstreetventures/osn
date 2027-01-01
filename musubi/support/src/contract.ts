@@ -177,6 +177,9 @@ export type ReadAnswer<S extends SignedInSender = SignedInSender> =
 
 export type UnreadAnswer = { readonly ok: true; readonly count: number } | Refused;
 
+/** `signedOutFull` is whether this UTC day has taken all the guest and signed-out tickets it will, both products counted together. */
+export type StatusAnswer = { readonly ok: true; readonly signedOutFull: boolean } | Refused;
+
 /**
  * What both classes answer, each for its own product and senders. None throws,
  * but the binding itself can still fail. While support is off, all answer `off`.
@@ -199,8 +202,8 @@ export interface SupportCalls<
   close(input: TicketInput): Promise<Done>;
   /** How many of the asker's tickets have an answer they have not read. */
   unread(input: Asker): Promise<UnreadAnswer>;
-  /** Whether a product may show Help. */
-  status(): Promise<Done>;
+  /** Whether a product may show Help, and whether it may offer the form to someone signed out. */
+  status(): Promise<StatusAnswer>;
 }
 
 export interface RaiseLimitInput {

@@ -150,7 +150,7 @@ Production releases go out daily, so each product shows Help only when its API r
 
 - The service does not answer: "We couldn't send this. Your message is still here." The text stays in the box, and the support address is shown.
 - Sent twice: the form sends a random key with each ticket, and a second send with the same key answers with the first ticket.
-- The email address is mistyped: the answer waits in the inbox as "not delivered". The person can be reached no other way, so the form asks them to check it before sending.
+- The email address is mistyped: Cloudflare may take the email and the mailbox refuse it later, so the inbox says "Email accepted", and "not delivered" only for one Cloudflare never took. The person can be reached no other way, so the form asks them to check it before sending.
 
 ## Privacy
 

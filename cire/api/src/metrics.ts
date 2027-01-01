@@ -157,8 +157,8 @@ export const CIRE_METRICS = {
  *  per-IP limiter (429 before the handler) and reserved for that call-site. */
 type ClaimResult = "ok" | "invalid_credentials" | "rate_limited" | "error";
 
-/** Turnstile-gated guest surface. Bounded literal union — never a raw path. */
-export type TurnstileEndpoint = "claim" | "rsvp";
+/** Turnstile-gated surface. Bounded literal union — never a raw path. */
+export type TurnstileEndpoint = "claim" | "rsvp" | "support";
 
 /** Terminal RSVP status after an upsert — matches the cire `rsvps.status` enum. */
 type RsvpStatus = "attending" | "declined" | "maybe";
@@ -1697,11 +1697,11 @@ export const metricClaimAttempt = (result: ClaimResult): void => claimAttempts.i
 
 const turnstileRejected = createCounter<{ endpoint: TurnstileEndpoint }>({
   name: CIRE_METRICS.turnstileRejected,
-  description: "Guest requests rejected by Turnstile siteverify (fail-closed), by surface",
+  description: "Requests rejected by Turnstile siteverify (fail-closed), by surface",
   unit: "{rejection}",
 });
 
-/** Records a fail-closed Turnstile rejection on a configured guest gate. */
+/** Records a fail-closed Turnstile rejection on a configured gate. */
 export const metricTurnstileRejected = (endpoint: TurnstileEndpoint): void =>
   turnstileRejected.inc({ endpoint });
 
@@ -2372,6 +2372,8 @@ export type SupportOperation =
   | "unread"
   | "list"
   | "open"
+  | "open_signed_out"
+  | "status"
   | "read"
   | "write_again"
   | "close"
