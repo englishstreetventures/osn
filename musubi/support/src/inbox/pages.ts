@@ -64,7 +64,7 @@ const STATUS = {
 const EMAIL = {
   pending: "Email waiting to go",
   sending: "Email being sent",
-  sent: "Email sent",
+  sent: "Email accepted",
   failed: "Email not delivered",
 } as const satisfies Readonly<Record<EmailState, string>>;
 const MAY_HAVE_ARRIVED = "Email may not have arrived";

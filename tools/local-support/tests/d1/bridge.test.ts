@@ -14,7 +14,9 @@ import {
   SupportDoneAnswer,
   SupportListAnswer,
   SupportOpenAnswer,
+  SupportOpenSignedOutAnswer,
   SupportReadAnswer,
+  SupportStatusAnswer,
   SupportUnreadAnswer,
 } from "../../../../cire/api/src/lib/support-worker";
 import { WorkerDone } from "../../../../osn/api/src/lib/ask-worker";
@@ -263,6 +265,25 @@ describe("osn-api's local binding, over the bridge", () => {
 describe("cire-api's local binding, over the bridge", () => {
   const PROFILE = "usr_bridge";
   const WEDDING = { id: "wed_bridge", name: "Ana and Ben" };
+
+  test("carries a guest's ticket, sent twice, and the day's status, and each answer is one cire-api takes", async () => {
+    const cire = localSupportBinding({ SUPPORT_HTTP_URL: bridge.url })!;
+    const opening = {
+      sendKey: "00000000-0000-4000-8000-000000000004",
+      sender: "guest",
+      text: "The page will not load.",
+      about: { page: "invite", subject: WEDDING },
+      replyTo: "guest@example.test",
+    } as const;
+    const open = () => decoded(() => cire.openSignedOut(opening), SupportOpenSignedOutAnswer);
+    const first = await open();
+    expect(first).toEqual({ ok: true, reference: expect.stringMatching(/^CS-/) });
+    expect(await open()).toEqual(first);
+    expect(await decoded(() => cire.status(), SupportStatusAnswer)).toEqual({
+      ok: true,
+      signedOutFull: false,
+    });
+  });
 
   test("carries a host's ticket from opening to forgetting, and each answer is one cire-api takes", async () => {
     const cire = localSupportBinding({ SUPPORT_HTTP_URL: bridge.url })!;

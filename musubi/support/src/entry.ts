@@ -188,7 +188,7 @@ export class CireSupport extends WorkerEntrypoint<Env> implements CireSupportCal
   }
 
   status() {
-    return answer(cire(this.env, this.ctx), "status", () => tickets.status(this.env));
+    return answer(cire(this.env, this.ctx), "status", (db) => tickets.status(this.env, db));
   }
 
   raiseLimit(input: RaiseLimitInput) {
@@ -252,7 +252,7 @@ export class MusubiSupport extends WorkerEntrypoint<Env> implements MusubiSuppor
   }
 
   status() {
-    return answer(musubi(this.env, this.ctx), "status", () => tickets.status(this.env));
+    return answer(musubi(this.env, this.ctx), "status", (db) => tickets.status(this.env, db));
   }
 
   exportRows(input: ExportRowsInput) {

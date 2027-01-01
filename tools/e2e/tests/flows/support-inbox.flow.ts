@@ -298,7 +298,9 @@ test("support-inbox", async ({ page, flow }) => {
     await expect(problem).toHaveCount(0);
     await expect(async () => {
       await page.reload();
-      await expect(page.getByText("Email sent", { exact: true })).toBeVisible({ timeout: 1_000 });
+      await expect(page.getByText("Email accepted", { exact: true })).toBeVisible({
+        timeout: 1_000,
+      });
     }).toPass({ timeout: 20_000 });
     await expect(page.getByText(ANSWER)).toBeVisible();
   });

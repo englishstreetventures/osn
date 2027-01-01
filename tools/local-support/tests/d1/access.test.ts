@@ -513,7 +513,8 @@ describe("S11: support switched off", () => {
 
   test("S11: with the flag on, both classes say a product may show Help", () =>
     scenario("S11 on", async (s) => {
-      expect(await s.cire.call("status")).toEqual(OK);
-      expect(await s.musubi.call("status")).toEqual(OK);
+      const on = { ok: true, signedOutFull: false } as const;
+      expect(await s.cire.call("status")).toEqual(on);
+      expect(await s.musubi.call("status")).toEqual(on);
     }));
 });

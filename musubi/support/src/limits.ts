@@ -48,6 +48,15 @@ export const underSignedOut = (at: EpochMilliseconds): SQL =>
   sql`(SELECT count(*) FROM tickets WHERE sender IN ('guest', 'signed_out')
     AND created_at >= ${dayStartOf(at)} AND created_at < ${dayStartOf(at) + DAY_MS}) < ${SIGNED_OUT_CAP}`;
 
+/** Reads whether the UTC day that holds `at` takes another ticket from someone signed out. */
+export const hasSignedOutRoom = (
+  db: Db,
+  at: EpochMilliseconds,
+): Effect.Effect<boolean, StorageFailed> =>
+  query<{ readonly room: number }>(db, sql`SELECT ${underSignedOut(at)} AS room`).pipe(
+    Effect.map(([row]) => row?.room === 1),
+  );
+
 const MONTHS = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(" ");
 
 const codeOf = (day: UtcDay): string => {
@@ -126,7 +135,7 @@ export const raiseLimit = (
     },
   );
 
-/** Tells the owner that the day which holds `at`, when a ticket was refused, takes no more signed-out ones, unless the day has room again or an alert that they have not cleared says so. Answers whether it did. */
+/** Tells the owner that the day which holds `at`, when a ticket was taken or refused, takes no more signed-out ones, unless the day has room or an alert that they have not cleared says so. Answers whether it did. */
 export const raiseSignedOut = (
   db: Db,
   at: EpochMilliseconds,

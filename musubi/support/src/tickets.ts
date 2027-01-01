@@ -29,6 +29,7 @@ import {
   type Sender,
   type SignedInSender,
   type SignedOutSender,
+  type StatusAnswer,
   type SubjectKind,
   type Ticket,
   type TicketStatus,
@@ -36,7 +37,7 @@ import {
 } from "./contract";
 import { Day, dayStartOf, isNear, isRecent } from "./day";
 import type { Env } from "./env";
-import { raiseSignedOut, underSignedOut } from "./limits";
+import { hasSignedOutRoom, raiseSignedOut, underSignedOut } from "./limits";
 import { ownerTicketsEmail } from "./outbox";
 import { batch, byTicket, change, query, type StorageFailed } from "./storage";
 
@@ -329,7 +330,22 @@ export const open = (
     ),
   );
 
-/** Opens a ticket for someone signed out, and tells the owner when the day takes no more. */
+const raiseWhenLast = (db: Db, at: EpochMilliseconds): Effect.Effect<void> =>
+  raiseSignedOut(db, at).pipe(
+    Effect.catchTag("StorageFailed", ({ code }) =>
+      Effect.logError("musubi_support: the full day's alert was not written").pipe(
+        Effect.annotateLogs({ method: "openSignedOut", code }),
+      ),
+    ),
+    Effect.asVoid,
+  );
+
+/**
+ * Opens a ticket for someone signed out, and tells the owner when the day takes
+ * no more: as its last one arrives, since a page then stops offering the form,
+ * and again at a refusal, for an alert that could not be written. A ticket that
+ * was taken stands without its alert.
+ */
 export const openSignedOut = (
   env: Env,
   db: Db,
@@ -344,7 +360,8 @@ export const openSignedOut = (
         Effect.flatMap((written): Effect.Effect<Written<OpenSignedOutAnswer>, StorageFailed> => {
           if ("mails" in written) {
             const { answer, mails } = written;
-            return Effect.succeed({ answer: { ok: true, reference: answer.reference }, mails });
+            const opened = { answer: { ok: true, reference: answer.reference }, mails } as const;
+            return mails ? raiseWhenLast(db, at).pipe(Effect.as(opened)) : Effect.succeed(opened);
           }
           return written.error === "too_many"
             ? raiseSignedOut(db, at).pipe(Effect.map((mails) => ({ answer: written, mails })))
@@ -558,8 +575,14 @@ export const unread = (
     ).pipe(Effect.map(([row]) => ({ ok: true as const, count: row?.held ?? 0 }))),
   );
 
-/** Whether a product may show Help. */
-export const status = (env: Env): Effect.Effect<Done> => whileOn(env, Effect.succeed(OK));
+/** Whether a product may show Help, and whether the day has taken all its signed-out tickets. */
+export const status = (env: Env, db: Db): Effect.Effect<StatusAnswer, StorageFailed> =>
+  whileOn(
+    env,
+    hasSignedOutRoom(db, epochMilliseconds()).pipe(
+      Effect.map((room) => ({ ok: true, signedOutFull: !room }) as const),
+    ),
+  );
 
 /** Reads the database once. */
 export const health = (db: Db): Effect.Effect<Done, StorageFailed> =>

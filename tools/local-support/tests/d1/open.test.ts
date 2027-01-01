@@ -9,7 +9,7 @@ import { inProcess } from "./support/in-process";
 import { ROUTES, TEXT_FIELD } from "./support/inbox";
 import { counterGains } from "./support/metrics";
 import { BAD_REQUEST, OK, REFERENCE, scenario, type Scenario, TOO_MANY } from "./support/scenario";
-import { referenceOf, type SeededTicket } from "./support/seeds";
+import { referenceOf, type SeededTicket, signedOutAt } from "./support/seeds";
 import { dayFromNow, dayStart, HOUR, hourName, MINUTE, nextHour, now } from "./support/time";
 
 setDefaultTimeout(240_000);
@@ -509,33 +509,21 @@ describe("S2: ten messages a day from one profile", () => {
     }));
 });
 
-const signedOutToday = (count: number, createdAt: number): readonly SeededTicket[] =>
-  Array.from({ length: count }, (_, place) => ({
-    id: `ticket_${createdAt}_${place}`,
-    sender: place % 2 === 0 ? ("guest" as const) : ("signed_out" as const),
-    product: place % 4 === 1 ? ("musubi" as const) : ("cire" as const),
-    status: "closed" as const,
-    createdAt,
-  }));
-
 const signedOutLimit = async (s: Scenario) =>
   (await s.rows("limits")).filter(({ kind }) => kind === "signed_out_tickets");
 
 describe("S2: two hundred signed-out tickets a day", () => {
-  test("S2: the 200th is taken and the 201st is not, in both products, and the owner hears of it once", () =>
+  test("S2: the 200th is taken and the 201st is not, in both products, and the owner hears of it once, when the 200th arrives", () =>
     scenario("S2 the signed-out day", async (s) => {
-      await s.seed(...signedOutToday(30, dayStart() - 1), ...signedOutToday(199, dayStart()));
+      await s.seed(...signedOutAt(30, dayStart() - 1), ...signedOutAt(199, dayStart()));
       const last = await s.openSignedOut({ sendKey: "key_last", sender: "guest" });
       expect(last).toMatchObject({ ok: true });
-      await s.rests();
-      expect(await s.rows("limits")).toEqual([]);
-
-      expect(await s.openSignedOut()).toEqual(TOO_MANY);
       await s.rests();
       const raised = await signedOutLimit(s);
       expect(raised).toMatchObject([{ day: dayFromNow(0), cap: 200, cleared_at: null }]);
       const key = `owner_limit:signed_out_tickets:${dayFromNow(0)}:${raised[0]?.raised_at}`;
       expect(await s.emailRow(key)).toMatchObject({ kind: "owner_limit", state: "sent" });
+      expect(await s.openSignedOut()).toEqual(TOO_MANY);
 
       const out = { sender: "signed_out", text: "Locked out.", about: { page: "help" } } as const;
       expect(
@@ -554,9 +542,29 @@ describe("S2: two hundred signed-out tickets a day", () => {
       expect(await s.rows("tickets")).toHaveLength(231);
     }));
 
+  test("S2: the 199th tells the owner nothing, and a 200th whose alert cannot be written is still taken", () =>
+    scenario("S2 the last ticket with no alert", async (s) => {
+      await s.seed(...signedOutAt(198, dayStart()));
+      expect(await s.openSignedOut()).toMatchObject({ ok: true });
+      await s.rests();
+      expect(await s.rows("limits")).toEqual([]);
+      await s.execute("ALTER TABLE limits RENAME TO limits_away");
+      const last = await s.openSignedOut({ sendKey: "key_last" });
+      await s.execute("ALTER TABLE limits_away RENAME TO limits");
+      expect(last).toMatchObject({ ok: true });
+      expect(await s.rows("tickets")).toHaveLength(200);
+      expect(await s.rows("limits")).toEqual([]);
+      const failed = "the full day's alert was not written";
+      const logs = await s.until(
+        () => Promise.resolve(s.support.logs()),
+        (text) => text.includes(failed),
+      );
+      expect(logs.slice(logs.indexOf(failed))).toMatch(/\bmethod\W+openSignedOut\b/);
+    }));
+
   test("S2: of twelve signed-out tickets sent at once with one left in the day, one is taken", () =>
     scenario("S2 the last signed-out ticket", async (s) => {
-      await s.seed(...signedOutToday(199, dayStart()));
+      await s.seed(...signedOutAt(199, dayStart()));
       const answers = await Promise.all(
         AT_ONCE.map((sendKey) =>
           s.support.cire.call("openSignedOut", {
@@ -577,7 +585,7 @@ describe("S2: two hundred signed-out tickets a day", () => {
 
   test("S2: once the owner has cleared the alert and deleted a ticket, the form opens, and the owner hears again when it shuts", () =>
     scenario("S2 the form reopened", async (s) => {
-      await s.seed(...signedOutToday(200, dayStart()));
+      await s.seed(...signedOutAt(200, dayStart()));
       expect(await s.openSignedOut()).toEqual(TOO_MANY);
       await s.rests();
       const [first] = await signedOutLimit(s);
@@ -592,11 +600,12 @@ describe("S2: two hundred signed-out tickets a day", () => {
       expect(await signedOutLimit(s)).toMatchObject([{ cleared_at: expect.any(Number) }]);
 
       expect(await s.openSignedOut()).toMatchObject({ ok: true });
-      expect(await signedOutLimit(s)).toMatchObject([{ cleared_at: expect.any(Number) }]);
-      expect(await s.openSignedOut()).toEqual(TOO_MANY);
       await s.rests();
       const again = await signedOutLimit(s);
       expect(again).toMatchObject([{ day, cap: 200, cleared_at: null }]);
+      expect(await s.openSignedOut()).toEqual(TOO_MANY);
+      await s.rests();
+      expect(await signedOutLimit(s)).toEqual(again);
       expect(Number(again[0]?.raised_at)).toBeGreaterThan(Number(first?.raised_at));
       expect(
         (await s.rows("outbox"))

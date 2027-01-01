@@ -251,7 +251,7 @@ describe("S7: an email whose end is not seen", () => {
         unsure: 0,
       });
       expect(s.email.tried.flatMap(recipientsOf)).toEqual(["once@example.test"]);
-      expect(await saidOf(s, "ticket_once")).toBe("Email sent");
+      expect(await saidOf(s, "ticket_once")).toBe("Email accepted");
       expect(await saidOf(s, "ticket_twice")).toBe(MAY_HAVE_GONE);
     }));
 

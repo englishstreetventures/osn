@@ -16,8 +16,8 @@ import {
   wordsOf,
 } from "./support/inbox";
 import { BAD_REQUEST, OK, scenario, type Scenario } from "./support/scenario";
-import { messageOf, type SeededTicket } from "./support/seeds";
-import { codeOf, dayFromNow, HOUR, MINUTE, now } from "./support/time";
+import { messageOf, type SeededTicket, signedOutAt } from "./support/seeds";
+import { codeOf, dayFromNow, dayStart, HOUR, MINUTE, now } from "./support/time";
 
 setDefaultTimeout(240_000);
 
@@ -493,5 +493,28 @@ describe("S6: a limit that was reached", () => {
       const days = near.map(dayFromNow);
       expect((await s.rows("limits")).map(({ day }) => day)).toEqual(days);
       expect((await s.rows("tickets")).map(({ limit_day }) => limit_day)).toEqual(days);
+    }));
+});
+
+describe("S6: whether the day takes another signed-out ticket", () => {
+  test("S6: both products say the day is full at its 200th guest or signed-out ticket, and that it has room again once the owner deletes one", () =>
+    scenario("S6 the full day", async (s) => {
+      const says = async () => [await s.cire.call("status"), await s.musubi.call("status")];
+      const bothSay = (signedOutFull: boolean) =>
+        Array.from({ length: 2 }, () => ({ ok: true as const, signedOutFull }));
+      const today = dayStart();
+      await s.seed(...signedOutAt(200, today - 1), ...signedOutAt(199, today), {
+        id: "ticket_host",
+        createdAt: today,
+      });
+      expect(await says()).toEqual(bothSay(false));
+
+      const last = { id: "ticket_last", sender: "signed_out", createdAt: today } as const;
+      await s.seed(last);
+      expect(await says()).toEqual(bothSay(true));
+
+      const asks = await s.owner.open(ROUTES.deleteTicket(last.id));
+      expect((await s.owner.press(asks, ROUTES.deleteTicket(last.id))).status).toBe(303);
+      expect(await says()).toEqual(bothSay(false));
     }));
 });
