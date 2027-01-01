@@ -6,7 +6,7 @@ import { recipientsOf } from "../../src/email";
 import { type InProcess, inProcess } from "./support/in-process";
 import { ROUTES, TEXT_FIELD, typedIn, wordsOf } from "./support/inbox";
 import { OK, scenario, type Scenario, TICKET_FULL, TOO_MANY } from "./support/scenario";
-import type { SeededTicket } from "./support/seeds";
+import { type SeededTicket, signedOutAt } from "./support/seeds";
 import { DAY as A_DAY, dayFromNow, dayStart, now } from "./support/time";
 
 setDefaultTimeout(240_000);
@@ -426,6 +426,35 @@ describe("what lands between a check and its write", () => {
       } finally {
         setSystemTime();
       }
+      expect((await s.rows("limits")).map(({ kind, day: raised }) => [kind, raised])).toEqual([
+        ["signed_out_tickets", day],
+      ]);
+    }));
+
+  test("S2: a day's 200th signed-out ticket, stored as the UTC day ends, raises that day's alert", () =>
+    scenario("S2 the 200th at midnight", async (s) => {
+      const day = dayFromNow(0);
+      const midnight = dayStart() + A_DAY;
+      await s.seed(...signedOutAt(199, dayStart()));
+      const here = await inProcess(s.support);
+      here.afterNextWrite(() => {
+        setSystemTime(midnight);
+        return Promise.resolve();
+      });
+      try {
+        const { answer } = await here.cire("openSignedOut", {
+          sendKey: "key_last",
+          sender: "signed_out",
+          text: "I cannot sign in.",
+          about: { page: "help" },
+          replyTo: "someone@example.test",
+        });
+        expect(answer).toMatchObject(OK);
+        expect(now()).toBeGreaterThanOrEqual(midnight);
+      } finally {
+        setSystemTime();
+      }
+      expect(await s.rows("tickets")).toHaveLength(200);
       expect((await s.rows("limits")).map(({ kind, day: raised }) => [kind, raised])).toEqual([
         ["signed_out_tickets", day],
       ]);

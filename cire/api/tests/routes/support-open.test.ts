@@ -164,7 +164,7 @@ describe("the landing's origin in a browser", () => {
       LANDING,
       LANDING,
     ]);
-    expect(posted.status).not.toBe(403);
+    expect(posted.status).toBe(201);
   });
 
   it("is the one origin the open form admits besides the apps' own", async () => {
@@ -256,7 +256,7 @@ describe("an origin this tier does not name", () => {
       limiters: { read: limiter, send: limiter },
     });
   };
-  const statusOf = async (origins: Parameters<typeof routesFor>[0]) => {
+  const isRefused = async (origins: Parameters<typeof routesFor>[0]) => {
     const app = routesFor(origins);
     const [guest, signedOut] = await Promise.all([
       app.handle(post(INVITE, FROM_GUEST)),
@@ -266,11 +266,11 @@ describe("an origin this tier does not name", () => {
   };
 
   it.each([undefined, ""])("refuses its own kind of send alone when it is %p", async (missing) => {
-    expect(await statusOf({ guest: missing, signed_out: LANDING })).toEqual({
+    expect(await isRefused({ guest: missing, signed_out: LANDING })).toEqual({
       guest: true,
       signedOut: false,
     });
-    expect(await statusOf({ guest: INVITE, signed_out: missing })).toEqual({
+    expect(await isRefused({ guest: INVITE, signed_out: missing })).toEqual({
       guest: false,
       signedOut: true,
     });
@@ -282,7 +282,7 @@ describe("an origin this tier does not name", () => {
     expect((await app.handle(post(null, FROM_GUEST))).status).toBe(403);
   });
 
-  it("is admitted by no answer where the landing's is empty and the request's is missing or empty", async () => {
+  it("names no origin in any answer where the landing's is set to nothing, to a request with no Origin or an empty one", async () => {
     const { app } = setUp({ marketingOrigin: "" });
     const read = await app.fetch(
       new Request(`http://localhost${OPEN}`, { headers: { "cf-connecting-ip": TEST_CF_IP } }),

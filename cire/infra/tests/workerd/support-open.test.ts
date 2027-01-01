@@ -32,8 +32,10 @@ const OTHER_ADDRESS = "someone@support.example";
 const GUEST_KEY = "00000000-0000-4000-8000-000000000011";
 const OTHER_KEY = "00000000-0000-4000-8000-000000000012";
 const NO_ADDRESS_KEY = "00000000-0000-4000-8000-000000000013";
+const TESTING_KEY = "00000000-0000-4000-8000-000000000014";
 const NO_ADDRESS = "no-address-at-all";
 const SOLVED = "solved-token-";
+const TESTING = "testing-token-";
 
 const proof: Record<string, unknown> = {};
 const names: Record<string, string> = {};
@@ -146,6 +148,12 @@ describe("with the secret, through both real bundles", () => {
         const form = new URLSearchParams(await request.text());
         verified.push({ secret: form.get("secret"), remoteip: form.get("remoteip") });
         const token = form.get("response") ?? "";
+        if (token.startsWith(TESTING)) {
+          return MiniflareResponse.json({
+            success: true,
+            metadata: { result_with_testing_key: true },
+          });
+        }
         const isGood = token.startsWith(SOLVED) && !spent.has(token);
         spent.add(token);
         return MiniflareResponse.json({ success: isGood });
@@ -269,6 +277,22 @@ describe("with the secret, through both real bundles", () => {
     expect(await held()).toEqual(before);
   });
 
+  test("a token Cloudflare passes under one of its test secrets opens nothing, and the log says our secret is refused", async () => {
+    const before = await held();
+    const tested = await ask(
+      booted,
+      LANDING,
+      { ...fromSignedOut, sendKey: TESTING_KEY, turnstileToken: `${TESTING}1` },
+      OTHER_IP,
+    );
+    Object.assign(proof, { "a test secret": tested });
+    expect(tested).toEqual({ status: 403, admits: true, body: { error: "turnstile_failed" } });
+    expect(await held()).toEqual(before);
+    expect(stripVTControlCharacters(booted.logs.join(""))).toContain(
+      "Turnstile refused our secret",
+    );
+  });
+
   test("one address sends five times in a minute, and its sixth is 429", async () => {
     const minute = () => Math.floor(epochMilliseconds() / 60_000);
     const sixFrom = async (ip: string) => {
@@ -306,11 +330,13 @@ describe("with the secret, through both real bundles", () => {
       GUEST_KEY,
       OTHER_KEY,
       NO_ADDRESS_KEY,
+      TESTING_KEY,
       SOLVED,
+      TESTING,
       ...Object.keys(names),
       booted.secrets[SECRET] ?? SECRET,
     ];
-    expect(kept.length).toBe(18);
+    expect(kept.length).toBe(20);
     expect(kept.filter((value) => logs.includes(value))).toEqual([]);
   });
 });

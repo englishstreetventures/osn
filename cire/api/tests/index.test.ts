@@ -4044,6 +4044,33 @@ describe("support at the Worker entry", () => {
       });
     });
 
+    it("takes no answer Cloudflare gives a test secret wherever OSN_ENV is not local, and leaves the claims' check as it is", async () => {
+      const answer = { success: true, metadata: { result_with_testing_key: true } };
+      const cloudflare = spyOn(globalThis, "fetch").mockImplementation(
+        Object.assign(async () => Response.json(answer), { preconnect: fetch.preconnect }),
+      );
+      try {
+        const sendTo = async (env: Record<string, unknown>) => {
+          const { send } = await at({ ...FULLY(), ...env });
+          const body = JSON.stringify({ ...JSON.parse(SEND.body), turnstileToken: "made-up" });
+          return (await send(OPEN, { ...SEND, body, headers: { origin: LANDING } })).status;
+        };
+        for (const OSN_ENV of ["dev", "production", undefined, "Local"]) {
+          expect([OSN_ENV, await sendTo({ OSN_ENV })]).toEqual([OSN_ENV, 403]);
+        }
+        expect(await sendTo({ OSN_ENV: "local" })).toBe(201);
+        const { send } = await at({ ...FULLY(), TURNSTILE_SECRET_KEY: "claims-secret" });
+        const claim = await send("/api/claim", {
+          method: "POST",
+          body: JSON.stringify({ publicId: "NOBODY-2345", turnstileToken: "made-up" }),
+        });
+        expect(claim.status).toBe(401);
+        expect(cloudflare).toHaveBeenCalledTimes(6);
+      } finally {
+        cloudflare.mockRestore();
+      }
+    });
+
     it("leaves the claims' own check off when support's secret alone is set", async () => {
       const { send } = await at(FULLY());
       const claim = await send("/api/claim", {

@@ -1,6 +1,12 @@
 import { describe, it, expect } from "vitest";
 
-import { createTurnstileVerifier, siteverify, SITEVERIFY_URL, type FetchLike } from "../src/index";
+import {
+  createTurnstileVerifier,
+  siteverify,
+  SITEVERIFY_URL,
+  TESTING_SECRET,
+  type FetchLike,
+} from "../src/index";
 
 function stubFetch(
   body: unknown,
@@ -119,6 +125,43 @@ describe("verifier.verify — fail-closed semantics (configured)", () => {
     const result = await verifier.verify("token");
     expect(result.ok).toBe(false);
     expect(result.errorCodes).toEqual(["siteverify-unreachable"]);
+  });
+});
+
+describe("an answer to one of Cloudflare's test secrets", () => {
+  const TESTING = { success: true, metadata: { result_with_testing_key: true } };
+  const REFUSING = { refuseTestingSecret: true };
+  const answerTo = (body: unknown, options?: typeof REFUSING) =>
+    createTurnstileVerifier("0xSECRET", stubFetch(body).fetch, options)!.verify("token");
+
+  it("is refused under a code of its own, beside Cloudflare's, where the verifier is told to", async () => {
+    expect(await answerTo(TESTING, REFUSING)).toEqual({ ok: false, errorCodes: [TESTING_SECRET] });
+    const failing = { ...TESTING, success: false, "error-codes": ["invalid-input-response"] };
+    expect(await answerTo(failing, REFUSING)).toEqual({
+      ok: false,
+      errorCodes: ["invalid-input-response", TESTING_SECRET],
+    });
+  });
+
+  it("passes where the verifier is not told to refuse it", async () => {
+    expect(await answerTo(TESTING)).toEqual({ ok: true, errorCodes: [] });
+    expect(await siteverify("0xSECRET", "token", null, stubFetch(TESTING).fetch)).toEqual({
+      ok: true,
+      errorCodes: [],
+    });
+  });
+
+  it.each([
+    [undefined],
+    [null],
+    [{}],
+    [{ result_with_testing_key: false }],
+    [{ result_with_testing_key: "true" }],
+  ])("is not what a real secret's answer is taken for: metadata %j", async (metadata) => {
+    expect(await answerTo({ success: true, metadata }, REFUSING)).toEqual({
+      ok: true,
+      errorCodes: [],
+    });
   });
 });
 

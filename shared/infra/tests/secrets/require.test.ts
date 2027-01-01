@@ -310,6 +310,38 @@ describe("SH1: requireSecrets refuses a dev secret that breaks its tier's rule b
     }
   });
 
+  test.each(["1", "2", "3"])(
+    "SUPPORT_TURNSTILE_SECRET_KEY holding Cloudflare's test secret %sx…AA on dev: refused, naming the secret and the rule, never the value",
+    (first) => {
+      const value = `${first}x${"0".repeat(31)}AA`;
+      const env = { ...envFor("cire-api", "dev"), SUPPORT_TURNSTILE_SECRET_KEY: value };
+      const error = thrown(() => requireSecrets({ worker: "cire-api", stage: "dev", env }));
+      expect(error).toMatchObject({
+        missing: [],
+        malformed: [],
+        breaksRule: ["SUPPORT_TURNSTILE_SECRET_KEY"],
+      });
+      const { message } = error as Error;
+      expect(message).toContain(
+        "SUPPORT_TURNSTILE_SECRET_KEY (must be a Turnstile widget's own secret, not one of the test secrets Cloudflare publishes)",
+      );
+      expect(message).not.toContain(value);
+    },
+  );
+
+  test("SUPPORT_TURNSTILE_SECRET_KEY on dev takes a widget's own secret, and is left out while unset or empty", () => {
+    const name = "SUPPORT_TURNSTILE_SECRET_KEY";
+    const uploaded = (value: string | undefined) => {
+      const env = { ...envFor("cire-api", "dev"), [name]: value };
+      const held = requireSecrets({ worker: "cire-api", stage: "dev", env })[name];
+      return held === undefined ? undefined : Redacted.value(held);
+    };
+    const widget = "0x4AAAAAAA-placeholder_0000000000AA";
+    expect(uploaded(widget)).toBe(widget);
+    expect(uploaded(undefined)).toBeUndefined();
+    expect(uploaded("")).toBeUndefined();
+  });
+
   test("DEV_LOGIN_SECRET under 32 characters is refused on dev and in an investigation stage; 32 is taken", () => {
     const short = "s3cr3t".padEnd(31, "x");
     for (const stage of ["dev", "probe"]) {

@@ -167,6 +167,7 @@ describe("what is logged when Cloudflare refuses a send", () => {
       await createApp(db, {
         support: { binding: fakeSupportWorker().binding, expected: true, open: true },
         supportTurnstileVerifier: verifier,
+        supportOpenLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
       }).fetch(
         new Request("http://localhost/api/support/open", {
           method: "POST",
@@ -198,15 +199,29 @@ describe("what is logged when Cloudflare refuses a send", () => {
   };
 
   it.each([
-    ["claim", claiming, "invalid-input-secret"],
-    ["claim", claiming, "missing-input-secret"],
-    ["support", askingForHelp, "invalid-input-secret"],
-    ["support", askingForHelp, "missing-input-secret"],
-  ] as const)("names the %s gate once, as an error: %#", async (endpoint, ask, code) => {
+    ["claim", "invalid-input-secret", claiming],
+    ["claim", "missing-input-secret", claiming],
+    ["support", "invalid-input-secret", askingForHelp],
+    ["support", "missing-input-secret", askingForHelp],
+  ] as const)("names the %s gate once, as an error, for %s", async (endpoint, code, ask) => {
     const logs = await logged(ask, 400, code);
     expect(logs.split(LINE)).toHaveLength(2);
     expect(logs).toContain("ERROR");
     expect(logs).toContain(JSON.stringify({ endpoint }));
+    for (const hidden of [SECRET, TOKEN, "203.0.113.7"]) expect(logs).not.toContain(hidden);
+  });
+
+  it("names the gate once, as an error, where it refuses Cloudflare's test secret", async () => {
+    const answer = { success: true, metadata: { result_with_testing_key: true } };
+    const verifier = createTurnstileVerifier(SECRET, async () => Response.json(answer), {
+      refuseTestingSecret: true,
+    });
+    const logs = await captureLogs(async () => {
+      expect(await askingForHelp(verifier)).toBe(403);
+    });
+    expect(logs.split(LINE)).toHaveLength(2);
+    expect(logs).toContain("ERROR");
+    expect(logs).toContain(JSON.stringify({ endpoint: "support" }));
     for (const hidden of [SECRET, TOKEN, "203.0.113.7"]) expect(logs).not.toContain(hidden);
   });
 

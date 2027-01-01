@@ -4,8 +4,8 @@ import { inProcess } from "./support/in-process";
 import { linksOf, ROUTES, TEXT_FIELD, ticketsOn } from "./support/inbox";
 import type { MeasuredStatement } from "./support/measured-d1";
 import { OK, scenario, type Scenario } from "./support/scenario";
-import type { SeededTicket } from "./support/seeds";
-import { DAY as A_DAY, dayFromNow, HOUR, now } from "./support/time";
+import { type SeededTicket, signedOutAt } from "./support/seeds";
+import { DAY as A_DAY, dayFromNow, dayStart, HOUR, now } from "./support/time";
 
 setDefaultTimeout(240_000);
 
@@ -99,6 +99,15 @@ describe("S20: how many rows a statement may read", () => {
       const listed = await here.cire("list", asker);
       expect(listed.answer.ok && listed.answer.tickets.map(({ id }) => id)).toEqual([TICKET]);
       expect(readBy(s, listed.statements)).toBeLessThanOrEqual(20);
+    }));
+
+  test("S20: whether the day is full reads the day's guest and signed-out tickets, however many came before", () =>
+    scenario("S20 rows of the status", async (s) => {
+      await s.seed(...signedOutAt(500, dayStart() - 1), ...signedOutAt(200, dayStart()));
+      const here = await inProcess(s.support);
+      const { answer, statements } = await here.cire("status");
+      expect(answer).toEqual({ ok: true, signedOutFull: true });
+      expect(readBy(s, statements)).toBeLessThanOrEqual(250);
     }));
 
   test("S20: the tidy-up finds the owner's old emails without reading the answers that were sent", () =>
