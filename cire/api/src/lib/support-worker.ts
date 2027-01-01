@@ -23,7 +23,7 @@ export interface SupportTicketInput {
 export interface SupportAbout {
   /** A key for the page, matching `[a-z0-9-/]{1,64}`. Never a URL. */
   readonly page: string;
-  /** A host's wedding or a vendor's listing, with its name from cire's database. */
+  /** A host's or a guest's wedding, or a vendor's listing, with its name from cire's database. */
   readonly subject?: { readonly id: string; readonly name: string };
   readonly reason?: "plan_full";
 }
