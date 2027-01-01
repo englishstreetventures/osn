@@ -108,16 +108,14 @@ const write = async <A extends { readonly ok: true } | Refused>(
   return answered;
 };
 
-// WARNING: a ticket that is new always leaves the owner's email; one answered without it was opened by an earlier send.
-const isRepeat = <A extends { readonly ok: true } | Refused>(
-  written: Written<A> | Refused,
-): boolean => "mails" in written && written.answer.ok && !written.mails;
+const isRepeat = (written: tickets.WrittenTicket<unknown> | Refused): boolean =>
+  "isRepeat" in written && written.isRepeat;
 
 const openTicket = async <A extends { readonly ok: true } | Refused>(
   caller: Caller,
   method: "open" | "openSignedOut",
   input: unknown,
-  body: (db: Db) => Effect.Effect<Written<A> | Refused, StorageFailed>,
+  body: (db: Db) => Effect.Effect<tickets.WrittenTicket<A> | Refused, StorageFailed>,
 ): Promise<A | Refused> => {
   const { in: signedIn, out: signedOut } = tickets.TAKEN[caller.product];
   const sender = tickets.senderIn(method === "open" ? signedIn : signedOut, input);

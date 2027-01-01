@@ -185,6 +185,11 @@ type Opened = {
 
 type OpenedRow = Opened & { readonly profile_id: string | null };
 
+/** What opening a ticket answers. A repeat got the ticket an earlier send opened, and can still leave an email: the alert that send did not write. */
+export interface WrittenTicket<A> extends Written<A> {
+  readonly isRepeat: boolean;
+}
+
 const openedWith = (product: Product, sendKey: string): SQL =>
   sql`SELECT id, reference, profile_id FROM tickets WHERE product = ${product} AND send_key = ${sendKey}`;
 
@@ -193,7 +198,7 @@ const insertTicket = (
   product: Product,
   { sendKey, profile, sender, text, about, replyTo, begunAt }: Opening,
   at: EpochMilliseconds,
-): Effect.Effect<Written<{ readonly ok: true } & OpenedRow> | Refused, StorageFailed> =>
+): Effect.Effect<WrittenTicket<{ readonly ok: true } & OpenedRow> | Refused, StorageFailed> =>
   Effect.suspend(() => {
     const id = crypto.randomUUID();
     const message = crypto.randomUUID();
@@ -214,9 +219,9 @@ const insertTicket = (
     ]).pipe(
       Effect.map(([, , , [row]]) => {
         if (row === undefined) return refused("too_many");
-        return row.profile_id === profile
-          ? { answer: { ok: true, ...row } as const, mails: row.id === id }
-          : refused("bad_request");
+        if (row.profile_id !== profile) return refused("bad_request");
+        const isRepeat = row.id !== id;
+        return { answer: { ok: true, ...row } as const, mails: !isRepeat, isRepeat };
       }),
     );
   });
@@ -263,7 +268,10 @@ const SIGNED_OUT: Way = {
     })),
 };
 
-type Openings = Effect.Effect<Written<{ readonly ok: true } & Opened> | Refused, StorageFailed>;
+type Openings = Effect.Effect<
+  WrittenTicket<{ readonly ok: true } & Opened> | Refused,
+  StorageFailed
+>;
 
 const openedBefore = (db: Db, product: Product, key: Option.Option<OpenedKey>): Openings => {
   if (Option.isNone(key)) return Effect.succeed(refused("bad_request"));
@@ -271,7 +279,7 @@ const openedBefore = (db: Db, product: Product, key: Option.Option<OpenedKey>): 
   return query<OpenedRow>(db, openedWith(product, sendKey)).pipe(
     Effect.map(([first]) =>
       first !== undefined && first.profile_id === profile
-        ? { answer: { ok: true, ...first } as const, mails: false }
+        ? { answer: { ok: true, ...first } as const, mails: false, isRepeat: true }
         : refused("bad_request"),
     ),
   );
@@ -315,7 +323,7 @@ export const open = (
   db: Db,
   product: Product,
   input: unknown,
-): Effect.Effect<Written<OpenAnswer> | Refused, StorageFailed> =>
+): Effect.Effect<WrittenTicket<OpenAnswer> | Refused, StorageFailed> =>
   whileOn(
     env,
     Effect.suspend(() => opening(db, product, SIGNED_IN, input, epochMilliseconds())).pipe(
@@ -324,49 +332,64 @@ export const open = (
           ? {
               answer: { ok: true, id: written.answer.id, reference: written.answer.reference },
               mails: written.mails,
+              isRepeat: written.isRepeat,
             }
           : written,
       ),
     ),
   );
 
-const raiseWhenLast = (db: Db, at: EpochMilliseconds): Effect.Effect<void> =>
-  raiseSignedOut(db, at).pipe(
+const alertIfFull = (
+  db: Db,
+  at: EpochMilliseconds,
+  send: "arrival" | "repeat",
+): Effect.Effect<boolean> =>
+  raiseSignedOut(db, at, send).pipe(
     Effect.catchTag("StorageFailed", ({ code }) =>
       Effect.logError("musubi_support: the full day's alert was not written").pipe(
         Effect.annotateLogs({ method: "openSignedOut", code }),
+        Effect.as(false),
       ),
     ),
-    Effect.asVoid,
   );
 
 /**
  * Opens a ticket for someone signed out, and tells the owner when the day takes
- * no more: as its last one arrives, since a page then stops offering the form,
- * and again at a refusal, for an alert that could not be written. A ticket that
- * was taken stands without its alert.
+ * no more. It looks after every ticket it takes, since a page stops offering the
+ * form once the day is full, and at a refusal, for an alert that was not written
+ * or that they have cleared. A repeat of a send writes the alert only where the
+ * day has none. A ticket that was taken stands without its alert.
  */
 export const openSignedOut = (
   env: Env,
   db: Db,
   product: Product,
   input: unknown,
-): Effect.Effect<Written<OpenSignedOutAnswer> | Refused, StorageFailed> =>
+): Effect.Effect<WrittenTicket<OpenSignedOutAnswer> | Refused, StorageFailed> =>
   whileOn(
     env,
     Effect.suspend(() => {
       const at = epochMilliseconds();
       return opening(db, product, SIGNED_OUT, input, at).pipe(
-        Effect.flatMap((written): Effect.Effect<Written<OpenSignedOutAnswer>, StorageFailed> => {
-          if ("mails" in written) {
-            const { answer, mails } = written;
-            const opened = { answer: { ok: true, reference: answer.reference }, mails } as const;
-            return mails ? raiseWhenLast(db, at).pipe(Effect.as(opened)) : Effect.succeed(opened);
-          }
-          return written.error === "too_many"
-            ? raiseSignedOut(db, at).pipe(Effect.map((mails) => ({ answer: written, mails })))
-            : Effect.succeed({ answer: written, mails: false });
-        }),
+        Effect.flatMap(
+          (written): Effect.Effect<WrittenTicket<OpenSignedOutAnswer> | Refused, StorageFailed> => {
+            if ("mails" in written) {
+              const { answer, mails, isRepeat } = written;
+              return alertIfFull(db, at, isRepeat ? "repeat" : "arrival").pipe(
+                Effect.map((alerts) => ({
+                  answer: { ok: true, reference: answer.reference },
+                  mails: mails || alerts,
+                  isRepeat,
+                })),
+              );
+            }
+            return written.error === "too_many"
+              ? raiseSignedOut(db, at, "refusal").pipe(
+                  Effect.map((mails) => ({ answer: written, mails, isRepeat: false })),
+                )
+              : Effect.succeed(written);
+          },
+        ),
       );
     }),
   );
