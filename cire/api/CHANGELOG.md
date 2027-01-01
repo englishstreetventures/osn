@@ -1,5 +1,20 @@
 # @cire/api
 
+## 0.106.0
+
+### Minor Changes
+
+- 8f1d75f: `/api/support/open` takes a request for help from the invite and from cireweddings.com, which may call no other route of cire-api from a browser. Its read says whether the form may be offered, and its send opens a ticket with no profile on it, after a Turnstile check and at most 5 times a minute from one address. Without `SUPPORT_TURNSTILE_SECRET_KEY` the form stays shut on a deployed tier, and no tier opens it yet.
+
+### Patch Changes
+
+- 8f1d75f: A Turnstile secret Cloudflare does not know is now told apart from a bot: `verify` keeps Cloudflare's own codes when it answers outside 2xx, and cire-api logs `Turnstile refused our secret` with the gate's name.
+
+  `createTurnstileVerifier` takes `refuseTestingSecret`, off by default, which refuses what Cloudflare answers under one of its published test secrets. cire-api sets it for the open support form wherever `OSN_ENV` is not `local`, and logs such a refusal the same way. A dev deploy refuses those secrets as `SUPPORT_TURNSTILE_SECRET_KEY`.
+
+- Updated dependencies [8f1d75f]
+  - @shared/turnstile@0.3.0
+
 ## 0.105.2
 
 ### Patch Changes

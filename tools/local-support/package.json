@@ -1,6 +1,6 @@
 {
   "name": "@tools/local-support",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "The Musubi support Worker, the bundle the musubi stack deploys, run in workerd through Miniflare with stand-ins for Cloudflare Access and the email binding, for local development and tests",
   "license": "UNLICENSED",

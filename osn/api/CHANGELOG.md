@@ -1,5 +1,12 @@
 # @osn/osn
 
+## 3.72.1
+
+### Patch Changes
+
+- Updated dependencies [8f1d75f]
+  - @shared/turnstile@0.3.0
+
 ## 3.72.0
 
 ### Minor Changes
