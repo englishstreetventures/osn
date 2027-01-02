@@ -91,7 +91,7 @@ packages:
   - "@tools/oxlint-house"
   - "@tools/pr-metrics"
   - "@tools/stryker"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # Monorepo Structure
@@ -189,7 +189,7 @@ tools/                 # local-only developer tooling, never shipped
   lab/                 # @tools/lab — component / three.js scratchpad (`bun run dev:lab`)
   local-ai/            # @tools/local-ai — the Musubi AI Worker run in workerd against a stand-in for Anthropic (`bun run dev:osn` or `dev:cire`, or alone: `bun run --cwd tools/local-ai start`), and its tests
   local-billing/       # @tools/local-billing — Cire's billing Worker run locally in workerd (`bun run dev:cire`, or alone: `bun run --cwd tools/local-billing start`)
-  local-support/       # @tools/local-support — the Musubi support Worker run in workerd with stand-ins for Cloudflare Access and email (`bun run dev`, or alone: `bun run --cwd tools/local-support start`), and its tests
+  local-support/       # @tools/local-support — the Musubi support Worker run in workerd with stand-ins for Cloudflare Access and email (`bun run dev:osn` or `dev:cire`, or alone: `bun run --cwd tools/local-support start`), and its tests
   local-stripe/        # @tools/local-stripe — an in-process Stripe that answers the billing Worker's calls
   merge-desk/          # @tools/merge-desk — the merge desk: cleans up after a merge, answers red CI and keeps the line of pull requests ([[agent-tooling#The merge desk]])
   metrics/             # @tools/metrics — session-metrics dashboard over .claude/metrics

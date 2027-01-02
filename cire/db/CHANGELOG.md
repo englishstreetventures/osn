@@ -1,5 +1,23 @@
 # @cire/db
 
+## 0.64.1
+
+### Patch Changes
+
+- cac1044: The cire database refuses a value outside the set in `weddings.tier` and `tier_source`, `wedding_hosts.role` and `run_sheet_scope`, `families.source`, `guests.source` and `email_source`, and `tasks.due_source`. A migration adds a pair of triggers for each table. A new seat in `wedding_hosts` names its role: `owner`, `editor`, `viewer` or `helper`. The migration changes no stored row, and a row that already holds another value can still be edited. `tasks.status`, which the database already guards, declares `open` and `done` in the schema.
+
+## 0.64.0
+
+### Minor Changes
+
+- f3a09a5: cire-api serves support requests from hosts and vendors under `/api/support`, over a service binding to the Musubi support Worker. The routes are closed unless `SUPPORT_OPEN` is `"true"`, which no deployed tier sets. On dev, a deleted account or profile, a removal of someone's Cire data and a purged wedding are queued in `support_forgets`, in osn-api's and cire's databases, until the Worker has twice confirmed that it forgot them. An account export holds the person's support tickets there. Production binds no support Worker, queues nothing for one and exports nothing from one. The Worker's `open` for Cire takes `begunAt`, and its `forgetPeople` a time for each person. `dev:cire` and `dev:osn` start the Worker locally.
+
+## 0.63.7
+
+### Patch Changes
+
+- 1862878: A migration deletes the entitlement rows the plan tiers replaced (`vendors`, `registry`, `capacity_500`, `capacity_1000`, `ai`). The wedding list's `entitlements` names `premium_templates` alone, the guest limit's 402 drops its `entitlement` field, and the portal reads a wedding listed with no tier as Ivory.
+
 ## 0.63.6
 
 ### Patch Changes

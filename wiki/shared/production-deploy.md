@@ -19,7 +19,7 @@ related:
   - "[[zap]]"
   - "[[arc-token-debugging]]"
   - "[[support]]"
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -609,7 +609,7 @@ quietly accepting tokens from anywhere.
 |---|---|---|---|
 | D1 `database_id` | `wrangler.toml` `[env.production]` | **Yes** | §2.1 — `6e835474-e0a7-4db9-8883-3247c3c891cd`, already set. The top-level block names a local-only id. |
 | `WEB_ORIGIN` | `wrangler.toml` `[env.production.vars]`, and the cire stack's production variables (`cire/infra/src/declaration.ts`) with the same value | **Yes** | Comma-sep allowlist; must include the guest, organiser **and** vendor origins. Each entry must be an exact origin (`new URL(o).origin === o`: no path, trailing slash or userinfo) over `https://`, or the Worker fails closed at the edge with a 503; `http://localhost` is accepted only when `OSN_ENV` is `local` (`cire/api/src/lib/web-origin.ts`). Prod = **`https://invite.cireweddings.com,https://host.cireweddings.com,https://vendor.cireweddings.com`**. |
-| `MARKETING_ORIGIN` | `wrangler.toml` `[env.production.vars]`, and the cire stack's production variables (`cire/infra/src/declaration.ts`) with the same value | No | The marketing site's origin, whose `/privacy/hosts/` page an account erasure's kept item links. Unset or not `https:`, the item has no link and the Worker starts as usual (`cire/api/src/lib/hosts-notice-url.ts`). Prod = **`https://cireweddings.com`**. |
+| `MARKETING_ORIGIN` | `wrangler.toml` `[env.production.vars]`, and the cire stack's production variables (`cire/infra/src/declaration.ts`) with the same value | No | The marketing site's origin, whose `/privacy/hosts/` page an account erasure's kept item links, and the one origin that may send a signed-out request for help: CORS admits it to `/api/support/open` alone ([[support#The open form]]). Unset, the item has no link and every signed-out send is a 403; not `https:`, the item has no link (`cire/api/src/lib/hosts-notice-url.ts`). The Worker starts as usual either way. Prod = **`https://cireweddings.com`**. |
 | `OSN_JWKS_URL` | `wrangler.toml` `[env.production.vars]` | **Yes** | Deployed osn-api JWKS URL (`<OSN_ISSUER_URL>/.well-known/jwks.json`). Prod = **`https://id.musubi.social/.well-known/jwks.json`**. |
 | `OSN_ISSUER_URL` | `wrangler.toml` `[env.production.vars]` | **Yes — Worker answers 503 without it** | Deployed osn-api origin; must equal osn-api's own `OSN_ISSUER_URL`, since it is the `iss` claim cire checks. Since 2026-08-30 it is on the edge required-vars list (`cire/api/src/index.ts`), so an unset value takes the Worker down rather than falling back to the localhost default and 401ing every request with nothing to say why. Prod = **`https://id.musubi.social`**. |
 | `OSN_AUDIENCE` | `wrangler.toml` `[env.production.vars]` | **Yes** | `osn-access` (the user access-token audience). |
@@ -632,6 +632,7 @@ quietly accepting tokens from anywhere.
 | `ENQUIRY_HANDOFFS_PER_RUN`, `ENQUIRY_OWED_EMAILS_PER_RUN` | `wrangler.toml` `[env.production.vars]`, and the cire stack's production variables (`cire/infra/src/declaration.ts`) with the same values | **Optional** | How many waiting enquiries the daily run hands to their vendors, and how many owed emails it sends again. Prod = **`20`** and **`10`**; unset or blank ⇒ 10 and 5, which dev keeps. A whole number from 1 to 100, in digits; anything else logs a warning and keeps the default. Each is at most one email, so check the mail plan's daily allowance before raising either ([[free-tier-limits]]). |
 | `RESEND_API_URL` | **Never set** | **Must be absent** | Local emulation only ([[email#Local emulation]]). In a deployed tier cire-api refuses it: no mail is sent, and `email disabled: Resend misconfigured` is logged. The release refuses to deploy cire-api while its Worker holds it as a secret (§5.9). |
 | `TURNSTILE_SECRET_KEY` | `wrangler secret put TURNSTILE_SECRET_KEY` | **Optional (key-optional)** | Cloudflare Turnstile secret. When set, the guest **`/api/claim`** + **`/api/rsvp`** endpoints require a valid Turnstile token and **fail-closed** (403 on missing/invalid/duplicate). Unset ⇒ those gates are skipped (guest flow unchanged). Same widget/secret as osn-api — the widget's domains must cover every gated origin. **Currently unset** on `cire-api-production`: a mismatched secret rejected every guest claim on 2026-07-20 and was deleted, which reverts the gate to a no-op. Create the widget in §3.4. (`src/index.ts` → `createTurnstileVerifier`). |
+| `SUPPORT_TURNSTILE_SECRET_KEY` | `printf '%s' "$VALUE" \| bunx wrangler secret put SUPPORT_TURNSTILE_SECRET_KEY --env production` from `cire/api`. cire-api's production row in `shared/infra/src/secrets/inventory.ts` lists it as optional; no Environment copy | **Optional** | The widget's secret again, read by the open support form alone, so setting it changes no other gate. It must be the widget's own: one of Cloudflare's test secrets refuses every send. Unset, the form is shut: `GET /api/support/open` answers `on: false` and a send is a 404. **Unset** on production, which has no support Worker either ([[turnstile]], [[support#The open form]]). |
 
 > ⚠️ **cire `wrangler.toml` env nuance:** pass `--env production` to every
 > `wrangler` command run against production (`secret put`, `secret list`,
@@ -1885,15 +1886,14 @@ whatever `main` holds for both. When a change alters the contract between them s
 pairing breaks — the plan tiers ([[cire-entitlements]]) are the case that exists —
 ship it in **two pull requests and two releases, host first**:
 
-1. Run the pre-flight queries below, before approving anything.
-2. Merge the portal side alone: the portal change that reads both shapes. Let dev
+1. Merge the portal side alone: the portal change that reads both shapes. Let dev
    deploy it.
-3. Dispatch a release naming a cire surface, approve both gates, and wait for it to
+2. Dispatch a release naming a cire surface, approve both gates, and wait for it to
    finish. The stack deploys every cire surface together, so any that dev holds back,
    or that production runs newer, holds the portal too: if the plan shows the cire
    stack waiting, the release ships no portal, so get dev to deploy what it names first
    (§5.0 item 3), then dispatch again.
-4. Only then merge the API side. The next release that ships cire-api applies its D1
+3. Only then merge the API side. The next release that ships cire-api applies its D1
    migrations, then deploys the Worker.
 
 The plan summary warns on every release in which `cire_api` and `cire_host` both
@@ -1908,73 +1908,11 @@ until englishstreetventures/osn#2979 drops them. The country shipped that way to
 (`20261226070549_wedding_country.sql`): the column is nullable, an older Worker neither
 reads nor writes it, and setup goes on when an older API refuses the country's step.
 
-The order matters because only one pairing breaks. The new portal reads either
-wedding-list shape: `tier` when the API sends it, the legacy entitlement keys
-otherwise (`tierOf` in `cire/host/src/lib/tiers.ts`). The old portal on the new
-API does not: it has no lock on Checklist or Budget, so an Ivory wedding's
-Overview requests `/tasks`, gets the new 402, and blanks the whole snapshot.
-Host first means that pairing never serves.
-
-**Pre-flight for the tier release (migration 0073).** Read-only; the owner runs
-them against `cire-db`, never an agent:
-
-```bash
-cd cire/api
-bunx wrangler d1 execute cire-db --env production --remote --command \
-  "SELECT entitlement, status, count(*) FROM wedding_upgrade_purchases GROUP BY 1, 2"
-bunx wrangler d1 execute cire-db --env production --remote --command \
-  "SELECT entitlement, count(*) FROM wedding_entitlements GROUP BY 1"
-```
-
-| Query | Expect | Why it matters |
-|---|---|---|
-| Purchases by product and status | No `pending` rows | 0073 expires every pending per-module purchase. One paid in the meantime still settles — settle accepts an expired row and maps `vendors` to Crimson, `registry` to Gold — but a pending row means a checkout was live, which no deployment should have while its Prices are unset |
-| Entitlements by key | The counts 0073 will lift | `vendors` or `capacity_1000` rows become Crimson weddings, then `registry` or `capacity_500` rows Gold ones |
-
-**If the first query shows any `pending` row, close its Stripe session before
-approving the release that ships cire-api.** 0073 marks the row `expired` in D1, which does
-not close the session at Stripe: it stays payable for a day after it opened,
-and a payment there settles into the tier that replaced its product. The new
-Worker closes such a page at Stripe before it opens a tier checkout for that
-wedding ([[cire-upgrades]]), so the organiser cannot pay both; closing it here
-as well means no old per-module page is payable once the tiers are live. List
-the sessions (owner step):
-
-```bash
-bunx wrangler d1 execute cire-db --env production --remote --command \
-  "SELECT id, wedding_id, entitlement, checkout_session_id, created_at FROM wedding_upgrade_purchases WHERE status = 'pending' AND checkout_session_id IS NOT NULL"
-```
-
-Expire each one with the platform account's live secret key — the value set as
-`cire-api`'s `STRIPE_SECRET_KEY` — through the same endpoint the Worker uses
-(`expirePlatformCheckoutSession` in `cire/api/src/services/stripe.ts`):
-
-```bash
-curl -sS -X POST "https://api.stripe.com/v1/checkout/sessions/<checkout_session_id>/expire" \
-  -u "$STRIPE_SECRET_KEY:"
-```
-
-The answer carries `"status": "expired"`. A session Stripe refuses to expire
-has completed: its webhook settles it, and nothing more is needed. A pending
-row with no `checkout_session_id` never handed out a payment page and needs
-nothing.
-
-After the cire stack job deploys cire-api, the owner confirms the lift:
-
-```bash
-bunx wrangler d1 execute cire-db --env production --remote --command \
-  "SELECT tier, tier_source, count(*) FROM weddings GROUP BY 1, 2"
-```
-
-Then the smoke check: an Ivory wedding's Overview shows its guest and event
-counts with no Checklist or Budget card, its Checklist, Run sheet, Budget,
-Registry and Seating rows say "Included with Gold", and Vendors opens on Browse
-with an "Included with Crimson" card under My vendors; a migrated Crimson
-wedding opens every module.
-
-The release that follows — englishstreetventures/osn#1315, which deletes the legacy
-entitlement rows and drops the portal's fallback and the list's legacy keys —
-ships only once this one is live on both surfaces.
+Host first works only when the new portal runs against both the old API and the new
+one, so for a change that breaks a pairing, build and test the portal against both. The
+pairing left to break is the old portal on the new API: it can ask for a route that now
+answers 402, and blank the page that asked. Releasing the portal first means that
+pairing never serves, except in a tab opened before the release and not reloaded.
 
 Two accounts back the two tiers: the dev account's credentials on the `dev`
 Environment, the existing `CLOUDFLARE_API_TOKEN` only on `production`. A

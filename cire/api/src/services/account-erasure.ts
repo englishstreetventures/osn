@@ -40,6 +40,7 @@ import { queueLoanEndings } from "./ai-endings";
 import { clearViaLinkFor, viaLinkRepliesWhere } from "./linked-account-email";
 import { noOwnerLeft, purgeHeld } from "./maintenance-sweeps";
 import { holdsPayoutAccountSql } from "./payout-holder";
+import { type ForgottenPerson, queuePeopleForgets } from "./support-forgets";
 
 /**
  * What a column that cannot be NULL holds once the profile it named is erased,
@@ -56,7 +57,8 @@ export const DELETED_PROFILE = "deleted";
  * Counting every statement singly, a call makes at most 1 (the read of owned
  * weddings) + 1 (ending the person's organiser sessions) + 3 per wedding + 22
  * (the account's clean-up), inside the 50 D1 queries one Worker invocation may
- * make on Workers Free; a host's removal, 1 + 3 per wedding + 19.
+ * make on Workers Free; a host's removal, 1 + 3 per wedding + 19. The clean-up
+ * sends one more where the Musubi support Worker is expected.
  */
 export const MAX_OWNED_WEDDINGS_PER_CALL = 3;
 
@@ -76,6 +78,13 @@ export const MAX_OWNED_WEDDINGS_PER_CALL_WITH_AI = 2;
  * expected) and the 3 reads before it, so six keep a call at 50 or fewer.
  */
 export const MAX_OWNER_SEATS_PER_HOST_REMOVAL = 6;
+
+/**
+ * {@link MAX_OWNER_SEATS_PER_HOST_REMOVAL} where the Musubi support Worker is
+ * expected. There the clean-up sends one statement more, to queue the people
+ * whose tickets go, which a call at 50 has no room for.
+ */
+export const MAX_OWNER_SEATS_PER_HOST_REMOVAL_WITH_SUPPORT = 5;
 
 /**
  * Seats below owner the account's clean-up takes in one call, so that every
@@ -456,6 +465,7 @@ interface EraseInput {
   readonly answeredDeletes?: ReadonlySet<string> | "all";
   readonly onPayoutHolderLeft?: (weddingId: string) => Effect.Effect<void>;
   readonly aiExpected: boolean;
+  readonly supportExpected: boolean;
   readonly marketingOrigin?: string;
 }
 
@@ -464,11 +474,15 @@ const ownedWeddingsPerCall = (aiExpected: boolean): number =>
 
 const withinOwnerSeats = <W extends { readonly seats: ReadonlyArray<FirstReadSeat> }>(
   owned: ReadonlyArray<W>,
+  supportExpected: boolean,
 ): ReadonlyArray<W> => {
+  const most = supportExpected
+    ? MAX_OWNER_SEATS_PER_HOST_REMOVAL_WITH_SUPPORT
+    : MAX_OWNER_SEATS_PER_HOST_REMOVAL;
   let ownerSeats = 0;
   const over = owned.findIndex(({ seats }, i) => {
     ownerSeats += seats.filter((seat) => seat.role === "owner").length;
-    return i > 0 && ownerSeats > MAX_OWNER_SEATS_PER_HOST_REMOVAL;
+    return i > 0 && ownerSeats > most;
   });
   return over === -1 ? owned : owned.slice(0, over);
 };
@@ -603,6 +617,11 @@ const anyOf = (...conditions: ReadonlyArray<SQL>): SQL => sql`${or(...conditions
 const noSeatOf = (profileIds: ReadonlyArray<string>): SQL =>
   sql`NOT EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${inProfiles(weddingHosts.osnProfileId, profileIds)})`;
 
+const noSeatToTakeOf = (profileIds: ReadonlyArray<string>, scope: CleanUpInput["scope"]): SQL =>
+  scope === "all_but_payout"
+    ? sql`NOT EXISTS (SELECT 1 FROM ${weddingHosts} left_seat WHERE left_seat.osn_profile_id IN ${jsonEachIn(profileIds)} AND NOT ${heldOwnerSeat("left_seat", profileIds)})`
+    : noSeatOf(profileIds);
+
 const linksOf = (
   accountId: string,
   profileIds: ReadonlyArray<string>,
@@ -643,9 +662,7 @@ function cleanUpSteps(db: Db, input: CleanUpInput, bounds: CleanUpBounds | null)
     return { table, where: bounded, write: write(bounded) };
   };
   const ownerSeatOfRow = sql`EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${outerColumn(hostRsvpNotices.weddingId)} AND ${weddingHosts.osnProfileId} = ${outerColumn(hostRsvpNotices.osnProfileId)} AND ${weddingHosts.role} = 'owner')`;
-  const nothingLeftToTake = keepsHeld
-    ? sql`NOT EXISTS (SELECT 1 FROM ${weddingHosts} left_seat WHERE left_seat.osn_profile_id IN ${jsonEachIn(p)} AND NOT ${heldOwnerSeat("left_seat", p)})`
-    : noSeatOf(p);
+  const nothingLeftToTake = noSeatToTakeOf(p, input.scope);
   const links = linksOf(input.accountId, p, bounds === null ? null : bounds.wideBeforeS);
   const deleterGoes = allOf(inProfiles(weddings.deletedByOsnProfileId, p), nothingLeftToTake);
 
@@ -916,6 +933,9 @@ function eraseAccountRows(input: EraseInput, now: Temporal.Instant) {
               ]
             : []),
           ...rest.map((step) => step.write),
+          ...(input.supportExpected
+            ? [queuePeopleForgets(db, p, noSeatToTakeOf(p, input.scope))]
+            : []),
           db
             .select({
               owned: keepsHeld
@@ -940,7 +960,11 @@ function eraseAccountRows(input: EraseInput, now: Temporal.Instant) {
     const lower = taken as ReadonlyArray<{ weddingId: string; osnProfileId: string }>;
     const [held] = host ? [] : (second as ReadonlyArray<{ held: number }>);
     const [left] = results[results.length - 1] as ReadonlyArray<{ owned: number; lower: number }>;
+    const forget = input.supportExpected
+      ? (results[results.length - 2] as ReadonlyArray<ForgottenPerson>)
+      : [];
     return {
+      forget,
       ownerSeatsLeft: left?.owned ?? 0,
       lowerSeatsLeft: left?.lower ?? 0,
       lowerSeats: lower.map((row) => ({ weddingId: row.weddingId, profileId: row.osnProfileId })),
@@ -992,6 +1016,7 @@ function eraseWithOutcomes(
     readonly owned: ReadonlyArray<OwnedOutcome>;
     readonly lowerSeatWeddings: ReadonlyArray<string>;
     readonly payoutHeld: ReadonlyArray<string>;
+    readonly forget: ReadonlyArray<ForgottenPerson>;
   },
   AccountErasureError,
   DbService
@@ -1058,7 +1083,7 @@ function eraseWithOutcomes(
 
     const now = input.now ?? Temporal.Now.instant();
     const inTurn = owned.slice(0, ownedPerCall);
-    const taking = host ? withinOwnerSeats(inTurn) : inTurn;
+    const taking = host ? withinOwnerSeats(inTurn, input.supportExpected) : inTurn;
     const keepHeldSeat = host || keepsHeld;
     const outcomes = progress.owned;
     const payoutHeld: string[] = [];
@@ -1089,11 +1114,12 @@ function eraseWithOutcomes(
       owned: outcomes,
       lowerSeatWeddings,
       payoutHeld,
+      forget: [],
     });
     if (payoutHeld.length > 0 || owned.length > taking.length) return notFinished([]);
 
     progress.writing = "clean_up";
-    const { ownerSeatsLeft, lowerSeatsLeft, lowerSeats, lowerSeatWeddings, heldWeddings } =
+    const { ownerSeatsLeft, lowerSeatsLeft, lowerSeats, lowerSeatWeddings, heldWeddings, forget } =
       yield* eraseAccountRows(input, now);
     progress.writing = null;
     progress.cleanedUp = true;
@@ -1110,6 +1136,7 @@ function eraseWithOutcomes(
       owned: outcomes,
       lowerSeatWeddings,
       payoutHeld,
+      forget,
     };
   }).pipe(
     Effect.withSpan("cire.account_deletion.erase", {

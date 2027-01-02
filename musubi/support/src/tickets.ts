@@ -4,7 +4,7 @@ import { epochMilliseconds } from "@shared/temporal/now";
 import { sql, type SQL } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 
-import { decoding, Id, refused, whileOn, Words, type Written } from "./answer";
+import { decoding, Id, refused, whileOn, WholeNumber, Words, type Written } from "./answer";
 import {
   CITED_LIMITS,
   REASONS,
@@ -29,14 +29,15 @@ import {
   type Sender,
   type SignedInSender,
   type SignedOutSender,
+  type StatusAnswer,
   type SubjectKind,
   type Ticket,
   type TicketStatus,
   type UnreadAnswer,
 } from "./contract";
-import { Day, dayStartOf, isNear } from "./day";
+import { Day, dayStartOf, isNear, isRecent } from "./day";
 import type { Env } from "./env";
-import { raiseSignedOut, underSignedOut } from "./limits";
+import { hasSignedOutRoom, raiseSignedOut, underSignedOut } from "./limits";
 import { ownerTicketsEmail } from "./outbox";
 import { batch, byTicket, change, query, type StorageFailed } from "./storage";
 
@@ -61,6 +62,8 @@ export const TAKEN = {
     { readonly in: readonly SignedInSender[]; readonly out: readonly SignedOutSender[] }
   >
 >;
+
+type SignedInTo<P extends Product> = (typeof TAKEN)[P]["in"][number];
 
 const SUBJECT_OF = {
   host: "wedding",
@@ -88,6 +91,7 @@ const AboutInput = Schema.Struct({
 
 const OPENING = { sendKey: Id, sender: Schema.Literals(SENDERS), text: Words, about: AboutInput };
 const SignedIn = Schema.Struct({ ...OPENING, profile: Id, replyTo: Schema.optional(Address) });
+const FromPortal = Schema.Struct({ ...SignedIn.fields, begunAt: WholeNumber });
 const SignedOut = Schema.Struct({ ...OPENING, replyTo: Address });
 
 interface OpenedKey {
@@ -100,6 +104,7 @@ interface Opening extends OpenedKey {
   readonly text: string;
   readonly about: About;
   readonly replyTo: string | null;
+  readonly begunAt: EpochMilliseconds | null;
 }
 
 const Person = Schema.Struct({ profile: Id });
@@ -133,16 +138,16 @@ const aboutOf = (row: AboutRow): About => ({
   ...limitOf(row),
 });
 
-type TicketRow = AboutRow & {
+type TicketRow<S extends SignedInSender> = AboutRow & {
   readonly id: string;
   readonly reference: string;
-  readonly sender: Sender;
+  readonly sender: S;
   readonly status: TicketStatus;
   readonly created_at: number;
   readonly last_message_at: number;
 };
 
-const ticketOf = (row: TicketRow): Ticket => ({
+const ticketOf = <S extends SignedInSender>(row: TicketRow<S>): Ticket<S> => ({
   id: row.id,
   reference: row.reference,
   sender: row.sender,
@@ -180,25 +185,31 @@ type Opened = {
 
 type OpenedRow = Opened & { readonly profile_id: string | null };
 
+/** What opening a ticket answers. A repeat got the ticket an earlier send opened, and can still leave an email: the alert that send did not write. */
+export interface WrittenTicket<A> extends Written<A> {
+  readonly isRepeat: boolean;
+}
+
 const openedWith = (product: Product, sendKey: string): SQL =>
   sql`SELECT id, reference, profile_id FROM tickets WHERE product = ${product} AND send_key = ${sendKey}`;
 
 const insertTicket = (
   db: Db,
   product: Product,
-  { sendKey, profile, sender, text, about, replyTo }: Opening,
+  { sendKey, profile, sender, text, about, replyTo, begunAt }: Opening,
   at: EpochMilliseconds,
-): Effect.Effect<Written<{ readonly ok: true } & OpenedRow> | Refused, StorageFailed> =>
+): Effect.Effect<WrittenTicket<{ readonly ok: true } & OpenedRow> | Refused, StorageFailed> =>
   Effect.suspend(() => {
     const id = crypto.randomUUID();
     const message = crypto.randomUUID();
     const subjectKind = about.subject === undefined ? null : SUBJECT_OF[sender];
+    const createdAt = begunAt ?? at;
     return batch<[never, never, never, OpenedRow]>(db, [
       sql`INSERT INTO tickets (id, reference, product, sender, profile_id, reply_to, send_key, page,
           subject_kind, subject_id, subject_name, reason, limit_kind, limit_day, status, created_at, last_message_at, waiting_since)
         SELECT ${id}, ${drawReference()}, ${product}, ${sender}, ${profile}, ${replyTo}, ${sendKey}, ${about.page},
           ${subjectKind}, ${about.subject?.id ?? null}, ${about.subject?.name ?? null}, ${about.reason ?? null},
-          ${about.limit?.kind ?? null}, ${about.limit?.day ?? null}, 'new', ${at}, ${at}, ${at}
+          ${about.limit?.kind ?? null}, ${about.limit?.day ?? null}, 'new', ${createdAt}, ${at}, ${at}
         WHERE ${profile === null ? underSignedOut(at) : underDailyMessages(profile, at)}
         ON CONFLICT (product, send_key) DO NOTHING`,
       sql`INSERT INTO messages (id, ticket_id, author, body, created_at)
@@ -208,9 +219,9 @@ const insertTicket = (
     ]).pipe(
       Effect.map(([, , , [row]]) => {
         if (row === undefined) return refused("too_many");
-        return row.profile_id === profile
-          ? { answer: { ok: true, ...row } as const, mails: row.id === id }
-          : refused("bad_request");
+        if (row.profile_id !== profile) return refused("bad_request");
+        const isRepeat = row.id !== id;
+        return { answer: { ok: true, ...row } as const, mails: !isRepeat, isRepeat };
       }),
     );
   });
@@ -218,14 +229,25 @@ const insertTicket = (
 interface Way {
   readonly senders: (product: Product) => readonly Sender[];
   readonly key: (input: unknown) => Option.Option<OpenedKey>;
-  readonly opening: (input: unknown) => Option.Option<Opening>;
+  readonly opening: (product: Product, input: unknown) => Option.Option<Opening>;
 }
+
+const signedInOpening = (
+  product: Product,
+  input: unknown,
+): Option.Option<typeof SignedIn.Type & Pick<Opening, "begunAt">> =>
+  product === "cire"
+    ? Schema.decodeUnknownOption(FromPortal)(input)
+    : Option.map(Schema.decodeUnknownOption(SignedIn)(input), (opened) => ({
+        ...opened,
+        begunAt: null,
+      }));
 
 const SIGNED_IN: Way = {
   senders: (product) => TAKEN[product].in,
   key: Schema.decodeUnknownOption(Schema.Struct({ sendKey: Id, profile: Id })),
-  opening: (input) =>
-    Option.map(Schema.decodeUnknownOption(SignedIn)(input), (opened) => ({
+  opening: (product, input) =>
+    Option.map(signedInOpening(product, input), (opened) => ({
       ...opened,
       replyTo: opened.replyTo ?? null,
     })),
@@ -238,14 +260,18 @@ const SIGNED_OUT: Way = {
       Schema.decodeUnknownOption(Schema.Struct({ sendKey: Id }))(input),
       ({ sendKey }) => ({ sendKey, profile: null }),
     ),
-  opening: (input) =>
+  opening: (_product, input) =>
     Option.map(Schema.decodeUnknownOption(SignedOut)(input), (opened) => ({
       ...opened,
       profile: null,
+      begunAt: null,
     })),
 };
 
-type Openings = Effect.Effect<Written<{ readonly ok: true } & Opened> | Refused, StorageFailed>;
+type Openings = Effect.Effect<
+  WrittenTicket<{ readonly ok: true } & Opened> | Refused,
+  StorageFailed
+>;
 
 const openedBefore = (db: Db, product: Product, key: Option.Option<OpenedKey>): Openings => {
   if (Option.isNone(key)) return Effect.succeed(refused("bad_request"));
@@ -253,7 +279,7 @@ const openedBefore = (db: Db, product: Product, key: Option.Option<OpenedKey>): 
   return query<OpenedRow>(db, openedWith(product, sendKey)).pipe(
     Effect.map(([first]) =>
       first !== undefined && first.profile_id === profile
-        ? { answer: { ok: true, ...first } as const, mails: false }
+        ? { answer: { ok: true, ...first } as const, mails: false, isRepeat: true }
         : refused("bad_request"),
     ),
   );
@@ -262,12 +288,13 @@ const openedBefore = (db: Db, product: Product, key: Option.Option<OpenedKey>): 
 const mayOpen = (
   product: Product,
   way: Way,
-  { sender, about }: Opening,
+  { sender, about, begunAt }: Opening,
   at: EpochMilliseconds,
 ): boolean =>
   way.senders(product).includes(sender) &&
   (about.subject === undefined || SUBJECT_OF[sender] !== null) &&
-  (about.limit === undefined || isNear(about.limit.day, at));
+  (about.limit === undefined || isNear(about.limit.day, at)) &&
+  (begunAt === null || isRecent(begunAt, at));
 
 // WARNING: look the key up before anything is refused; a caller that sends again after its answer was lost must get the first ticket.
 const opening = (
@@ -277,7 +304,7 @@ const opening = (
   input: unknown,
   at: EpochMilliseconds,
 ): Openings => {
-  const opened = way.opening(input);
+  const opened = way.opening(product, input);
   if (Option.isNone(opened) || !mayOpen(product, way, opened.value, at)) {
     return openedBefore(db, product, way.key(input));
   }
@@ -296,7 +323,7 @@ export const open = (
   db: Db,
   product: Product,
   input: unknown,
-): Effect.Effect<Written<OpenAnswer> | Refused, StorageFailed> =>
+): Effect.Effect<WrittenTicket<OpenAnswer> | Refused, StorageFailed> =>
   whileOn(
     env,
     Effect.suspend(() => opening(db, product, SIGNED_IN, input, epochMilliseconds())).pipe(
@@ -305,33 +332,64 @@ export const open = (
           ? {
               answer: { ok: true, id: written.answer.id, reference: written.answer.reference },
               mails: written.mails,
+              isRepeat: written.isRepeat,
             }
           : written,
       ),
     ),
   );
 
-/** Opens a ticket for someone signed out, and tells the owner when the day takes no more. */
+const alertIfFull = (
+  db: Db,
+  at: EpochMilliseconds,
+  send: "arrival" | "repeat",
+): Effect.Effect<boolean> =>
+  raiseSignedOut(db, at, send).pipe(
+    Effect.catchTag("StorageFailed", ({ code }) =>
+      Effect.logError("musubi_support: the full day's alert was not written").pipe(
+        Effect.annotateLogs({ method: "openSignedOut", code }),
+        Effect.as(false),
+      ),
+    ),
+  );
+
+/**
+ * Opens a ticket for someone signed out, and tells the owner when the day takes
+ * no more. It looks after every ticket it takes, since a page stops offering the
+ * form once the day is full, and at a refusal, for an alert that was not written
+ * or that they have cleared. A repeat of a send writes the alert only where the
+ * day has none. A ticket that was taken stands without its alert.
+ */
 export const openSignedOut = (
   env: Env,
   db: Db,
   product: Product,
   input: unknown,
-): Effect.Effect<Written<OpenSignedOutAnswer> | Refused, StorageFailed> =>
+): Effect.Effect<WrittenTicket<OpenSignedOutAnswer> | Refused, StorageFailed> =>
   whileOn(
     env,
     Effect.suspend(() => {
       const at = epochMilliseconds();
       return opening(db, product, SIGNED_OUT, input, at).pipe(
-        Effect.flatMap((written): Effect.Effect<Written<OpenSignedOutAnswer>, StorageFailed> => {
-          if ("mails" in written) {
-            const { answer, mails } = written;
-            return Effect.succeed({ answer: { ok: true, reference: answer.reference }, mails });
-          }
-          return written.error === "too_many"
-            ? raiseSignedOut(db, at).pipe(Effect.map((mails) => ({ answer: written, mails })))
-            : Effect.succeed({ answer: written, mails: false });
-        }),
+        Effect.flatMap(
+          (written): Effect.Effect<WrittenTicket<OpenSignedOutAnswer> | Refused, StorageFailed> => {
+            if ("mails" in written) {
+              const { answer, mails, isRepeat } = written;
+              return alertIfFull(db, at, isRepeat ? "repeat" : "arrival").pipe(
+                Effect.map((alerts) => ({
+                  answer: { ok: true, reference: answer.reference },
+                  mails: mails || alerts,
+                  isRepeat,
+                })),
+              );
+            }
+            return written.error === "too_many"
+              ? raiseSignedOut(db, at, "refusal").pipe(
+                  Effect.map((mails) => ({ answer: written, mails, isRepeat: false })),
+                )
+              : Effect.succeed(written);
+          },
+        ),
       );
     }),
   );
@@ -369,21 +427,21 @@ const forAsker = <A extends { readonly ok: true }>(
   );
 
 /** The newest 50 tickets a profile sent in one product; in Cire, those it sent as a host or as a vendor. */
-export const list = (
+export const list = <P extends Product>(
   env: Env,
   db: Db,
-  product: Product,
+  product: P,
   input: unknown,
-): Effect.Effect<ListAnswer, StorageFailed> =>
+): Effect.Effect<ListAnswer<SignedInTo<P>>, StorageFailed> =>
   forAsker(env, product, input, (theirs) =>
-    query<TicketRow & { readonly unread: number }>(
+    query<TicketRow<SignedInTo<P>> & { readonly unread: number }>(
       db,
       sql`SELECT ${TICKET_COLUMNS}, ${IS_UNREAD} AS unread FROM tickets t
         WHERE ${theirs} ORDER BY t.last_message_at DESC, t.id LIMIT ${LISTED}`,
     ).pipe(
       Effect.map((rows) => ({
         ok: true as const,
-        tickets: rows.map((row): ListedTicket => ({
+        tickets: rows.map((row): ListedTicket<SignedInTo<P>> => ({
           ...ticketOf(row),
           unread: row.unread === 1,
         })),
@@ -407,17 +465,17 @@ const messageOf = (row: MessageRow): Message => ({
 
 // WARNING: mark it read in the batch that reads it; an answer that lands between two calls would be marked without being shown.
 /** One ticket of a profile with its messages, and marks its answer read. */
-export const read = (
+export const read = <P extends Product>(
   env: Env,
   db: Db,
-  product: Product,
+  product: P,
   input: unknown,
-): Effect.Effect<ReadAnswer, StorageFailed> =>
+): Effect.Effect<ReadAnswer<SignedInTo<P>>, StorageFailed> =>
   whileOn(
     env,
     decoding(Mine, input, ({ profile, ticket }) => {
       const mine = sql`t.id = ${ticket} AND t.product = ${product} AND t.profile_id = ${profile}`;
-      return batch<[TicketRow, MessageRow, never]>(db, [
+      return batch<[TicketRow<SignedInTo<P>>, MessageRow, never]>(db, [
         sql`SELECT ${TICKET_COLUMNS} FROM tickets t WHERE ${mine}`,
         sql`SELECT m.id, m.author, m.body, m.created_at FROM tickets t JOIN messages m ON m.ticket_id = t.id
           WHERE ${mine} ORDER BY m.seq`,
@@ -540,8 +598,14 @@ export const unread = (
     ).pipe(Effect.map(([row]) => ({ ok: true as const, count: row?.held ?? 0 }))),
   );
 
-/** Whether a product may show Help. */
-export const status = (env: Env): Effect.Effect<Done> => whileOn(env, Effect.succeed(OK));
+/** Whether a product may show Help, and whether the day has taken all its signed-out tickets. */
+export const status = (env: Env, db: Db): Effect.Effect<StatusAnswer, StorageFailed> =>
+  whileOn(
+    env,
+    hasSignedOutRoom(db, epochMilliseconds()).pipe(
+      Effect.map((room) => ({ ok: true, signedOutFull: !room }) as const),
+    ),
+  );
 
 /** Reads the database once. */
 export const health = (db: Db): Effect.Effect<Done, StorageFailed> =>
@@ -549,21 +613,33 @@ export const health = (db: Db): Effect.Effect<Done, StorageFailed> =>
 
 const People = Schema.Struct({ profiles: Ids });
 
-const forgetIn = (db: Db, which: SQL, input: unknown): Effect.Effect<Done, StorageFailed> =>
+/** Deletes the profiles' tickets in every product, with their messages and emails. */
+export const forget = (db: Db, input: unknown): Effect.Effect<Done, StorageFailed> =>
   decoding(People, input, ({ profiles }) =>
     change(
       db,
-      sql`DELETE FROM tickets WHERE ${which} AND profile_id IN ${jsonEachIn([...profiles])}`,
+      sql`DELETE FROM tickets WHERE ${IN_EITHER_PRODUCT} AND profile_id IN ${jsonEachIn([...profiles])}`,
     ).pipe(Effect.as(OK)),
   );
 
-/** Deletes the profiles' tickets in every product, with their messages and emails. */
-export const forget = (db: Db, input: unknown): Effect.Effect<Done, StorageFailed> =>
-  forgetIn(db, IN_EITHER_PRODUCT, input);
+const Forgotten = Schema.Struct({
+  people: Schema.Array(Schema.Struct({ profile: Id, before: WholeNumber })).check(
+    Schema.isMaxLength(MOST_IDS),
+  ),
+});
 
-/** Deletes the profiles' Cire tickets, with their messages and emails. */
+// WARNING: keep CROSS JOIN; with a plain join SQLite reads every Cire ticket, not the tickets of these people alone.
+/** Deletes each person's Cire tickets begun at their own `before` or earlier, with their messages and emails. */
 export const forgetPeople = (db: Db, input: unknown): Effect.Effect<Done, StorageFailed> =>
-  forgetIn(db, sql`product = 'cire'`, input);
+  decoding(Forgotten, input, ({ people }) =>
+    change(
+      db,
+      sql`DELETE FROM tickets WHERE id IN (
+        SELECT t.id FROM json_each(${JSON.stringify(people)}) p CROSS JOIN tickets t
+        WHERE t.product = 'cire' AND t.profile_id = json_extract(p.value, '$.profile')
+          AND t.created_at <= json_extract(p.value, '$.before'))`,
+    ).pipe(Effect.as(OK)),
+  );
 
 // WARNING: keep the + on product; without it SQLite picks an index on the product and reads every Cire ticket.
 /** Takes the weddings or listings off the Cire tickets that name them, and keeps the tickets. */
@@ -576,7 +652,7 @@ export const forgetSubjects = (db: Db, input: unknown): Effect.Effect<Done, Stor
     ).pipe(Effect.as(OK)),
   );
 
-type ExportedRow = TicketRow & {
+type ExportedRow = TicketRow<SignedInSender> & {
   readonly product: Product;
   readonly profile_id: string;
   readonly reply_to: string | null;

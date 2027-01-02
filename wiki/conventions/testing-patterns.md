@@ -14,7 +14,7 @@ related:
   - "[[tracing]]"
   - "[[billing-worker]]"
   - "[[sessions]]"
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 
 # Testing Patterns
@@ -112,7 +112,7 @@ Another runs in CI's D1 job, through `bun run test:d1`: [`tools/local-billing/te
 
 A fourth runs there too: [`tools/local-ai/tests/d1/`](../../tools/local-ai/tests/d1) runs the Musubi AI Worker, the bundle the musubi stack deploys, in workerd against a stand-in for Anthropic, and writes `e2e-artifacts/musubi-ai/results.json`, uploaded as `musubi-ai-local` ([[ai-worker#Testing it]]). Its `bridge.test.ts` checks the HTTP way in that the Bun dev servers use. Two more join that bundle to its callers' own, over the service bindings the stacks declare: [`musubi/infra/tests/workerd/ai-binding.ts`](../../musubi/infra/tests/workerd/ai-binding.ts) with osn-api, which `bindings.test.ts` beside it runs, and [`cire/infra/tests/workerd/ai-binding.test.ts`](../../cire/infra/tests/workerd/ai-binding.test.ts) with cire-api. They write `osn.json` and `cire.json` to `e2e-artifacts/musubi-ai-connect/`, with ids replaced by names, uploaded as `musubi-ai-connect`.
 
-A fifth, [`tools/local-support/tests/d1/`](../../tools/local-support/tests/d1), runs the Musubi support Worker, the bundle the musubi stack deploys, in workerd against stand-ins for Cloudflare Access and its mail, and writes `e2e-artifacts/support/results.json`, uploaded as `musubi-support-local` ([[support#Testing it]]). [`musubi/infra/tests/workerd/support-binding.ts`](../../musubi/infra/tests/workerd/support-binding.ts) joins that bundle to osn-api's and writes `e2e-artifacts/support-connect/osn.json`, uploaded as `musubi-support-connect`. `bindings.test.ts` there boots osn-api once, with both Workers behind it, for these cases and Musubi AI's: import `bound.ts` in a new one rather than boot it again.
+A fifth, [`tools/local-support/tests/d1/`](../../tools/local-support/tests/d1), runs the Musubi support Worker, the bundle the musubi stack deploys, in workerd against stand-ins for Cloudflare Access and its mail, and writes `e2e-artifacts/support/results.json`, uploaded as `musubi-support-local` ([[support#Testing it]]). Its `bridge.test.ts` checks the HTTP way in that the Bun dev servers use. Two more join that bundle to its callers' own: [`musubi/infra/tests/workerd/support-binding.ts`](../../musubi/infra/tests/workerd/support-binding.ts) with osn-api, and [`cire/infra/tests/workerd/support-binding.test.ts`](../../cire/infra/tests/workerd/support-binding.test.ts) with cire-api. They write `osn.json` and `cire.json` to `e2e-artifacts/support-connect/`, uploaded as `musubi-support-connect`. `bindings.test.ts` in the musubi folder boots osn-api once, with both Workers behind it, for these cases and Musubi AI's: import `bound.ts` in a new one rather than boot it again.
 
 A test or launcher that starts `wrangler dev` passes `--inspector-port 0`, and `--port 0` too unless the origin must be fixed before the start; with `--port 0` it reads the port from Wrangler's `Ready on` line. A port the caller picks and passes in can be taken before workerd binds it, and Wrangler then exits with `Address already in use`; for the inspector port, the message names `socket "direct:1:default"`. Left unset, the inspector port is the first free one from 9229, which cire invites' `astro dev` also picks from. The observability test passes both; the E2E stack's Musubi keeps its fixed 1422 and passes `--inspector-port 0`. The guest route comparison picks a free port before it starts its child, because the Worker must know its own origin first, and the child starts Wrangler with no inspector (`inspector: false`).
 
@@ -258,6 +258,8 @@ Requests are kept only for the APIs: osn-api and its second, pulse-api, and cire
    A paused page clock (`page.clock.pauseAt`) also stops `requestAnimationFrame` and timers, so a menu, a toast or a focus move that waits on either stays half done until the clock runs again. Wait for what the last step started to end before pausing, as `choosePlace` in `cire-preview-wave.ts` waits for its menu to leave. Under reduced motion the cire portals give every element a 0.01 ms transition, except the host portal's `.ui-modal` panels, which keep their own fade, so a style that has just changed computes to its old value until the next frame: poll a focus ring or a colour with `expect.poll` or `toHaveCSS`, never read it once.
 
    A page that opens on data already read sends no request for it, and a `waitForResponse` for one times out on a page that is right. So a change to which requests a page sends, or when, needs `git grep -n "<path>" tools/e2e/tests` for the waits on them before a flow joins the queue.
+
+   After a save, wait for what the save leaves on the page, not for its button to go: a button that reads "Saving…" while it works is already gone under its old name, and the save's answer then moves focus or redraws rows under the next step. `badgeTip` in `cire-buttons.ts` waits for focus on the saved guest's reply button. Read a badge or a row by the guest it belongs to, never as the first on the page, where another flow's guest can stand.
 
    Wait for a view transition to end before you resize the window: when the size changes in its first frames, Chrome can stop laying the page out for seconds, and a width measured then is wrong.
 
@@ -1059,10 +1061,9 @@ What the configs depend on, and what breaks without it:
 - **Each vitest package runs `stryker/vitest.config.ts`**, which is its
   `vitest.config.ts` with `root` pinned back to the package — Vitest otherwise
   takes the root from Stryker's working directory.
-- **`@cire/host`'s and `@cire/invites`' configs also drop the `browser`
-  project**, because the vitest runner starts every project and a Chromium per
-  mutant is not affordable. A
-  mutant only the browser tier can kill reports as a survivor.
+- **Every config but `@cire/waves`' that has a `browser` project drops it**,
+  because the vitest runner starts every project and a Chromium per mutant is
+  not affordable. A mutant only the browser tier can kill reports as a survivor.
 - **`@cire/waves`' config keeps the `browser` project**: its code runs only in
   Chromium, so dropping it leaves every mutant uncovered and Stryker stops with
   "No tests were executed". Set `VITEST_BROWSER_EXECUTABLE_PATH` for the run as

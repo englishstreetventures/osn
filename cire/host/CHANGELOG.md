@@ -1,5 +1,85 @@
 # @cire/host
 
+## 0.106.30
+
+### Patch Changes
+
+- 46f6ff1: Move the dependencies to releases past their wait: Elysia 2.0.0-rc.13, UI SDK 0.1.0-beta.26, TypeScript 7.1.2, Astro 7.5.5, Vite 8.4.6, Wrangler 4.171.0 and the rest. The two Astro patches go, since their fix is released. Cire host setup links its own stylesheet before it opens. A dialog or menu that is removed while it closes tells its host nothing, and the command palette opens on its first row each time.
+- Updated dependencies [46f6ff1]
+  - @cire/ui@0.21.10
+  - @cire/waves@0.3.2
+  - @shared/db-utils@0.16.6
+  - @shared/realtime@0.4.1
+  - @shared/rp-auth@0.3.9
+  - @shared/sortable@0.5.1
+  - @shared/toast@0.4.5
+  - @shared/ui@0.31.10
+
+## 0.106.29
+
+### Patch Changes
+
+- a181b16: The portal reads the wedding list when a wedding's live connection first opens, each time it reopens, and when it gives up. A helper's run sheet is read again on a first open and a give-up too. A return to the tab with a wedding open waits up to a second for the connection, whose read is then the only one, and reads the list itself if none has opened. A connection that cannot open costs at most one read a minute, however many weddings are opened. A list read that fails or is never answered goes again a minute later, whether the connection, a signal, a return or a move sent it. An owed read waits while the tab is hidden.
+- a181b16: When a role moves to or from helper with the wedding open, the new screen loads its own rows. The portal counts the open screens of a wedding, empties its stores as the new one opens, and closes them when the last one goes.
+- Updated dependencies [a181b16]
+  - @shared/realtime@0.4.0
+
+## 0.106.28
+
+### Patch Changes
+
+- ad0ec80: Steady three tests of the replies' order: two jump to a guest instead of paging down 600 rows, and one that opened five editors in a row is now a test for each guest.
+
+## 0.106.27
+
+### Patch Changes
+
+- a1a93f8: Three browser tests no longer fail when the machine is busy. The realtime test ends by waiting until its page's socket has gone, and the crop dialog's and household menu's tests read the closing panel inside the page.
+- Updated dependencies [a1a93f8]
+  - @cire/ui@0.21.9
+
+## 0.106.26
+
+### Patch Changes
+
+- ebf7bb2: Under a contrast theme the portal draws an edge, an underline or a solid dot for what is open or current: the open enquiry and gift, today in the date picker, the page in the rail and in the phone's bar and menu, and the folded rail's counts. Module icons and the date field's calendar take the colour of the text around them there.
+- Updated dependencies [ebf7bb2]
+  - @cire/ui@0.21.8
+
+## 0.106.25
+
+### Patch Changes
+
+- 56928dd: Seven more browser tests of moving panels, rows, bars and fades read each movement at set points of its own length, not by counting the frames drawn.
+
+  Where the checklist has one column, Later now moves down smoothly as the first task due soon is added above it, where it first jumped by the space between the two. When the last of those tasks goes, that space closes smoothly too.
+
+  On a slow device, a row added to the budget or the checklist no longer shows at its full height for one frame before it opens.
+
+## 0.106.24
+
+### Patch Changes
+
+- 0938a9b: Two browser tests of growing panels read each panel's height at set points of its animation, not by counting the frames drawn.
+
+## 0.106.23
+
+### Patch Changes
+
+- 9bd8652: The date picker, colour picker and locked-module panels use the shared panel's focus look. The command palette draws the focus ring on the command Enter runs, unless the pointer picked it, and its search row takes an outline under a contrast theme.
+
+## 0.106.22
+
+### Patch Changes
+
+- a473580: A page, part or menu of the host portal whose code did not load says so and offers another try, then a reload, instead of staying blank.
+
+## 0.106.21
+
+### Patch Changes
+
+- 1862878: A migration deletes the entitlement rows the plan tiers replaced (`vendors`, `registry`, `capacity_500`, `capacity_1000`, `ai`). The wedding list's `entitlements` names `premium_templates` alone, the guest limit's 402 drops its `entitlement` field, and the portal reads a wedding listed with no tier as Ivory.
+
 ## 0.106.20
 
 ### Patch Changes

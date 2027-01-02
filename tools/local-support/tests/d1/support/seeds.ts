@@ -214,3 +214,13 @@ export async function seedWaitingAnswers(
     })),
   );
 }
+
+/** Closed tickets from people with no session, all begun at `createdAt`: guests and signed-out people by turns, of both products. */
+export const signedOutAt = (count: number, createdAt: number): readonly SeededTicket[] =>
+  Array.from({ length: count }, (_, place) => ({
+    id: `ticket_${createdAt}_${place}`,
+    sender: place % 2 === 0 ? ("guest" as const) : ("signed_out" as const),
+    product: place % 4 === 1 ? ("musubi" as const) : ("cire" as const),
+    status: "closed" as const,
+    createdAt,
+  }));

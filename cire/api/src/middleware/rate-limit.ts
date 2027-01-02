@@ -1,4 +1,4 @@
-import type { RateLimiterBackend } from "@shared/rate-limit";
+import { clientNetwork, type RateLimiterBackend } from "@shared/rate-limit";
 import { type Context, Elysia } from "elysia";
 
 import { getClientIp, isUnresolvedIp } from "../lib/client-ip";
@@ -6,8 +6,9 @@ import { readOsnProfileId } from "./upstream-context";
 
 /**
  * Thrown by a limiter that has no counter to consult: a deployed tier whose
- * native binding is missing (`lib/registry-limiters.ts`). The per-user
- * middleware answers it with 503, never with the request let through.
+ * native binding is missing (`lib/registry-limiters.ts`). {@link limitByUser}
+ * and {@link limitByAddress} answer it with 503, never with the request let
+ * through.
  */
 export class RateLimiterUnbound extends Error {
   constructor(readonly binding: string) {
@@ -15,6 +16,9 @@ export class RateLimiterUnbound extends Error {
     this.name = "RateLimiterUnbound";
   }
 }
+
+/** The `error` a route answers with its 503 where its limiter has no counter to consult. */
+export const RATE_LIMITER_UNAVAILABLE = "rate_limiter_unavailable";
 
 /**
  * Elysia plugin enforcing per-IP rate limiting via @shared/rate-limit.
@@ -49,6 +53,41 @@ export function rateLimitMiddleware(limiter: RateLimiterBackend, refused?: () =>
   });
 }
 
+async function charge(limiter: RateLimiterBackend, key: string, set: Context["set"]) {
+  let allowed: boolean;
+  try {
+    allowed = await limiter.check(key);
+  } catch (error) {
+    if (!(error instanceof RateLimiterUnbound)) throw error;
+    set.status = 503;
+    return { error: RATE_LIMITER_UNAVAILABLE };
+  }
+  return allowed ? undefined : overLimit(set);
+}
+
+function overLimit(set: Context["set"]) {
+  set.status = 429;
+  set.headers["retry-after"] = "60";
+  return { error: "Too many requests" };
+}
+
+/**
+ * One route's own per-address check, for a handler that refuses something else
+ * before it. Like {@link rateLimitMiddleware} it answers 429 past the limit and
+ * for an address it cannot read; a limiter that throws {@link RateLimiterUnbound}
+ * gets 503 `rate_limiter_unavailable`. An IPv6 address counts by its /64, which
+ * one subscriber commonly holds whole. `prefix` keeps the addresses apart from
+ * what else the limiter counts.
+ */
+export function limitByAddress(limiter: RateLimiterBackend, prefix = "") {
+  return async ({ request, set }: Pick<Context, "request" | "set">) => {
+    const ip = getClientIp(request.headers);
+    return isUnresolvedIp(ip)
+      ? overLimit(set)
+      : charge(limiter, `${prefix}${clientNetwork(ip)}`, set);
+  };
+}
+
 /**
  * The check behind {@link rateLimitMiddlewareByUser}, as a `beforeHandle` for
  * one route. The plugin covers every route after it in its group; this covers
@@ -66,20 +105,7 @@ export function limitByUser(limiter: RateLimiterBackend) {
       return { error: "unauthorised" };
     }
 
-    let allowed: boolean;
-    try {
-      allowed = await limiter.check(osnProfileId);
-    } catch (error) {
-      if (!(error instanceof RateLimiterUnbound)) throw error;
-      set.status = 503;
-      return { error: "rate_limiter_unavailable" };
-    }
-
-    if (!allowed) {
-      set.status = 429;
-      set.headers["retry-after"] = "60";
-      return { error: "Too many requests" };
-    }
+    return charge(limiter, osnProfileId, set);
   };
 }
 

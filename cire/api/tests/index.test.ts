@@ -64,6 +64,7 @@ import { counterValue } from "./test-helpers/metrics-harness";
 import { Miniflare } from "./test-helpers/miniflare";
 import { seedOrganiserSession } from "./test-helpers/organiser-session";
 import { KID_SECRET, osnArc as osnArcStandIn } from "./test-helpers/osn-arc";
+import { fakeForgetWorker, fakeSupportWorker } from "./test-helpers/support-worker";
 import { ownerSeat } from "./test-helpers/wedding";
 
 let mf: Miniflare;
@@ -1585,6 +1586,113 @@ describe("D1 session routing at the entry points", () => {
     );
     expect(pending).toEqual([]);
   }, 30_000);
+
+  describe("the support Worker's forgets on the hand-back trigger", () => {
+    const EXPECTED = { SUPPORT_EXPECTED: "true" };
+
+    const waiting = async () =>
+      (
+        await DB.prepare(
+          "SELECT id, answered_at IS NOT NULL AS answered FROM support_forgets ORDER BY id",
+        ).all<{ id: string; answered: number }>()
+      ).results.map(({ id, answered }) => [id, answered]);
+
+    beforeEach(async () => {
+      await DB.exec(
+        "INSERT INTO support_forgets (kind, id, asked_at) VALUES ('person', 'usr_cron_gone', 1), ('wedding', 'wed_cron_gone', 1)",
+      );
+    });
+    afterEach(async () => {
+      await DB.exec("DELETE FROM support_forgets");
+    });
+
+    it.each([
+      ["on its own trigger", HAND_BACK_CRON],
+      ["at 04:30 on the hourly trigger", HOURLY_CRON],
+    ])("asks for them %s, on the mirrored runtime", async (_label, cron) => {
+      const support = fakeForgetWorker();
+      const { pending, opened } = await runCron({ SUPPORT: support.binding }, undefined, cron);
+      expect(pending).toHaveLength(1);
+      expect(opened).toContain("cire.support.forgets.drain");
+      expect(support.calls.toSorted((a, b) => a.method.localeCompare(b.method))).toEqual([
+        { method: "forgetPeople", input: { people: [{ profile: "usr_cron_gone", before: 1 }] } },
+        { method: "forgetSubjects", input: { ids: ["wed_cron_gone"] } },
+      ]);
+      expect(await waiting()).toEqual([
+        ["usr_cron_gone", 1],
+        ["wed_cron_gone", 1],
+      ]);
+    });
+
+    it("keeps them, and logs one error with no id, where the Worker is expected and not bound", async () => {
+      const logs = await captureLogs(() => runCron(EXPECTED, undefined, HAND_BACK_CRON));
+      expect(logs.match(/ERROR/g)).toHaveLength(1);
+      expect(logs).toContain("Musubi support forgets waiting");
+      expect(logs).toContain('"reason":"not_bound"');
+      expect(logs).not.toContain("cron_gone");
+      expect(await waiting()).toEqual([
+        ["usr_cron_gone", 0],
+        ["wed_cron_gone", 0],
+      ]);
+    });
+
+    it("neither calls nor reads the queue where the Worker is not expected, nor on the daily trigger or the hourly one at another hour", async () => {
+      const support = fakeForgetWorker();
+      const off = await runCron({}, undefined, HAND_BACK_CRON);
+      const daily = await runCron({ SUPPORT: support.binding });
+      const hourly = await runCron(
+        { SUPPORT: support.binding },
+        undefined,
+        HOURLY_CRON,
+        undefined,
+        "2026-12-15T05:30:00Z",
+      );
+      expect(off.pending).toEqual([]);
+      expect(off.probe.sessionQueries).toEqual([]);
+      for (const { opened } of [daily, hourly])
+        expect(opened).not.toContain("cire.support.forgets.drain");
+      expect(support.calls).toEqual([]);
+    });
+
+    it("waits while sweep/stop stands, or a deployed tier binds no bucket", async () => {
+      const support = fakeForgetWorker();
+      const stopped = memoryDeletionRecordBucket();
+      await stopped.put(SWEEP_STOP_KEY, "restore");
+      await captureLogs(async () => {
+        for (const DELETION_RECORDS of [stopped, undefined]) {
+          // oxlint-disable-next-line no-await-in-loop -- one run at a time
+          await runCron({ SUPPORT: support.binding, DELETION_RECORDS }, undefined, HAND_BACK_CRON);
+        }
+      });
+      expect(support.calls).toEqual([]);
+    });
+
+    it.each([
+      ["bound", true, "wed_cron_support_on", ["wed_cron_support_on"]],
+      ["not expected", false, "wed_cron_support_off", []],
+    ])(
+      "the daily purge with the Worker %s: a purged wedding is queued and asked for only where it is",
+      async (_, on, id, gone) => {
+        for (const statement of fullWeddingStatements(id, {
+          deletedAt: Temporal.Now.instant().subtract({ hours: 9 * 24 }),
+        })) {
+          // oxlint-disable-next-line no-await-in-loop -- in order
+          await drizzle(DB).run(statement);
+        }
+        const support = fakeForgetWorker();
+        await runCron(on ? { SUPPORT: support.binding } : {});
+        expect(
+          await DB.prepare("SELECT id FROM weddings WHERE id = ?").bind(id).first(),
+        ).toBeNull();
+        expect(support.calls).toEqual(
+          gone.length > 0 ? [{ method: "forgetSubjects", input: { ids: gone } }] : [],
+        );
+        expect((await waiting()).map(([name]) => name)).toEqual(
+          ["usr_cron_gone", "wed_cron_gone", ...gone].toSorted(),
+        );
+      },
+    );
+  });
 
   describe("the Musubi AI endings on the hand-back trigger", () => {
     const EXPECTED = { AI_EXPECTED: "true" };
@@ -3725,7 +3833,7 @@ describe("co-host removal at the Worker entry", () => {
     const token = await seedOrganiserSession(db, OWNER);
 
     const remove = async (profile: string, records: Record<string, unknown>) => {
-      await db.insert(weddingHosts).values({ ...ownerSeat("wed_remove", profile), role: "host" });
+      await db.insert(weddingHosts).values({ ...ownerSeat("wed_remove", profile), role: "editor" });
       const ended: string[] = [];
       const env = {
         ...BASE_ENV,
@@ -3778,6 +3886,249 @@ describe("co-host removal at the Worker entry", () => {
       ended: [],
       waiting: ["usr_remove_unbound"],
     });
+  });
+});
+
+describe("support at the Worker entry", () => {
+  const PORTAL = "https://host.example.com";
+  const HOST = "usr_support_host";
+  const WED = "wed_support";
+
+  const at = async (support: Record<string, unknown>) => {
+    const db = createD1Db(DB_REALTIME);
+    const now = Temporal.Now.instant();
+    await db
+      .insert(weddings)
+      .values({ id: WED, slug: "support", displayName: "Support", createdAt: now, updatedAt: now })
+      .onConflictDoNothing();
+    await db.insert(weddingHosts).values(ownerSeat(WED, HOST)).onConflictDoNothing();
+    const cookie = `__Host-cire_org_session=${await seedOrganiserSession(db, HOST)}`;
+    const sessions: string[][] = [];
+    const d1 = new Proxy(DB_REALTIME, {
+      get(target, prop) {
+        if (prop === "withSession") {
+          return (constraint: string) => {
+            const session = target.withSession(constraint);
+            const queries = [constraint];
+            sessions.push(queries);
+            return {
+              prepare: (query: string) => {
+                queries.push(query);
+                return session.prepare(query);
+              },
+              batch: (statements: D1PreparedStatement[]) => session.batch(statements),
+            };
+          };
+        }
+        const value = Reflect.get(target, prop, target) as unknown;
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const env = {
+      ...BASE_ENV,
+      OSN_ENV: "dev",
+      DB: d1,
+      WEB_ORIGIN: PORTAL,
+      SUPPORT_RATE_LIMITER: fakeRateLimiter,
+      ...support,
+    } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1];
+    const send = (path: string, init: RequestInit = {}) =>
+      handler.fetch!(
+        new Request(`https://api.example.com${path}`, {
+          ...init,
+          headers: {
+            origin: PORTAL,
+            cookie,
+            "content-type": "application/json",
+            "cf-connecting-ip": "203.0.113.41",
+            ...init.headers,
+          },
+        }) as Parameters<NonNullable<typeof handler.fetch>>[0],
+        env,
+        ctx,
+      );
+    return { send, sessions };
+  };
+
+  const summaryAndList = async (support: Record<string, unknown>) => {
+    const { send } = await at(support);
+    let summary: unknown;
+    let list = 0;
+    const logs = await captureLogs(async () => {
+      summary = await jsonBody(await send("/api/support?as=host"));
+      list = (await send("/api/support/tickets?as=host")).status;
+    });
+    return { summary, list, logs };
+  };
+
+  it("opens support where SUPPORT_OPEN is true, and reads neither the binding nor SUPPORT_EXPECTED as that", async () => {
+    const OFF = { on: false, unread: 0 };
+    const worker = fakeSupportWorker();
+    const bound = { SUPPORT: worker.binding };
+    expect(await summaryAndList({ ...bound, SUPPORT_EXPECTED: "true" })).toMatchObject({
+      summary: OFF,
+      list: 404,
+    });
+    expect(worker.calls).toEqual([]);
+    expect(await summaryAndList({ ...bound, SUPPORT_OPEN: "true" })).toMatchObject({
+      summary: { on: true, unread: 0 },
+      list: 200,
+    });
+    expect(await summaryAndList({ SUPPORT_OPEN: "true" })).toMatchObject({
+      summary: OFF,
+      list: 404,
+    });
+    const dropped = await summaryAndList({ SUPPORT_OPEN: "true", SUPPORT_EXPECTED: "true" });
+    expect(dropped).toMatchObject({ summary: OFF, list: 503 });
+    expect(dropped.logs).toContain("not_bound");
+  });
+
+  it("asks SUPPORT_RATE_LIMITER, and refuses where a deployed tier has none", async () => {
+    const support = { SUPPORT: fakeSupportWorker().binding, SUPPORT_OPEN: "true" };
+    const refusing = { limit: async () => ({ success: false }) };
+    expect(await summaryAndList({ ...support, SUPPORT_RATE_LIMITER: refusing })).toMatchObject({
+      list: 429,
+    });
+    expect(await summaryAndList({ ...support, SUPPORT_RATE_LIMITER: undefined })).toMatchObject({
+      list: 503,
+    });
+  });
+
+  describe("for someone with no session", () => {
+    const LANDING = "https://marketing.example.com";
+    const OPEN = "/api/support/open";
+    const SEND = {
+      method: "POST",
+      body: JSON.stringify({
+        from: "signed_out",
+        sendKey: "00000000-0000-4000-8000-000000000002",
+        text: "Help",
+        page: "help",
+        replyTo: "someone@example.test",
+      }),
+    };
+    const FULLY = () => ({
+      SUPPORT: fakeSupportWorker().binding,
+      SUPPORT_OPEN: "true",
+      SUPPORT_TURNSTILE_SECRET_KEY: "support-secret",
+      SUPPORT_OPEN_RATE_LIMITER: fakeRateLimiter,
+      MARKETING_ORIGIN: LANDING,
+    });
+
+    const openForm = async (support: Record<string, unknown>) => {
+      const { send } = await at({ ...FULLY(), ...support });
+      const read = await jsonBody(await send(OPEN));
+      const sent = await send(OPEN, { ...SEND, headers: { origin: LANDING } });
+      return { read, sent: { status: sent.status, body: await jsonBody(sent) } };
+    };
+    const SHUT = { read: { on: false }, sent: { status: 404, body: { error: "support_off" } } };
+    const NO_TOKEN = {
+      read: { on: true },
+      sent: { status: 403, body: { error: "turnstile_failed" } },
+    };
+
+    it("needs SUPPORT_TURNSTILE_SECRET_KEY wherever OSN_ENV is not local, and the claims' secret is not it", async () => {
+      for (const OSN_ENV of ["dev", "production", undefined, "Local"]) {
+        expect([OSN_ENV, await openForm({ OSN_ENV })]).toEqual([OSN_ENV, NO_TOKEN]);
+        const none = {
+          OSN_ENV,
+          SUPPORT_TURNSTILE_SECRET_KEY: undefined,
+          TURNSTILE_SECRET_KEY: "claims-secret",
+        };
+        expect([OSN_ENV, await openForm(none)]).toEqual([OSN_ENV, SHUT]);
+      }
+      const local = { OSN_ENV: "local", SUPPORT_TURNSTILE_SECRET_KEY: undefined };
+      expect(await openForm(local)).toEqual({
+        read: { on: true },
+        sent: { status: 201, body: { reference: "CS-222222" } },
+      });
+    });
+
+    it("takes no answer Cloudflare gives a test secret wherever OSN_ENV is not local, and leaves the claims' check as it is", async () => {
+      const answer = { success: true, metadata: { result_with_testing_key: true } };
+      const cloudflare = spyOn(globalThis, "fetch").mockImplementation(
+        Object.assign(async () => Response.json(answer), { preconnect: fetch.preconnect }),
+      );
+      try {
+        const sendTo = async (env: Record<string, unknown>) => {
+          const { send } = await at({ ...FULLY(), ...env });
+          const body = JSON.stringify({ ...JSON.parse(SEND.body), turnstileToken: "made-up" });
+          return (await send(OPEN, { ...SEND, body, headers: { origin: LANDING } })).status;
+        };
+        for (const OSN_ENV of ["dev", "production", undefined, "Local"]) {
+          expect([OSN_ENV, await sendTo({ OSN_ENV })]).toEqual([OSN_ENV, 403]);
+        }
+        expect(await sendTo({ OSN_ENV: "local" })).toBe(201);
+        const { send } = await at({ ...FULLY(), TURNSTILE_SECRET_KEY: "claims-secret" });
+        const claim = await send("/api/claim", {
+          method: "POST",
+          body: JSON.stringify({ publicId: "NOBODY-2345", turnstileToken: "made-up" }),
+        });
+        expect(claim.status).toBe(401);
+        expect(cloudflare).toHaveBeenCalledTimes(6);
+      } finally {
+        cloudflare.mockRestore();
+      }
+    });
+
+    it("leaves the claims' own check off when support's secret alone is set", async () => {
+      const { send } = await at(FULLY());
+      const claim = await send("/api/claim", {
+        method: "POST",
+        body: JSON.stringify({ publicId: "NOBODY-2345" }),
+      });
+      expect(claim.status).toBe(401);
+      expect(await jsonBody(claim)).toEqual({ error: "Invalid credentials" });
+    });
+
+    it("asks SUPPORT_OPEN_RATE_LIMITER, is 503 where a deployed tier has none, and 429 where it throws", async () => {
+      const limiterThat = async (SUPPORT_OPEN_RATE_LIMITER: unknown) =>
+        (await openForm({ SUPPORT_OPEN_RATE_LIMITER })).sent;
+      const over = { status: 429, body: { error: "Too many requests" } };
+      expect(await limiterThat({ limit: async () => ({ success: false }) })).toEqual(over);
+      expect(
+        await limiterThat({
+          limit: async () => {
+            throw new Error("the limiter is down");
+          },
+        }),
+      ).toEqual(over);
+      expect(await limiterThat(undefined)).toEqual({
+        status: 503,
+        body: { error: "rate_limiter_unavailable" },
+      });
+    });
+  });
+
+  it("checks who asks for a ticket in a D1 session of its own, so a replica that has not heard of a removal never answers", async () => {
+    const worker = fakeSupportWorker();
+    const { send, sessions } = await at({ SUPPORT: worker.binding, SUPPORT_OPEN: "true" });
+    const res = await send("/api/support/tickets", {
+      method: "POST",
+      body: JSON.stringify({
+        as: "host",
+        sendKey: "key",
+        text: "Help",
+        page: "guests",
+        weddingId: WED,
+      }),
+    });
+    expect(res.status).toBe(201);
+    expect(sessions.map(([constraint]) => constraint)).toEqual([
+      D1_SESSION_CONSTRAINT,
+      D1_SESSION_CONSTRAINT,
+    ]);
+    expect(sessions[1]).toHaveLength(2);
+    expect(sessions[1]?.[1]).toContain('"organiser_sessions"');
+    expect(sessions[1]?.[1]).toContain('"weddings"');
+    expect(worker.calls).toEqual([
+      {
+        method: "open",
+        input: expect.objectContaining({
+          about: { page: "guests", subject: { id: WED, name: "Support" } },
+        }),
+      },
+    ]);
   });
 });
 

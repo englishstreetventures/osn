@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/page.css";
+import { readAfterEscape } from "../../../ui/tests/test-support/read-after-escape";
 import { EventCard } from "../../src/components/EventCard";
 import { EventSheet, type EventPanel } from "../../src/components/EventSheet";
 import { applyPaletteToRoot } from "../../src/components/invite-theme";
@@ -279,8 +280,6 @@ async function outlast(held: Animation): Promise<void> {
   expect(held.playState).toBe("paused");
 }
 
-const afterTheCloseEvent = () => new Promise((resolve) => setTimeout(resolve, 0));
-
 afterEach(async () => {
   testEnd.abort();
   testEnd = new AbortController();
@@ -340,9 +339,10 @@ describe("EventSheet — moving between the panels", () => {
     await userEvent.click(badge("Give RSVP"));
     await settle();
 
-    await userEvent.keyboard("{Escape}");
-    await afterTheCloseEvent();
-    expect(document.querySelector("dialog")?.hasAttribute("data-closing")).toBe(true);
+    const closing = await readAfterEscape(() =>
+      document.querySelector("dialog")?.hasAttribute("data-closing"),
+    );
+    expect(closing).toBe(true);
 
     await vi.waitFor(() => expect(document.querySelector("dialog")).toBeNull());
     expect(document.activeElement).toBe(opener);
@@ -358,9 +358,10 @@ describe("EventSheet — moving between the panels", () => {
     await userEvent.click(badge("See details"));
     await settle();
 
-    await userEvent.keyboard("{Escape}");
-    await afterTheCloseEvent();
-    expect(document.querySelector("dialog")?.hasAttribute("data-closing")).toBe(true);
+    const closing = await readAfterEscape(() =>
+      document.querySelector("dialog")?.hasAttribute("data-closing"),
+    );
+    expect(closing).toBe(true);
 
     await vi.waitFor(() => expect(document.querySelector("dialog")).toBeNull());
     expect(document.activeElement).toBe(opener);

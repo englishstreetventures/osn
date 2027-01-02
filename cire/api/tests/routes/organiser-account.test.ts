@@ -29,6 +29,8 @@ import type { AppOptions } from "../../src/app";
 import { createApp } from "../../src/app";
 import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
+import { setExecutionCtx } from "../../src/lib/execution-ctx";
+import { NO_SUPPORT, type SupportConfig } from "../../src/lib/support-worker";
 import { CIRE_METRICS } from "../../src/metrics";
 import {
   MAX_LOWER_SEATS_PER_CALL,
@@ -50,6 +52,7 @@ import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
+import { fakeForgetWorker } from "../test-helpers/support-worker";
 import { insertWedding } from "../test-helpers/wedding";
 
 const PORTAL = "https://host.example.test";
@@ -998,9 +1001,15 @@ describe("a host's removal of their Cire data: what one call sends, and how the 
   const seatsLeft = (h: Setup, profiles: readonly string[]) =>
     WEDDINGS.map((id) => seatsOf(h.db, id).filter((s) => profiles.includes(s.profile)).length);
 
-  async function removeAll(expected: boolean, profiles: readonly string[], owned: number) {
+  async function removeAll(
+    expected: boolean,
+    profiles: readonly string[],
+    owned: number,
+    support: SupportConfig = NO_SUPPORT,
+  ) {
     const h = await setup({
       ai: { binding: null, expected },
+      support,
       bridgeOverrides: {
         verify: async () => ({ ok: true, accountId: ACCOUNT, profileIds: [...profiles] }),
       },
@@ -1025,24 +1034,37 @@ describe("a host's removal of their Cire data: what one call sends, and how the 
   }
 
   it.each([
-    [false, 1, 41],
-    [false, 2, 50],
-    [false, 3, 47],
-    [false, 4, 38],
-    [false, 5, 41],
-    [true, 1, 38],
-    [true, 2, 44],
-    [true, 3, 50],
-    [true, 4, 40],
-    [true, 5, 43],
+    [false, false, 1, 41],
+    [false, false, 2, 50],
+    [false, false, 3, 47],
+    [false, false, 4, 38],
+    [false, false, 5, 41],
+    [true, false, 1, 38],
+    [true, false, 2, 44],
+    [true, false, 3, 50],
+    [true, false, 4, 40],
+    [true, false, 5, 43],
+    [false, true, 1, 42],
+    [false, true, 2, 42],
+    [false, true, 3, 36],
+    [false, true, 4, 39],
+    [false, true, 5, 42],
+    [true, true, 1, 39],
+    [true, true, 2, 45],
+    [true, true, 3, 38],
+    [true, true, 4, 41],
+    [true, true, 5, 44],
   ])(
-    "Worker expected %j, %i profiles owning one, two or three weddings: at most %i of 50 D1 statements a call",
-    async (expected, count, most) => {
+    "AI Worker expected %j, support Worker expected %j, %i profiles owning one, two or three weddings: at most %i of 50 D1 statements a call",
+    async (expected, supported, count, most) => {
       const profiles = PROFILES.slice(0, count);
       const sent: number[] = [];
       for (const owned of [1, 2, 3]) {
+        const support = supported
+          ? { ...NO_SUPPORT, ...fakeForgetWorker(), expected: true }
+          : NO_SUPPORT;
         // oxlint-disable-next-line no-await-in-loop -- one app at a time, so each count is its own
-        const { h, calls } = await removeAll(expected, profiles, owned);
+        const { h, calls } = await removeAll(expected, profiles, owned, support);
         sent.push(...calls.map((made) => made.sent));
         expect(calls.at(-1)?.status).toBe(200);
         expect(seatsLeft(h, profiles)).toEqual([0, 0, 0]);
@@ -1082,6 +1104,30 @@ describe("a host's removal of their Cire data: what one call sends, and how the 
       );
     },
   );
+
+  it("where the support Worker is expected, three profiles on two weddings take two calls, and the last alone asks it to forget them", async () => {
+    const worker = fakeForgetWorker();
+    const { h, calls } = await removeAll(false, PROFILES.slice(0, 3), 2, {
+      binding: worker.binding,
+      expected: true,
+      open: false,
+    });
+    expect(calls.map(({ status, left }) => ({ status, left }))).toEqual([
+      { status: 202, left: [0, 3, 0] },
+      { status: 200, left: [0, 0, 0] },
+    ]);
+    const queued = h.db.all<{ profile: string; before: number }>(
+      sql`SELECT id AS profile, asked_at AS before FROM support_forgets ORDER BY id`,
+    );
+    expect(queued.map(({ profile }) => profile)).toEqual(PROFILES.slice(0, 3).toSorted());
+    expect(worker.calls).toHaveLength(1);
+    const [asked] = worker.calls;
+    expect(asked).toMatchObject({ method: "forgetPeople" });
+    expect(
+      asked!.method === "forgetPeople" &&
+        asked!.input.people.toSorted((a, b) => a.profile.localeCompare(b.profile)),
+    ).toEqual(queued);
+  });
 
   it("where the Worker is expected, a third owned wedding waits for a second call, which finishes", async () => {
     const { calls } = await removeAll(true, [P], 3);
@@ -2024,5 +2070,69 @@ describe("a guest's removal of their Cire data: the routes' shared refusals", ()
     expect(hostRes.headers.getSetCookie()).toContainEqual(
       expect.stringMatching(/^__Host-cire_removal=;.*Max-Age=0/),
     );
+  });
+});
+
+describe("a host's removal of their Cire data: the ask to forget their tickets", () => {
+  const removing = async (support: SupportConfig, request?: (request: Request) => void) => {
+    const h = await setup({ support });
+    const cookie = await confirmation(h);
+    if (!request) return { h, res: await remove(h, cookie, ANSWERS) };
+    const sent = new Request("http://localhost/api/organiser/account", {
+      method: "DELETE",
+      headers: {
+        "cf-connecting-ip": "203.0.113.7",
+        "content-type": "application/json",
+        cookie: `cire_org_session=${h.sessions.person}; ${cookie}`,
+        origin: "http://localhost:4321",
+      },
+      body: JSON.stringify({ code: CODE, ...ANSWERS }),
+    });
+    request(sent);
+    return { h, res: await h.app.fetch(sent) };
+  };
+
+  it("runs after the answer, which does not wait for the Worker, and is handed to the request's waitUntil", async () => {
+    const later: Promise<unknown>[] = [];
+    let release = () => {};
+    const worker = fakeForgetWorker(
+      () => new Promise((resolve) => (release = () => resolve({ ok: true }))),
+    );
+    const { res } = await removing(
+      { binding: worker.binding, expected: true, open: false },
+      (request) => setExecutionCtx(request, { waitUntil: (work) => void later.push(work) }),
+    );
+    expect(res.status).toBe(200);
+    let settled = false;
+    const asked = Promise.all(later).then(() => (settled = true));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect({ calls: worker.calls.length, settled }).toEqual({ calls: 1, settled: false });
+    release();
+    await asked;
+  });
+
+  it.each([
+    ["throws", fakeForgetWorker(() => Promise.reject(new Error(`${P} is bad`))).binding],
+    ["is not bound", null],
+  ])("still answers 200, keeps the row and logs no id when the Worker %s", async (_, binding) => {
+    let removed: Awaited<ReturnType<typeof removing>> | undefined;
+    const logs = await captureLogs(async () => {
+      removed = await removing({ binding, expected: true, open: false });
+    });
+    expect(removed!.res.status).toBe(200);
+    expect(
+      removed!.h.db.all<{ id: string }>(sql`SELECT id FROM support_forgets ORDER BY id`),
+    ).toEqual([{ id: P }, { id: P2 }]);
+    const line = logs.split("\n").find((entry) => entry.includes("Musubi support forget failed"));
+    expect(line).toBeDefined();
+    expect(line).not.toContain(P);
+  });
+
+  it("is not made, and nothing is queued, where no Worker is expected", async () => {
+    const worker = fakeForgetWorker();
+    const { h, res } = await removing({ binding: worker.binding, expected: false, open: false });
+    expect(res.status).toBe(200);
+    expect(h.db.all(sql`SELECT id FROM support_forgets`)).toEqual([]);
+    expect(worker.calls).toEqual([]);
   });
 });

@@ -29,6 +29,7 @@ import { createDb, DEV_OWNER_PROFILE_ID, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { parseSessionToken } from "../../src/lib/cookie";
 import { formatRestoreUntil } from "../../src/lib/owner-notice-email";
+import { NO_SUPPORT } from "../../src/lib/support-worker";
 import { CIRE_METRICS } from "../../src/metrics";
 import { CLAIM_TTL_MS } from "../../src/services/changes";
 import { maintenanceSweeps } from "../../src/services/maintenance-sweeps";
@@ -669,7 +670,7 @@ describe("POST /api/organiser/weddings/:weddingId/restore", () => {
     backdateDeletion(db, 8);
     const run = await Effect.runPromise(
       maintenanceSweeps
-        .purgeDeletedWeddings(undefined, {}, {}, { aiExpected: false })
+        .purgeDeletedWeddings(undefined, {}, {}, { aiExpected: false, support: NO_SUPPORT })
         .pipe(Effect.provideService(DbService, db)),
     );
     expect(run.purged).toBe(1);
@@ -701,7 +702,7 @@ describe("the restore window's edge", () => {
   const purgeAt = (db: TestDb) =>
     Effect.runPromise(
       maintenanceSweeps
-        .purgeDeletedWeddings(now, {}, {}, { aiExpected: false })
+        .purgeDeletedWeddings(now, {}, {}, { aiExpected: false, support: NO_SUPPORT })
         .pipe(Effect.provideService(DbService, db)),
     );
 

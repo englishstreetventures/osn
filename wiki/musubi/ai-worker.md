@@ -200,7 +200,7 @@ A deletion never waits for this Worker. The batch that deletes a row queues what
 | Waits | While the deletion sweeps are stopped for a restore ([[backup-dr]]), read once a run | The same, read before each pass |
 | Log line, with no id | `Musubi AI forget failed` | `Musubi AI ending failed` |
 
-One "Remove my Cire data" call queues at most 206 rows, 200 seats below owner and 6 owner seats, and an account's erasure at most 210, so a run clears four of either. A row the Worker refuses holds back half as many others each pass, as each pass splits its rows at random. What fails last goes behind the rest.
+One "Remove my Cire data" call queues at most 206 rows, 200 seats below owner and 6 owner seats (5 where the Musubi support Worker is expected, as on dev), and an account's erasure at most 210, so a run clears four of either. A row the Worker refuses holds back half as many others each pass, as each pass splits its rows at random. What fails last goes behind the rest.
 
 A loan ended late may be a new one. Someone who loses a seat, sits there again and lends again before the run that sends the old seat's row loses the new loan, and has to lend once more. That can happen after any removal that is not sent in its own request, or whose call failed.
 
@@ -361,7 +361,7 @@ The callers' own lines, in **osn-api's** and **cire-api's** logs:
 | `Musubi AI forget failed` (osn-api), `Musubi AI ending failed` (cire-api) | Rows of a queue were kept. `reason` is `not_bound`, `threw`, `timed_out`, `answer_outside_contract` or the Worker's own error; `waiting` counts the rows left | One run: nothing, the next sends them again. Every run: a deleted person's ids are still held. For `not_bound`, compare the caller with its declaration and deploy; otherwise read `musubi-ai-dev`'s logs |
 | `Musubi AI forget drain failed` (osn-api), `Musubi AI ending drain failed` (cire-api) | The caller's own database refused a statement of the queue, and the run stopped there. The rows it had not deleted stay | One run: nothing, the next sends them again. Every run: check the account's daily rows ([[free-tier-limits#Cloudflare D1]]), then the last migration |
 | `scheduled Musubi AI endings failed` (cire-api) | The 04:30 UTC run stopped on a fault in our code; `reason` holds it. The rows no answer had cleared stay for the next run | Correct the fault |
-| `Musubi AI export page failed` (osn-api) | An export went out with a gap, and says so ([[dsar#Art. 15 — Right of access]]) | Read `musubi-ai-dev`'s logs. For `truncated`, the person has more than 40,000 calls: raise `AI_PAGES_AT_MOST` in `osn/api/src/services/account-export.ts` on a tier whose CPU allows it, and leave room under the 32 Worker calls a request may make |
+| `Musubi AI export page failed` (osn-api) | An export went out with a gap, and says so ([[dsar#Art. 15 — Right of access]]) | Read `musubi-ai-dev`'s logs. For `truncated`, the person has more than 40,000 calls: raise `AI_PAGES_AT_MOST` in `osn/api/src/services/account-export.ts` on a tier whose CPU allows it, and lower `SUPPORT_PAGES_AT_MOST` there by as much: with 20 and 10, an export already starts up to 31 of the 32 Workers a request may, itself among them |
 | `Musubi AI call failed` (cire-api) | A `run` or a `whoPays` got no answer cire-api could read. The call may still be charged | Read `musubi-ai-dev`'s logs |
 
 ## Running it locally

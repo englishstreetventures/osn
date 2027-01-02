@@ -509,6 +509,7 @@ describe("after a claim that came to nothing", () => {
           profileIds: [CLAIMANT],
           now: Temporal.Now.instant(),
           aiExpected: false,
+          supportExpected: false,
         })
         .pipe(Effect.provideService(DbService, s.db)),
     );

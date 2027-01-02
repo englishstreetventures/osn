@@ -423,12 +423,22 @@ const STEPS: readonly Step[] = [
     }
   }
 
+  /* A contrast theme paints a transparent line like any other, so there only the
+     chosen tab has one. */
+  @media (forced-colors: active) {
+    .tab {
+      padding-bottom: 2px;
+      border-bottom-width: 0;
+    }
+  }
+
   #js-invite:checked ~ .tabs [for='js-invite'],
   #js-rsvp:checked ~ .tabs [for='js-rsvp'],
   #js-seating:checked ~ .tabs [for='js-seating'],
   #js-on-the-day:checked ~ .tabs [for='js-on-the-day'],
   #js-gifts:checked ~ .tabs [for='js-gifts'] {
-    border-bottom-color: var(--color-gold);
+    padding-bottom: 0;
+    border-bottom: 2px solid var(--color-gold);
     color: var(--color-text);
   }
 

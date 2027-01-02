@@ -697,10 +697,10 @@ describe("a handle held through the erasure routes", () => {
         await runOn(
           layer,
           Effect.result(
-            createProfileService(createAuthService(config), { aiExpected: false }).createProfile(
-              other.accountId,
-              handle,
-            ),
+            createProfileService(createAuthService(config), {
+              aiExpected: false,
+              supportExpected: false,
+            }).createProfile(other.accountId, handle),
           ),
         )
       )._tag,
@@ -739,6 +739,7 @@ describe("a handle held through the erasure routes", () => {
         layer,
         runHardDeleteSweep({
           aiExpected: false,
+          supportExpected: false,
           now: Temporal.Instant.fromEpochMilliseconds((job!.hardDeleteAt + 1) * 1_000),
         }),
       ),
@@ -861,7 +862,7 @@ describe("the organisations an account owns", () => {
     const carol = await runOn(h.layer, h.auth.registerProfile("carol@example.com", "carol"));
     const ownOther = await runOn(
       h.layer,
-      createProfileService(h.auth, { aiExpected: false }).createProfile(
+      createProfileService(h.auth, { aiExpected: false, supportExpected: false }).createProfile(
         h.profile.accountId,
         "erasertwo",
       ),
@@ -1106,7 +1107,7 @@ describe("the apps' open actions", () => {
     pulseHolds();
     const p = await person();
     const orgs = createOrganisationService({ heldHandleDigest: p.auth.heldHandleDigest });
-    const profiles = createProfileService(p.auth, { aiExpected: false });
+    const profiles = createProfileService(p.auth, { aiExpected: false, supportExpected: false });
     await runOn(
       p.layer,
       Effect.gen(function* () {

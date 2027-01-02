@@ -44,7 +44,8 @@ export type EpochMilliseconds = number;
 /**
  * Why a call was refused.
  * - `bad_request`: the input does not decode, the sender is not one this class
- *   takes, or the `sendKey` was used by another profile.
+ *   takes, `begunAt` is too old or ahead, or the `sendKey` was used by another
+ *   profile.
  * - `off`: support is not switched on.
  * - `not_found`: no such ticket, or one that is not this profile's in this
  *   product. The two answer the same.
@@ -52,8 +53,6 @@ export type EpochMilliseconds = number;
  *   signed-out and guest tickets have arrived in it.
  * - `ticket_full`: the person has written 500 messages in this ticket, and can
  *   open another. Support's answers do not count.
- * - `stale`: a later message arrived than the one being answered, closed or
- *   deleted. Only the inbox gets it.
  * - `unavailable`: the Worker or its database failed. Sending again with the
  *   same `sendKey` is safe.
  */
@@ -63,7 +62,6 @@ export type SupportError =
   | "not_found"
   | "too_many"
   | "ticket_full"
-  | "stale"
   | "unavailable";
 
 export interface Refused {
@@ -95,6 +93,17 @@ export interface OpenSignedIn<S extends SignedInSender = SignedInSender> {
   readonly about: About;
   /** Where to say that an answer is waiting. The email never holds the answer. */
   readonly replyTo?: string;
+}
+
+/** A ticket from one of Cire's two portals. */
+export interface OpenFromPortal extends OpenSignedIn<"host" | "vendor"> {
+  /**
+   * When the caller checked that the person is signed in, by the clock it reads
+   * a removal's time from. It is the ticket's `createdAt`, so `forgetPeople`
+   * compares two readings of that one clock. More than 5 minutes back or 1
+   * minute ahead of the Worker's own time is a `bad_request`.
+   */
+  readonly begunAt: EpochMilliseconds;
 }
 
 /** A ticket from someone signed out, who can read the answer by email alone. */
@@ -136,21 +145,24 @@ export interface WriteAgainInput extends TicketInput {
 }
 
 /** A ticket as the person who sent it sees it. */
-export interface Ticket {
+export interface Ticket<S extends SignedInSender = SignedInSender> {
   readonly id: string;
   readonly reference: string;
-  readonly sender: Sender;
+  readonly sender: S;
   readonly status: TicketStatus;
   readonly about: About;
+  /** When it was begun: from a portal, up to 5 minutes before its first message or 1 minute after it. */
   readonly createdAt: EpochMilliseconds;
   readonly lastMessageAt: EpochMilliseconds;
 }
 
-export interface ListedTicket extends Ticket {
+export interface ListedTicket<S extends SignedInSender = SignedInSender> extends Ticket<S> {
   readonly unread: boolean;
 }
 
-export type ListAnswer = { readonly ok: true; readonly tickets: readonly ListedTicket[] } | Refused;
+export type ListAnswer<S extends SignedInSender = SignedInSender> =
+  | { readonly ok: true; readonly tickets: readonly ListedTicket<S>[] }
+  | Refused;
 
 export interface Message {
   readonly id: string;
@@ -159,11 +171,14 @@ export interface Message {
   readonly createdAt: EpochMilliseconds;
 }
 
-export type ReadAnswer =
-  | { readonly ok: true; readonly ticket: Ticket; readonly messages: readonly Message[] }
+export type ReadAnswer<S extends SignedInSender = SignedInSender> =
+  | { readonly ok: true; readonly ticket: Ticket<S>; readonly messages: readonly Message[] }
   | Refused;
 
 export type UnreadAnswer = { readonly ok: true; readonly count: number } | Refused;
+
+/** `signedOutFull` is whether this UTC day has taken all the guest and signed-out tickets it will, both products counted together. */
+export type StatusAnswer = { readonly ok: true; readonly signedOutFull: boolean } | Refused;
 
 /**
  * What both classes answer, each for its own product and senders. None throws,
@@ -173,21 +188,22 @@ export interface SupportCalls<
   In extends SignedInSender,
   Out extends SignedOutSender,
   Asker extends PersonInput = PersonInput,
+  Opening extends OpenSignedIn<In> = OpenSignedIn<In>,
 > {
-  open(input: OpenSignedIn<In>): Promise<OpenAnswer>;
+  open(input: Opening): Promise<OpenAnswer>;
   openSignedOut(input: OpenSignedOut<Out>): Promise<OpenSignedOutAnswer>;
   /** The newest 50 of the asker's tickets. */
-  list(input: Asker): Promise<ListAnswer>;
+  list(input: Asker): Promise<ListAnswer<In>>;
   /** One ticket with its messages. It marks the answer read. */
-  read(input: TicketInput): Promise<ReadAnswer>;
+  read(input: TicketInput): Promise<ReadAnswer<In>>;
   /** Adds a message, and puts the ticket back in the owner's list. */
   writeAgain(input: WriteAgainInput): Promise<Done>;
   /** Closing twice changes nothing. */
   close(input: TicketInput): Promise<Done>;
   /** How many of the asker's tickets have an answer they have not read. */
   unread(input: Asker): Promise<UnreadAnswer>;
-  /** Whether a product may show Help. */
-  status(): Promise<Done>;
+  /** Whether a product may show Help, and whether it may offer the form to someone signed out. */
+  status(): Promise<StatusAnswer>;
 }
 
 export interface RaiseLimitInput {
@@ -209,6 +225,17 @@ export interface PeopleInput {
   readonly profiles: readonly string[];
 }
 
+/** Someone whose Cire tickets go: those begun at `before` or earlier. */
+export interface ForgottenPerson {
+  readonly profile: string;
+  readonly before: EpochMilliseconds;
+}
+
+export interface ForgetPeopleInput {
+  /** At most 200. */
+  readonly people: readonly ForgottenPerson[];
+}
+
 export interface SubjectsInput {
   /** Wedding or listing ids, at most 200. */
   readonly ids: readonly string[];
@@ -221,7 +248,8 @@ export interface SubjectsInput {
 export interface CireSupportCalls extends SupportCalls<
   "host" | "vendor",
   SignedOutSender,
-  PortalInput
+  PortalInput,
+  OpenFromPortal
 > {
   /**
    * Tells the owner a limit was reached. The same or a lower `cap` for that day
@@ -230,8 +258,11 @@ export interface CireSupportCalls extends SupportCalls<
   raiseLimit(input: RaiseLimitInput): Promise<Done>;
   /** Whether Cire's email limit was reached on `day`. */
   limit(input: LimitInput): Promise<LimitAnswer>;
-  /** Deletes the profiles' Cire tickets. */
-  forgetPeople(input: PeopleInput): Promise<Done>;
+  /**
+   * Deletes each person's Cire tickets begun at their own `before` or earlier,
+   * with every message written on them since.
+   */
+  forgetPeople(input: ForgetPeopleInput): Promise<Done>;
   /** Takes the weddings or listings off every ticket that names them, and keeps the tickets. */
   forgetSubjects(input: SubjectsInput): Promise<Done>;
 }
@@ -249,6 +280,7 @@ export interface ExportedTicket {
   readonly replyTo: string | null;
   readonly status: TicketStatus;
   readonly about: About;
+  /** When it was begun: from a portal, up to 5 minutes before its first message or 1 minute after it. */
   readonly createdAt: EpochMilliseconds;
   readonly lastMessageAt: EpochMilliseconds;
   readonly readAt: EpochMilliseconds | null;

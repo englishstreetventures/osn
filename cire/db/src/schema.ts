@@ -457,7 +457,9 @@ export const tasks = sqliteTable(
     notes: text("notes"),
     timeframeBucket: text("timeframe_bucket").notNull(),
     dueAt: text("due_at"),
-    status: text("status").notNull().default("open"),
+    status: text("status", { enum: ["open", "done"] })
+      .notNull()
+      .default("open"),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: instant("created_at").notNull(),
     completedAt: instant("completed_at"),
@@ -788,16 +790,13 @@ export const vendorClaims = sqliteTable(
   (t) => [index("vendor_claims_vendor_idx").on(t.directoryVendorId)],
 );
 
-// DEFER: the legacy entitlement keys and their rows stay until englishstreetventures/osn#1315 lands.
 export const weddingEntitlements = sqliteTable(
   "wedding_entitlements",
   {
     weddingId: text("wedding_id")
       .notNull()
       .references(() => weddings.id, { onDelete: "cascade" }),
-    entitlement: text("entitlement", {
-      enum: ["premium_templates", "vendors", "ai", "capacity_500", "capacity_1000", "registry"],
-    }).notNull(),
+    entitlement: text("entitlement", { enum: ["premium_templates"] }).notNull(),
     source: text("source", { enum: ["purchase", "comp"] }).notNull(),
     grantedAt: instant("granted_at").notNull(),
     grantedBy: text("granted_by").notNull(),
@@ -1940,4 +1939,35 @@ export const aiEndings = sqliteTable(
     failedAt: integer("failed_at"),
   },
   (t) => [primaryKey({ columns: [t.weddingId, t.profileId] })],
+);
+
+/**
+ * People and weddings whose data is gone from here, for the Musubi support
+ * Worker to forget: a person's tickets, or a wedding's name on the tickets of
+ * others. Written in the batch that ends the data, and deleted once the Worker
+ * has answered `ok: true` twice, at least an hour apart. No foreign key: the
+ * row outlives what it names.
+ */
+export const supportForgets = sqliteTable(
+  "support_forgets",
+  {
+    kind: text("kind", { enum: ["person", "wedding"] }).notNull(),
+    /** A profile's id, or a wedding's. */
+    id: text("id").notNull(),
+    /**
+     * Unix milliseconds: when the data went from here, and not when the
+     * Worker was asked. A person's tickets begun by then go, and later ones
+     * stay. It is this database's clock, but for a replay after a restore,
+     * which writes the time in the deletion's record, by a Worker's clock.
+     */
+    askedAt: integer("asked_at").notNull(),
+    /** Unix milliseconds: the Worker's first `ok: true`. NULL until then. */
+    answeredAt: integer("answered_at"),
+    /** Unix milliseconds: the last call that did not answer `ok: true`. NULL until one fails, and after the first answer. */
+    failedAt: integer("failed_at"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.kind, t.id] }),
+    check("support_forgets_kind_ck", sql`kind in ('person','wedding')`),
+  ],
 );

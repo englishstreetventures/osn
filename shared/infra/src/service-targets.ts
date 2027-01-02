@@ -64,3 +64,13 @@ export const MUSUBI_SUPPORT: ServiceTarget = {
   worker: "MusubiSupport",
   entrypoint: "MusubiSupport",
 };
+
+/**
+ * The Musubi support Worker's `CireSupport`, the tickets of Cire alone, which
+ * cire-api alone binds, from the cire stack.
+ */
+export const MUSUBI_SUPPORT_CIRE: ServiceTarget = {
+  stack: "musubi",
+  worker: "MusubiSupport",
+  entrypoint: "CireSupport",
+};

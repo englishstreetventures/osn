@@ -9,7 +9,7 @@ import { inProcess } from "./support/in-process";
 import { ROUTES, TEXT_FIELD } from "./support/inbox";
 import { counterGains } from "./support/metrics";
 import { BAD_REQUEST, OK, REFERENCE, scenario, type Scenario, TOO_MANY } from "./support/scenario";
-import { referenceOf, type SeededTicket } from "./support/seeds";
+import { referenceOf, type SeededTicket, signedOutAt } from "./support/seeds";
 import { dayFromNow, dayStart, HOUR, hourName, MINUTE, nextHour, now } from "./support/time";
 
 setDefaultTimeout(240_000);
@@ -26,7 +26,9 @@ describe("S1: opening a ticket", () => {
 
   test("S1: a ticket is stored as new with its first message, and the owner gets one email that holds nothing of it", () =>
     scenario("S1 open", async (s) => {
+      const begunAt = now() - 5_000;
       const answer = await s.open({
+        begunAt,
         text: "  My import stopped halfway.\n",
         about: ABOUT,
         replyTo: "host@example.test",
@@ -53,11 +55,12 @@ describe("S1: opening a ticket", () => {
         limit_day: null,
         status: "new",
         read_at: null,
+        created_at: begunAt,
+        waiting_since: row.last_message_at,
       });
-      expect(row.last_message_at).toBe(row.created_at);
       const messages = await s.messages(answer.id);
       expect(messages).toMatchObject([
-        { author: "customer", body: "My import stopped halfway.", created_at: row.created_at },
+        { author: "customer", body: "My import stopped halfway.", created_at: row.last_message_at },
       ]);
       expect(messages[0]?.id).not.toBe(answer.id);
 
@@ -183,6 +186,7 @@ describe("S1: opening a ticket", () => {
     sender: "host" as const,
     text: "The page will not open.",
     about: { page: "guests" },
+    begunAt: now(),
   });
 
   const states = async (s: Scenario) =>
@@ -302,6 +306,7 @@ describe("S1: opening again with the same key", () => {
           sender: "host",
           text: "The page will not open.",
           about: { page: "guests" },
+          begunAt: now(),
         });
         expect(answer).toMatchObject({ ok: true, reference: expect.stringMatching(REFERENCE) });
         expect(answer.ok && answer.reference).not.toBe(referenceOf(1));
@@ -326,6 +331,7 @@ describe("S1: opening again with the same key", () => {
         sender: "host",
         text: "The page will not open.",
         about: { page: "guests" },
+        begunAt: now(),
       });
       expect(answer).toEqual(UNAVAILABLE);
       expect(
@@ -343,6 +349,7 @@ describe("S1: opening again with the same key", () => {
         sender: "host",
         text: "The page will not open.",
         about: { page: "guests" },
+        begunAt: now(),
       } as const;
       const out = {
         sendKey: "key_out",
@@ -483,6 +490,7 @@ describe("S2: ten messages a day from one profile", () => {
                   sendKey,
                   sender: "host",
                   about: { page: "guests" },
+                  begunAt: now(),
                 })
               : s.support.cire.call("writeAgain", { ...mine, sendKey, ticket: String(seeded?.id) }),
           ),
@@ -501,33 +509,21 @@ describe("S2: ten messages a day from one profile", () => {
     }));
 });
 
-const signedOutToday = (count: number, createdAt: number): readonly SeededTicket[] =>
-  Array.from({ length: count }, (_, place) => ({
-    id: `ticket_${createdAt}_${place}`,
-    sender: place % 2 === 0 ? ("guest" as const) : ("signed_out" as const),
-    product: place % 4 === 1 ? ("musubi" as const) : ("cire" as const),
-    status: "closed" as const,
-    createdAt,
-  }));
-
 const signedOutLimit = async (s: Scenario) =>
   (await s.rows("limits")).filter(({ kind }) => kind === "signed_out_tickets");
 
 describe("S2: two hundred signed-out tickets a day", () => {
-  test("S2: the 200th is taken and the 201st is not, in both products, and the owner hears of it once", () =>
+  test("S2: the 200th is taken and the 201st is not, in both products, and the owner hears of it once, when the 200th arrives", () =>
     scenario("S2 the signed-out day", async (s) => {
-      await s.seed(...signedOutToday(30, dayStart() - 1), ...signedOutToday(199, dayStart()));
+      await s.seed(...signedOutAt(30, dayStart() - 1), ...signedOutAt(199, dayStart()));
       const last = await s.openSignedOut({ sendKey: "key_last", sender: "guest" });
       expect(last).toMatchObject({ ok: true });
-      await s.rests();
-      expect(await s.rows("limits")).toEqual([]);
-
-      expect(await s.openSignedOut()).toEqual(TOO_MANY);
       await s.rests();
       const raised = await signedOutLimit(s);
       expect(raised).toMatchObject([{ day: dayFromNow(0), cap: 200, cleared_at: null }]);
       const key = `owner_limit:signed_out_tickets:${dayFromNow(0)}:${raised[0]?.raised_at}`;
       expect(await s.emailRow(key)).toMatchObject({ kind: "owner_limit", state: "sent" });
+      expect(await s.openSignedOut()).toEqual(TOO_MANY);
 
       const out = { sender: "signed_out", text: "Locked out.", about: { page: "help" } } as const;
       expect(
@@ -546,9 +542,71 @@ describe("S2: two hundred signed-out tickets a day", () => {
       expect(await s.rows("tickets")).toHaveLength(231);
     }));
 
+  test("S2: the 199th tells the owner nothing, and a 200th whose alert cannot be written is still taken", () =>
+    scenario("S2 the last ticket with no alert", async (s) => {
+      await s.seed(...signedOutAt(198, dayStart()));
+      expect(await s.openSignedOut()).toMatchObject({ ok: true });
+      await s.rests();
+      expect(await s.rows("limits")).toEqual([]);
+      await s.execute("ALTER TABLE limits RENAME TO limits_away");
+      const last = await s.openSignedOut({ sendKey: "key_last" });
+      await s.execute("ALTER TABLE limits_away RENAME TO limits");
+      expect(last).toMatchObject({ ok: true });
+      expect(await s.rows("tickets")).toHaveLength(200);
+      expect(await s.rows("limits")).toEqual([]);
+      const failed = "the full day's alert was not written";
+      const logs = await s.until(
+        () => Promise.resolve(s.support.logs()),
+        (text) => text.includes(failed),
+      );
+      expect(logs.slice(logs.indexOf(failed))).toMatch(/\bmethod\W+openSignedOut\b/);
+    }));
+
+  test("S2: a repeat of a 200th whose alert was not written writes it once and emails the owner, and the ticket is counted once", () =>
+    scenario("S2 a repeat writes the alert", async (s) => {
+      await s.seed(...signedOutAt(199, dayStart()));
+      const here = await inProcess(s.support);
+      const gained = await counterGains("musubi.support.tickets");
+      const send = async () =>
+        (
+          await here.cire("openSignedOut", {
+            sendKey: "key_last",
+            sender: "signed_out",
+            text: "I cannot sign in.",
+            about: { page: "help" },
+            replyTo: "someone@example.test",
+          })
+        ).answer;
+      await s.execute("ALTER TABLE limits RENAME TO limits_away");
+      const first = await send();
+      await s.execute("ALTER TABLE limits_away RENAME TO limits");
+      expect(first).toMatchObject({ ok: true });
+      expect(await s.rows("limits")).toEqual([]);
+
+      expect(await send()).toEqual(first);
+      const raised = await signedOutLimit(s);
+      expect(raised).toMatchObject([{ day: dayFromNow(0), cap: 200, cleared_at: null }]);
+      const alerts = async () =>
+        (await s.rows("outbox"))
+          .filter(({ kind }) => kind === "owner_limit")
+          .map(({ key, state }) => [key, state]);
+      const sent = [
+        [`owner_limit:signed_out_tickets:${dayFromNow(0)}:${raised[0]?.raised_at}`, "sent"],
+      ];
+      expect(await alerts()).toEqual(sent);
+
+      expect(await send()).toEqual(first);
+      expect(await signedOutLimit(s)).toEqual(raised);
+      expect(await alerts()).toEqual(sent);
+      expect(await s.rows("tickets")).toHaveLength(200);
+      expect(await gained()).toEqual([
+        { attributes: { product: "cire", sender: "signed_out", outcome: "ok" }, value: 1 },
+      ]);
+    }));
+
   test("S2: of twelve signed-out tickets sent at once with one left in the day, one is taken", () =>
     scenario("S2 the last signed-out ticket", async (s) => {
-      await s.seed(...signedOutToday(199, dayStart()));
+      await s.seed(...signedOutAt(199, dayStart()));
       const answers = await Promise.all(
         AT_ONCE.map((sendKey) =>
           s.support.cire.call("openSignedOut", {
@@ -569,7 +627,7 @@ describe("S2: two hundred signed-out tickets a day", () => {
 
   test("S2: once the owner has cleared the alert and deleted a ticket, the form opens, and the owner hears again when it shuts", () =>
     scenario("S2 the form reopened", async (s) => {
-      await s.seed(...signedOutToday(200, dayStart()));
+      await s.seed(...signedOutAt(200, dayStart()));
       expect(await s.openSignedOut()).toEqual(TOO_MANY);
       await s.rests();
       const [first] = await signedOutLimit(s);
@@ -583,12 +641,15 @@ describe("S2: two hundred signed-out tickets a day", () => {
       expect((await s.owner.press(asks, deleteTicket(target))).status).toBe(303);
       expect(await signedOutLimit(s)).toMatchObject([{ cleared_at: expect.any(Number) }]);
 
-      expect(await s.openSignedOut()).toMatchObject({ ok: true });
-      expect(await signedOutLimit(s)).toMatchObject([{ cleared_at: expect.any(Number) }]);
-      expect(await s.openSignedOut()).toEqual(TOO_MANY);
+      const filling = { sendKey: "key_filling" };
+      const filled = await s.openSignedOut(filling);
+      expect(filled).toMatchObject({ ok: true });
       await s.rests();
       const again = await signedOutLimit(s);
       expect(again).toMatchObject([{ day, cap: 200, cleared_at: null }]);
+      expect(await s.openSignedOut()).toEqual(TOO_MANY);
+      await s.rests();
+      expect(await signedOutLimit(s)).toEqual(again);
       expect(Number(again[0]?.raised_at)).toBeGreaterThan(Number(first?.raised_at));
       expect(
         (await s.rows("outbox"))
@@ -600,6 +661,42 @@ describe("S2: two hundred signed-out tickets a day", () => {
           "sent",
         ]),
       );
+
+      const second = await s.owner.open(limit("signed_out_tickets", day));
+      expect((await s.owner.press(second, clearLimit("signed_out_tickets", day))).status).toBe(303);
+      const cleared = await s.everything();
+      expect(await s.openSignedOut(filling)).toEqual(filled);
+      await s.rests();
+      expect(await s.everything()).toEqual(cleared);
+    }));
+
+  test("S2: a page drawn before another ticket filled the day again cannot clear the alert, and the owner gets no second email", () =>
+    scenario("S2 the day filled again", async (s) => {
+      await s.seed(...signedOutAt(200, dayStart()));
+      expect(await s.openSignedOut()).toEqual(TOO_MANY);
+      await s.rests();
+      const { limit, clearLimit, ticket, deleteTicket } = ROUTES;
+      const day = dayFromNow(0);
+      const [first] = await signedOutLimit(s);
+      const page = await s.owner.open(limit("signed_out_tickets", day));
+      const target = `ticket_${dayStart()}_0`;
+      await s.owner.open(ticket(target));
+      const asks = await s.owner.open(deleteTicket(target));
+      expect((await s.owner.press(asks, deleteTicket(target))).status).toBe(303);
+
+      expect(await s.openSignedOut()).toMatchObject({ ok: true });
+      await s.rests();
+      const again = await signedOutLimit(s);
+      expect(again).toMatchObject([{ day, cap: 200, cleared_at: null }]);
+      expect(Number(again[0]?.raised_at)).toBeGreaterThan(Number(first?.raised_at));
+      const press = async (drawn: typeof page) =>
+        (await s.owner.press(drawn, clearLimit("signed_out_tickets", day))).status;
+      expect(await press(page)).toBe(409);
+      expect(await signedOutLimit(s)).toEqual(again);
+      expect((await s.rows("outbox")).filter(({ kind }) => kind === "owner_limit")).toHaveLength(1);
+
+      expect(await press(await s.owner.open(limit("signed_out_tickets", day)))).toBe(303);
+      expect(await signedOutLimit(s)).toMatchObject([{ cleared_at: expect.any(Number) }]);
     }));
 });
 
@@ -612,6 +709,7 @@ describe("S19: each class takes its own senders", () => {
         sender,
         text: "Hello.",
         about: { page: "help" },
+        begunAt: now(),
       });
       const signedOut = (sender: string) => ({
         sendKey: `key_out_${sender}`,

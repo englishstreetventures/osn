@@ -20,8 +20,10 @@ import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import { createChecklistServer, seat, taskRow, WEDDING } from "../test-support/checklist-server";
 import { dateButton, pickDay } from "../test-support/date-picker";
+import { expectMovement, ranToEnd, readHeld } from "../test-support/movement";
 import { PanelShell } from "../test-support/panel-shell";
 import { pictureViewport, settle } from "../test-support/picture-each";
+import { distance, shot } from "../test-support/screenshot";
 import { createVendorBudgetServer, lineRow } from "../test-support/vendor-budget-server";
 
 let authFetch: (url: string, init?: RequestInit) => Promise<Response>;
@@ -137,9 +139,12 @@ async function firstFrameOf(name: string): Promise<HTMLElement> {
 }
 
 const atRest = (row: HTMLElement) =>
-  waitFor(() => {
-    if (getComputedStyle(row).animationName !== "none") throw new Error("still opening");
-  });
+  waitFor(
+    () => {
+      if (getComputedStyle(row).animationName !== "none") throw new Error("still opening");
+    },
+    { timeout: 5000 },
+  );
 
 interface Frame {
   height: number;
@@ -159,22 +164,27 @@ async function sample({ press, name, above, below }: Added) {
   press.click();
   const li = await firstFrameOf(name);
   const frames: Frame[] = [];
-  const look = () => {
+  const read = (): Frame => {
     const upper = above().getBoundingClientRect().bottom;
-    frames.push({
+    return {
       height: li.getBoundingClientRect().height,
       gap: below().getBoundingClientRect().top - upper - rest,
       words: named(name)!.getBoundingClientRect().top - upper,
-    });
+    };
   };
+  const look = () => frames.push(read());
   look();
+  const runs = li.getAnimations();
+  const passed = readHeld(runs, read);
+  const wholeOpening = ranToEnd(runs);
   while (li.getAnimations().length > 0) {
     await nextFrame();
     look();
   }
+  expect(await wholeOpening, "the opening reaches its end").toBe(true);
   await settle();
   look();
-  return { li, frames };
+  return { li, passed, frames };
 }
 
 async function linesBetween(upper: Element, lower: Element, ruled: Element): Promise<number[]> {
@@ -182,25 +192,17 @@ async function linesBetween(upper: Element, lower: Element, ruled: Element): Pro
   screenful.style.cssText = "position:fixed;inset:0;pointer-events:none";
   document.body.append(screenful);
   const { width, height } = screenful.getBoundingClientRect();
-  const shot = await page.screenshot({ base64: true, element: screenful, save: false });
+  const img = await shot(screenful);
   screenful.remove();
-  const image = new Image();
-  image.src = `data:image/png;base64,${shot}`;
-  await image.decode();
   const scale = devicePixelRatio;
-  expect([image.width, image.height]).toEqual([width * scale, height * scale]);
-  const canvas = new OffscreenCanvas(image.width, image.height);
-  const pen = canvas.getContext("2d")!;
-  pen.drawImage(image, 0, 0);
+  expect([img.width, img.height]).toEqual([width * scale, height * scale]);
   const box = upper.getBoundingClientRect();
   const x = Math.round((box.left + 5) * scale);
-  const at = (y: number) =>
-    Array.from(pen.getImageData(x, Math.round(y * scale), 1, 1).data.slice(0, 3));
-  const apart = (a: number[], b: number[]) => Math.hypot(...a.map((v, i) => v - b[i]!));
+  const at = (y: number) => img.at(x, Math.round(y * scale));
   const ink = at(ruled.getBoundingClientRect().top);
   const ground = at(box.top + box.height / 2);
   const isLine = (y: number) =>
-    apart(at(y), ink) < 5 || apart(at(y), ground) > apart(ink, ground) + 5;
+    distance(at(y), ink) < 5 || distance(at(y), ground) > distance(ink, ground) + 5;
   const from = box.top + box.height / 2;
   const to = Math.min(lower.getBoundingClientRect().top + 20, window.innerHeight);
   const lines: number[] = [];
@@ -255,17 +257,25 @@ async function addTo(where: "Budget" | "Checklist", width: number) {
 
 describe("a line added to a list", () => {
   it.each(PAGES)("opens a gap and is uncovered in it, on %s at %ipx", async (where, width) => {
-    const { li, frames } = await sample(await addTo(where, width));
+    const { li, passed, frames } = await sample(await addTo(where, width));
     const first = frames[0]!;
     const last = frames.at(-1)!;
     expect(first.height, "the new row's height on its first frame").toBe(0);
     expect(Math.abs(first.gap), "the gap on its first frame").toBeLessThanOrEqual(1);
     expect(last.height).toBeGreaterThan(40);
-    expect(new Set(frames.map(({ height }) => Math.round(height))).size).toBeGreaterThan(4);
-    for (const [i, frame] of frames.entries()) {
-      const before = frames[i - 1] ?? frame;
-      expect(frame.gap, `frame ${i}: the lower line`).toBeGreaterThanOrEqual(before.gap - 0.5);
-      expect(Math.abs(frame.words - first.words), `frame ${i}: the words`).toBeLessThanOrEqual(0.5);
+    expectMovement(
+      0,
+      passed.map(({ height }) => height),
+      last.height,
+    );
+    for (const seen of [passed, frames]) {
+      for (const [i, frame] of seen.entries()) {
+        const before = seen[i - 1] ?? frame;
+        expect(frame.gap, `frame ${i}: the lower line`).toBeGreaterThanOrEqual(before.gap - 0.5);
+        expect(Math.abs(frame.words - first.words), `frame ${i}: the words`).toBeLessThanOrEqual(
+          0.5,
+        );
+      }
     }
     expect(getComputedStyle(li).animationName).toBe("none");
     expect(getComputedStyle(li).opacity).toBe("1");
@@ -545,8 +555,10 @@ describe("a line added while the page is scrolled, under the portal's top bar", 
     const budget = where === "Budget";
     const press = budget ? await fillItem("Marquee") : await fillTask("Choose the rings", 10);
     const above = line(budget ? "chapel" : "cake");
-    window.scrollBy({ top: above.getBoundingClientRect().bottom - 12, behavior: "instant" });
-    expect(above.getBoundingClientRect().bottom).toBeCloseTo(12, 0);
+    const foot = above.getBoundingClientRect().bottom;
+    const down = Math.floor(foot) - 12;
+    window.scrollBy({ top: down, behavior: "instant" });
+    expect(above.getBoundingClientRect().bottom).toBeCloseTo(foot - down, 1);
     press.click();
     const name = budget ? "Marquee" : "Choose the rings";
     const li = await firstFrameOf(name);

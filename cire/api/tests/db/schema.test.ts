@@ -118,16 +118,10 @@ describe("wedding_hosts schema", () => {
         weddingId: "wed_bootstrap",
         osnProfileId,
         addedByOsnProfileId: addedBy,
+        role: "editor",
         createdAt: now,
       })
       .run();
-
-  it("defaults role to 'host'", () => {
-    const db = makeDb();
-    insertHost(db, "whost-1", "usr_alice");
-    const [row] = db.select().from(weddingHosts).where(eq(weddingHosts.id, "whost-1")).all();
-    expect(row?.role).toBe("host");
-  });
 
   it("rejects the same profile twice on one wedding (unique index)", () => {
     const db = makeDb();
@@ -153,6 +147,7 @@ describe("wedding_hosts schema", () => {
         weddingId: "wed_two",
         osnProfileId: "usr_alice",
         addedByOsnProfileId: "usr_owner",
+        role: "editor",
         createdAt: now,
       })
       .run();
@@ -171,6 +166,7 @@ describe("wedding_hosts schema", () => {
           weddingId: "wed_missing",
           osnProfileId: "usr_alice",
           addedByOsnProfileId: "usr_owner",
+          role: "editor",
           createdAt: now,
         })
         .run(),
@@ -194,6 +190,7 @@ describe("wedding_hosts schema", () => {
         weddingId: "wed_doomed",
         osnProfileId: "usr_alice",
         addedByOsnProfileId: "usr_owner",
+        role: "editor",
         createdAt: now,
       })
       .run();

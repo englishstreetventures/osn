@@ -8,8 +8,10 @@ import {
   UNAVAILABLE,
   type CireSupportCalls,
   type ExportRowsInput,
+  type ForgetPeopleInput,
   type LimitInput,
   type MusubiSupportCalls,
+  type OpenFromPortal,
   type OpenSignedIn,
   type OpenSignedOut,
   type PeopleInput,
@@ -106,16 +108,14 @@ const write = async <A extends { readonly ok: true } | Refused>(
   return answered;
 };
 
-// WARNING: a ticket that is new always leaves the owner's email; one answered without it was opened by an earlier send.
-const isRepeat = <A extends { readonly ok: true } | Refused>(
-  written: Written<A> | Refused,
-): boolean => "mails" in written && written.answer.ok && !written.mails;
+const isRepeat = (written: tickets.WrittenTicket<unknown> | Refused): boolean =>
+  "isRepeat" in written && written.isRepeat;
 
 const openTicket = async <A extends { readonly ok: true } | Refused>(
   caller: Caller,
   method: "open" | "openSignedOut",
   input: unknown,
-  body: (db: Db) => Effect.Effect<Written<A> | Refused, StorageFailed>,
+  body: (db: Db) => Effect.Effect<tickets.WrittenTicket<A> | Refused, StorageFailed>,
 ): Promise<A | Refused> => {
   const { in: signedIn, out: signedOut } = tickets.TAKEN[caller.product];
   const sender = tickets.senderIn(method === "open" ? signedIn : signedOut, input);
@@ -149,7 +149,7 @@ const musubi = (env: Env, ctx: ExecutionContext): Caller => ({ env, ctx, product
 
 /** What cire-api may call. */
 export class CireSupport extends WorkerEntrypoint<Env> implements CireSupportCalls {
-  open(input: OpenSignedIn<"host" | "vendor">) {
+  open(input: OpenFromPortal) {
     return open(cire(this.env, this.ctx), input);
   }
 
@@ -186,7 +186,7 @@ export class CireSupport extends WorkerEntrypoint<Env> implements CireSupportCal
   }
 
   status() {
-    return answer(cire(this.env, this.ctx), "status", () => tickets.status(this.env));
+    return answer(cire(this.env, this.ctx), "status", (db) => tickets.status(this.env, db));
   }
 
   raiseLimit(input: RaiseLimitInput) {
@@ -197,7 +197,7 @@ export class CireSupport extends WorkerEntrypoint<Env> implements CireSupportCal
     return answer(cire(this.env, this.ctx), "limit", (db) => limit(this.env, db, input));
   }
 
-  forgetPeople(input: PeopleInput) {
+  forgetPeople(input: ForgetPeopleInput) {
     return answer(cire(this.env, this.ctx), "forgetPeople", (db) =>
       tickets.forgetPeople(db, input),
     );
@@ -250,7 +250,7 @@ export class MusubiSupport extends WorkerEntrypoint<Env> implements MusubiSuppor
   }
 
   status() {
-    return answer(musubi(this.env, this.ctx), "status", () => tickets.status(this.env));
+    return answer(musubi(this.env, this.ctx), "status", (db) => tickets.status(this.env, db));
   }
 
   exportRows(input: ExportRowsInput) {

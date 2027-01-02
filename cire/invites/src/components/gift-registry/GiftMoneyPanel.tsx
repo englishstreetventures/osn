@@ -126,7 +126,10 @@ function ChoiceMark(props: { chosen: boolean }) {
       ]}
     >
       <Show when={props.chosen}>
-        <span data-gift-choice-mark class="bg-gold-ink block h-2 w-2 rounded-full" />
+        <span
+          data-gift-choice-mark
+          class="bg-gold-ink block h-2 w-2 rounded-full forced-colors:border-4"
+        />
       </Show>
     </span>
   );

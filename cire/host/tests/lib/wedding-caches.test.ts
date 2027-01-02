@@ -248,6 +248,25 @@ describe.each(stores)("dropWeddingCaches — $name", (store) => {
   );
 });
 
+describe.each(stores)("openWeddingCaches — $name", (store) => {
+  it("releases the wedding's rows when a second scope opens, and takes new ones", async () => {
+    openWeddingCaches("wed_a");
+    await fill(store, "wed_a");
+    await fill(store, "wed_b");
+    const heldAccessor = store.accessor("wed_a");
+    expect(heldAccessor()).not.toBeNull();
+
+    openWeddingCaches("wed_a");
+    dropWeddingCaches("wed_a");
+
+    expect(heldAccessor()).toBeNull();
+    expect(store.accessor("wed_a")()).toBeNull();
+    expect(store.accessor("wed_b")()).not.toBeNull();
+    await fill(store, "wed_a");
+    expect(store.accessor("wed_a")()).not.toBeNull();
+  });
+});
+
 describe("dropWeddingCaches — enquiries' next page", () => {
   it("discards a next page that was in flight when the wedding was dropped", async () => {
     await enquiries.ensureEnquiriesLoaded("wed_a", async () => ({

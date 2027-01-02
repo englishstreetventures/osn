@@ -101,7 +101,7 @@ export interface TaskRow {
   notes: string | null;
   timeframeBucket: string;
   dueAt: string | null;
-  status: string;
+  status: TaskStatus;
   sortOrder: number;
   createdAt: Temporal.Instant;
   completedAt: Temporal.Instant | null;
@@ -366,7 +366,7 @@ const followingDueAt = (weddingId: string): SQL => {
 
 /** The SET that opens a finished task: one whose date follows the wedding is dated by it again. */
 export const reopenedTask = (weddingId: string) => ({
-  status: "open",
+  status: "open" as const,
   completedAt: null,
   dueAt: sql`CASE WHEN ${tasks.dueSource} = 'template' AND ${tasks.status} = 'done' THEN ${followingDueAt(weddingId)} ELSE ${tasks.dueAt} END`,
 });

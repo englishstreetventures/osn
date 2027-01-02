@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { registryOutboundLimiters } from "../../src/lib/registry-limiters";
+import { registryOutboundLimiters, supportLimiters } from "../../src/lib/registry-limiters";
 import type { RegistryLimiterBindings } from "../../src/lib/registry-limiters";
 import { RateLimiterUnbound } from "../../src/middleware/rate-limit";
 import { captureLogs } from "../test-helpers/capture-logs";
@@ -68,5 +68,44 @@ describe("registryOutboundLimiters", () => {
     const limiters = registryOutboundLimiters(env, true);
     expect(await limiters.registryPreviewLimiter!.check("usr_a")).toBe(true);
     expect(await limiters.registryImageLimiter!.check("usr_a")).toBe(true);
+  });
+});
+
+describe("supportLimiters", () => {
+  const SUPPORT_BINDINGS = [
+    ["SUPPORT_RATE_LIMITER", "supportLimiter"],
+    ["SUPPORT_OPEN_RATE_LIMITER", "supportOpenLimiter"],
+  ] as const;
+
+  it.each(SUPPORT_BINDINGS)("uses the native %s when it is present", async (name, option) => {
+    const native = binding(false);
+    const limiters = supportLimiters({ [name]: native }, true);
+    expect(await limiters[option]!.check("usr_a")).toBe(false);
+    expect(native.keys).toEqual(["usr_a"]);
+  });
+
+  it.each(SUPPORT_BINDINGS)(
+    "refuses and logs an error in a deployed tier when %s is missing",
+    async (name, option) => {
+      const others = Object.fromEntries(
+        SUPPORT_BINDINGS.filter(([other]) => other !== name).map(([other]) => [
+          other,
+          binding(true),
+        ]),
+      );
+      let thrown: unknown;
+      const logs = await captureLogs(async () => {
+        thrown = await Promise.resolve(supportLimiters(others, true)[option]!.check("usr_a")).catch(
+          (e) => e,
+        );
+      });
+      expect(thrown).toBeInstanceOf(RateLimiterUnbound);
+      expect((thrown as RateLimiterUnbound).binding).toBe(name);
+      expect(logs).toContain(`${name} binding missing in a deployed tier`);
+    },
+  );
+
+  it("leaves the in-memory defaults to createApp in the local tier", () => {
+    expect(supportLimiters({}, false)).toEqual({});
   });
 });

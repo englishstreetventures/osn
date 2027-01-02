@@ -593,6 +593,7 @@ describe("co-host invite access (weddingMember)", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
+        role: "editor",
         createdAt: Temporal.Now.instant(),
       })
       .run();

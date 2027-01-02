@@ -24,7 +24,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 
 # Cire development guide
@@ -151,7 +151,7 @@ on one fluent Elysia chain. Where a new route goes:
 
 | Where | What goes there |
 |---|---|
-| Before `originGuard` | A route no browser session authenticates, whose callers do not all send an allowed `Origin`: the CSP collector, the internal revoke back-channel, osn-api's two account-deletion calls and its account-export call (ARC, [[cire-auth#osn-api's ARC calls (account deletion)]]), the RSVP digest's stop link, guest email's unsubscribe and confirm links ([[cire-guest-comms#Links]]) and the invite lookup. A global `onBeforeHandle` covers only what is mounted after it, so these skip the guard with no entry in `EXEMPT_PATHS` |
+| Before `originGuard` | A route no browser session authenticates, whose callers do not all send an allowed `Origin`: the CSP collector, the internal revoke back-channel, osn-api's two account-deletion calls and its account-export call (ARC, [[cire-auth#osn-api's ARC calls (account deletion)]]), the RSVP digest's stop link, guest email's unsubscribe and confirm links ([[cire-guest-comms#Links]]), the invite lookup, and the open support form, which checks `Origin` itself ([[support#The open form]]). A global `onBeforeHandle` covers only what is mounted after it, so these skip the guard with no entry in `EXEMPT_PATHS` |
 | After the chain | The Stripe Connect webhook and the upgrade routes. The upgrade routes mount wherever the `BILLING` binding is, and sell only with `WEDDING_UPGRADES_ENABLED` ([[cire-upgrades#Buying through the billing Worker]]). No type limit keeps the webhook here |
 | Anywhere else | Inside the chain, after the guard. A route that exists only under a setting mounts as `setting ? routes : new Elysia()`, as Connect onboarding does |
 
@@ -602,7 +602,11 @@ migration, then the seed.
 `db:generate` refuses a `__new_<table>` rebuild, which drops the table, and D1
 enforces foreign keys, so the drop cascades into every child table. Write such a
 change by hand with `--custom`. SQLite refuses to drop an indexed column, so `DROP INDEX` comes first,
-and each statement needs its own `--> statement-breakpoint`, because
+and so does `DROP TRIGGER` for a trigger that names the column. While one does, D1
+refuses the column drop; `bun:sqlite` lets it through where `PRAGMA legacy_alter_table`
+is on, as it is on macOS, and then every write that fires the trigger fails. If the
+trigger also guards other columns, the same migration creates it again for those
+columns alone. Each statement needs its own `--> statement-breakpoint`, because
 `d1-integration.test.ts` and D1's `prepare` take one statement at a time. A data
 step that has to run before the drop goes at the top of the same file.
 `0076_wedding_owners.sql` is the example, and `migration-0076.test.ts` is the

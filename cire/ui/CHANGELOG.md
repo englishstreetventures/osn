@@ -1,5 +1,26 @@
 # @cire/ui
 
+## 0.21.10
+
+### Patch Changes
+
+- 46f6ff1: Move the dependencies to releases past their wait: Elysia 2.0.0-rc.13, UI SDK 0.1.0-beta.26, TypeScript 7.1.2, Astro 7.5.5, Vite 8.4.6, Wrangler 4.171.0 and the rest. The two Astro patches go, since their fix is released. Cire host setup links its own stylesheet before it opens. A dialog or menu that is removed while it closes tells its host nothing, and the command palette opens on its first row each time.
+- Updated dependencies [46f6ff1]
+  - @shared/rp-auth@0.3.9
+  - @shared/ui@0.31.10
+
+## 0.21.9
+
+### Patch Changes
+
+- a1a93f8: A test helper, `readAfterEscape`, presses Escape and has the page read a closing dialog or menu, so a slow key press cannot miss it.
+
+## 0.21.8
+
+### Patch Changes
+
+- ebf7bb2: Under a contrast theme a `Button` that is pressed or checked has a thin outline, whatever its variant. With keyboard focus, a chosen `Button` or `SegmentedTabs` choice shows its outline and the focus ring together.
+
 ## 0.21.7
 
 ### Patch Changes

@@ -38,6 +38,7 @@ import type { AuthService, PublicProfile } from "./auth";
 import { DELETED_HANDLE_PREFIX } from "./auth/constants";
 import { normaliseDisplayName } from "./display-name";
 import { dropInvitesOfProfile } from "./organisation-invite-rules";
+import { queueSupportForgets } from "./support-forgets";
 
 class AuthError extends Data.TaggedError("AuthError")<{
   readonly message: string;
@@ -121,6 +122,8 @@ const profilesHeld = sql<number>`(SELECT COUNT(*) FROM ${users} WHERE ${users.ac
 export interface ProfileServiceOptions {
   /** Whether the Musubi AI Worker is expected here (`aiExpected`), so a deleted profile is queued for it. */
   readonly aiExpected: boolean;
+  /** Whether the Musubi support Worker is expected here (`supportExpected`), so a deleted profile is queued for it. */
+  readonly supportExpected: boolean;
 }
 
 export function createProfileService(authService: AuthService, options: ProfileServiceOptions) {
@@ -346,6 +349,11 @@ export function createProfileService(authService: AuthService, options: ProfileS
             ),
           ),
         queueAiForget: queueProfileForgets(db, options.aiExpected ? going : sql`0`, now()),
+        queueSupportForget: queueSupportForgets(
+          db,
+          options.supportExpected ? going : sql`0`,
+          now(),
+        ),
         profile: db.delete(users).where(going),
         newDefault: db
           .update(users)

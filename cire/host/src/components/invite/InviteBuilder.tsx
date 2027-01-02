@@ -128,7 +128,8 @@ interface InviteBuilderProps {
   weddingName: string;
   /** Owner or editor: copying a household's message also marks it sent. */
   canEdit: boolean;
-  /** The wedding's entitlement keys — locks premium designs in the selector. */
+  /** The wedding list's `entitlements`: a premium design is locked without
+   *  `premium_templates` in it. */
   entitlements: string[];
   /** Which of the Invite module's views to show. */
   view: InviteView;

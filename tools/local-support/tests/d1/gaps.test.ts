@@ -6,7 +6,7 @@ import { recipientsOf } from "../../src/email";
 import { type InProcess, inProcess } from "./support/in-process";
 import { ROUTES, TEXT_FIELD, typedIn, wordsOf } from "./support/inbox";
 import { OK, scenario, type Scenario, TICKET_FULL, TOO_MANY } from "./support/scenario";
-import type { SeededTicket } from "./support/seeds";
+import { type SeededTicket, signedOutAt } from "./support/seeds";
 import { DAY as A_DAY, dayFromNow, dayStart, now } from "./support/time";
 
 setDefaultTimeout(240_000);
@@ -28,25 +28,27 @@ const groupOf = (count: number): readonly SeededTicket[] =>
   }));
 
 describe("what is written together", () => {
-  const OPENING = {
+  const opening = () => ({
     sendKey: "key_open",
     profile: "usr_host",
     sender: "host",
     text: "The page will not open.",
     about: { page: "guests" },
-  };
+    begunAt: now(),
+  });
   const CALLS = [
-    ["S1", "open", OPENING],
-    ["S3", "writeAgain", { ...MINE, sendKey: "key_again", text: "Still gone." }],
-    ["S6", "raiseLimit", { kind: MAIL, day: DAY, cap: 500 }],
+    ["S1", "open", opening],
+    ["S3", "writeAgain", () => ({ ...MINE, sendKey: "key_again", text: "Still gone." })],
+    ["S6", "raiseLimit", () => ({ kind: MAIL, day: DAY, cap: 500 })],
   ] as const;
   const BREAK = `CREATE TRIGGER broken BEFORE INSERT ON outbox
     BEGIN SELECT RAISE(ABORT, 'broken'); END`;
 
   test.each(CALLS)(
     "%s: %s leaves nothing behind when its email cannot be written, and is whole when sent again",
-    (number, method, input) =>
+    (number, method, inputOf) =>
       scenario(`${number} ${method}, all or nothing`, async (s) => {
+        const input = inputOf();
         await s.seed({ id: TICKET, status: "answered", messages: [{}, { author: "support" }] });
         await s.seedLimits({ kind: MAIL, day: DAY, clearedAt: now(), lastAnswer: ANSWER });
         const before = await s.everything();
@@ -280,6 +282,7 @@ describe("what lands between a check and its write", () => {
           sender: "host",
           text: "Eleven.",
           about: { page: "guests" },
+          begunAt: now(),
         }),
     ],
     [
@@ -423,6 +426,35 @@ describe("what lands between a check and its write", () => {
       } finally {
         setSystemTime();
       }
+      expect((await s.rows("limits")).map(({ kind, day: raised }) => [kind, raised])).toEqual([
+        ["signed_out_tickets", day],
+      ]);
+    }));
+
+  test("S2: a day's 200th signed-out ticket, stored as the UTC day ends, raises that day's alert", () =>
+    scenario("S2 the 200th at midnight", async (s) => {
+      const day = dayFromNow(0);
+      const midnight = dayStart() + A_DAY;
+      await s.seed(...signedOutAt(199, dayStart()));
+      const here = await inProcess(s.support);
+      here.afterNextWrite(() => {
+        setSystemTime(midnight);
+        return Promise.resolve();
+      });
+      try {
+        const { answer } = await here.cire("openSignedOut", {
+          sendKey: "key_last",
+          sender: "signed_out",
+          text: "I cannot sign in.",
+          about: { page: "help" },
+          replyTo: "someone@example.test",
+        });
+        expect(answer).toMatchObject(OK);
+        expect(now()).toBeGreaterThanOrEqual(midnight);
+      } finally {
+        setSystemTime();
+      }
+      expect(await s.rows("tickets")).toHaveLength(200);
       expect((await s.rows("limits")).map(({ kind, day: raised }) => [kind, raised])).toEqual([
         ["signed_out_tickets", day],
       ]);

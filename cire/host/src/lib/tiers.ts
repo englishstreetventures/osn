@@ -25,24 +25,11 @@ export function tierAtLeast(held: Tier, min: Tier): boolean {
   return TIERS.indexOf(held) >= TIERS.indexOf(min);
 }
 
-// DEFER: serves APIs that predate tiers until englishstreetventures/osn#1315 lands.
-export function legacyTierFromEntitlements(entitlements: readonly string[]): Tier {
-  if (entitlements.includes("vendors") || entitlements.includes("capacity_1000")) {
-    return "crimson";
-  }
-  if (entitlements.includes("registry") || entitlements.includes("capacity_500")) return "gold";
-  return "ivory";
-}
-
 /**
- * A wedding's tier as the portal acts on it.
- *
- * The list endpoint's `tier` when it sent one. A value this build does not
- * recognise reads as `ivory`, the tier that opens nothing paid, so an unknown
- * string can never unlock a module. With no `tier` at all the list came from
- * an API that predates tiers, and its legacy keys say what the wedding holds.
+ * A wedding's tier as the portal acts on it: the list endpoint's `tier`. A
+ * missing one, or a value this build does not recognise, reads as `ivory`, the
+ * tier that opens nothing paid, so neither can ever unlock a module.
  */
-export function tierOf(wedding: { tier?: unknown; entitlements?: readonly string[] }): Tier {
-  if (wedding.tier === undefined) return legacyTierFromEntitlements(wedding.entitlements ?? []);
+export function tierOf(wedding: { tier?: unknown }): Tier {
   return isTier(wedding.tier) ? wedding.tier : "ivory";
 }

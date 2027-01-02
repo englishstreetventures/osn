@@ -38,6 +38,7 @@ import { setBrowserText } from "../test-support/browser-text";
 import { deferred } from "../test-support/deferred";
 import { useFallbackFonts } from "../test-support/fonts";
 import { accessibilityTree, whenStill } from "../test-support/guests-stack";
+import { expectMovement } from "../test-support/movement";
 import { renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
 import { expectReadable, over } from "../test-support/painted";
 import { usePhoneScrollbar } from "../test-support/phone-scrollbar";
@@ -849,12 +850,13 @@ describe("a WithJoy file's preview, laid out", () => {
     const {
       bar: shown,
       height,
+      passed,
       drops,
     } = await watchArrival(() => answer(/^Ravi Shah is with/, /^Move to/), bar);
     expect(height).toBeGreaterThan(30);
     expect(drops[0]).toBeGreaterThan(height / 2);
     expect(drops[0]).toBeLessThanOrEqual(height + 0.5);
-    expect(drops.filter((d) => d > 1 && d < height - 1).length).toBeGreaterThan(2);
+    expectMovement(height, passed, 0);
     for (let i = 1; i < drops.length; i++) {
       expect(drops[i]).toBeLessThanOrEqual(drops[i - 1]! + 0.5);
     }

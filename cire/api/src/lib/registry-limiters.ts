@@ -18,7 +18,16 @@ type RegistryLimiterOptions = Pick<
   "registryPreviewLimiter" | "registryImageLimiter" | "registryThumbLimiter"
 >;
 
-function unboundLimiter(binding: keyof RegistryLimiterBindings): RateLimiterBackend {
+/** The native bindings behind the support routes, which reach another Worker and its database. */
+export interface SupportLimiterBindings {
+  SUPPORT_RATE_LIMITER?: WorkersRateLimitBinding | undefined;
+  /** Sends from people with no session. */
+  SUPPORT_OPEN_RATE_LIMITER?: WorkersRateLimitBinding | undefined;
+}
+
+function unboundLimiter(
+  binding: keyof RegistryLimiterBindings | keyof SupportLimiterBindings,
+): RateLimiterBackend {
   return {
     async check() {
       await runCire(
@@ -60,5 +69,27 @@ export function registryOutboundLimiters(
   if (preview) out.registryPreviewLimiter = preview;
   if (image) out.registryImageLimiter = image;
   if (thumb) out.registryThumbLimiter = thumb;
+  return out;
+}
+
+/**
+ * The limiters of `/api/support` and of a send to its open form. For each: the
+ * native one, one that refuses in a deployed tier where the binding is missing,
+ * or nothing locally, as {@link registryOutboundLimiters} picks its own.
+ */
+export function supportLimiters(
+  env: SupportLimiterBindings,
+  deployed: boolean,
+): Pick<AppOptions, "supportLimiter" | "supportOpenLimiter"> {
+  const pick = (name: keyof SupportLimiterBindings): RateLimiterBackend | undefined => {
+    const binding = env[name];
+    if (binding) return createWorkersRateLimiter(binding);
+    return deployed ? unboundLimiter(name) : undefined;
+  };
+  const out: Pick<AppOptions, "supportLimiter" | "supportOpenLimiter"> = {};
+  const support = pick("SUPPORT_RATE_LIMITER");
+  const openSend = pick("SUPPORT_OPEN_RATE_LIMITER");
+  if (support) out.supportLimiter = support;
+  if (openSend) out.supportOpenLimiter = openSend;
   return out;
 }

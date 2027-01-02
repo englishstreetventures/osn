@@ -1,5 +1,6 @@
 import type { GildedOptions, GildedWave } from "@cire/waves/gilded";
 import { holdGilded, releaseGilded } from "@cire/waves/gilded";
+import type { SignalEvent } from "@shared/realtime/client";
 import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
@@ -58,7 +59,12 @@ vi.mock("@shared/toast", async () => {
   const { toastsMock } = await import("../../test-support/setup-api");
   return toastsMock();
 });
-vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
+const topic = vi.hoisted(() => ({ onSignal: null as ((event: SignalEvent) => void) | null }));
+vi.mock("@shared/realtime/solid", () => ({
+  useTopic: (_url: unknown, onSignal: (event: SignalEvent) => void) => {
+    topic.onSignal = onSignal;
+  },
+}));
 
 import type { OnboardingStep } from "../../../src/components/setup/setup-pages";
 import { openedOverSetup, setupBelow, setupDepth } from "../../../src/lib/entry-state";
@@ -81,6 +87,7 @@ const TITLE = "Host portal — Cire";
 const GO = "Open your dashboard";
 const CLOSE_MS = 540;
 const PRESS_MS = 300;
+const LONGER_THAN_IDLE_MS = 3_000;
 const SIZE = "/#/w/wed_a/setup/size";
 
 beforeAll(async () => {
@@ -125,6 +132,9 @@ const undecided = async () => {
 };
 const poseIs = (one: string) => waitFor(() => expect(pose()).toBe(one), { timeout: 3_000 });
 
+const waveMade = () =>
+  waitFor(() => expect(code.waves).toHaveLength(1), { timeout: LONGER_THAN_IDLE_MS });
+
 const midWave = () =>
   waitFor(
     () => {
@@ -143,6 +153,16 @@ async function atOverview(goes: "at once" | "in its own time" = "at once") {
   expect(locked()).toBe(false);
   expect(document.title).toBe(TITLE);
   expect(document.activeElement).toBe(await overview());
+}
+
+async function readListOnASignal(api: FakeApi): Promise<void> {
+  const reads = () => api.count("GET", /^\/weddings$/);
+  const before = reads();
+  topic.onSignal!({
+    reason: "message",
+    signal: { topic: "cire:wedding:wed_a", kind: "members-changed", at: 1 },
+  });
+  await waitFor(() => expect(reads()).toBeGreaterThan(before));
 }
 
 const frame = () => new Promise(requestAnimationFrame);
@@ -228,7 +248,7 @@ describe("the last press", () => {
   it("has read the wave's code before it, and leans the wave to the side pressed", async () => {
     openPortal(SIZE, { weddings: [inSetup("size")] });
     const open = await screen.findByRole("button", { name: GO });
-    await waitFor(() => expect(code.waves).toHaveLength(1));
+    await waveMade();
     const box = open.getBoundingClientRect();
     void holdGilded(0.3);
     await userEvent.click(open, { position: { x: 6, y: box.height / 2 } });
@@ -363,7 +383,7 @@ describe("the last press", () => {
     await press(GO);
     await poseIs("pressed");
     api.change("wed_a", { displayName: "Changed Elsewhere" });
-    await readListAgain(api);
+    await readListOnASignal(api);
     await waitFor(() => expect(chrome().textContent).toContain("Changed Elsewhere"));
     expect(setup()?.hidden).toBe(false);
     expect(chrome().inert).toBe(true);
@@ -578,7 +598,7 @@ describe("without the wave", () => {
       const reading = held();
       api.next("GET", new RegExp(`${path}$`), reading.response);
       const open = await screen.findByRole("button", { name: GO });
-      await waitFor(() => expect(code.waves).toHaveLength(1));
+      await waveMade();
       await waitFor(() => expect(api.count("GET", new RegExp(`${path}$`))).toBe(1));
       const saved = held();
       api.next("PUT", /onboarding/, saved.response);
@@ -748,7 +768,7 @@ describe("when the frame goes before the wave has run", () => {
     await press(GO);
     await poseIs("pressed");
     api.world.weddings = [wedding({ id: "wed_b" })];
-    await readListAgain(api);
+    await readListOnASignal(api);
     await setupHasHidden(SEALED_MS);
     expect(hash()).toBe("#/weddings");
     expect(chrome().inert).toBe(false);

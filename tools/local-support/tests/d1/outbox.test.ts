@@ -251,7 +251,7 @@ describe("S7: an email whose end is not seen", () => {
         unsure: 0,
       });
       expect(s.email.tried.flatMap(recipientsOf)).toEqual(["once@example.test"]);
-      expect(await saidOf(s, "ticket_once")).toBe("Email sent");
+      expect(await saidOf(s, "ticket_once")).toBe("Email accepted");
       expect(await saidOf(s, "ticket_twice")).toBe(MAY_HAVE_GONE);
     }));
 
@@ -832,6 +832,29 @@ describe("S20: what one call may cost on dev", () => {
       expect((await here.musubi("forget", { profiles: many })).answer).toEqual(refusal as never);
       expect(await s.rows("tickets")).toHaveLength(1);
       s.leaves(`answer:${messageOf("ticket_kept", 2)}`);
+    }));
+
+  test("S20: 200 people, each with a time of their own, are forgotten within 50 statements", () =>
+    scenario("S20 forgetPeople", async (s) => {
+      const before = now() - HOUR;
+      const people = Array.from({ length: 200 }, (_, place) => ({
+        profile: `usr_${place}`,
+        before: before + place,
+      }));
+      await s.seed(
+        ...people.flatMap(({ profile, before: at }) => [
+          { id: `gone_${profile}`, profile, createdAt: at },
+          { id: `kept_${profile}`, profile, createdAt: at + 1 },
+        ]),
+      );
+      const here = await inProcess(s.support);
+      const { answer, statements } = await here.cire("forgetPeople", { people });
+      expect(answer).toEqual(OK);
+      expect((await s.rows("tickets")).map(({ id }) => id)).toEqual(
+        people.map(({ profile }) => `kept_${profile}`),
+      );
+      expect(await s.rows("messages")).toHaveLength(200);
+      expectWithinDev(s, "forgetPeople", statements);
     }));
 
   test("S20: while every send hangs, the tidy-up has deleted what is past 12 months by the time it answers, which is before a send ends, and starts no round after 20 seconds", () =>

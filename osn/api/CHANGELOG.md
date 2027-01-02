@@ -1,5 +1,43 @@
 # @osn/osn
 
+## 3.72.2
+
+### Patch Changes
+
+- 46f6ff1: Move the dependencies to releases past their wait: Elysia 2.0.0-rc.13, UI SDK 0.1.0-beta.26, TypeScript 7.1.2, Astro 7.5.5, Vite 8.4.6, Wrangler 4.171.0 and the rest. The two Astro patches go, since their fix is released. Cire host setup links its own stylesheet before it opens. A dialog or menu that is removed while it closes tells its host nothing, and the command palette opens on its first row each time.
+- Updated dependencies [46f6ff1]
+  - @osn/db@0.38.1
+  - @shared/coordination@0.1.15
+  - @shared/crypto@0.20.13
+  - @shared/db-utils@0.16.6
+  - @shared/observability@0.30.11
+  - @shared/email@0.30.1
+
+## 3.72.1
+
+### Patch Changes
+
+- Updated dependencies [8f1d75f]
+  - @shared/turnstile@0.3.0
+
+## 3.72.0
+
+### Minor Changes
+
+- f3a09a5: cire-api serves support requests from hosts and vendors under `/api/support`, over a service binding to the Musubi support Worker. The routes are closed unless `SUPPORT_OPEN` is `"true"`, which no deployed tier sets. On dev, a deleted account or profile, a removal of someone's Cire data and a purged wedding are queued in `support_forgets`, in osn-api's and cire's databases, until the Worker has twice confirmed that it forgot them. An account export holds the person's support tickets there. Production binds no support Worker, queues nothing for one and exports nothing from one. The Worker's `open` for Cire takes `begunAt`, and its `forgetPeople` a time for each person. `dev:cire` and `dev:osn` start the Worker locally.
+
+### Patch Changes
+
+- Updated dependencies [f3a09a5]
+  - @osn/db@0.38.0
+  - @shared/crypto@0.20.12
+
+## 3.71.8
+
+### Patch Changes
+
+- fa7d111: The `cire-soft-shapes`, `cire-window-sizes` and `guests-speed` flows wait for a recorded reply to land, by the focus it gives back, before they go on. `cire-soft-shapes` records its reply on a seeded event and reads the badge in that guest's own row. `guests-speed` times a reply that no question stops. The local API servers and the suite's stand-ins hold an idle connection for 255 seconds, up from Bun's ten, so a request that reuses one after a short pause no longer meets `ECONNRESET`.
+
 ## 3.71.7
 
 ### Patch Changes

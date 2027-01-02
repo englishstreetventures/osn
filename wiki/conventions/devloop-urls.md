@@ -9,7 +9,7 @@ related:
   - "[[passkey-primary]]"
   - "[[ai-worker]]"
   - "[[support]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # Devloop URLs
@@ -72,10 +72,10 @@ Nothing collides, and no worktree has to wait for another to give up a port. The
 
 Because that branch prefix exists, no app can be told where its siblings live from a committed `.env`: the answer differs per worktree.
 
-`@shared/dev-urls` derives it instead. Its `dev-env` launcher fronts each `dev:app`, reads the app's own `PORTLESS_URL`, splits off the shared prefix and TLD, and rebuilds every sibling's origin from them. It then exports the same environment variables the deployed tiers set — `OSN_ISSUER_URL`, `OSN_RP_ID`, `OSN_ORIGIN`, `OSN_CORS_ORIGIN`, `DEV_LOGIN_RETURN_ORIGINS`, `WEB_ORIGIN`, `CIRE_API_ORIGIN`, `PULSE_CORS_ORIGIN`, `PUBLIC_API_URL`, `VITE_API_URL` and the rest. Four are for the local servers alone. `AI_HTTP_URL` names the local Musubi AI Worker to cire-api and osn-api ([[ai-worker#Running it locally]]), `BILLING_HTTP_URL` names the local billing Worker to cire-api and osn-api, and `BILLING_EVENTS_URL` names cire-api to that Worker, which posts each purchase change there ([[cire-upgrades#Local development]]). Each server takes only a loopback origin or an `https` one on `*.localhost`, whose certificate proves who answers, and stops on any other, so `dev-env` leaves them out under another TLD or when portless runs without TLS. With the two billing ones cire-api gets `WEDDING_UPGRADES_ENABLED=true`, and osn-api never does.
+`@shared/dev-urls` derives it instead. Its `dev-env` launcher fronts each `dev:app`, reads the app's own `PORTLESS_URL`, splits off the shared prefix and TLD, and rebuilds every sibling's origin from them. It then exports the same environment variables the deployed tiers set — `OSN_ISSUER_URL`, `OSN_RP_ID`, `OSN_ORIGIN`, `OSN_CORS_ORIGIN`, `DEV_LOGIN_RETURN_ORIGINS`, `WEB_ORIGIN`, `CIRE_API_ORIGIN`, `PULSE_CORS_ORIGIN`, `PUBLIC_API_URL`, `VITE_API_URL` and the rest. Five are for the local servers alone. `AI_HTTP_URL` names the local Musubi AI Worker to cire-api and osn-api ([[ai-worker#Running it locally]]), `SUPPORT_HTTP_URL` names the local Musubi support Worker to the same two ([[support#Running it locally]]), `BILLING_HTTP_URL` names the local billing Worker to cire-api and osn-api, and `BILLING_EVENTS_URL` names cire-api to that Worker, which posts each purchase change there ([[cire-upgrades#Local development]]). Each server takes only a loopback origin or an `https` one on `*.localhost`, whose certificate proves who answers, and stops on any other, so `dev-env` leaves them out under another TLD or when portless runs without TLS. With the two billing ones cire-api gets `WEDDING_UPGRADES_ENABLED=true`, and with the support one `SUPPORT_OPEN=true`; osn-api gets neither.
 
 > [!note] A local Worker that hangs holds the request that calls it
-> A Bun server has no `waitUntil`, so what a deployed Worker does after its answer, the Bun server does before it. Removing a host from a wedding ends what they lend it, so `DELETE …/hosts/…` on the local cire-api waits up to 10 seconds while the local Musubi AI Worker does not answer. The row stays queued, and the host is removed either way.
+> A Bun server has no `waitUntil`, so what a deployed Worker does after its answer, the Bun server does before it. Removing a host from a wedding ends what they lend it, so `DELETE …/hosts/…` on the local cire-api waits up to 10 seconds while the local Musubi AI Worker does not answer. The row stays queued, and the host is removed either way. `DELETE /api/organiser/account` waits up to 10 seconds in the same way on the local Musubi support Worker, which it asks to forget the person's tickets.
 
 ```mermaid
 flowchart LR

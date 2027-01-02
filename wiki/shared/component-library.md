@@ -24,7 +24,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 
 # Component Library (Zaidan)
@@ -2481,7 +2481,9 @@ never fades in; a reader who turned motion down gets no slide and no fade. The
 frosted backdrop is filtered again on every frame of a slide: a cost on low-end
 phones that the owner's frosted look accepts. In a contrast theme the chosen
 choice keeps a 1px outline in the theme's text colour, since the theme drops
-the glass.
+the glass. With focus on it the outline is a 5px double at -1px, whose inner
+line is that edge and whose outer line stands where the 2px focus ring does, so
+both read at once (`cire/ui/tests/contrast-marks.browser.test.tsx`).
 
 `semantics` keeps each strip's meaning: `tabs` (a named tablist, one tab stop,
 arrows, Home and End moving focus, Enter or a click choosing), `radio` (a
@@ -2910,6 +2912,18 @@ the portals the surface at 30%, the glass track's ground; unset, transparent),
 and `--pill-sm-height` (above). `avatarTriggerClass` and `FileInput`'s button
 read the ground too. `cire/ui/tests/portal-pills.browser.test.tsx` measures
 both with the portals' values and without.
+
+**In a contrast theme** (forced colours) every fill, tint and ring is dropped,
+so a `Button` that is `aria-pressed` or `aria-checked`, whatever its variant,
+has a 1px outline on its edge in the theme's text colour. With keyboard focus
+the outline is a 5px double at -1px: the inner line is the chosen edge, the
+outer one stands where the focus ring does on any other button. An outline
+takes no room, so nothing moves (`cire/ui/tests/contrast-marks.browser.test.tsx`).
+`Button` adds the classes when a call site passes `aria-pressed` or
+`aria-checked`, whatever its value, and to no other button: they are long, and
+each button on a guest page is in the HTML of its first paint, which has a limit
+(`scripts/first-load-budgets.txt`). `buttonClass` alone never adds them, so a
+control that can be chosen is a `Button`, not a `<button>` wearing the classes.
 
 Five sizing tables, picked by the variant. The borderless ones take the type
 step and none of the box padding or weight, because `px-5 py-2` around a text

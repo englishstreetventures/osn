@@ -382,7 +382,7 @@ describe("GET /account/deletion-preview offers successors", () => {
     const orgs = createOrganisationService({ heldHandleDigest: h.auth.heldHandleDigest });
     const own = await runOn(
       h.layer,
-      createProfileService(h.auth, { aiExpected: false }).createProfile(
+      createProfileService(h.auth, { aiExpected: false, supportExpected: false }).createProfile(
         h.profile.accountId,
         "erasertwo",
       ),

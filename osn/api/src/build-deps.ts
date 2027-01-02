@@ -51,7 +51,8 @@ import {
   organisationBillingConfig,
   type OrganisationBillingBinding,
 } from "./services/organisation-billing";
-import type { SupportBinding } from "./services/support-tidy";
+import type { SupportBinding } from "./services/support-account";
+import { supportExpected } from "./services/support-forgets";
 
 export const SERVICE_NAME = "osn-api";
 
@@ -118,6 +119,7 @@ export type EnvVars = {
   readonly OSN_DELETION_ABSENT_APPS?: string;
   readonly OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS?: string;
   readonly AI_EXPECTED?: string;
+  readonly SUPPORT_EXPECTED?: string;
 };
 
 const isNonLocal = (env: EnvVars): boolean => !!env.OSN_ENV && env.OSN_ENV !== "local";
@@ -376,7 +378,7 @@ export interface BuildParts {
   billing?: OrganisationBillingBinding | null;
   /** The Musubi AI Worker: the `AI` service binding on Workers, the local one `AI_HTTP_URL` names on the Bun entry. Absent ⇒ `GET /health/ai` answers 503. */
   ai?: AiAccountBinding | null;
-  /** The Musubi support Worker: the `SUPPORT` service binding on Workers. Absent ⇒ `GET /health/support` answers 503. */
+  /** The Musubi support Worker: the `SUPPORT` service binding on Workers, the local one `SUPPORT_HTTP_URL` names on the Bun entry. Absent ⇒ `GET /health/support` answers 503. */
   support?: SupportBinding | null;
   /** The bearer of `POST /internal/ai/wallet`, read for each request on Workers. Absent ⇒ the route answers 501. */
   aiOperatorSecret?: RunSecret;
@@ -578,6 +580,10 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     support: parts.support ?? null,
     aiOperator: { tier: env.OSN_ENV, secret: parts.aiOperatorSecret ?? null },
     aiExpected: aiExpected({ AI: parts.ai, AI_EXPECTED: env.AI_EXPECTED }),
+    supportExpected: supportExpected({
+      SUPPORT: parts.support,
+      SUPPORT_EXPECTED: env.SUPPORT_EXPECTED,
+    }),
     clientIpConfig,
     internalServiceSecret: env.INTERNAL_SERVICE_SECRET,
     changeNoticeSecret: env.OSN_CHANGE_NOTICE_SECRET,

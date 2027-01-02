@@ -4,8 +4,8 @@ import { inProcess } from "./support/in-process";
 import { linksOf, ROUTES, TEXT_FIELD, ticketsOn } from "./support/inbox";
 import type { MeasuredStatement } from "./support/measured-d1";
 import { OK, scenario, type Scenario } from "./support/scenario";
-import type { SeededTicket } from "./support/seeds";
-import { DAY as A_DAY, dayFromNow, HOUR, now } from "./support/time";
+import { type SeededTicket, signedOutAt } from "./support/seeds";
+import { DAY as A_DAY, dayFromNow, dayStart, HOUR, now } from "./support/time";
 
 setDefaultTimeout(240_000);
 
@@ -101,6 +101,15 @@ describe("S20: how many rows a statement may read", () => {
       expect(readBy(s, listed.statements)).toBeLessThanOrEqual(20);
     }));
 
+  test("S20: whether the day is full reads the day's guest and signed-out tickets, however many came before", () =>
+    scenario("S20 rows of the status", async (s) => {
+      await s.seed(...signedOutAt(500, dayStart() - 1), ...signedOutAt(200, dayStart()));
+      const here = await inProcess(s.support);
+      const { answer, statements } = await here.cire("status");
+      expect(answer).toEqual({ ok: true, signedOutFull: true });
+      expect(readBy(s, statements)).toBeLessThanOrEqual(250);
+    }));
+
   test("S20: the tidy-up finds the owner's old emails without reading the answers that were sent", () =>
     scenario("S20 rows of the tidy-up", async (s) => {
       const old = now() - 8 * A_DAY;
@@ -138,6 +147,19 @@ describe("S20: how many rows a statement may read", () => {
       expect(answer.ok && [answer.tickets.length, answer.next]).toEqual([200, "ticket_00199"]);
       expect(readBy(s, statements.slice(0, 1))).toBeLessThanOrEqual(4_000);
     }));
+
+  test("S20: forgetting a person looks their tickets up, and reads no one else's", () =>
+    scenario("S20 rows of forgetPeople", async (s) => {
+      const theirs = (place: number) => ({ profile: `usr_${place}` });
+      await s.seed(...many(1_000, theirs), { id: TICKET });
+      const here = await inProcess(s.support);
+      const people = [{ profile: "usr_host", before: now() }];
+      const { answer, statements } = await here.cire("forgetPeople", { people });
+      expect(answer).toEqual(OK);
+      expect(await s.ticket(TICKET)).toEqual({});
+      expect(await s.rows("tickets")).toHaveLength(1_000);
+      expect(readBy(s, statements)).toBeLessThanOrEqual(40);
+    }));
 });
 
 describe("S20: how many round trips a write takes", () => {
@@ -165,7 +187,10 @@ describe("S20: how many round trips a write takes", () => {
       scenario(`S20 trips of ${method}`, async (s) => {
         await s.seed({ id: TICKET, createdAt: now() - HOUR });
         const here = await inProcess(s.support);
-        const { answer, statements } = await here.cire(method, input as never);
+        const { answer, statements } = await here.cire(method, {
+          ...input,
+          begunAt: now(),
+        } as never);
         expect(answer).toMatchObject(OK);
         const first = statements.filter(({ trip }) => trip === 1);
         expect(first).toHaveLength(4);

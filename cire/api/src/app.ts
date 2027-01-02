@@ -24,11 +24,12 @@ import { deriveDigestStopKey } from "./lib/digest-stop";
 import { guestLinkKeysFor } from "./lib/guest-comms-links";
 import type { OpsAlertChannel } from "./lib/guest-mail-alert";
 import { DEFAULT_ORGANISER_ORIGIN } from "./lib/organiser-origin";
-import { originGuard } from "./lib/origin-guard";
+import { originGuard, pathnameOf } from "./lib/origin-guard";
 import { createOwnerNotices } from "./lib/owner-notice-email";
 import type { OwnerNoticeMarkerStore } from "./lib/owner-notice-markers";
 import { rsvpBasisKeyFor } from "./lib/rsvp-basis";
 import type { RunSecret } from "./lib/run-secret";
+import { NO_SUPPORT, type SupportBotCheck, type SupportConfig } from "./lib/support-worker";
 import { vendorInviteTagsFor } from "./lib/vendor-invite-tags";
 import { DEFAULT_VENDOR_PORTAL_ORIGIN } from "./lib/web-origin";
 import type { OsnAuthOptions } from "./middleware/osn-auth";
@@ -117,6 +118,8 @@ import { createRsvpQuestionRoutes } from "./routes/rsvp-questions";
 import { createRunSheetRoutes } from "./routes/run-sheet";
 import { createSeatingRoutes } from "./routes/seating";
 import { createStripeWebhookRoutes } from "./routes/stripe-webhook";
+import { createSupportRoutes } from "./routes/support";
+import { createSupportOpenRoutes, SUPPORT_OPEN_PATH } from "./routes/support-open";
 import { createTaskReadRoutes, createTaskWriteRoutes } from "./routes/tasks";
 import { createUnlockCodeRoutes } from "./routes/unlock-code";
 import { createUpgradeRoutes } from "./routes/upgrade";
@@ -203,6 +206,8 @@ const defaultStripeOAuthCallbackLimiter = createRateLimiter({ maxRequests: 20, w
 const defaultUpgradeLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultUpgradePollLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 const defaultUnlockCodeLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000 });
+const defaultSupportLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
+const defaultSupportOpenLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000 });
 const defaultRegistryContributeLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultOidcStartLimiter = createRateLimiter({ maxRequests: 15, windowMs: 60_000 });
 const defaultOidcSessionLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
@@ -234,7 +239,9 @@ export interface AppOptions {
   organiserOrigin?: string;
   /**
    * The marketing site (`MARKETING_ORIGIN`), whose hosts' privacy notice a
-   * kept item of an erasure links. Absent or not `https:`, it has no link.
+   * kept item of an erasure links. Absent or not `https:`, it has no link. It
+   * is also the one origin that may send a signed-out request for help, and that
+   * path is the only one CORS admits it to; absent, nobody signed out can send.
    */
   marketingOrigin?: string;
   /**
@@ -669,10 +676,11 @@ export interface AppOptions {
    * Runs a read in a fresh D1 session, so it sees every commit made before
    * it, as the first read of a `first-primary` session does. The settle a
    * person waits on reads through it, and so does the read after that settle.
-   * Called only while a request runs, never while the app is built. Absent
-   * where the database has no replicas.
+   * The last check before a support ticket is opened does too, on the
+   * primary's own clock. Called only while a request runs, never while the app
+   * is built. Absent where the database has no replicas.
    */
-  settleFromPrimary?: <A>(read: () => Promise<A>) => Promise<A>;
+  fromPrimary?: <A>(read: () => Promise<A>) => Promise<A>;
   /** Override the unlock-code redemption limiter (useful for testing). */
   unlockCodeLimiter?: RateLimiterBackend;
   /** Override the Stripe onboarding limiter (useful for testing). */
@@ -719,6 +727,28 @@ export interface AppOptions {
    * production, no seat or wedding that goes is queued for it.
    */
   ai?: AiConfig;
+  /**
+   * The `SUPPORT` service binding to the Musubi support Worker, whether this
+   * tier runs that Worker (`supportExpected` of `lib/support-worker.ts`), and
+   * whether a person may ask through it (`supportOpen` there). A deletion asks
+   * it to forget the person, open or not. Absent, as on production,
+   * `/api/support` says it is off and a deletion queues no one.
+   */
+  support?: SupportConfig;
+  /**
+   * Override the support routes' limiter (useful for testing): per profile, and
+   * per address for whether the open form may be offered.
+   */
+  supportLimiter?: RateLimiterBackend;
+  /** Override the open support form's per-address limiter on a send (useful for testing). */
+  supportOpenLimiter?: RateLimiterBackend;
+  /**
+   * Checks a send to the open support form, from `SUPPORT_TURNSTILE_SECRET_KEY`.
+   * Without one the form is shut, unless {@link supportBotCheck} is `not-needed`.
+   */
+  supportTurnstileVerifier?: TurnstileVerifier | null;
+  /** `supportBotCheck` of `lib/support-worker.ts`. Absent, the check is required. */
+  supportBotCheck?: SupportBotCheck;
   /**
    * A deployed tier (`isDeployedTier` of `worker-app.ts`). There a missing
    * `deletionRecordBucket` reads as a restore's stop that stands, so a removed
@@ -813,6 +843,11 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     vendorListingLimiter = defaultVendorListingLimiter,
     billingBinding,
     ai = NO_AI,
+    support = NO_SUPPORT,
+    supportLimiter = defaultSupportLimiter,
+    supportOpenLimiter = defaultSupportOpenLimiter,
+    supportTurnstileVerifier = null,
+    supportBotCheck = "required",
     deployedTier = false,
     vendorBillingCheckoutEnabled = false,
     vendorBillingEnforced = false,
@@ -881,7 +916,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     weddingUpgradesEnabled = false,
     upgradeLimiter = defaultUpgradeLimiter,
     upgradePollLimiter = defaultUpgradePollLimiter,
-    settleFromPrimary,
+    fromPrimary,
     unlockCodeLimiter = defaultUnlockCodeLimiter,
     registryLinkPreviewOptions,
     realtimeHub,
@@ -1011,7 +1046,14 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     .decorate("flags", flags)
     .use(
       cors({
-        origin: (request) => corsOriginSet.has(request.headers.get("origin") ?? ""),
+        origin: (request) => {
+          const origin = request.headers.get("origin");
+          if (!origin) return false;
+          return (
+            corsOriginSet.has(origin) ||
+            (origin === marketingOrigin && pathnameOf(request.url) === SUPPORT_OPEN_PATH)
+          );
+        },
         methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allowedHeaders: ["Content-Type", "Authorization"],
         exposeHeaders: [CHANGE_REVISION_HEADER, "Retry-After"],
@@ -1063,6 +1105,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         deletionRecords,
         signals: weddingSignals,
         aiExpected: ai.expected,
+        support,
       }),
     )
     .use(
@@ -1071,6 +1114,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         bucket: deletionRecordBucket,
         limiter: deletionReplayLimiter,
         aiExpected: ai.expected,
+        supportExpected: support.expected,
       }),
     )
     .use(
@@ -1089,6 +1133,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         deletionRecords,
         ownerNoticeMarkers,
         aiExpected: ai.expected,
+        support,
       }),
     )
     .use(
@@ -1112,6 +1157,15 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       }),
     )
     .use(createInviteResolveRoutes(db))
+    .use(
+      createSupportOpenRoutes(db, {
+        origins: { guest: webOrigin, signed_out: marketingOrigin },
+        support,
+        botCheck: supportBotCheck,
+        turnstileVerifier: supportTurnstileVerifier,
+        limiters: { read: supportLimiter, send: supportOpenLimiter },
+      }),
+    )
     // WARNING: originGuard covers only the routes mounted after it.
     .use(originGuard(corsOrigins))
     .use(
@@ -1392,6 +1446,14 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         readLimiter: enquiryReadLimiter,
       }),
     )
+    .use(
+      createSupportRoutes(db, osnAuthOptions, {
+        support,
+        orgMembership: resolveOrgRole,
+        limiter: supportLimiter,
+        fromPrimary,
+      }),
+    )
     .use(createSeatingRoutes(db, osnAuthOptions, seatingPlanLimiter, seatingLayoutLimiter))
     .use(
       createRsvpQuestionRoutes(
@@ -1430,6 +1492,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         secureCookies,
         deletionRecords,
         aiExpected: ai.expected,
+        support,
       }),
     )
     .use(createUnlockCodeRoutes(db, osnAuthOptions, unlockCodeLimiter))
@@ -1442,7 +1505,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   const upgradeShop = billingBinding
     ? createBillingUpgradeShop(billingBinding, {
         notifyRefund: ownerNotices?.refundIssued,
-        fromPrimary: settleFromPrimary,
+        fromPrimary,
       })
     : null;
   return withStripeWebhook.use(

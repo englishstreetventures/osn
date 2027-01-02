@@ -48,6 +48,15 @@ export const underSignedOut = (at: EpochMilliseconds): SQL =>
   sql`(SELECT count(*) FROM tickets WHERE sender IN ('guest', 'signed_out')
     AND created_at >= ${dayStartOf(at)} AND created_at < ${dayStartOf(at) + DAY_MS}) < ${SIGNED_OUT_CAP}`;
 
+/** Reads whether the UTC day that holds `at` takes another ticket from someone signed out. */
+export const hasSignedOutRoom = (
+  db: Db,
+  at: EpochMilliseconds,
+): Effect.Effect<boolean, StorageFailed> =>
+  query<{ readonly room: number }>(db, sql`SELECT ${underSignedOut(at)} AS room`).pipe(
+    Effect.map(([row]) => row?.room === 1),
+  );
+
 const MONTHS = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(" ");
 
 const codeOf = (day: UtcDay): string => {
@@ -74,27 +83,28 @@ interface Raise {
   readonly cap: number;
   readonly at: EpochMilliseconds;
   readonly again: SQL;
+  readonly moves: SQL;
   readonly stillReached: SQL;
 }
 
 const raise = (
   db: Db,
-  { kind, day, cap, at, again, stillReached }: Raise,
+  { kind, day, cap, at, again, moves, stillReached }: Raise,
 ): Effect.Effect<boolean, StorageFailed> =>
   Effect.suspend(() => {
     const held = sql`FROM limits WHERE kind = ${kind} AND day = ${day}`;
-    return batch<[never, { readonly raised_at: number }]>(db, [
+    return batch<[{ readonly key: string }, never]>(db, [
       sql`INSERT INTO outbox (key, kind, state, created_at)
         SELECT ${ownerLimitKey(kind, day)} || CAST(max(${at}, COALESCE((SELECT raised_at + 1 ${held}), 0)) AS INTEGER),
           'owner_limit', 'pending', ${at}
         WHERE ${stillReached} AND NOT EXISTS (SELECT 1 ${held} AND NOT (${again}))
-        ON CONFLICT (key) DO NOTHING`,
+        ON CONFLICT (key) DO NOTHING
+        RETURNING key`,
       sql`INSERT INTO limits (kind, day, cap, raised_at) SELECT ${kind}, ${day}, ${cap}, ${at} WHERE ${stillReached}
         ON CONFLICT (kind, day) DO UPDATE
           SET cap = excluded.cap, raised_at = max(excluded.raised_at, limits.raised_at + 1), cleared_at = NULL
-          WHERE ${again}
-        RETURNING raised_at`,
-    ]).pipe(Effect.map(([, raised]) => raised.length > 0));
+          WHERE ${moves}`,
+    ]).pipe(Effect.map(([emails]) => emails.length > 0));
   });
 
 const RaiseInput = Schema.Struct({
@@ -113,30 +123,51 @@ export const raiseLimit = (
     input,
     ({ kind, day, cap }): Effect.Effect<Written<Done> | Refused, StorageFailed> => {
       const at = epochMilliseconds();
+      const again = sql`limits.cap < ${cap}`;
       return isNear(day, at)
         ? raise(db, {
             kind,
             day,
             cap,
             at,
-            again: sql`limits.cap < ${cap}`,
+            again,
+            moves: again,
             stillReached: sql`true`,
           }).pipe(Effect.map((mails) => ({ answer: { ok: true }, mails })))
         : Effect.succeed(refused("bad_request"));
     },
   );
 
-/** Tells the owner that the day which holds `at`, when a ticket was refused, takes no more signed-out ones, unless the day has room again or an alert that they have not cleared says so. Answers whether it did. */
+/** What a send from someone signed out came to: a new ticket, a refusal for a full day, or the ticket an earlier send opened. */
+export type SignedOutSend = "arrival" | "refusal" | "repeat";
+
+const IS_CLEARED = sql`limits.cleared_at IS NOT NULL`;
+const NEVER = sql`false`;
+
+const ON_SEND = {
+  arrival: { again: IS_CLEARED, moves: sql`true` },
+  refusal: { again: IS_CLEARED, moves: IS_CLEARED },
+  repeat: { again: NEVER, moves: NEVER },
+} as const satisfies Readonly<Record<SignedOutSend, Pick<Raise, "again" | "moves">>>;
+
+/**
+ * Tells the owner that the day which holds `at` takes no more signed-out
+ * tickets, and answers whether it left them an email. It does nothing while the
+ * day has room. An alert they have cleared is raised again by an arrival or a
+ * refusal, never by a repeat. One that is open sends no second email, and an
+ * arrival alone moves its time on: the day has filled again since they saw it.
+ */
 export const raiseSignedOut = (
   db: Db,
   at: EpochMilliseconds,
+  send: SignedOutSend,
 ): Effect.Effect<boolean, StorageFailed> =>
   raise(db, {
     kind: "signed_out_tickets",
     day: dayOf(at),
     cap: SIGNED_OUT_CAP,
     at,
-    again: sql`limits.cleared_at IS NOT NULL`,
+    ...ON_SEND[send],
     stillReached: sql`NOT (${underSignedOut(at)})`,
   });
 

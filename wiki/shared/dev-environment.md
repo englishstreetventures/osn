@@ -12,7 +12,7 @@ related:
   - "[[devloop-urls]]"
   - "[[ai-worker]]"
   - "[[support]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2027-01-01
 ---
 
 # Dev environment (cire + OSN identity)
@@ -61,7 +61,7 @@ its value. Each run's summary prints every host under **Dev hosts**.
 | OSN identity API | `id.musubi.<D>` | `osn-api-dev` (musubi) | `id.musubi.social` |
 | Cire's billing Worker, Stripe's webhook only ([[cire-billing]]) | `billing.cire.<D>` | `billing-api-cire-dev` (cire) | `billing.cireweddings.com` |
 | Musubi AI ([[ai-worker]]) | none: osn-api and cire-api bind it | `musubi-ai-dev` (musubi) | none |
-| Musubi support ([[support]]) | `support.musubi.<D>`, the owner's inbox; osn-api binds it | `musubi-support-dev` (musubi) | none |
+| Musubi support ([[support]]) | `support.musubi.<D>`, the owner's inbox; osn-api and cire-api bind it | `musubi-support-dev` (musubi) | none |
 | OSN social / consent | `musubi.<D>` | `osn-social-dev` (musubi) | `musubi.social` |
 | Musubi marketing | `www.musubi.<D>` | `musubi-landing-dev` (musubi) | `www.musubi.social` |
 | Zap API | `zap.cire.<D>` | `zap-api-dev` (zap) | `zap.cireweddings.com` |
@@ -83,7 +83,7 @@ Backing resources, all in the dev account:
 | D1 | `musubi-support-db-dev` | none |
 | R2 | `cire-sheets-dev`, `cire-assets-dev` | `cire-sheets`, `cire-assets` |
 | R2, deletion records ([[backup-dr#Deletion records outside the databases]]) | `osn-deletion-records-dev`, `cire-deletion-records-dev`, `zap-deletion-records-dev` | `osn-deletion-records`, `cire-deletion-records`, `zap-deletion-records` |
-| Rate-limit namespaces | cire `1101`–`1106`, osn `2101`–`2107`, Musubi AI `2108` | cire `1001`–`1006`, osn `2001`–`2007` |
+| Rate-limit namespaces | cire `1101`–`1108`, osn `2101`–`2107`, Musubi AI `2108` | cire `1001`–`1008`, osn `2001`–`2007` |
 | Durable Object namespace | cire-api-dev's own `TopicHub` namespace, which the cire stack declares | the production Worker's |
 | Durable Object namespace | osn-api-dev's own `CoordinationStore` namespace, which the musubi stack declares ([[coordination-store]]) | the production Worker's |
 
@@ -126,7 +126,8 @@ enrol once on the dev musubi social host and that key does nothing on
 - **No live feature flags.** `GROWTHBOOK_CLIENT_KEY` unset ⇒ every flag serves
   its coded default with zero network.
 - **No Turnstile verification.** `TURNSTILE_SECRET_KEY` is unset on
-  `cire-api-dev`, so the gate does not verify ([[turnstile]]).
+  `cire-api-dev`, so the gate does not verify ([[turnstile]]). Its open support
+  form stays shut without a secret of its own ([[#Turnstile]]).
 - **No Cloudflare Access on the API hosts.** See §5.
 
 `cire/infra/tests/reads.test.ts` lists every name cire-api reads that dev leaves
@@ -140,7 +141,10 @@ osn-api.
   refused as off ([[ai-worker#Turning it on]]).
 - **The Musubi support Worker.** `musubi-support-dev` and its database exist on dev
   alone, with support on (`SUPPORT_ENABLED` is `"true"`). Its inbox opens and its
-  emails go only after the owner's steps in [[support#Turning it on]].
+  emails go only after the owner's steps in [[support#Turning it on]]. No one can
+  send it a ticket on dev either: cire-api's support routes stay closed until
+  `SUPPORT_OPEN` is `"true"`, and the stack does not set it
+  ([[support#Opening it to customers]]).
 - **Passkey-less sign-in.** `DEV_LOGIN_SECRET` and `DEV_LOGIN_RETURN_ORIGINS`
   mount `GET /dev/login` on `osn-api-dev`; production refuses it
   ([[#Passkey-less sign-in on local and dev]]).
@@ -593,6 +597,10 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
      `SUPPORT_ACCESS_AUD`, for the Musubi support Worker alone. Without them the
      musubi stack deploys and the support inbox answers 503
      ([[support#Turning it on]]).
+   - Optional: `SUPPORT_TURNSTILE_SECRET_KEY`, the Turnstile widget's secret, for
+     cire-api alone. Without it the cire stack deploys and the support form for
+     someone with no session stays shut
+     ([[turnstile#Opening the support form on dev]]).
    - The guest site's build: `ASTRO_KEY`, from `bunx --bun astro create-key` in
      `cire/invites`, fixed so two builds of one commit match. Root `turbo.json`
      passes it to the build without hashing it, and that build runs with turbo's
@@ -795,7 +803,12 @@ dev sign-in and guest claims stop at the form. So the dev domain goes on the
 existing widget's hostname list (englishstreetventures/osn#1553 holds the
 choice); Turnstile matches subdomains, so the bare dev domain covers every dev
 host. Neither dev API holds `TURNSTILE_SECRET_KEY`, so the servers do not verify
-on dev. [[turnstile]]
+sign-in or guest claims on dev. [[turnstile]]
+
+cire-api's open support form works the other way: with no
+`SUPPORT_TURNSTILE_SECRET_KEY` it is shut. Opening it takes the dev domain on the
+widget's list, then that secret, then a deploy of the cire stack
+([[turnstile#Opening the support form on dev]]).
 
 ### The API docs are a dev-only surface
 

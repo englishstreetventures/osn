@@ -61,7 +61,6 @@ import {
   weddingFaqs,
   platformSales,
   realtimeSubscribeBudget,
-  weddingEntitlements,
   weddingHosts,
   weddingInviteCustomisations,
   weddingReplayHolds,
@@ -96,6 +95,7 @@ import type { DigestStopTarget } from "../../src/lib/digest-stop";
 import { decodeEnquiryCursor, type EnquiryCursor } from "../../src/lib/enquiry-page";
 import { guestLinkKeysFor } from "../../src/lib/guest-comms-links";
 import { rsvpBasisKeyFor } from "../../src/lib/rsvp-basis";
+import { NO_SUPPORT } from "../../src/lib/support-worker";
 import { isDirectoryDuplicate } from "../../src/routes/vendor-directory";
 import type { DesiredFamily, ImportPlan } from "../../src/schemas/import";
 import { INVITE_IMAGE_SLOTS } from "../../src/schemas/invite";
@@ -6830,7 +6830,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
                 handedBack.push(accountId);
               }),
           },
-          { aiExpected: false },
+          { aiExpected: false, support: NO_SUPPORT },
         ),
       );
       expect(result.purged).toBe(1);
@@ -6922,13 +6922,12 @@ describe("cire/api over real D1 (Miniflare)", () => {
         });
       }
       for (const [weddingId, entitlement] of lifted) {
-        await db.insert(weddingEntitlements).values({
-          weddingId,
-          entitlement,
-          source: "comp",
-          grantedAt: stamp,
-          grantedBy: "usr_test",
-        });
+        await d1
+          .prepare(
+            "INSERT INTO wedding_entitlements (wedding_id, entitlement, source, granted_at, granted_by) VALUES (?, ?, 'comp', ?, 'usr_test')",
+          )
+          .bind(weddingId, entitlement, stamp.epochMilliseconds / 1000)
+          .run();
       }
       await db.insert(weddingUpgradePurchases).values({
         id: "upg_d1_legacy",
@@ -6965,6 +6964,78 @@ describe("cire/api over real D1 (Miniflare)", () => {
     },
     MF_TIMEOUT_MS,
   );
+
+  it("deletes the rows the plan tiers replaced, and nothing else", async () => {
+    const file = listMigrations(MIGRATIONS_DIR).find((f) =>
+      f.endsWith("_drop_legacy_entitlements.sql"),
+    );
+    if (file === undefined) throw new Error("no migration drop_legacy_entitlements");
+    const legacy = ["vendors", "registry", "capacity_500", "capacity_1000", "ai"];
+    const stamp = Temporal.Instant.fromEpochMilliseconds(1_790_000_000_000);
+    const seeded = [
+      { id: "wed_retire_never", tier: "ivory", tierSource: null, tierGrantedBy: null },
+      { id: "wed_retire_lowered", tier: "ivory", tierSource: "comp", tierGrantedBy: "script:ops" },
+      { id: "wed_retire_gold", tier: "gold", tierSource: "migration", tierGrantedBy: null },
+      { id: "wed_retire_crimson", tier: "crimson", tierSource: "code", tierGrantedBy: "code:ulc" },
+    ] as const;
+    for (const [n, wedding] of seeded.entries()) {
+      await db.insert(weddings).values({
+        ...wedding,
+        slug: wedding.id,
+        displayName: "W",
+        createdAt: stamp,
+        updatedAt: stamp,
+      });
+      for (const key of [...legacy, "premium_templates"]) {
+        await d1
+          .prepare(
+            "INSERT INTO wedding_entitlements (wedding_id, entitlement, source, granted_at, granted_by, provider_ref) VALUES (?, ?, ?, ?, ?, ?)",
+          )
+          .bind(
+            wedding.id,
+            key,
+            n % 2 ? "purchase" : "comp",
+            1_700_000_000 + n,
+            `usr_${n}`,
+            `cs_${n}`,
+          )
+          .run();
+      }
+      for (const [i, product] of (["vendors", "registry", "gold"] as const).entries()) {
+        await db.insert(weddingUpgradePurchases).values({
+          id: `upg_retire_${n}_${i}`,
+          weddingId: wedding.id,
+          entitlement: product,
+          status: i === 0 ? "succeeded" : i === 1 ? "refunded" : "pending",
+          createdByOsnProfileId: "usr_test",
+          createdAt: stamp,
+          updatedAt: stamp,
+        });
+      }
+    }
+    const rows = async (query: string) => (await d1.prepare(query).all()).results;
+    const others = async () => ({
+      weddings: await rows("SELECT * FROM weddings ORDER BY id"),
+      purchases: await rows("SELECT * FROM wedding_upgrade_purchases ORDER BY id"),
+      held: await rows(
+        "SELECT * FROM wedding_entitlements WHERE entitlement = 'premium_templates' ORDER BY wedding_id",
+      ),
+    });
+    const before = await others();
+    expect(before.held.filter((r) => String(r.wedding_id).startsWith("wed_retire_"))).toHaveLength(
+      seeded.length,
+    );
+    expect(
+      await rows("SELECT DISTINCT entitlement FROM wedding_entitlements ORDER BY entitlement"),
+    ).toHaveLength(legacy.length + 1);
+
+    for (const stmt of fileStatements(file, MIGRATIONS_DIR)) await d1.prepare(stmt).run();
+
+    expect(await rows("SELECT DISTINCT entitlement FROM wedding_entitlements")).toEqual([
+      { entitlement: "premium_templates" },
+    ]);
+    expect(await others()).toEqual(before);
+  });
 
   it("deletes a finished refund record seven years old, once, on D1", async () => {
     const at = Temporal.Instant.from("2040-03-15T04:00:00Z");
@@ -9070,6 +9141,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
           profileIds: [erased],
           onPayoutHolderLeft: (weddingId) => Effect.sync(() => void told.push(weddingId)),
           aiExpected: false,
+          supportExpected: false,
         }),
       );
       expect(answer).toEqual({ status: "done", kept: [] });
@@ -9121,6 +9193,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         profileIds: [holder],
         scope: "all_but_payout",
         aiExpected: false,
+        supportExpected: false,
       }),
     );
     expect(result).toEqual({ status: "done", kept: [] });
@@ -9190,11 +9263,17 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         accountId: "acc_d1_ai",
         profileIds: [leaver],
         aiExpected: true,
+        supportExpected: false,
       }),
     );
     expect(erased.status).toBe("done");
     await run(
-      maintenanceSweeps.purgeDeletedWeddings(Temporal.Now.instant(), {}, {}, { aiExpected: true }),
+      maintenanceSweeps.purgeDeletedWeddings(
+        Temporal.Now.instant(),
+        {},
+        {},
+        { aiExpected: true, support: NO_SUPPORT },
+      ),
     );
     const rows = [
       [edited, leaver, null],
@@ -9287,6 +9366,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
           accountId: "acc_d1_erased",
           profileIds: profiles,
           aiExpected: false,
+          supportExpected: false,
         }),
       );
       expect(answer).toEqual({ status: "done", kept: [] });
@@ -9310,7 +9390,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
           Temporal.Now.instant(),
           {},
           {},
-          { aiExpected: false },
+          { aiExpected: false, support: NO_SUPPORT },
         ),
       );
       expect(result.purged).toBe(1);
@@ -9347,6 +9427,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
           accountId: "acc_d1_held",
           profileIds: [erased],
           aiExpected: false,
+          supportExpected: false,
         }),
       );
       expect(first).toEqual({ status: "not_finished" });
@@ -9355,6 +9436,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
           accountId: "acc_d1_held",
           profileIds: [erased],
           aiExpected: false,
+          supportExpected: false,
         }),
       );
       expect(answer).toEqual({
@@ -9389,7 +9471,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
           Temporal.Now.instant(),
           {},
           {},
-          { aiExpected: false },
+          { aiExpected: false, support: NO_SUPPORT },
         ),
       );
       expect(

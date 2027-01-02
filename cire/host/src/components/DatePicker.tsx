@@ -241,7 +241,7 @@ export default function DatePicker(props: {
               {(words) => <span>{words()}</span>}
             </Show>
             <svg
-              class="text-gold-dim h-4 w-4 shrink-0"
+              class="text-gold-dim h-4 w-4 shrink-0 forced-colors:text-current"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -258,7 +258,6 @@ export default function DatePicker(props: {
             flipAlign={false}
             sideOffset={8}
             initialFocus="none"
-            focusRing={false}
             motion="menu-pop"
             variant="accent"
             padding="loose"
@@ -358,7 +357,8 @@ export default function DatePicker(props: {
                                   isSelected(),
                                 "text-text hover:bg-gold/15": !isSelected() && inMonth(),
                                 "text-text-muted hover:bg-gold/15": !isSelected() && !inMonth(),
-                                "ring-gold-mark ring-1": isToday() && !isSelected(),
+                                "ring-gold-mark ring-1 forced-colors:underline forced-colors:underline-offset-4":
+                                  isToday() && !isSelected(),
                               },
                             ]}
                           >

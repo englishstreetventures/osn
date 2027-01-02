@@ -4,7 +4,7 @@ import type {
   About,
   CireSupportCalls,
   MusubiSupportCalls,
-  OpenSignedIn,
+  OpenFromPortal,
   OpenSignedOut,
   Refused,
   SupportError,
@@ -51,7 +51,7 @@ export type SupportAttempt = ReturnType<Entrypoint<unknown>["attempt"]>;
 
 type Recorded<Calls> = Pick<Entrypoint<Calls>, "call">;
 
-type HostOpen = OpenSignedIn<"host" | "vendor">;
+type HostOpen = OpenFromPortal;
 type GuestOpen = OpenSignedOut;
 
 /** One case's Worker, with every answer it gives kept for the record. */
@@ -62,7 +62,7 @@ export interface Scenario {
   readonly musubi: Recorded<MusubiSupportCalls>;
   /** The owner, signed in through Access. */
   readonly owner: Owner;
-  /** Opens a ticket from `usr_host` on Cire's guests page, with a key of its own. */
+  /** Opens a ticket from `usr_host` on Cire's guests page, with a key of its own, begun now. */
   open(over?: Partial<HostOpen>): ReturnType<CireSupportCalls["open"]>;
   /** Opens a ticket from someone signed out of Cire, with a key of its own. */
   openSignedOut(over?: Partial<GuestOpen>): ReturnType<CireSupportCalls["openSignedOut"]>;
@@ -269,6 +269,7 @@ const scenarioOn = (support: LocalSupport, steps: Step[], leaving: Set<string>):
         sender: "host",
         text: "The page will not open.",
         about,
+        begunAt: now(),
         ...over,
       }),
     openSignedOut: (over = {}) =>

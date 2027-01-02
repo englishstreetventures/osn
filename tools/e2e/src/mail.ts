@@ -90,6 +90,7 @@ export function startMailServer(port: number): MailServer {
   const server = Bun.serve({
     port,
     hostname: "127.0.0.1",
+    idleTimeout: 255,
     async fetch(request) {
       const url = new URL(request.url);
       if (request.method === "POST" && url.pathname === "/emails") {

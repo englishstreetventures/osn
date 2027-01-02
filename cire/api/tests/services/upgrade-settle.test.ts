@@ -22,6 +22,7 @@ import { beforeStatement } from "../test-helpers";
 import { fakeBillingBinding } from "../test-helpers/billing-binding";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
+import { storedBeforeGuard } from "../test-helpers/stored-before-guard";
 
 type Db = ReturnType<typeof createDb>;
 type Method = "purchaseStatus" | "completePurchase" | "refundPurchase" | "acknowledgePurchase";
@@ -524,7 +525,9 @@ describe("settle: a paid purchase cire cannot grant", () => {
   ] as const)("claims a refund for %s, then asks the Worker for it", async (...given) => {
     const [reason, seeded, productId] = given;
     const db = createDb(":memory:");
-    seed(db, seeded);
+    if (reason === "unknown_tier") {
+      storedBeforeGuard(db.$client, "weddings_tier_values", () => seed(db, seeded));
+    } else seed(db, seeded);
     const from = worker("paid", { productId });
     const logs = await captureLogs(async () => {
       expect(await settler(db, from)()).toBe("done");

@@ -168,15 +168,17 @@ ZAP_API_URL = "http://localhost:3002"
 # while it exists as a secret, and tests/lib/resend-email.test.ts fails if a
 # tier here sets it. See wiki/shared/email.md.
 #
-# AI_HTTP_URL, BILLING_HTTP_URL and CIRE_LOCAL_VENDOR_CHAT — NEVER set on a
-# tier. All are read only by src/local.ts, the Bun dev server, for the E2E suite
-# and the devloop: the first answers the AI binding over HTTP from a local
-# Musubi AI Worker (src/lib/local-ai.ts); the second answers the BILLING
-# binding over HTTP from a local billing Worker (src/lib/local-billing.ts), each
-# on a loopback or *.localhost origin; the third, `true`, builds vendor chat
-# against ZAP_API_URL. A deployed tier binds AI and BILLING as service bindings
-# (cire/infra) and builds vendor chat in src/index.ts. The secret inventory
-# forbids all three.
+# AI_HTTP_URL, SUPPORT_HTTP_URL, BILLING_HTTP_URL and CIRE_LOCAL_VENDOR_CHAT —
+# NEVER set on a tier. All are read only by src/local.ts, the Bun dev server,
+# for the E2E suite and the devloop: the first answers the AI binding over
+# HTTP from a local Musubi AI Worker (src/lib/local-ai.ts); the second does so
+# for the SUPPORT binding, from a local support Worker
+# (src/lib/local-support.ts); the third for the BILLING binding, from a local
+# billing Worker (src/lib/local-billing.ts), each on a loopback or *.localhost
+# origin; the fourth, `true`, builds vendor chat against ZAP_API_URL. A
+# deployed tier binds AI, SUPPORT and BILLING as service bindings (cire/infra)
+# and builds vendor chat in src/index.ts. The secret inventory forbids all
+# four.
 
 # ── Stripe (KEY-OPTIONAL throughout) ─────────────────────────────────────────
 # Cire-api's Stripe values serve GIFTS alone, which are Connect. The couple are
@@ -331,6 +333,26 @@ type = "ratelimit"
 namespace_id = "1005"
 simple = { limit = 20, period = 60 }
 
+# The support routes' limiter (/api/support), per signed-in profile, and per
+# address for whether the open form may be offered: each call it lets through can
+# reach the Musubi support Worker and its database. Production binds no such
+# Worker, so its routes answer before they ask this.
+# 60/60 mirrors `defaultSupportLimiter` in src/app.ts.
+[[unsafe.bindings]]
+name = "SUPPORT_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1007"
+simple = { limit = 60, period = 60 }
+
+# A send to the open support form (POST /api/support/open), per address. Nobody
+# is signed in there, so it has a budget of its own, below the signed-in one.
+# 5/60 mirrors `defaultSupportOpenLimiter` in src/app.ts.
+[[unsafe.bindings]]
+name = "SUPPORT_OPEN_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1008"
+simple = { limit = 5, period = 60 }
+
 # Realtime push hub: `@shared/realtime`'s `TopicHub`, exported from
 # src/entry.ts, one Durable Object per wedding topic. Named environments do NOT
 # inherit this binding — it is redeclared under [env.production]; the dev
@@ -422,10 +444,10 @@ OSN_ENV = "production"
 # (`host.cireweddings.com`) MUST also be present or organiser writes to
 # /api/organiser/* fail the CORS origin guard with 403.
 # Domain reshuffle 2026-07-16: guest → `invite.`, organiser → `host.`, apex →
-# landing. Only the two origins that call this API remain: the guest site
-# (`invite.`) and the organiser portal (`host.`). The transitional `cireweddings.com`
-# (apex — now the static marketing landing, makes no API calls) and
-# `app.cireweddings.com` (old organiser origin) were pruned after the cutover.
+# landing. CORS admits the three origins here to every route: the guest site
+# (`invite.`), the organiser portal (`host.`) and the vendor portal (`vendor.`).
+# It admits the apex, the marketing site in MARKETING_ORIGIN below, to
+# /api/support/open alone, so the apex must stay out of this list.
 WEB_ORIGIN = "https://invite.cireweddings.com,https://host.cireweddings.com,https://vendor.cireweddings.com"
 MARKETING_ORIGIN = "https://cireweddings.com"
 # OSN identity (osn-api) prod origin — served on its own zone at id.musubi.social
@@ -558,6 +580,18 @@ name = "REGISTRY_GUEST_RATE_LIMITER"
 type = "ratelimit"
 namespace_id = "1005"
 simple = { limit = 20, period = 60 }
+
+[[env.production.unsafe.bindings]]
+name = "SUPPORT_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1007"
+simple = { limit = 60, period = 60 }
+
+[[env.production.unsafe.bindings]]
+name = "SUPPORT_OPEN_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1008"
+simple = { limit = 5, period = 60 }
 
 [[env.production.durable_objects.bindings]]
 name = "REALTIME_HUB"

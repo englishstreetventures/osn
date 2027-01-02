@@ -122,7 +122,8 @@ const ITEM =
   "base:not-data-[chosen]:hover:[background-color:color-mix(in_srgb,color-mix(in_srgb,var(--ui-accent)_21.5%,var(--ui-surface-raised))_32.6%,transparent)] " +
   "base:not-data-[chosen]:hover:[color:color-mix(in_srgb,var(--ui-ink-secondary),var(--ui-accent-ink))] " +
   "base:focus-visible:outline-2 base:focus-visible:outline-offset-2 base:focus-visible:outline-solid base:focus-visible:outline-ui-focus " +
-  "base:forced-colors:data-[chosen]:outline-1 base:forced-colors:data-[chosen]:outline-solid base:forced-colors:data-[chosen]:outline-offset-0";
+  "base:forced-colors:data-[chosen]:outline-1 base:forced-colors:data-[chosen]:outline-solid base:forced-colors:data-[chosen]:outline-offset-0 " +
+  "base:forced-colors:data-[chosen]:focus-visible:outline-5 base:forced-colors:data-[chosen]:focus-visible:-outline-offset-1 base:forced-colors:data-[chosen]:focus-visible:outline-double";
 
 const PAD = "base:px-3 base:max-[20rem]:px-2";
 

@@ -14,7 +14,6 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  lazy,
   Loading as LoadingBoundary,
   onCleanup,
   onSettled,
@@ -77,6 +76,7 @@ import { whenNoModalOpen } from "../lib/when-no-modal";
 import { TipLayer } from "./ActionTip";
 import FinishSetupLink from "./FinishSetupLink";
 import { GuestDataBoundBanner } from "./GuestDataBoundNotice";
+import lazyPart, { lazyDialog } from "./lazy-part";
 import LeaveWedding from "./LeaveWedding";
 import ModuleShell, { warmPanel } from "./ModuleShell";
 import ModuleSidebar, { BESIDE_RAIL } from "./ModuleSidebar";
@@ -91,11 +91,15 @@ import TopBar from "./TopBar";
 import { OwnerOnlyNote } from "./WeddingExport";
 import WeddingList from "./WeddingList";
 
-const CommandPalette = lazy(() => import("./CommandPalette"));
+const CommandPalette = lazyDialog(() => import("./CommandPalette"), {
+  what: "Search",
+  isOpen: (props) => props.open,
+  close: (props) => props.onOpenChange(false),
+});
 
-const RunSheetView = lazy(() => import("./RunSheetView"));
+const RunSheetView = lazyPart(() => import("./RunSheetView"));
 
-const RemoveCireData = lazy(() => import("./RemoveCireData"));
+const RemoveCireData = lazyPart(() => import("./RemoveCireData"));
 
 const HELPER_MODULES: readonly Module[] = ["run-sheet"];
 
@@ -103,7 +107,7 @@ const RECHECK_AFTER_MS = 60_000;
 
 const RECHECK_ABANDONED_AFTER_MS = 30_000;
 
-const RESUME_REOPEN_MS = 1_000;
+const SOCKET_WAIT_MS = 1_000;
 
 type WeddingsState =
   | { kind: "error"; message: string }
@@ -295,8 +299,6 @@ function Dashboard(props: {
   let recheckSeq = 0;
   let lastRecheckedAt = epochMilliseconds();
   let appliedSeq = 0;
-  let shownAt = Number.NEGATIVE_INFINITY;
-  let shownSeq = 0;
   const setWeddings = ((value: Parameters<Setter<WeddingSummary[] | null>>[0]) => {
     listVersion += 1;
     recheck = null;
@@ -365,36 +367,113 @@ function Dashboard(props: {
   }
 
   function recheckIfDue(): void {
-    if (epochMilliseconds() - lastRecheckedAt >= RECHECK_AFTER_MS) void recheckWeddings();
+    if (epochMilliseconds() - lastRecheckedAt < RECHECK_AFTER_MS) return;
+    void followReads(sendRecheck());
   }
 
-  function reopenedForReturn(): boolean {
-    return performance.now() - shownAt <= RESUME_REOPEN_MS;
-  }
-
-  async function recheckAfterReturn(): Promise<void> {
-    await readsSince(shownSeq);
-    if (appliedSeq > shownSeq) return;
-    await recheckWeddings(epochMilliseconds());
+  function sendRecheck(changedAt?: number): number {
+    void recheckWeddings(changedAt);
+    return recheckSeq - 1;
   }
 
   async function readsSince(seq: number): Promise<void> {
     const inFlight = recheck;
     if (inFlight === null || recheckSeq <= seq) return;
     const newest = recheckSeq;
-    const abandoned = new Promise<void>((resolve) =>
-      setTimeout(resolve, inFlight.startedAt + RECHECK_ABANDONED_AFTER_MS - epochMilliseconds()),
-    );
+    let giveUp: ReturnType<typeof setTimeout> | undefined;
+    const abandoned = new Promise<void>((resolve) => {
+      giveUp = setTimeout(
+        resolve,
+        inFlight.startedAt + RECHECK_ABANDONED_AFTER_MS - epochMilliseconds(),
+      );
+    });
     await Promise.race([inFlight.done, abandoned]);
+    clearTimeout(giveUp);
     await readsSince(newest);
+  }
+
+  const tabShown = () => document.visibilityState === "visible";
+
+  let rereadOwed = false;
+  let lastRereadAt = Number.NEGATIVE_INFINITY;
+  let rereadTimer: ReturnType<typeof setTimeout> | undefined;
+  let socketTimer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => {
+    clearTimeout(rereadTimer);
+    clearTimeout(socketTimer);
+  });
+
+  const untilReread = () => Math.max(0, lastRereadAt + RECHECK_AFTER_MS - performance.now());
+
+  function rereadSoon(): void {
+    if (stop.signal.aborted) return;
+    rereadOwed = true;
+    armReread();
+  }
+
+  function armReread(): void {
+    if (!rereadOwed || rereadTimer !== undefined || !tabShown()) return;
+    rereadTimer = setTimeout(() => {
+      takeOwedReread();
+      void rereadAccess();
+    }, untilReread());
+  }
+
+  function disarmReread(): void {
+    clearTimeout(rereadTimer);
+    rereadTimer = undefined;
+  }
+
+  function takeOwedReread(): void {
+    disarmReread();
+    rereadOwed = false;
+    lastRereadAt = performance.now();
+  }
+
+  function rereadAccess(): Promise<void> {
+    return followAccess(sendRecheck(epochMilliseconds()));
+  }
+
+  async function followReads(since: number): Promise<boolean> {
+    await readsSince(since);
+    if (appliedSeq > since) return true;
+    lastRereadAt = performance.now();
+    rereadSoon();
+    return false;
+  }
+
+  async function followAccess(since: number): Promise<void> {
+    const wedding = untrack(selected);
+    const applied = await followReads(since);
+    if (applied && wedding && !surfacesFor(wedding.role).canOpenDashboard) {
+      setMembersChanged((count) => count + 1);
+    }
+  }
+
+  function recheckOnceConnected(): void {
+    const since = recheckSeq;
+    clearTimeout(socketTimer);
+    socketTimer = setTimeout(() => {
+      socketTimer = undefined;
+      recheckSince(since);
+    }, SOCKET_WAIT_MS);
+  }
+
+  function recheckSince(since: number): void {
+    if (!tabShown()) return;
+    if (!rereadOwed || untilReread() > 0) {
+      armReread();
+      return recheckIfDue();
+    }
+    takeOwedReread();
+    void (recheckSeq > since ? followAccess(since) : rereadAccess());
   }
 
   onSettled(() => {
     const onVisibility = () => {
-      if (document.visibilityState !== "visible") return;
-      shownAt = performance.now();
-      shownSeq = recheckSeq;
-      recheckIfDue();
+      if (!tabShown()) return disarmReread();
+      if (untrack(topicUrl) === null) recheckSince(recheckSeq);
+      else recheckOnceConnected();
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
@@ -433,7 +512,7 @@ function Dashboard(props: {
   });
 
   onSettled(() => {
-    const warm = () => void import("./CommandPalette");
+    const warm = () => CommandPalette.warm();
     if (typeof requestIdleCallback === "function") {
       const id = requestIdleCallback(warm, { timeout: 4000 });
       return () => cancelIdleCallback(id);
@@ -487,14 +566,6 @@ function Dashboard(props: {
   });
 
   const view = () => route().view;
-
-  createEffect(
-    route,
-    () => {
-      recheckIfDue();
-    },
-    { defer: true },
-  );
 
   function selectView(next: "weddings" | "security" | "remove-data") {
     if (next === "weddings") setRoute(LIST_ROUTE, "push");
@@ -607,11 +678,8 @@ function Dashboard(props: {
 
   const [membersChanged, setMembersChanged] = createSignal(0);
   const [tasksChanged, setTasksChanged] = createSignal(0);
-  const seatsChanged = (
-    wedding: WeddingSummary | null,
-    reread: () => Promise<void> = () => recheckWeddings(epochMilliseconds()),
-  ) => {
-    void reread();
+  const seatsChanged = (wedding: WeddingSummary | null) => {
+    void followReads(sendRecheck(epochMilliseconds()));
     if (wedding && surfacesFor(wedding.role).canOpenDashboard) invalidateHosts(wedding.id);
     if (wedding && surfacesFor(wedding.role).canListen) markRunSheetStale(wedding.id);
     setMembersChanged((count) => count + 1);
@@ -624,16 +692,21 @@ function Dashboard(props: {
   const onWeddingSignal = (event: SignalEvent) => {
     const wedding = untrack(selected);
     switch (event.reason) {
+      case "opened":
+      case "stopped":
+        return void rereadAccess();
+      case "unreachable":
+        return rereadSoon();
       case "message":
         return signalled(event.signal.kind, wedding);
       case "reconnected":
-        seatsChanged(wedding, reopenedForReturn() ? recheckAfterReturn : undefined);
+        seatsChanged(wedding);
         return checklistChanged(wedding);
       case "dropped":
         return void recheckWeddings(undefined);
-      case "stopped":
-        return void recheckWeddings(epochMilliseconds());
     }
+    const _exhaustive: never = event;
+    return _exhaustive;
   };
   const signalled = (kind: SignalKind, wedding: WeddingSummary | null) => {
     switch (kind) {
@@ -645,13 +718,22 @@ function Dashboard(props: {
     const _exhaustive: never = kind;
     return _exhaustive;
   };
-  useTopic(
-    () => {
-      const wedding = selected();
-      return wedding && surfacesFor(wedding.role).canListen ? weddingTopicUrl(wedding.id) : null;
+  const topicUrl = createMemo(() => {
+    const wedding = selected();
+    return wedding && surfacesFor(wedding.role).canListen ? weddingTopicUrl(wedding.id) : null;
+  });
+  useTopic(topicUrl, onWeddingSignal, { onFallback: reportRealtimeFallback });
+
+  createEffect(
+    () => ({ at: route(), url: topicUrl() }),
+    (now, before) => {
+      if (before === undefined || now.at === before.at) return;
+      if (now.url !== null && now.url !== before.url) {
+        recheckOnceConnected();
+      } else if (now.url === null || socketTimer === undefined) {
+        recheckIfDue();
+      }
     },
-    onWeddingSignal,
-    { onFallback: reportRealtimeFallback },
   );
 
   createEffect(
@@ -871,19 +953,17 @@ function Dashboard(props: {
             />
 
             <Show when={paletteSummoned()}>
-              <LoadingBoundary>
-                <CommandPalette
-                  open={paletteOpen()}
-                  onOpenChange={setPalette}
-                  wedding={selected()}
-                  weddings={weddings() ?? []}
-                  onModule={selectModule}
-                  onWedding={selectWedding}
-                  onAll={backToList}
-                  onSecurity={() => selectView("security")}
-                  onSignOut={() => void signOut()}
-                />
-              </LoadingBoundary>
+              <CommandPalette
+                open={paletteOpen()}
+                onOpenChange={setPalette}
+                wedding={selected()}
+                weddings={weddings() ?? []}
+                onModule={selectModule}
+                onWedding={selectWedding}
+                onAll={backToList}
+                onSecurity={() => selectView("security")}
+                onSignOut={() => void signOut()}
+              />
             </Show>
 
             <main

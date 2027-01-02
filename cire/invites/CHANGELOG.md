@@ -1,5 +1,32 @@
 # @cire/invites
 
+## 0.48.7
+
+### Patch Changes
+
+- 46f6ff1: Move the dependencies to releases past their wait: Elysia 2.0.0-rc.13, UI SDK 0.1.0-beta.26, TypeScript 7.1.2, Astro 7.5.5, Vite 8.4.6, Wrangler 4.171.0 and the rest. The two Astro patches go, since their fix is released. Cire host setup links its own stylesheet before it opens. A dialog or menu that is removed while it closes tells its host nothing, and the command palette opens on its first row each time.
+- Updated dependencies [46f6ff1]
+  - @cire/ui@0.21.10
+  - @shared/rp-auth@0.3.9
+  - @shared/toast@0.4.5
+  - @shared/ui@0.31.10
+
+## 0.48.6
+
+### Patch Changes
+
+- a1a93f8: The browser tests that check a sheet or dialog closing on Escape read it inside the page, so a slow key press no longer fails them.
+- Updated dependencies [a1a93f8]
+  - @cire/ui@0.21.9
+
+## 0.48.5
+
+### Patch Changes
+
+- ebf7bb2: Under a contrast theme the gift page fills the circle of the fund a guest is giving to.
+- Updated dependencies [ebf7bb2]
+  - @cire/ui@0.21.8
+
 ## 0.48.4
 
 ### Patch Changes

@@ -449,7 +449,10 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
 - a compact row (`px-3 py-2`) of text and glyphs — a registry item, a seat, an FAQ entry, a couple's question
   (`py-3`, §The couple's questions) — and the run sheet's
   bands and rows, whose coming-up wash is a table highlight;
-- a menu row's or a nav row's highlight — the command palette, every portal
+- a menu row's or a nav row's highlight — the command palette (whose highlighted
+  row, the one Enter runs, wears the menus' 2px inset ring in the focus colour
+  unless the pointer lit it, since focus stays in its search field; a contrast
+  theme outlines the row the pointer lit too), every portal
   menu's rows (the shared menu's accent look, `@shared/ui` `menu-classes.ts`,
   through `rounded-ui-menu-row`, which cire leaves to `sm`), the co-host
   suggestion list's rows (the palette's 10% gold wash, fading only under the
@@ -547,6 +550,28 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   and beside it, never around it, the box of blocks carries `aria-busy` and
   holds 20rem, so the panel does not fall and rise again. Seating's chart draws a bar for the count line and card
   blocks in the chart's own two columns.
+- **Code that does not load says so in its own place.** A view, or a part of one,
+  whose chunk fails draws a `danger` `Notice` with `alert` where it would stand:
+  "This page didn't load." with "Try again" (`lazyPart`). A part names itself:
+  "The floor plan", "This vendor's calendar". A dialog whose chunk fails opens a
+  small `Modal` in its stead, "The menu didn't load", with Close and "Try again"
+  (`lazyDialog`), and Close leaves the button as it was, so a second press asks
+  again. "Try again" reads "Trying…" while it is out. After a retry fails the
+  line reads "This page still didn't load. Check your connection. Try again or
+  reload the page", its last words a second action: after a deploy only a reload
+  finds the new file. The dialog says the same in a `sm` `Notice` over its two
+  buttons, never as a third button, which would leave "Try again" alone on a row
+  at 360px: "It failed again. Check your connection. Reloading the page may help,
+  but loses anything not saved. Reload the page". The page never reloads by
+  itself, and the offer to reload comes and goes with the connection, since a
+  reload offline loses the page. Only the guests editor, the invite builder and
+  the Events form ask before a reload drops their edits, so a dialog, which can
+  stand over any other form, says what is lost, and so does a part drawn beside a
+  form (`besideForm`: the floor plan, beside a plan's Rename). A view's notice does
+  not: it stands where the view would, and holds nothing typed. Focus stays on
+  "Try again" until the view lands, then goes to the panel or its heading; a
+  dialog takes it, and gives it back to the button that opened it. A chunk
+  fetched early that fails says nothing. An error thrown by a view that did load is never worded this way.
 - **No wait for content shows words** (the owner's choice, 2026-12-24: "yes it
   should replace all the loading lines"). A part of a view still on its way is
   `HollowWait`: the part's own markup, filled from a sample and drawn hollow,
@@ -691,7 +716,9 @@ portal: its fields are `@shared/ui`'s ink fill at the `touch` size, 46px on a
 phone and 44px from 640px (46.75px on its 17px desk root), so a guest's tap
 target never drops under 44px (the owner's choice). The dietary picker's trigger in the reply editor,
 `@cire/ui`'s `field`-variant button, is 34px too. Not on the rule, and why: the
-command palette's search box draws no box of its own.
+command palette's search box draws no box of its own; in a contrast theme its
+row, the ⌘, the field and the Esc key, draws a 2px outline inside its edge while
+the field holds the focus, and the field none.
 
 **A setting that saves as it is pressed is a switch, not a box**
 (`@shared/ui`'s `Switch`): a guest's "may bring a plus-one", the floor's "Real
@@ -1322,6 +1349,22 @@ after a mouse click. A screen reader hears the popover's name;
 Tab moves into the form. The RSVP table's reply key opens its
 panel the same way, contrast-theme outline included.
 
+The date picker's, the colour picker's and a locked card's panels draw that
+contrast-theme outline whenever one holds keyboard focus, and each of the three
+wears the 2px ring in the focus colour while the panel itself holds keyboard
+focus, as after a press on a blank part of it and a key, never while a control
+inside holds it. The date picker's ring is the popover's own; the colour picker
+and the card, which move focus to a control as they open, set it
+(`lib/panel-ring.ts`). A co-host's card has no control, so it takes the focus
+itself: opened by the keyboard it wears the ring at once, by a pointer not until
+a key.
+
+In a contrast theme the date picker's today is underlined, as the availability
+calendar's is, and the chosen day has an edge. An icon with a tint of its own (a
+module's, through `ModuleIcon`, and the date field's calendar) takes the colour
+of the text around it there: the theme leaves an SVG the tint set on it, and
+`--gold-dim` is under 2:1 on the theme's black and white.
+
 **Every other menu and picker pops.** Every portal menu — the account menu,
 the wedding switcher, the seat menu, the household menu, the invite builder's
 phone menu, an enquiry message's info — is the shared `DropdownMenu` on its
@@ -1405,10 +1448,10 @@ Open and at rest nothing is cut — a focus ring at the body's edge, a row lifte
 by a drag in "Arrange tables" — the same rule as `createAutoSize`, which holds
 nothing at rest. The module panel's `createAutoSize` frame stands aside while a
 disclosure in it grows, so only the disclosure moves.
-`tests/components/ModuleShell.disclosure.browser.test.tsx` holds it: on no
-frame of an opening does the frame cut the panel, in a panel under the
-frame's 480px cap and in the seating screen's real panel, and the frame still
-moves between two views when one holds a disclosure open.
+`tests/components/ModuleShell.disclosure.browser.test.tsx` holds it: at none
+of the points it holds an opening at does the frame cut the panel, in a panel
+under the frame's 480px cap and in the seating screen's real panel, and the
+frame still moves between two views when one holds a disclosure open.
 
 It sits inside `prefers-reduced-motion: no-preference`: the global switch
 selects `*`, which reaches no pseudo-element, so under `reduce` a disclosure
@@ -1416,11 +1459,12 @@ opens at once. `Disclosure` (§7) carries it as a transition declared only on
 the open state, so closing has none to run and a disclosure that is open when
 it first paints runs nothing. Every `<details>` in the portal is `Disclosure`,
 so the stylesheet keeps no opening of its own.
-`tests/styles/disclosure.browser.test.tsx` reads every frame of an opening: the
-card between its two heights on several frames, the body's opacity within 0.05
-of the card's share of its growth on each, the clip while it grows and none at
-rest, a nested card and its parent growing by the same amount, and under
-emulated reduced motion the full height on the first frame.
+`tests/styles/disclosure.browser.test.tsx` holds an opening at set points of its
+clock, then reads every frame as it plays: the card between its two heights and
+clipped at the points, the body's opacity within 0.05 of the card's share of its
+growth at every reading, no clip at rest, a nested card and its parent growing
+by the same amount, and under emulated reduced motion the full height on the
+first frame.
 
 **A panel that opens inside a row grows through `Reveal`** (`@cire/ui/reveal`),
 the owner's choice (2026-11-10, englishstreetventures/osn#2164). Its height
@@ -1453,8 +1497,8 @@ event's name inside a panel wrap anywhere (`wrap-anywhere`): either can be one
 panel that closes it — Cancel, Save, "Use a fixed amount" — hands focus back to
 the toggle that opened it, and a payment's ✕ hands it to the next payment's
 box, or to the "Payment" field when none follows, so focus never falls to the page.
-`BudgetView.reveal.browser.test.tsx` samples the opening frame by frame and
-measures the room and the wrapping; `BudgetView.dom.test.tsx` holds
+`BudgetView.reveal.browser.test.tsx` reads the opening at set points of its
+clock and measures the room and the wrapping; `BudgetView.dom.test.tsx` holds
 the focus.
 
 **A toggled box that is not in the top layer fades out in CSS alone.**
@@ -1501,9 +1545,10 @@ at rest at once. Under reduced motion the global switch puts it straight at
 rest: it may show its start until the engine ends the switch's 0.01ms
 transition, a frame or two and more on a loaded machine, then rest, on no
 frame partway. `tests/components/unsaved-bar.browser.test.tsx` reads the
-editor's bar frame by frame, and `ImportPanel.withjoy.browser.test.tsx` the
-preview's: drawn first below its place by no more than its height, rising over
-several frames and never sinking, at rest at the end, gone on the frame Discard
+editor's bar at set points of its rise and on every frame, and
+`ImportPanel.withjoy.browser.test.tsx` the preview's: drawn first below its
+place by no more than its height, passing through the heights between and never
+sinking, at rest at the end, gone on the frame Discard
 runs or the pick is taken back, and under reduced motion on no frame partway, its
 transition under a millisecond with its delay, and at rest by the first frame
 after the engine ends it.
@@ -1585,7 +1630,8 @@ new row its box draws the lower line itself, and lets it go as it comes to rest.
   whole at once, and one Undo puts back fades.
 - Under reduced motion the row is whole on its first frame.
 
-`RowEnter.browser.test.tsx` reads it frame by frame on both pages.
+`RowEnter.browser.test.tsx` reads it at set points of the opening, and on every
+frame, on both pages.
 
 **A theme change cross-fades the page.** A theme chosen in the account menu
 (§6) is applied inside `document.startViewTransition` (`@cire/ui/lib/theme`),
@@ -2266,7 +2312,8 @@ against:
 - **Collapsed, a dot.** A counted row shows a 6px `--text` dot on its icon's
   top-right corner, 2px outside it, and its tooltip's last line is the count's
   words. Not gold, for the same reason as the pill. The dot is
-  `aria-hidden`; the name already says the count.
+  `aria-hidden`; the name already says the count. A contrast theme paints it in
+  the theme's text colour.
 - **The rail never waits for a count**, and a count follows its data live
   (`wiki/cire/cire-host-portal-layout.md` §Layout switches worth knowing,
   Module rail).
@@ -2425,7 +2472,9 @@ was weighed against:
   starts with the word it shows: "More, open wedding navigation", or
   "Budget, open wedding navigation" (WCAG 2.5.3). The open tab's word is
   semibold as well as `--gold-ink`, so the mark is not colour alone (WCAG
-  1.4.1); the open tile's is too.
+  1.4.1); the open tile's is too. In a contrast theme, which drops the wash, the
+  open tab's icon has a 1px edge and the open tile's name an underline, as the
+  rail's pill has a 1px edge; none takes room.
 - **The menu is a grid that fits one screen.** Every module, the bar's four
   included, as a tile: icon over name, four to a row, at the field corner,
   with the menus' 10% gold wash behind the open one. The tiles fall into the
@@ -2464,7 +2513,8 @@ was weighed against:
     its hairline.
 - **Its code is a chunk of its own.** `MenuSheet` is a dynamic import the bar
   renders only once its probe has reported, so a phone fetches it as the bar
-  mounts and a desk never does.
+  mounts and a desk never does. If that fetch fails, More asks again, and says
+  "The menu didn't load" if it fails too (§4).
 - **The bar is portalled to `<body>`.** A `fixed` element inside a
   `container-type` box pins to that box, not the screen. A 1px probe that the
   shell's container query hides tells the sidebar which side of the breakpoint
@@ -3502,8 +3552,9 @@ what is due next, and where it goes
   headed with the item's name. A contrast theme paints the tint over, so there
   `open-mark` (`global.css`) draws a 2px edge in the theme's highlight, inside
   the row and clear of its focus ring. The Budget, the Checklist, My vendors,
-  Events and RSVPs share it; `--open-mark-offset` moves it, as on an event's card, whose
-  photo would cover it.
+  Events, RSVPs, Enquiries and the Registry's list share it;
+  `--open-mark-offset` moves it, as on an event's card, whose photo would cover
+  it.
 - **A figure waits rather than being wrong.** Whether a quote is agreed hangs on
   its vendor, so the three amounts are bars until the vendors are read. The bars
   are held for 300ms and said once out of sight, as every wait is (§4, Skeletons).
@@ -3677,13 +3728,15 @@ Clear. `ColorPicker`: `required`, which leaves out "Use default", and
 `labelHidden`.
 
 `EventsView.in-view.browser.test.tsx` holds what is on the screen after a
-reload, a delete, a save and a Tab, the foot on a short window, a card's height as
-its replies arrive, and the open card in forced colours; `open-mark.browser.test.tsx`
-holds the other lists'. `EventsView.bench.browser.test.tsx` holds the page at 320, 390, 768, 1024, 1280
+reload, a delete, a save and a Tab, the foot on a short window, a card's height
+as its replies arrive, and the open card in forced colours;
+`open-mark.browser.test.tsx` holds the other lists', and
+`contrast-marks.browser.test.tsx` Enquiries' and the Registry's.
+`EventsView.bench.browser.test.tsx` holds the page at 320, 390, 768, 1024, 1280
 and 1800px with the longest names and links, the move of a half-filled form
-between the column and the card, right to left, forced colours and enlarged text.
-`EventsView.pictures.browser.test.tsx` draws it in both ramps; its pictures go to
-`e2e-artifacts/cire-host/events/`.
+between the column and the card, right to left, forced colours and enlarged
+text. `EventsView.pictures.browser.test.tsx` draws it in both ramps; its
+pictures go to `e2e-artifacts/cire-host/events/`.
 
 ### A vendor's invite
 
@@ -3967,7 +4020,7 @@ two steps and a trip to Musubi between them; the decisions:
 - **The code Musubi sends back** is kept in the tab and taken out of the
   address before the portal checks the session, so a sign-in bounce carries
   `#/remove-data` and never the code (`lib/removal-code.ts`).
-- **A chunk of its own.** The screen is a `lazy()` view behind `PanelLoading`,
+- **A chunk of its own.** The screen is a `lazyPart` view behind `PanelLoading`,
   as the portal's other occasional screens are; the done page is a small module
   of its own (`RemovalDone.tsx`).
 - **No motion of its own.** Every state arrives at once, as every `Notice`
