@@ -1,0 +1,185 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "fix/ui-sdk-exit-rounding",
+    "base_sha": "783927d98cf687b22953866a5c8a177bd5797201",
+    "head_sha": "9321e2b9fc0e383fbd01006319086b27fe1abebc",
+    "generated_at": "2026-12-30T18:05:23.735Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 3232,
+    "type": null,
+    "labels": [
+      "product:cire",
+      "complexity:3",
+      "complexity:unconfirmed"
+    ]
+  },
+  "complexity": {
+    "declared": 3,
+    "method": "unconfirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-30T17:34:19.417Z",
+    "last_ts": "2026-12-30T18:05:16.576Z",
+    "span_seconds": 1857,
+    "active_seconds": 1340,
+    "compactions": 0
+  },
+  "spend": {
+    "usd_equivalent": 5.785669,
+    "tokens": {
+      "input": 117,
+      "output": 80249,
+      "thinking": 33227,
+      "cache_write_5m": 260752,
+      "cache_write_1h": 252555,
+      "cache_read": 8137353
+    },
+    "by_model": {
+      "claude-opus-5-6": {
+        "tokens": {
+          "input": 75,
+          "output": 52592,
+          "thinking": 16202,
+          "cache_write_5m": 135738,
+          "cache_write_1h": 252555,
+          "cache_read": 6314747
+        },
+        "usd_equivalent": 5.014219400000001,
+        "messages": 39
+      },
+      "claude-sonnet-5-6": {
+        "tokens": {
+          "input": 42,
+          "output": 27657,
+          "thinking": 17025,
+          "cache_write_5m": 125014,
+          "cache_write_1h": 0,
+          "cache_read": 1822606
+        },
+        "usd_equivalent": 0.7714496000000001,
+        "messages": 21
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 57,
+          "output": 34103,
+          "thinking": 6924,
+          "cache_write_5m": 0,
+          "cache_write_1h": 252555,
+          "cache_read": 5619726
+        },
+        "usd_equivalent": 3.8266732000000006,
+        "messages": 30
+      },
+      "subagent": {
+        "tokens": {
+          "input": 60,
+          "output": 46146,
+          "thinking": 26303,
+          "cache_write_5m": 260752,
+          "cache_write_1h": 0,
+          "cache_read": 2517627
+        },
+        "usd_equivalent": 1.9589958000000003,
+        "messages": 30
+      }
+    },
+    "effort": {
+      "medium": 30,
+      "high": 30
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 1,
+      "test": 3,
+      "docs": 2,
+      "config": 0,
+      "source": 0
+    },
+    "loc": {
+      "generated": {
+        "added": 6,
+        "deleted": 0
+      },
+      "test": {
+        "added": 62,
+        "deleted": 22
+      },
+      "docs": {
+        "added": 13,
+        "deleted": 3
+      },
+      "config": {
+        "added": 0,
+        "deleted": 0
+      },
+      "source": {
+        "added": 0,
+        "deleted": 0
+      }
+    },
+    "packages": [
+      "cire/host",
+      "shared/ui"
+    ],
+    "touches_migration": false,
+    "commits": 2
+  },
+  "interaction": {
+    "user_turns": 1,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": 135582,
+    "sessions_with_observed_edit": 1,
+    "tool_calls": {
+      "Bash": 95,
+      "Skill": 3,
+      "Agent": 2,
+      "SubagentHandback": 2,
+      "ListAgents": 1,
+      "EnterWorktree": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 0
+    },
+    "skills": {
+      "new-feat": 1,
+      "write-wiki": 1,
+      "review-tests": 1
+    },
+    "subagents": {
+      "attacker": 1,
+      "reviewer-light": 1
+    },
+    "requests": {
+      "main": 30,
+      "subagent": 30,
+      "with_tools": 57,
+      "with_one_tool": 29,
+      "context_median": 117904,
+      "context_p90": 260171
+    }
+  },
+  "review": {
+    "reports": 1,
+    "findings": 1,
+    "located": 1,
+    "acted_on": 1,
+    "paired": 1,
+    "acted_on_paired": 1,
+    "control_changed": 0,
+    "acted_on_by_test": 0,
+    "acted_on_paired_by_test": 0
+  }
+}

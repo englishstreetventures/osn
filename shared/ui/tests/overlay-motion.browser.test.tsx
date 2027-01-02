@@ -228,6 +228,53 @@ describe("an overlay's exit", () => {
   }
 });
 
+describe("an exit whose start time reads a rounding error behind the clock", () => {
+  function misreadStarts() {
+    const getAnimations = Element.prototype.getAnimations;
+    return vi.spyOn(Element.prototype, "getAnimations").mockImplementation(function (
+      this: Element,
+      options,
+    ) {
+      const animations = getAnimations.call(this, options);
+      for (const animation of animations) {
+        Object.defineProperties(animation, {
+          pending: { configurable: true, value: false },
+          startTime: {
+            configurable: true,
+            get: () => Number(animation.timeline!.currentTime) - 1e-6,
+          },
+        });
+      }
+      return animations;
+    });
+  }
+
+  for (const overlay of EXITING) {
+    it(`${overlay.name}: plays, and the panel stays until it ends`, async () => {
+      document.documentElement.style.setProperty("--ui-dur-exit", "5s");
+      render(overlay.view);
+      const watch = watchAnimations();
+      const panel = await openPanel(overlay);
+      const misread = misreadStarts();
+      try {
+        await userEvent.keyboard("{Escape}");
+        await frames(3);
+        expect(misread).toHaveBeenCalled();
+        expect(panel.isConnected, "the panel went before its exit ended").toBe(true);
+      } finally {
+        misread.mockRestore();
+        watch.stop();
+      }
+      expect(watch.started.filter((s) => s.target === panel).map((s) => s.name)).toEqual([
+        "ui-enter",
+        "ui-exit",
+      ]);
+      for (const animation of document.getAnimations()) animation.finish();
+      await vi.waitFor(() => expect(overlay.panel()).toBeNull());
+    });
+  }
+});
+
 describe("an overlay's scale", () => {
   function oddScales() {
     document.documentElement.style.setProperty("--ui-scale-enter", "0.5");
