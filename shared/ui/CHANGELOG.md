@@ -1,5 +1,11 @@
 # @shared/ui
 
+## 0.31.11
+
+### Patch Changes
+
+- 54917ce: Tests: the popover curve test no longer fails on a slow frame, new cases hold that an overlay plays its exit when its start time reads slightly late, and the checklist popover test no longer retries its close.
+
 ## 0.31.10
 
 ### Patch Changes

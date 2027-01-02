@@ -1,5 +1,13 @@
 # @osn/social
 
+## 0.42.5
+
+### Patch Changes
+
+- Updated dependencies [54917ce]
+  - @shared/ui@0.31.11
+  - @osn/auth-ui@7.8.34
+
 ## 0.42.4
 
 ### Patch Changes
