@@ -30,11 +30,11 @@
     "@shared/observability": "workspace:*",
     "@shared/temporal": "workspace:*",
     "drizzle-orm": "1.0.0-rc.6",
-    "effect": "4.1.7",
+    "effect": "4.2.2",
     "jose": "6.3.1"
   },
   "devDependencies": {
-    "@effect/vitest": "4.1.7",
+    "@effect/vitest": "4.2.2",
     "@shared/typescript-config": "workspace:*",
     "vitest": "5.1.2"
   }

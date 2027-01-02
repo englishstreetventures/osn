@@ -9,7 +9,7 @@ import { SECRET_INVENTORY } from "../src/secrets/inventory";
 import config, { D1_TIER, READS_REPO, RUNS_ALCHEMY } from "../vitest.config";
 import { ASSET_SITES, SOURCES } from "./support/asset-sites";
 
-const AUDITED_ALCHEMY = "2.0.0-beta.85";
+const AUDITED_ALCHEMY = "2.0.0-beta.88";
 
 const ALCHEMY_PACKAGES = ["alchemy", "@alchemy.run/cloudflare"];
 

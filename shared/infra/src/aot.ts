@@ -180,7 +180,8 @@ export function aotBundleDefine(stage: string): AotDefine {
 
 /**
  * The Rolldown options every bundled API Worker builds with: the externals,
- * and for one that runs Elysia the AOT plugin, the shipped constants and
+ * source maps that name their sources but do not hold the text (it counts
+ * toward the 3 MiB a Workers Free script may gzip to), and for one that runs Elysia the AOT plugin, the shipped constants and
  * rolldown's own module order (an AOT bundle is one module, and under strict
  * order Elysia's validator cycle initialises a subclass before its base).
  */
@@ -189,7 +190,8 @@ export function apiBundleOptions(
   capture: AotCapture,
   external: readonly string[],
 ): NonNullable<import("@alchemy.run/cloudflare").WorkerProps["build"]> {
-  if (aot === null) return { input: { external: [...external] } };
+  if (aot === null)
+    return { input: { external: [...external] }, output: { sourcemapExcludeSources: true } };
   const plugin = elysiaAotPlugin(aot, capture);
   const { entry, alias } = aotEntryOf(plugin) as AotEntry;
   return {
@@ -199,7 +201,7 @@ export function apiBundleOptions(
       resolve: { alias: { [alias]: join(dirname(entry), NOT_BUILT) } },
       transform: { define: aotBundleDefine(capture.stage) },
     },
-    output: { strictExecutionOrder: false },
+    output: { strictExecutionOrder: false, sourcemapExcludeSources: true },
   };
 }
 

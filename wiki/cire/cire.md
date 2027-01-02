@@ -27,7 +27,7 @@ related:
   - "[[cire-guest-comms]]"
   - "[[account-deletion]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2027-01-01
+last-reviewed: 2027-01-02
 ---
 
 # Cire
@@ -232,11 +232,12 @@ different rules on each.
 | Binds `REALTIME_HUB` | `cireDeclaration()` in [`cire/infra/src/declaration.ts`](../../cire/infra/src/declaration.ts) | `cireProductionApis()` in the same file; `[[env.production.durable_objects.bindings]]` in [wrangler.toml](../../cire/api/wrangler.toml) mirrors it |
 | Deletes the class | the first deploy in which no binding names it | no release: the live read refuses every release while the Worker hosts a class no declared binding names ([[infrastructure-as-code#Production API Workers and storage]]) |
 
-**How Alchemy treats the class.** Alchemy `2.0.0-beta.85` records each class
+**How Alchemy treats the class.** Alchemy `2.0.0-beta.88` records each class
 the Worker hosts, keyed by its binding's env key, in the Worker's
 `alchemy:dos:` tags. Each deploy compares those tags with the bindings, and
 gives a class that no binding names any more a `deleted` tombstone in the
-upload's `exports` map. Alchemy does not refuse this, and needs no migration
+upload's `exports` map. Alchemy refuses this only for a Worker declared
+with `RemovalPolicy.protect()`, which no stack uses, and needs no migration
 written for it. It decides while uploading, so `alchemy plan` does not show the
 tombstone. Cloudflare then:
 

@@ -10,7 +10,7 @@ related:
   - "[[arc-tokens]]"
   - "[[free-tier-limits]]"
 packages: ["@shared/observability"]
-last-reviewed: 2026-12-14
+last-reviewed: 2026-12-31
 ---
 # Tracing
 
@@ -163,7 +163,7 @@ On Bun, `initObservability()` (osn, pulse and zap `src/local.ts`) builds `makeTr
 - **Endpoint unset** → a **true `NoopTracingLive`** layer. No NodeSdk, no exporter, no perpetually-failing background export.
 - **Endpoint set** → real OTLP export to `<endpoint>/v1/traces` (built by the pure `otlpExporterUrl` helper, trailing slash stripped). `OTEL_EXPORTER_OTLP_HEADERS` supplies the auth header and is a **secret**.
 - A root trace is sampled at `OSN_TRACE_SAMPLE_RATIO` (0.1 by default in production, 1.0 elsewhere), and a child follows its parent.
-- `makeTracingLayer` ([layer.ts](../../../shared/observability/src/tracing/layer.ts)) imports `NodeSdk` from `@effect/opentelemetry/NodeSdk`, never the package root: the root re-exports `WebSdk`, which pulls in `@opentelemetry/sdk-trace-web`, a peer nothing installs. The sampler goes in `tracerConfig`. `NodeSdk.layer` builds the tracer provider from `spanProcessor` and `tracerConfig` alone, so it ignores a top-level `sampler` key, and the type check does not flag one.
+- `makeTracingLayer` ([layer.ts](../../../shared/observability/src/tracing/layer.ts)) imports `NodeSdk` from `@effect/opentelemetry/NodeSdk`, never the package root: the root re-exports `WebSdk`, which pulls in `@opentelemetry/sdk-trace-web`, a peer nothing installs. `BatchSpanProcessor` and the samplers come from `@opentelemetry/sdk-trace`, which replaced `sdk-trace-base` and `sdk-trace-node` in OpenTelemetry 3; the processor takes its exporter as an option, `new BatchSpanProcessor({ exporter })`. The sampler goes in `tracerConfig`. `NodeSdk.layer` builds the tracer provider from `spanProcessor` and `tracerConfig` alone, so it ignores a top-level `sampler` key, and the type check does not flag one.
 
 cire-api's Bun dev server builds no NodeSdk layer, so it exports nothing; read its traces on the dev Worker in the Cloudflare dashboard (Wrangler's own build cannot serve cire-api, [[backend-patterns#Elysia AOT build on Workers]]). See [[overview]] and [[observability-setup]] for the env list.
 

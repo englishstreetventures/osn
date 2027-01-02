@@ -41,7 +41,7 @@ describe("osn-api's bundle", () => {
       env: stackEnv(await generateArcPublicJwk()),
     });
     const props = resourcesOf(evaluation).OsnApi?.Props;
-    if (props?.main === undefined) throw new Error("osn-api declares no main");
+    if (props?.main == null) throw new Error("osn-api declares no main");
     const main = props.main;
     const wrangler = Bun.TOML.parse(readFileSync(osnApiWrangler, "utf8")) as { main: string };
     expect(resolve(packageDir, main)).toBe(resolve(dirname(osnApiWrangler), wrangler.main));

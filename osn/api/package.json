@@ -37,7 +37,7 @@
     "@shared/turnstile": "workspace:*",
     "@simplewebauthn/server": "^14.2.1",
     "drizzle-orm": "1.0.0-rc.6",
-    "effect": "4.1.7",
+    "effect": "4.2.2",
     "elysia": "2.0.0-rc.13",
     "exact-mirror": "1.2.8",
     "jose": "6.3.1",
@@ -47,7 +47,7 @@
   "devDependencies": {
     "@anomaly/tear": "0.3.1",
     "@cloudflare/workers-types": "5.20261214.1",
-    "@effect/vitest": "4.1.7",
+    "@effect/vitest": "4.2.2",
     "@shared/dev-urls": "workspace:*",
     "@shared/osn-auth-client": "workspace:*",
     "@shared/typescript-config": "workspace:*",

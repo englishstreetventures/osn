@@ -7,6 +7,7 @@ import {
   generateArcPublicJwk,
   productionEnv,
   resourcesOf,
+  serviceBindingKinds,
   stackEnv,
 } from "../evaluate";
 
@@ -19,13 +20,13 @@ export const bundleSource: BundleSource = {
       env: stage === "production" ? productionEnv() : stackEnv(await generateArcPublicJwk()),
     });
     const props = resourcesOf(evaluation)[id]?.Props;
-    if (props?.main === undefined || props.build === undefined) {
+    if (props?.main == null || props.build === undefined) {
       throw new Error(`the musubi stack declares no bundled ${id}`);
     }
     return {
       main: props.main,
       worker: props,
-      bindings: bindingKinds(props.env ?? {}),
+      bindings: { ...serviceBindingKinds(evaluation, id), ...bindingKinds(props.env ?? {}) },
       build: props.build,
       compatibility: {
         date: props.compatibility?.date ?? "",

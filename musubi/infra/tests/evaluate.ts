@@ -16,6 +16,7 @@ export {
   failureOf,
   removeEvaluations,
   resourcesOf,
+  serviceBindingKinds,
   type EvaluatedResource,
   type Evaluation,
   type SiteFixtures,

@@ -1186,9 +1186,6 @@ describe("cire-api's bindings to the Musubi AI and support Workers", () => {
       const env = resourcesOf(evaluation).CireApi?.Props.env ?? {};
       expect([env.AI_EXPECTED, env.SUPPORT_EXPECTED]).toEqual([expected, expected]);
       expect(Object.keys(env)).not.toContain("SUPPORT_OPEN");
-      expect(["AI", "SUPPORT"].filter((name) => Object.keys(env).includes(name))).toEqual(
-        bindings.map(({ name }) => name),
-      );
       for (const { worker } of [MUSUBI_AI_CIRE, MUSUBI_SUPPORT_CIRE])
         expect(Object.keys(resourcesOf(evaluation))).not.toContain(worker);
     },

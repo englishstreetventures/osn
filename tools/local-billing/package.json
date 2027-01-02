@@ -26,13 +26,13 @@
     "script": "dev:app"
   },
   "dependencies": {
-    "@alchemy.run/cloudflare": "2.0.0-beta.85",
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
     "@cire/billing": "workspace:*",
     "@cire/infra": "workspace:*",
-    "@effect/platform-bun": "4.1.7",
+    "@effect/platform-bun": "4.2.2",
     "@shared/infra": "workspace:*",
     "@tools/local-stripe": "workspace:*",
-    "effect": "4.1.7",
+    "effect": "4.2.2",
     "miniflare": "^4.20260730.0"
   },
   "devDependencies": {

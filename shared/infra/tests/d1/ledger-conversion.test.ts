@@ -36,6 +36,7 @@ import {
   FREEZE_MIGRATION,
   flattenMigrations,
   migrationFiles,
+  migrationHash,
   type MigrationSources,
 } from "../../src/migrations";
 import {
@@ -401,15 +402,37 @@ async function counted(DB: LocalD1, target: Target, building = false) {
   return { ledger, judged: judgeLedger(target.name, ledger, building) };
 }
 
+const FREEZE_WRITE = `${FREEZE_MIGRATION.sql.trim()}\nINSERT INTO "__alchemy_migrations" (hash, created_at, name, applied_at) VALUES ('${migrationHash(FREEZE_MIGRATION.sql)}', NULL, '${FREEZE_MIGRATION.name}', datetime('now'));`;
+
+const recordFreeze = (DB: LocalD1) =>
+  DB.batch(wrangler.unstable_splitSqlQuery(FREEZE_WRITE).map((sql) => DB.prepare(sql)));
+
+async function moveToAlchemy(
+  DB: LocalD1,
+  target: Target,
+  dir: string,
+  sources: MigrationSources = target.sources,
+): Promise<Attributes> {
+  const api = cloudflare(DB, target);
+  const news = productionProps(target, flattened(target, dir, { ...sources, freeze: false }));
+  const state = value(await reconcile(api.fetch, news, await adoptedState(api.fetch, target)));
+  await recordFreeze(DB);
+  return {
+    ...state,
+    migrationsHashes: {
+      ...state.migrationsHashes,
+      [FREEZE_MIGRATION.name]: migrationHash(FREEZE_MIGRATION.sql),
+    },
+  };
+}
+
 async function converted(label: string, target: Target = ZAP) {
   const db = copyOfHistory(target, label);
   const local = await open(db);
   const { DB } = local.env;
+  const state = await moveToAlchemy(DB, target, join(db.dir, "move"));
   const migrations = flattened(target, join(db.dir, "stack"));
-  const news = productionProps(target, migrations);
-  const api = cloudflare(DB, target);
-  const state = value(await reconcile(api.fetch, news, await adoptedState(api.fetch, target)));
-  return { db, local, DB, migrations, news, state };
+  return { db, local, DB, migrations, news: productionProps(target, migrations), state };
 }
 
 beforeAll(async () => {
@@ -437,10 +460,10 @@ const PROBE_SQL =
   "INSERT INTO conversion_probe (note) VALUES ('applied once');\n";
 
 describe.skipIf(!TIER)(
-  "each production database moves from Wrangler's migrator to Alchemy's",
+  "each production database, moved from Wrangler's migrator to Alchemy's",
   () => {
     for (const target of TARGETS) {
-      test(`C1 ${target.name}: the move applies nothing Wrangler applied and freezes its ledger; a new migration then applies once; a Wrangler run after it applies nothing`, async () => {
+      test(`C1 ${target.name}: the move left its data as it was and its ledger frozen; a release then writes nothing; a new migration applies once; a Wrangler run applies nothing`, async () => {
         const db = copyOfHistory(target, "move");
         const local = await open(db);
         const { DB } = local.env;
@@ -454,48 +477,7 @@ describe.skipIf(!TIER)(
           record(target, "wranglerRows", wranglerLedger.length);
           const before = await snapshot(DB);
 
-          const pre = await counted(DB, target);
-          record(target, "countsBeforeTheMove", pre.ledger);
-          expect(pre.ledger).toEqual({
-            table: "d1_migrations",
-            foreign: 0,
-            frozen: false,
-            rows: wranglerLedger.length,
-            duplicates: 0,
-            matched: wranglerLedger.length,
-            unmatched: 0,
-            rewritten: 0,
-            pending: 1,
-            skipped: 0,
-            late: 0,
-            wranglerRows: wranglerLedger.length,
-            frozenMissing: 0,
-            thawed: false,
-            objects: null,
-          } satisfies LedgerCounts);
-          expect(pre.judged.refusals).toEqual([]);
-
-          const migrations = flattened(target, join(db.dir, "stack"));
-          const news = productionProps(target, migrations);
-          const api = cloudflare(DB, target);
-          const adopted = await adoptedState(api.fetch, target);
-          expect(adopted.migrationsTable).toBeUndefined();
-          expect(adopted.migrationsHashes).toEqual({});
-          expect(await diffOf(api.fetch, news, adopted)).toEqual({ action: "update" });
-
-          api.sent.length = 0;
-          const moved = value(await reconcile(api.fetch, news, adopted));
-          const sent = writes(api.sent);
-          record(target, "writesOfTheMove", stable(sent));
-          expect(sent).toHaveLength(2);
-          const [conversion = "", freeze] = sent;
-          expect(conversion).toMatch(/^CREATE TABLE IF NOT EXISTS "__alchemy_migrations" \(/);
-          const inserts = conversion.split("\n").filter((line) => line.startsWith("INSERT"));
-          expect(inserts).toHaveLength(wranglerLedger.length);
-          for (const line of inserts) expect(line).toMatch(/^INSERT INTO "__alchemy_migrations" /);
-          expect(freeze).toBe(
-            `${FREEZE_MIGRATION.sql.trim()}\nINSERT INTO "__alchemy_migrations" (hash, created_at, name, applied_at) VALUES ('${moved.migrationsHashes[FREEZE_MIGRATION.name]}', NULL, '${FREEZE_MIGRATION.name}', datetime('now'));`,
-          );
+          const moved = await moveToAlchemy(DB, target, join(db.dir, "move"));
           expect(moved.migrationsTable).toBe("__alchemy_migrations");
 
           const after = await snapshot(DB);
@@ -515,11 +497,23 @@ describe.skipIf(!TIER)(
             rewritten: 0,
             pending: 0,
             skipped: 0,
+            late: 0,
+            freezeBehind: false,
             frozen: true,
             frozenMissing: 0,
             thawed: false,
           } satisfies Partial<LedgerCounts>);
           expect(post.judged.refusals).toEqual([]);
+
+          const migrations = flattened(target, join(db.dir, "stack"));
+          const news = productionProps(target, migrations);
+          const api = cloudflare(DB, target);
+          expect(await diffOf(api.fetch, news, moved)).toBeUndefined();
+          api.sent.length = 0;
+          value(await reconcile(api.fetch, news, moved));
+          record(target, "writesOfARelease", stable(writes(api.sent)));
+          expect(writes(api.sent)).toEqual([]);
+          expect(await snapshot(DB)).toEqual(after);
 
           writeFileSync(join(migrations, PROBE), PROBE_SQL);
           expect(await diffOf(api.fetch, news, moved)).toEqual({ action: "update" });
@@ -600,29 +594,67 @@ describe.skipIf(!TIER)(
       }
     });
 
-    test("C3 cire-db: a ledger missing one archived migration is refused by the release check, and Alchemy refuses its placeholder rather than record it", async () => {
-      const db = copyOfHistory(CIRE, "archive-gap");
-      const local = await open(db);
+    test("C3 cire-db: a ledger that lost one archived migration's row is refused by the release check, and Alchemy refuses to apply its placeholder before it writes anything", async () => {
+      const moved = await converted("archive-gap", CIRE);
       try {
-        const { DB } = local.env;
-        await DB.prepare("DELETE FROM d1_migrations WHERE name = '0040_vendors.sql'").run();
+        const { DB } = moved;
+        for (const table of ["d1_migrations", "__alchemy_migrations"]) {
+          // oxlint-disable-next-line no-await-in-loop -- one ledger, then the other
+          await DB.prepare(`DELETE FROM "${table}" WHERE name = '0040_vendors.sql'`).run();
+        }
         const { ledger, judged } = await counted(DB, CIRE);
         record(CIRE, "countsWithAnArchiveGap", ledger);
         expect(ledger).toMatchObject({ skipped: 1, unmatched: 0 });
         expect(judged.refusals.join("\n")).toContain(
           "1 migration file of cire-db is missing from its ledger",
         );
-        const before = withoutAlchemy(await snapshot(DB));
-        const migrations = flattened(CIRE, join(db.dir, "stack"));
+        const before = await snapshot(DB);
         const api = cloudflare(DB, CIRE);
-        const exit = await reconcile(
-          api.fetch,
-          productionProps(CIRE, migrations),
-          await adoptedState(api.fetch, CIRE),
+        const refusal = failure(await reconcile(api.fetch, moved.news, moved.state));
+        expect(refusal).toContain("NonLinearMigrationHistoryError");
+        expect(refusal).toContain("0040_vendors.sql");
+        expect(writes(api.sent)).toEqual([]);
+        expect(await snapshot(DB)).toEqual(before);
+      } finally {
+        await moved.local.dispose();
+      }
+    });
+
+    test("C3b cire-db: a ledger that stops inside the archive is refused by the release check, and Alchemy's run of the next archived file fails on its placeholder, leaving the data and the ledger as they were", async () => {
+      const dir = join(root, "cire-db-short-archive");
+      const archive = join(dir, "archive");
+      mkdirSync(archive, { recursive: true });
+      const archived = readdirSync(CIRE.history[0]!)
+        .filter((file) => file.endsWith(".sql"))
+        .toSorted();
+      const stop = archived.indexOf("0040_vendors.sql") + 1;
+      for (const file of archived.slice(0, stop)) {
+        copyFileSync(join(CIRE.history[0]!, file), join(archive, file));
+      }
+      const db: LocalDb = { target: CIRE, dir, persist: join(dir, "persist") };
+      const applied = wranglerApply(db, archive);
+      if (applied.exitCode !== 0)
+        throw new Error(`wrangler could not apply it:\n${applied.output}`);
+      const local = await open(db);
+      try {
+        const { DB } = local.env;
+        const before = await snapshot(DB);
+        const { ledger, judged } = await counted(DB, CIRE);
+        record(CIRE, "countsWithAShortArchive", ledger);
+        expect(judged.refusals.join("\n")).toContain(
+          "migration files of cire-db are missing from its ledger",
         );
-        expect(failure(exit)).toContain("0040_vendors.sql was never applied to this database");
+        const api = cloudflare(DB, CIRE);
+        const refusal = failure(
+          await reconcile(
+            api.fetch,
+            productionProps(CIRE, flattened(CIRE, join(dir, "stack"))),
+            await adoptedState(api.fetch, CIRE),
+          ),
+        );
+        expect(refusal).toContain(`${archived[stop]} was never applied to this database`);
+        expect(await names(DB, "__alchemy_migrations")).toEqual(archived.slice(0, stop));
         expect(withoutAlchemy(await snapshot(DB))).toEqual(before);
-        expect(await names(DB, "__alchemy_migrations")).not.toContain("0040_vendors.sql");
       } finally {
         await local.dispose();
       }
@@ -724,30 +756,58 @@ describe.skipIf(!TIER)(
       }
     });
 
-    test("C7 zap-db-prod: a conversion whose reply was lost fails that release; the next converts nothing twice", async () => {
-      const db = copyOfHistory(ZAP, "lost-conversion");
+    test("C7 zap-db-prod: a ledger never moved is refused by the release check and by Alchemy, which changes no data; the freeze recorded by hand then lets a release through", async () => {
+      const db = copyOfHistory(ZAP, "never-moved");
       const local = await open(db);
       try {
         const { DB } = local.env;
         const wranglerLedger = await names(DB, "d1_migrations");
-        const migrations = flattened(ZAP, join(db.dir, "stack"));
-        const news = productionProps(ZAP, migrations);
-        let lose = true;
-        const first = cloudflare(DB, ZAP, (sql) => {
-          if (!lose || !sql.startsWith('CREATE TABLE IF NOT EXISTS "__alchemy_migrations"'))
-            return "run";
-          lose = false;
-          return "lose-reply";
+        const pre = await counted(DB, ZAP);
+        record(ZAP, "countsOfALedgerNeverMoved", pre.ledger);
+        expect(pre.ledger).toEqual({
+          table: "d1_migrations",
+          foreign: 0,
+          frozen: false,
+          rows: wranglerLedger.length,
+          duplicates: 0,
+          matched: wranglerLedger.length,
+          unmatched: 0,
+          rewritten: 0,
+          pending: 1,
+          skipped: 0,
+          late: 0,
+          freezeBehind: true,
+          wranglerRows: wranglerLedger.length,
+          frozenMissing: 0,
+          thawed: false,
+          objects: null,
+        } satisfies LedgerCounts);
+        expect(pre.judged.refusals.join("\n")).toContain(`lacks ${FREEZE_MIGRATION.name}`);
+
+        const before = await snapshot(DB);
+        const news = productionProps(ZAP, flattened(ZAP, join(db.dir, "stack")));
+        const api = cloudflare(DB, ZAP);
+        const adopted = await adoptedState(api.fetch, ZAP);
+        const refusal = failure(await reconcile(api.fetch, news, adopted));
+        expect(refusal).toContain("NonLinearMigrationHistoryError");
+        expect(refusal).toContain(FREEZE_MIGRATION.name);
+        expect(withoutAlchemy(await snapshot(DB))).toEqual(before);
+
+        const left = await counted(DB, ZAP);
+        record(ZAP, "countsAfterAlchemyRefusedTheFreeze", left.ledger);
+        expect(left.ledger).toMatchObject({
+          table: "__alchemy_migrations",
+          rows: wranglerLedger.length,
+          freezeBehind: true,
+          frozenMissing: 0,
         });
-        const adopted = await adoptedState(first.fetch, ZAP);
-        expect(Exit.isFailure(await reconcile(first.fetch, news, adopted))).toBe(true);
-        const again = cloudflare(DB, ZAP);
-        value(await reconcile(again.fetch, news, adopted));
-        expect(await names(DB, "__alchemy_migrations")).toEqual([
-          ...wranglerLedger,
-          FREEZE_MIGRATION.name,
-        ]);
+        expect(left.judged.refusals).toHaveLength(1);
+
+        await recordFreeze(DB);
         expect((await counted(DB, ZAP)).judged.refusals).toEqual([]);
+        api.sent.length = 0;
+        value(await reconcile(api.fetch, news, adopted));
+        expect(writes(api.sent)).toEqual([]);
       } finally {
         await local.dispose();
       }
@@ -1227,16 +1287,8 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
       const db = copyOfHistory(target, `${key.replace(/\W/g, "-")}-${label}`);
       const local = await open(db);
       const { DB } = local.env;
-      const api = cloudflare(DB, target);
-      const before = flattened(target, join(db.dir, "before"), sources);
-      const state = value(
-        await reconcile(
-          api.fetch,
-          productionProps(target, before),
-          await adoptedState(api.fetch, target),
-        ),
-      );
-      return { db, local, DB, api, state };
+      const state = await moveToAlchemy(DB, target, join(db.dir, "before"), sources);
+      return { db, local, DB, api: cloudflare(DB, target), state };
     }
 
     test("S1 production: a ledger that holds the whole chain takes the release that ships the squash with no write", async () => {

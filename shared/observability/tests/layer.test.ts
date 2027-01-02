@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { Effect, Layer, ManagedRuntime, Tracer } from "effect";
+import { Effect, Layer, ManagedRuntime, Metric, Tracer } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DeploymentEnvironment, ObservabilityConfig } from "../src/config";
@@ -384,12 +384,19 @@ describe("makeTracingLayer sampling", () => {
   let server: Server;
   let endpoint: string;
   const posted: string[] = [];
+  const received: { readonly path: string; readonly auth: unknown; readonly body: string }[] = [];
 
   beforeAll(async () => {
     server = createServer((req, res) => {
       posted.push(req.url ?? "");
-      req.resume();
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
       req.on("end", () => {
+        received.push({
+          path: req.url ?? "",
+          auth: req.headers.authorization,
+          body: Buffer.concat(chunks).toString("utf8"),
+        });
         res.writeHead(200, { "content-type": "application/json" });
         res.end("{}");
       });
@@ -406,18 +413,21 @@ describe("makeTracingLayer sampling", () => {
 
   beforeEach(() => {
     posted.length = 0;
+    received.length = 0;
   });
 
   const rootSpanSampled = async (traceSampleRatio: number): Promise<boolean> => {
     const config: ObservabilityConfig = {
       ...loadConfig({ serviceName: "test", env: "dev" }),
       otlpEndpoint: endpoint,
+      otlpHeaders: { authorization: "Bearer test-token" },
       traceSampleRatio,
     };
     const runtime = ManagedRuntime.make(makeTracingLayer(config));
     try {
       return await runtime.runPromise(
-        Effect.currentSpan.pipe(
+        Metric.update(Metric.counter("probe.count"), 1).pipe(
+          Effect.andThen(Effect.currentSpan),
           Effect.map((span) => span.sampled),
           Effect.withSpan("probe.root"),
         ),
@@ -435,5 +445,26 @@ describe("makeTracingLayer sampling", () => {
   it("samples and exports every root trace at a ratio of 1", async () => {
     expect(await rootSpanSampled(1)).toBe(true);
     expect(posted).toContain("/v1/traces");
+  });
+
+  it("sends traces and metrics with the configured credential, service name and environment", async () => {
+    await rootSpanSampled(1);
+    for (const path of ["/v1/traces", "/v1/metrics"]) {
+      const request = received.find((sent) => sent.path === path);
+      expect(request, `nothing arrived at ${path}`).toBeDefined();
+      expect(request?.auth).toBe("Bearer test-token");
+      const [resource] = Object.values(
+        JSON.parse(request?.body ?? "{}") as Record<
+          string,
+          { readonly resource: { readonly attributes: readonly unknown[] } }[]
+        >,
+      ).flat();
+      expect(resource?.resource.attributes).toEqual(
+        expect.arrayContaining([
+          { key: "service.name", value: { stringValue: "test" } },
+          { key: "deployment.environment", value: { stringValue: "dev" } },
+        ]),
+      );
+    }
   });
 });

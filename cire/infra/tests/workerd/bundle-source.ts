@@ -2,7 +2,14 @@ import { resolve } from "node:path";
 
 import { bindingKinds, type BundleSource, type BundleSourceProps } from "@shared/infra";
 
-import { evaluateCire, productionEnv, removeEvaluations, resourcesOf, stackEnv } from "../evaluate";
+import {
+  evaluateCire,
+  productionEnv,
+  removeEvaluations,
+  resourcesOf,
+  serviceBindingKinds,
+  stackEnv,
+} from "../evaluate";
 
 /** The cire stack, evaluated offline, for `shared/infra/scripts/bundle-worker.ts`. */
 export const bundleSource: BundleSource = {
@@ -14,13 +21,13 @@ export const bundleSource: BundleSource = {
     });
     const props = resourcesOf(evaluation)[id]?.Props;
     removeEvaluations();
-    if (props?.main === undefined || props.build === undefined) {
+    if (props?.main == null || props.build === undefined) {
       throw new Error(`the cire stack declares no bundled ${id}`);
     }
     return {
       main: props.main,
       worker: props,
-      bindings: bindingKinds(props.env ?? {}),
+      bindings: { ...serviceBindingKinds(evaluation, id), ...bindingKinds(props.env ?? {}) },
       build: props.build,
       compatibility: {
         date: props.compatibility?.date ?? "",

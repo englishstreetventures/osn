@@ -21,4 +21,8 @@ export const SUPPORT_WORKER_COMPATIBILITY = {
  */
 export const SUPPORT_WORKER_BUILD = {
   input: { external: [...WORKER_BUNDLE_EXTERNAL] },
-} as const satisfies { readonly input: { readonly external: readonly string[] } };
+  output: { sourcemapExcludeSources: true },
+} as const satisfies {
+  readonly input: { readonly external: readonly string[] };
+  readonly output: { readonly sourcemapExcludeSources: true };
+};

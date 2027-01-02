@@ -88,6 +88,28 @@ export interface Evaluation {
   readonly workingDir: string;
 }
 
+/**
+ * Each service binding a Worker uploads, by name. Alchemy keeps a binding to
+ * a referenced Worker out of the Worker's `env` props, so a test that lists
+ * what the Worker holds reads both.
+ */
+export function serviceBindingKinds(evaluation: Evaluation, id: string): Record<string, "binding"> {
+  return Object.fromEntries(
+    (evaluation.bindings[id] ?? [])
+      .flatMap(
+        (entry) =>
+          (
+            entry.data as {
+              readonly bindings?: readonly { readonly type?: string; readonly name?: string }[];
+            }
+          ).bindings ?? [],
+      )
+      .flatMap(({ type, name }) =>
+        type === "service" && name !== undefined ? [[name, "binding"] as const] : [],
+      ),
+  );
+}
+
 /** The directories an evaluation hands the stack body, each under a fresh temporary root. */
 export interface StackDirectories {
   readonly generatedDir: string;
