@@ -48,16 +48,16 @@
     "@shared/temporal": "workspace:*",
     "@shared/toast": "workspace:*",
     "@shared/ui": "workspace:*",
-    "@simplewebauthn/browser": "^14.0.0"
+    "@simplewebauthn/browser": "^14.2.0"
   },
   "devDependencies": {
     "@shared/typescript-config": "workspace:*",
     "@solidjs/vite-plugin": "^3.0.1",
-    "@solidjs/web": "^2.0.5",
+    "@solidjs/web": "^2.0.6",
     "@tools/solid-testing": "workspace:*",
     "happy-dom": "^21.0.4",
-    "solid-js": "^2.0.5",
-    "vite": "8.4.2",
+    "solid-js": "^2.0.6",
+    "vite": "8.4.6",
     "vitest": "5.1.2"
   },
   "peerDependencies": {

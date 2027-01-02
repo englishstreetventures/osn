@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import type { Readable } from "node:stream";
 import { gzipSync } from "node:zlib";
 
 import { mintArcKid } from "@shared/crypto/arc-kid";
@@ -16,6 +17,12 @@ import { buildZapApi, modulesOf, type BuiltWorker } from "./build";
 const INFRA = resolve(import.meta.dirname, "../..");
 const ARTIFACTS = join(INFRA, "e2e-artifacts");
 const KID_SECRET = "kid-secret-kid-secret-kid-secret-kid";
+const RUNTIME_COMPILER = [
+  "Code generation from strings disallowed",
+  "EvalError",
+  "exactMirror",
+  "[elysia-aot]",
+];
 const SERVICE_SECRET = "service-secret-service-secret-service";
 const REPLAY_SECRET = "replay-secret-replay-secret-replay-secret";
 const ALICE = "usr_alice";
@@ -96,6 +103,8 @@ function bindingsOf(stage: Stage): Record<string, string> {
   };
 }
 
+const logs: string[] = [];
+
 const D1 = ["DB"];
 const R2 = ["DELETION_RECORDS"];
 
@@ -111,6 +120,10 @@ async function boot(outdir: string, built: BuiltWorker, stage: Stage, keys: Keys
     d1Databases: Object.fromEntries(D1.map((name) => [name, ":memory:"])),
     r2Buckets: R2,
     bindings: bindingsOf(stage),
+    handleRuntimeStdio: (stdout: Readable, stderr: Readable) => {
+      for (const stream of [stdout, stderr])
+        stream.on("data", (chunk: Buffer) => logs.push(String(chunk)));
+    },
     outboundService: (request: Request) => {
       const url = new URL(request.url);
       if (url.href.startsWith(`${issuer}/.well-known/jwks.json`))
@@ -481,5 +494,10 @@ describe.each(["dev", "production"] as const)("zap-api's AOT bundle on workerd (
 
   test("K11: every route answers its expected status, every validated route refuses bad input with 422, and an unknown path answers 404", () => {
     expect(outcomes).toEqual(expected());
+  });
+
+  test("K11: no route was compiled at runtime or drifted from its build", () => {
+    const log = logs.join("");
+    expect(RUNTIME_COMPILER.filter((line) => log.includes(line))).toEqual([]);
   });
 });

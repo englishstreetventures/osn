@@ -191,6 +191,7 @@ export default function CommandPalette(props: {
     (open) => {
       setQuery("");
       setPointerActive(false);
+      if (!open) highlight.setValue(null);
       if (open) warmSetupIn(untrack(() => props.weddings));
     },
   );

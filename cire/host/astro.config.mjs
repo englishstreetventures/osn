@@ -3,7 +3,6 @@ import { devPort } from "@shared/dev-urls";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, fontProviders } from "astro/config";
 
-import lazySheets from "./src/lib/lazy-sheets";
 import { portalChunks } from "./src/lib/portal-chunk";
 import tierHeaders from "./src/lib/tier-headers";
 
@@ -13,7 +12,7 @@ export default defineConfig({
   compressHTML: true,
   output: "static",
   outDir: process.env.CIRE_HOST_OUT_DIR ?? "./dist",
-  integrations: [solidJs(), tierHeaders(), lazySheets("Setup")],
+  integrations: [solidJs(), tierHeaders()],
 
   fonts: [
     {

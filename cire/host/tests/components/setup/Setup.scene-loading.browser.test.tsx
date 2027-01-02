@@ -25,7 +25,7 @@ import { openPortal, question, resetPortal } from "../../test-support/setup-port
 const YEAR = Number(localDay(epochMilliseconds()).slice(0, 4)) + 1;
 
 beforeAll(async () => {
-  await import("../../../src/components/setup/Setup");
+  await (await import("../../../src/components/setup/load-setup")).loadSetup();
 });
 
 beforeEach(async () => {
@@ -47,13 +47,6 @@ const read = () => [
   ),
 ];
 const lightsRead = () => read().filter((name) => name.startsWith("light-"));
-const thingsRead = () => [
-  ...new Set(
-    read()
-      .map((name) => /^(.+)-\d+(-shade)?$/.exec(name)?.[1])
-      .filter((name) => name !== undefined),
-  ),
-];
 const file = (loose: string) => loose.replaceAll(" ", "-");
 const pick = async (name: string) =>
   userEvent.click((await screen.findByRole("radio", { name })).closest("label")!);
@@ -82,30 +75,6 @@ it("is a plain cloth when no picture arrives, and setup goes on", async () => {
     await cdp().send("Network.setBlockedURLs", { urls: [] });
     window.removeEventListener("unhandledrejection", lost);
   }
-});
-
-it("reads each picture only once it is needed, and never another country's year", async () => {
-  openPortal("/#/w/wed_a/setup/names", {
-    weddings: [inSetup("month")],
-    profile: profile({ country: "AU", weddingMonth: `${YEAR}-01` }),
-  });
-  await question("Whose wedding is it?");
-  await waitFor(() => expect(read().toSorted()).toEqual(["folds", "grain", "light-full", "weave"]));
-
-  const year = lightsOf(yearOf("AU"));
-  window.location.hash = "#/w/wed_a/setup/month";
-  await question("When is it?");
-  const kinds = [...new Set(year.map(({ leaves }) => `light-${leaves}`))].toSorted();
-  await waitFor(() => expect(lightsRead().toSorted()).toEqual(kinds));
-  await waitFor(() => expect(thingsRead()).toEqual([file(year[0]!.loose!)]));
-
-  await userEvent.hover((await screen.findByRole("radio", { name: "June" })).closest("label")!);
-  await waitFor(() =>
-    expect(thingsRead().toSorted()).toEqual(
-      [year[0]!, year[5]!].map(({ loose }) => file(loose!)).toSorted(),
-    ),
-  );
-  expect(lightsRead().toSorted()).toEqual(kinds);
 });
 
 it("reads a month's things again when one of them did not arrive", async () => {

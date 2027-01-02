@@ -20,7 +20,12 @@ const REPO = join(import.meta.dirname, "../../../..");
 const ARTIFACTS = join(REPO, "e2e-artifacts", "pulse-api-workerd");
 const OSN = "https://osn.example";
 const HOST = "https://api.pulse.example";
-const RUNTIME_COMPILER = ["Code generation from strings disallowed", "EvalError", "exactMirror"];
+const RUNTIME_COMPILER = [
+  "Code generation from strings disallowed",
+  "EvalError",
+  "exactMirror",
+  "[elysia-aot]",
+];
 const PULSE_ORIGIN = "https://pulse.example";
 const FOREIGN_ORIGIN = "https://k11-foreign.example";
 

@@ -13,13 +13,13 @@ related:
   - "[[frontend-patterns]]"
   - "[[cire-host-portal-layout]]"
   - "[[decisions/README]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-30
 ---
 
 # UI SDK pilot: cire/host's colour picker and command palette
 
 `cire/host`'s `ColorPicker` and `CommandPalette` are built on UI SDK
-(`@ui-sdk/solid` and `@ui-sdk/core`, pinned to `0.1.0-beta.25`), not Kobalte.
+(`@ui-sdk/solid` and `@ui-sdk/core`, pinned to `0.1.0-beta.26`), not Kobalte.
 So are the rest of `cire/host`'s own popovers and tooltips
 (englishstreetventures/osn#2802). `@shared/ui`'s `Dialog`, `DropdownMenu`,
 `Popover`, `Tooltip` and `Tabs` are on UI SDK too, `Modal` is the platform
@@ -39,14 +39,11 @@ Kobalte baseline it is measured against ([[#The Kobalte baseline]]), and
 | Option | What it is | Outcome |
 |---|---|---|
 | Kobalte 2.1 | `@kobalte/core`'s colour area, slider and swatch in a `Popover`; the palette's list drawn by hand in a Kobalte `Dialog` | What the two parts were. Two defects, below |
-| UI SDK `0.1.0-beta.25` | `ColorPicker` inside a UI SDK popover (`@shared/ui`'s `Popover`, which wraps UI SDK's); `Command` inside UI SDK's `Dialog` | What the two parts are now |
+| UI SDK `0.1.0-beta.26` | `ColorPicker` inside a UI SDK popover (`@shared/ui`'s `Popover`, which wraps UI SDK's); `Command` inside UI SDK's `Dialog` | What the two parts are now |
 | Move `@shared/ui` to UI SDK | Every primitive on UI SDK, Kobalte removed | Chosen on 2026-12-11 — see [[#The decision]] |
 
-Both packages are pinned to beta.25 exactly: a caret range would let the next
-lockfile change take a newer beta, which may break. beta.25 was installed
-inside `bunfig.toml`'s three-day release delay, with the owner's permission
-(2026-12-11), through a `minimumReleaseAgeExcludes` entry that drops after
-2026-12-14.
+Both packages are pinned to beta.26 exactly: a caret range would let the next
+lockfile change take a newer beta, which may break.
 
 ## What the pilot found
 
@@ -107,7 +104,7 @@ pilot's new E2E section found it.
   it. `cire/host/DESIGN.md` §4 says menus and the palette close at once, so the
   entry keyframes sit on `[data-open]`, which closing removes, and
   `[data-ending-style]` sets `transition: none` on the panel and everything in
-  it. beta.25 still waits for a transition that was running inside when the
+  it. beta.26 still waits for a transition that was running inside when the
   close began: without the rule, a picker or palette closed with one running
   stays mounted past the next frame (`ColorPicker.browser.test.tsx` and
   `CommandPalette.browser.test.tsx`, "leaves in one frame with a transition

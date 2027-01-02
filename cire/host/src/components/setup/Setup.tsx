@@ -20,9 +20,6 @@ import SetupBar from "./SetupBar";
 import SetupFacts from "./SetupFacts";
 import SizePage from "./SizePage";
 
-import "./setup.css";
-import "./scene/scene.css";
-
 const PAGES = {
   names: NamesPage,
   partner: PartnerPage,

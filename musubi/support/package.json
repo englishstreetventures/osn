@@ -27,10 +27,10 @@
     "@shared/temporal": "workspace:*",
     "drizzle-orm": "1.0.0-rc.6",
     "effect": "4.1.7",
-    "jose": "6.2.19"
+    "jose": "6.3.1"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261201.1",
+    "@cloudflare/workers-types": "5.20261214.1",
     "@shared/typescript-config": "workspace:*",
     "drizzle-kit": "1.0.0-rc.6",
     "vitest": "5.1.2"

@@ -23,6 +23,7 @@ import {
   createSignal,
   createUniqueId,
   omit,
+  onCleanup,
   onSettled,
   Show,
   untrack,
@@ -108,7 +109,8 @@ type DropdownMenuProps = {
    * on every close that finishes, whatever closed the menu, a press outside
    * it included. A close that an open cuts short, before its panel has left,
    * never finishes and runs nothing, so a caller that keys work to the close
-   * drops that work when the menu opens (`onOpenChange(true)`). A close runs
+   * drops that work when the menu opens (`onOpenChange(true)`), and a menu
+   * removed while it closes runs nothing. A close runs
    * it once focus has gone back where `DropdownMenuContent` says (unless
    * `finalFocus` is `"none"`), so focus moved here stays where it is put. It
    * runs before the next frame or event, so a caller that waits a frame for
@@ -175,6 +177,10 @@ function DropdownMenu(props: DropdownMenuProps) {
     trigger: {},
     content: {},
   };
+  let removed = false;
+  onCleanup(() => {
+    removed = true;
+  });
   const complete = (open: boolean) => {
     if (open) {
       props.onOpenChangeComplete?.(true);
@@ -184,6 +190,7 @@ function DropdownMenu(props: DropdownMenuProps) {
     // WARNING: two microtasks, so this runs after the focus return UI SDK queues once this returns.
     queueMicrotask(() =>
       queueMicrotask(() => {
+        if (removed) return;
         if (!isOpen()) giveFocusBack(state, from);
         props.onOpenChangeComplete?.(false);
       }),
@@ -468,16 +475,16 @@ type DropdownMenuContentProps = Omit<MenuPartProps<"div">, "onKeyDown" | "onFocu
  * and starts with them, and stays put when none does.
  *
  * When the menu closes, focus goes to the first still on the page of a list
- * that starts with `finalFocus`. After Escape or a chosen row, UI SDK walks
- * the list: for a menu its trigger opened, the trigger, what had focus
- * before it opened, where a popup it opened from would send focus, then a
- * nearby control that takes focus; for one a handle opened, what had focus
- * before, where a popup it opened from would send focus, the trigger, then a
- * nearby control. After a press outside, where UI SDK moves no focus, the
- * menu walks a shorter list once the close has finished: the trigger and
- * what had focus before, in the same order as UI SDK's, and with neither
- * left focus stays on the page. Tab is the exception: a menu with a trigger
- * sends focus to the trigger, `finalFocus` or not, and Tab moves on from
+ * that starts with `finalFocus`. After Escape, a chosen row or a press outside
+ * on something that takes no focus, UI SDK walks the list: for a menu its
+ * trigger opened, the trigger, what had focus before it opened, where a popup
+ * it opened from would send focus, then a nearby control that takes focus; for
+ * one a handle opened, what had focus before, where a popup it opened from
+ * would send focus, the trigger, then a nearby control. After a press on something outside that could take
+ * focus and did not, UI SDK moves none, so the menu walks a shorter list
+ * once the close has finished: the trigger and what had focus before, in
+ * the same order as UI SDK's, and with neither left focus stays on the page.
+ * Tab is the exception: a menu with a trigger sends focus to the trigger, `finalFocus` or not, and Tab moves on from
  * there; a menu with no trigger walks the shorter list at once, so Tab moves
  * on from where it lands. Focus that something else took, such as a field a
  * touch outside focused, stays there, and `finalFocus="none"` leaves focus

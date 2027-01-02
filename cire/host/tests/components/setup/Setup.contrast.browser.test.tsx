@@ -41,7 +41,7 @@ const floorOf = (text: string) => (text === "&" ? 3 : 4.5);
 let scene: SceneWatch;
 
 beforeAll(async () => {
-  await import("../../../src/components/setup/Setup");
+  await (await import("../../../src/components/setup/load-setup")).loadSetup();
   await readCloth();
 });
 

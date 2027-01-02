@@ -5,7 +5,11 @@
     "jsx": "preserve",
     "jsxImportSource": "@solidjs/web"
   },
-  "files": ["tests/test-support/jest-dom.d.ts", "scripts/check-cities.ts"],
+  "files": [
+    "tests/test-support/jest-dom.d.ts",
+    "scripts/check-cities.ts",
+    "scripts/check-setup-sheets.ts"
+  ],
   "include": ["src/**/*", "tests/**/*", "env.d.ts"],
   "contentMappers": [{ "package": "@astrojs/ts-content-mapper", "extensions": [".astro"] }]
 }

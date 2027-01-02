@@ -4,6 +4,7 @@ import { devPort } from "@shared/dev-urls";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "astro/config";
 
+import { scanPageExports } from "./src/lib/scan-page-exports.ts";
 import { stubSolidServerComponents } from "./src/lib/stub-solid-server-components.ts";
 import tierHeaders from "./src/lib/tier-headers.ts";
 
@@ -30,7 +31,12 @@ export default defineConfig({
   integrations: [solidJs(), minifySsrBuild(), tierHeaders()],
   vite: {
     plugins: [tailwindcss(), stubSolidServerComponents()],
-    ssr: { optimizeDeps: { include: ["astro/assets/services/noop", "astro/app/manifest"] } },
+    ssr: {
+      optimizeDeps: {
+        include: ["astro/assets/services/noop", "astro/app/manifest"],
+        rolldownOptions: { plugins: [scanPageExports()] },
+      },
+    },
     optimizeDeps: { include: ["@cire/envelope > three", "@cire/envelope > web-haptics"] },
   },
 });

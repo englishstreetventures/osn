@@ -453,7 +453,9 @@ cire/invites   worker  243314 15900   # measured shared 243714, atelier 14430, g
 # cire/host is then raised by 373 B for how the portal follows its live connection, and the count of a wedding's open
 # scopes (2027-01-01). It adds no dependency. The increase is against the threshold above, 857627; main was not built
 # again. The threshold is the measured total.
-cire/host      static  858000   # measured 858000
+# cire/host is then lowered by 3771 B (englishstreetventures/osn#3275, 2026-12-31): setup's styles are one sheet,
+# with the dependency sweep's releases. The threshold is the measured total with main at 1539e6a75a merged in.
+cire/host      static  854229   # measured 854229
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -539,7 +541,9 @@ cire/host      static  858000   # measured 858000
 # cire/vendor is then raised by 231 B for the outline a contrast theme draws on a chosen Button or SegmentedTabs choice of
 # @cire/ui's (2027-01-01). It adds no dependency. The increase is against the threshold above, 226122; main was not built
 # again. The threshold is the measured total.
-cire/vendor    static  226353   # measured 226353
+# cire/vendor is then lowered by 1089 B (englishstreetventures/osn#3275, 2026-12-31) with the dependency sweep's
+# releases. The threshold is the measured total with main at 1539e6a75a merged in.
+cire/vendor    static  225264   # measured 225264
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
@@ -584,11 +588,11 @@ cire/vendor    static  226353   # measured 226353
 # cire/landing is then raised by 223 B for the marks a contrast theme draws on the hero's chips, the journey's tabs and the
 # privacy row, and @cire/ui's Button rule (2027-01-01). It adds no dependency. The increase is against the threshold
 # above, 75636; main was not built again. The threshold is the measured total.
-cire/landing   static  75859    # measured 75859
+cire/landing   static  75635    # measured 75635
 # musubi/landing and pulse/landing are raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-10): Solid 2's
 # client runtime (@solidjs/signals, @solidjs/web, solid-js) and the Astro Solid renderer's island props store,
 # +19938 B and +21391 B on the Task 1 tree's 15387 and 17057. No headroom: the threshold is the measured total.
 # Both are then set to their measured totals on main at 8c158cfbc (englishstreetventures/osn#2786, 2026-12-22):
 # Tailwind 4.3.3 to 4.3.5 (#2899) adds 3 B and 4 B to their one stylesheet, and no script changed.
-musubi/landing static  35328    # measured 35328
-pulse/landing  static  38452    # measured 38452
+musubi/landing static  34846    # measured 34846
+pulse/landing  static  38277    # measured 38277

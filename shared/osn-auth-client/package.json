@@ -27,7 +27,7 @@
   "dependencies": {
     "@shared/crypto": "workspace:*",
     "@shared/temporal": "workspace:*",
-    "jose": "6.2.19"
+    "jose": "6.3.1"
   },
   "devDependencies": {
     "@shared/typescript-config": "workspace:*"

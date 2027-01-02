@@ -16,9 +16,9 @@
     "test:repo": "bun test tests/no-literal-motion.test.ts"
   },
   "devDependencies": {
-    "@oxlint/plugins": "1.96.0",
+    "@oxlint/plugins": "1.98.0",
     "@shared/typescript-config": "workspace:*",
-    "oxlint": "1.96.0",
-    "typescript": "7.1.0-beta"
+    "oxlint": "1.98.0",
+    "typescript": "7.1.2"
   }
 }

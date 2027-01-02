@@ -23,7 +23,7 @@
     "@musubi/infra": "workspace:*",
     "@musubi/support": "workspace:*",
     "effect": "4.1.7",
-    "jose": "6.2.19",
+    "jose": "6.3.1",
     "miniflare": "^4.20260730.0"
   },
   "devDependencies": {
@@ -32,8 +32,8 @@
     "@shared/dev-urls": "workspace:*",
     "@shared/temporal": "workspace:*",
     "@shared/typescript-config": "workspace:*",
-    "jsdom": "^31.0.1",
-    "typescript": "7.1.0-beta"
+    "jsdom": "~31.2.0",
+    "typescript": "7.1.2"
   },
   "portless": {
     "name": "support.musubi",

@@ -47,7 +47,7 @@ import {
 } from "../test-support/setup-portal";
 
 beforeAll(async () => {
-  await import("../../src/components/setup/Setup");
+  await (await import("../../src/components/setup/load-setup")).loadSetup();
 });
 
 afterEach(() => {
