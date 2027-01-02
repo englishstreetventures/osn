@@ -1,5 +1,74 @@
 # @cire/infra
 
+## 0.14.1
+
+### Patch Changes
+
+- 46f6ff1: Move the dependencies to releases past their wait: Elysia 2.0.0-rc.13, UI SDK 0.1.0-beta.26, TypeScript 7.1.2, Astro 7.5.5, Vite 8.4.6, Wrangler 4.171.0 and the rest. The two Astro patches go, since their fix is released. Cire host setup links its own stylesheet before it opens. A dialog or menu that is removed while it closes tells its host nothing, and the command palette opens on its first row each time.
+- Updated dependencies [46f6ff1]
+  - @shared/infra@0.22.1
+
+## 0.14.0
+
+### Minor Changes
+
+- 8f1d75f: `/api/support/open` takes a request for help from the invite and from cireweddings.com, which may call no other route of cire-api from a browser. Its read says whether the form may be offered, and its send opens a ticket with no profile on it, after a Turnstile check and at most 5 times a minute from one address. Without `SUPPORT_TURNSTILE_SECRET_KEY` the form stays shut on a deployed tier, and no tier opens it yet.
+
+### Patch Changes
+
+- Updated dependencies [8f1d75f]
+- Updated dependencies [8f1d75f]
+  - @shared/infra@0.22.0
+
+## 0.13.1
+
+### Patch Changes
+
+- cac1044: The cire database refuses a value outside the set in `weddings.tier` and `tier_source`, `wedding_hosts.role` and `run_sheet_scope`, `families.source`, `guests.source` and `email_source`, and `tasks.due_source`. A migration adds a pair of triggers for each table. A new seat in `wedding_hosts` names its role: `owner`, `editor`, `viewer` or `helper`. The migration changes no stored row, and a row that already holds another value can still be edited. `tasks.status`, which the database already guards, declares `open` and `done` in the schema.
+
+## 0.13.0
+
+### Minor Changes
+
+- f3a09a5: cire-api serves support requests from hosts and vendors under `/api/support`, over a service binding to the Musubi support Worker. The routes are closed unless `SUPPORT_OPEN` is `"true"`, which no deployed tier sets. On dev, a deleted account or profile, a removal of someone's Cire data and a purged wedding are queued in `support_forgets`, in osn-api's and cire's databases, until the Worker has twice confirmed that it forgot them. An account export holds the person's support tickets there. Production binds no support Worker, queues nothing for one and exports nothing from one. The Worker's `open` for Cire takes `begunAt`, and its `forgetPeople` a time for each person. `dev:cire` and `dev:osn` start the Worker locally.
+
+### Patch Changes
+
+- Updated dependencies [f3a09a5]
+  - @shared/infra@0.21.3
+
+## 0.12.3
+
+### Patch Changes
+
+- Updated dependencies [2abc668]
+  - @shared/infra@0.21.2
+
+## 0.12.2
+
+### Patch Changes
+
+- 1ebd7a9: The kept item an account erasure answers now links the hosts' privacy notice. The cire stack gives cire-api the marketing site's origin as `MARKETING_ORIGIN`.
+
+## 0.12.1
+
+### Patch Changes
+
+- e4550bc: An organiser can preview ten changes a minute to a wedding's guest list or schedule, apply ten and revert ten, each counted apart. Past that the route answers 429 with `Retry-After: 60` and stores nothing. The host portal keeps the edits or the chosen sheet and says to wait a minute and try again. A preview's body is at most 1 MB, an apply's 64 KB and a revert's 1 KB.
+- Updated dependencies [e4550bc]
+  - @shared/infra@0.21.1
+
+## 0.12.0
+
+### Minor Changes
+
+- 29f3a9b: Dev's cire-api now requires `RESEND_API_KEY`, the same value as osn-api's, and `CIRE_GUEST_LINK_SECRET`, and takes `CIRE_OPS_EMAIL` where it is set. Both tiers' cire-api gets an `OPS_EMAIL` email binding and an hourly cron trigger in place of the one at 04:30 UTC, which the hourly one covers.
+
+### Patch Changes
+
+- Updated dependencies [29f3a9b]
+  - @shared/infra@0.21.0
+
 ## 0.11.1
 
 ### Patch Changes

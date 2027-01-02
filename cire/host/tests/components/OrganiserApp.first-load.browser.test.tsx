@@ -1,5 +1,5 @@
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -18,6 +18,7 @@ vi.mock("../../src/components/WeddingList", () => ({
 }));
 
 import OrganiserApp from "../../src/components/OrganiserApp";
+import { loadSetup } from "../../src/components/setup/load-setup";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -41,6 +42,10 @@ interface Sent {
 
 let sessions: Sent[];
 let lists: Sent[];
+
+beforeAll(async () => {
+  await loadSetup();
+});
 
 beforeEach(() => {
   sessions = [];

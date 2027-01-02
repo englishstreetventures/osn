@@ -247,6 +247,7 @@ describe("InviteBuilder message, in Codes", () => {
         : json(CUSTOMISATION),
     );
     const [revision, setRevision] = createSignal(0);
+    const onHouseholdsUnread = vi.fn<(isUnread: boolean) => void>();
     render(() => (
       <InviteBuilder
         weddingId="wed_1"
@@ -256,6 +257,7 @@ describe("InviteBuilder message, in Codes", () => {
         entitlements={[]}
         view="codes"
         codesRevision={revision()}
+        onHouseholdsUnread={onHouseholdsUnread}
       />
     ));
     await waitFor(() => expect(picker().options.length).toBe(2));
@@ -271,5 +273,10 @@ describe("InviteBuilder message, in Codes", () => {
       ),
     );
     expect(picker().value).toBe("fam_a");
+    expect(onHouseholdsUnread).toHaveBeenLastCalledWith(false);
+
+    authFetchMock.mockImplementation(async () => new Response("{}", { status: 500 }));
+    setRevision(2);
+    await waitFor(() => expect(onHouseholdsUnread).toHaveBeenLastCalledWith(true));
   });
 });

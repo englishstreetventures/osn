@@ -36,10 +36,12 @@ workers_dev = false
 # low contention with normal traffic — runs every maintenance job: the session
 # sweeps, guest-data retention, the wedding purge, the two R2 orphan
 # reconcilers and the rest, all in one invocation; add a job there. Daily 04:30
-# UTC runs only the hand-back of retired Standard Stripe accounts, whose Stripe
-# calls and queries need an invocation of their own.
+# UTC runs the hand-back of retired Standard Stripe accounts and, where the
+# Musubi AI Worker is expected, sends it the endings queued for it: their calls
+# and queries need an invocation of their own. At half past every other hour the
+# same trigger tries the guest emails that wait (src/services/saved-address-mail.ts).
 [triggers]
-crons = ["0 4 * * *", "30 4 * * *"]
+crons = ["0 4 * * *", "30 * * * *"]
 
 # Cloudflare Workers Logs / invocations. `enabled = true` persists the Worker's
 # logs (and invocation records) in the dashboard under
@@ -117,7 +119,7 @@ ZAP_API_URL = "http://localhost:3002"
 # characters, held by cire-api alone: on production
 # `wrangler secret put CIRE_GUEST_LINK_SECRET`, on dev the `dev` Environment
 # secret the cire stack uploads; locally the Bun dev server uses a fixed local
-# key when unset. Optional on every deployed tier. Absent or shorter ⇒
+# key when unset. Required on dev, optional on production. Absent or shorter ⇒
 # the /api/guest-comms/* links answer 503 and no guest email is sent.
 #
 # OSN_ARC_KID_SECRET — the secret osn-api keys the MAC on its ARC key ids with
@@ -134,8 +136,12 @@ ZAP_API_URL = "http://localhost:3002"
 # (src/index.ts `scheduled`). A SECRET, never a
 # committed var: this repo is public and the address is a person's. Locally put
 # it in `.dev.vars`; in a deployed tier `wrangler secret put CIRE_OPS_EMAIL`.
-# Absent (or no RESEND_API_KEY) ⇒ no reminder or alert; the cron's log lines
-# remain.
+# Absent, or without RESEND_API_KEY and CIRE_OTHER_EMAIL_ENABLED ⇒ no reminder
+# or alert; the cron's log lines remain. The alert that guest email is failing goes to the same address
+# through Cloudflare instead (the OPS_EMAIL send_email binding), from
+# CIRE_OPS_EMAIL_FROM, since Resend is what has failed. That sender's domain
+# must be onboarded to Cloudflare Email Sending in the Worker's account
+# (wiki/shared/email.md); until then only the log line says so.
 #
 # CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS — comma-separated wedding ids whose
 # households get the household member step ("Who are you?", reply attribution,
@@ -151,6 +157,10 @@ ZAP_API_URL = "http://localhost:3002"
 # production-release.yml with `force` and surface `cire_api`. Local dev
 # (`bun run dev`, src/local.ts) never reads it: every household gets the step.
 #
+# CIRE_OTHER_EMAIL_ENABLED — "true" lets a deployed tier send every email of
+# cire-api through Resend. Unset, as on every tier, RESEND_API_KEY sends guest
+# email alone (src/lib/resend-email.ts). See wiki/shared/email.md.
+#
 # RESEND_API_URL — NEVER set in any tier here, as a var or a secret. It points
 # Resend mail at a local emulator and belongs in `.dev.vars` / `.env` only. A
 # deployed tier refuses it: mail stops and the Worker logs
@@ -158,15 +168,17 @@ ZAP_API_URL = "http://localhost:3002"
 # while it exists as a secret, and tests/lib/resend-email.test.ts fails if a
 # tier here sets it. See wiki/shared/email.md.
 #
-# AI_HTTP_URL, BILLING_HTTP_URL and CIRE_LOCAL_VENDOR_CHAT — NEVER set on a
-# tier. All are read only by src/local.ts, the Bun dev server, for the E2E suite
-# and the devloop: the first answers the AI binding over HTTP from a local
-# Musubi AI Worker (src/lib/local-ai.ts); the second answers the BILLING
-# binding over HTTP from a local billing Worker (src/lib/local-billing.ts), each
-# on a loopback or *.localhost origin; the third, `true`, builds vendor chat
-# against ZAP_API_URL. A deployed tier binds AI and BILLING as service bindings
-# (cire/infra) and builds vendor chat in src/index.ts. The secret inventory
-# forbids all three.
+# AI_HTTP_URL, SUPPORT_HTTP_URL, BILLING_HTTP_URL and CIRE_LOCAL_VENDOR_CHAT —
+# NEVER set on a tier. All are read only by src/local.ts, the Bun dev server,
+# for the E2E suite and the devloop: the first answers the AI binding over
+# HTTP from a local Musubi AI Worker (src/lib/local-ai.ts); the second does so
+# for the SUPPORT binding, from a local support Worker
+# (src/lib/local-support.ts); the third for the BILLING binding, from a local
+# billing Worker (src/lib/local-billing.ts), each on a loopback or *.localhost
+# origin; the fourth, `true`, builds vendor chat against ZAP_API_URL. A
+# deployed tier binds AI, SUPPORT and BILLING as service bindings (cire/infra)
+# and builds vendor chat in src/index.ts. The secret inventory forbids all
+# four.
 
 # ── Stripe (KEY-OPTIONAL throughout) ─────────────────────────────────────────
 # Cire-api's Stripe values serve GIFTS alone, which are Connect. The couple are
@@ -321,6 +333,26 @@ type = "ratelimit"
 namespace_id = "1005"
 simple = { limit = 20, period = 60 }
 
+# The support routes' limiter (/api/support), per signed-in profile, and per
+# address for whether the open form may be offered: each call it lets through can
+# reach the Musubi support Worker and its database. Production binds no such
+# Worker, so its routes answer before they ask this.
+# 60/60 mirrors `defaultSupportLimiter` in src/app.ts.
+[[unsafe.bindings]]
+name = "SUPPORT_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1007"
+simple = { limit = 60, period = 60 }
+
+# A send to the open support form (POST /api/support/open), per address. Nobody
+# is signed in there, so it has a budget of its own, below the signed-in one.
+# 5/60 mirrors `defaultSupportOpenLimiter` in src/app.ts.
+[[unsafe.bindings]]
+name = "SUPPORT_OPEN_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1008"
+simple = { limit = 5, period = 60 }
+
 # Realtime push hub: `@shared/realtime`'s `TopicHub`, exported from
 # src/entry.ts, one Durable Object per wedding topic. Named environments do NOT
 # inherit this binding — it is redeclared under [env.production]; the dev
@@ -412,11 +444,12 @@ OSN_ENV = "production"
 # (`host.cireweddings.com`) MUST also be present or organiser writes to
 # /api/organiser/* fail the CORS origin guard with 403.
 # Domain reshuffle 2026-07-16: guest → `invite.`, organiser → `host.`, apex →
-# landing. Only the two origins that call this API remain: the guest site
-# (`invite.`) and the organiser portal (`host.`). The transitional `cireweddings.com`
-# (apex — now the static marketing landing, makes no API calls) and
-# `app.cireweddings.com` (old organiser origin) were pruned after the cutover.
+# landing. CORS admits the three origins here to every route: the guest site
+# (`invite.`), the organiser portal (`host.`) and the vendor portal (`vendor.`).
+# It admits the apex, the marketing site in MARKETING_ORIGIN below, to
+# /api/support/open alone, so the apex must stay out of this list.
 WEB_ORIGIN = "https://invite.cireweddings.com,https://host.cireweddings.com,https://vendor.cireweddings.com"
+MARKETING_ORIGIN = "https://cireweddings.com"
 # OSN identity (osn-api) prod origin — served on its own zone at id.musubi.social
 # (moved off id.cireweddings.com 2026-07-27). OSN_ISSUER_URL MUST equal osn-api's
 # own OSN_ISSUER_URL or access-token verification fails, so these two flip in the
@@ -456,10 +489,11 @@ ZAP_API_URL = "https://zap.cireweddings.com"
 # any release deploys cire-api:
 #   bunx wrangler secret put CIRE_OWNER_NOTICE_MARK_SECRET --env production
 # The guest email link key (see the top-level [vars] note). Optional; absent ⇒
-# no guest email is sent:
+# no guest email is sent. Guest email goes out once it and RESEND_API_KEY are
+# both set:
 #   bunx wrangler secret put CIRE_GUEST_LINK_SECRET --env production
-# Operator address for the daily vendor-claim reminder (secret, see the
-# top-level [vars] note). Absent ⇒ no reminder, only the cron's log line:
+# Operator address for the alert that guest email is failing, and for the daily
+# reminders (secret, see the top-level [vars] note). Absent ⇒ only the log lines:
 #   bunx wrangler secret put CIRE_OPS_EMAIL --env production
 # Weddings kept off the household member step unless `cire.account-linking` is
 # on for them (secret, see the top-level [vars] note). Absent ⇒ every household:
@@ -472,6 +506,9 @@ GROWTHBOOK_API_HOST = "https://cdn.growthbook.io"
 # GROWTHBOOK_CLIENT_KEY = "sdk-xxxxxxxx"
 # R2 orphan reconcilers on — see the top-level [vars] note.
 CIRE_R2_RECONCILE_DISABLED = "false"
+# The sender of the alert that guest email is failing: see CIRE_OPS_EMAIL in
+# the top-level [vars] note.
+CIRE_OPS_EMAIL_FROM = "hello@cireweddings.com"
 # How many waiting enquiries the daily run hands to their vendors, and how many
 # owed enquiry emails it sends. Whole numbers from 1 to 100; unset, as on dev,
 # 10 and 5. Each may send one email, so together they stay at 30 of the 100 a
@@ -488,7 +525,13 @@ ENQUIRY_OWED_EMAILS_PER_RUN = "10"
 # the never-deployed top-level config and never run in production. Keep the
 # schedule in sync with the top-level block.
 [env.production.triggers]
-crons = ["0 4 * * *", "30 4 * * *"]
+crons = ["0 4 * * *", "30 * * * *"]
+
+# Cloudflare's email service, for the operator's alert that guest email is
+# failing. The binding refuses any other sender.
+[[env.production.send_email]]
+name = "OPS_EMAIL"
+allowed_sender_addresses = ["hello@cireweddings.com"]
 
 # Custom-domain route: serves cire-api on api.cireweddings.com. `custom_domain =
 # true` auto-provisions DNS + edge cert because the cireweddings.com zone is in
@@ -537,6 +580,18 @@ name = "REGISTRY_GUEST_RATE_LIMITER"
 type = "ratelimit"
 namespace_id = "1005"
 simple = { limit = 20, period = 60 }
+
+[[env.production.unsafe.bindings]]
+name = "SUPPORT_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1007"
+simple = { limit = 60, period = 60 }
+
+[[env.production.unsafe.bindings]]
+name = "SUPPORT_OPEN_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1008"
+simple = { limit = 5, period = 60 }
 
 [[env.production.durable_objects.bindings]]
 name = "REALTIME_HUB"

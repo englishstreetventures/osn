@@ -10,7 +10,7 @@ related:
   - "[[cire-rsvp-table]]"
   - "[[cire-rsvp-questions]]"
   - "[[browser-tests]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2027-01-01
 ---
 
 # Host Portal Layout System
@@ -315,7 +315,8 @@ sits on a descendant.
   width, because `sr-only` would drop the label's line box and every row below
   would rise — and shows it, with the module's hint, in a UI SDK tooltip on
   hover after 300ms or at once on keyboard focus, Escape's return to a locked
-  row included. `cire/host/DESIGN.md` §5 The
+  row included. On the expanded rail an unlocked row's tooltip shows its hint
+  alone. `cire/host/DESIGN.md` §5 The
   rail, collapsed holds the design and its trade-offs.
   A row for a module the wedding's tier does not include stays on both the rail
   and the phone's module menu, its icon faded to `text-text-faint` and its name
@@ -953,6 +954,32 @@ change by opening their invitation; the budget's per-head refetch
 ([[cire-budget]]); and reads a person asks for — a thread, a filtered directory
 page, a later page of gifts, a download.
 
+### A chunk that does not load
+
+It offers another try. Every part with a chunk of its own goes through
+[`lazy-part.tsx`](../../cire/host/src/components/lazy-part.tsx), never
+Solid's `lazy`: `lazyPart` for a view, `lazyDialog` for a dialog. Two parts draw
+their own failure and keep `lazy`: Settings' country and currency fields, and
+setup. `tests/lib/lazy-parts.node.test.ts` holds the list. Three facts shape it:
+
+- **Only the import is caught.** It becomes a value, not an error, so there is no
+  `Errored` to take an error the loaded view throws for a failed load.
+- **A second `import()` of the same address may not ask the network.** Chromium
+  asks again. WebKit asks again for the chunk itself, but not for a chunk it
+  imports or one whose `modulepreload` failed
+  ([bug 327747](https://bugs.webkit.org/show_bug.cgi?id=327747)). Firefox asks
+  again from 155 ([bug 2055211](https://bugzilla.mozilla.org/show_bug.cgi?id=2055211)).
+  After a deploy the old file is gone for all of them. So a retry that fails
+  offers a reload while the browser is online. Only the guests editor, the invite
+  builder and the Events form hold a `beforeunload` that asks first; every other
+  draft goes, so the failed dialog says that a reload loses anything not saved.
+- **An early load (`warm`) stays quiet**, and the part asks again when it is drawn.
+
+*Measured 2026-12-31 — a page on a local server importing one module twice, its first request aborted or answered 404, in Playwright's Chromium 156 and WebKit 27.2, counting requests; Firefox read from its bug and `ModuleLoaderBase.cpp`, not run*
+
+The words and the focus are in `cire/host/DESIGN.md` §4. The `cire-host-lazy-retry`
+flow blocks the Events page, the run sheet, the phone menu, Search and the crop tool.
+
 ### Lifetime: one wedding on screen, one wedding in memory
 
 The caches hold guest names, vendor emails and phone numbers, budget figures
@@ -964,20 +991,28 @@ keeps prices and has no stale mark.
 - **Open.** `WeddingCacheScope` in `OrganiserApp.tsx` wraps the module shell,
   and for a helper the run-sheet seat in its place. Its body calls
   `openWeddingCaches(id)` before any view below it runs.
-- **Drop.** The same scope's `onCleanup` calls `dropWeddingCaches(id)`
-  (`lib/wedding-caches.ts`). One hook covers every way out: another wedding,
-  back to the list, Security, a hash edit or Back/Forward, a role that loses
-  the dashboard, the wedding leaving the organiser's list, and sign-out.
+- **Change of seat.** When a role moves to or from `helper` with the wedding
+  open, the new seat's scope opens before the old one's cleanup runs.
+  `lib/wedding-scope.ts` counts the open scopes: the second to open releases
+  every row at once, and the first to end leaves the stores alone, so the new
+  seat loads its own rows into stores that take them.
+- **Drop.** The scope's `onCleanup` calls `dropWeddingCaches(id)`
+  (`lib/wedding-caches.ts`), and the last open scope's releases the rows. One
+  hook covers every way out: another wedding, back to the list, Security, a
+  hash edit or Back/Forward, the wedding leaving the organiser's list, and
+  sign-out.
 - **What a drop does, per store** (`dropXxx`). It nulls the signal, so a view
   still holding the accessor lets go of the rows. It then deletes the entry
   and the in-flight slot, and **bumps** the generation. The generation is never
   deleted: a deleted generation reads as 0, which is the value an old load
   captured, and that load would then cache what it fetched.
-- **Closed means closed.** Between a drop and the next open, the wedding is
-  closed (`lib/wedding-scope.ts`). `setCachedXxx`, `setCatalogue` and
+- **Closed means closed.** Between the last scope's end and the next open, the
+  wedding is closed (`lib/wedding-scope.ts`). `setCachedXxx`, `setCatalogue` and
   `upsertCachedVendor` ignore it, and `ensureXxxLoaded` returns `false`
   without fetching. A request a torn-down view started cannot put the rows
-  back.
+  back. During a change of seat the wedding stays open: the answer to a read
+  the old seat sent is discarded, and the answer to a write lands in its store
+  until the next change of seat or until the wedding is left.
 - **One dashboard per wedding.** The dashboard's `Show` is keyed on the wedding
   id, so another wedding is a fresh mount. The dashboard takes its id from the
   key, not from the selection, and reads its summary by that id. A view that
@@ -1003,31 +1038,40 @@ the dashboard offers.
 
 `Dashboard` in `OrganiserApp.tsx` re-reads `GET /api/organiser/weddings` and
 applies the answer. A wedding missing from the answer sends the route back to
-the list. A `helper` role swaps in its seat. Either way the scope unmounts and
-drops the rows. The re-read runs on:
+the list. A `helper` role swaps in its seat. Either way the rows go. The re-read
+runs on:
 
 - **a push signal for the open wedding.** `Dashboard` listens on
   `cire:wedding:<id>` with `useTopic` (`@shared/realtime/solid`) while a
   wedding is open, for every role — a helper's seat included
-  (`surfacesFor().canListen`). A `members-changed` signal, a dropped socket, a
-  reconnect and a stop each re-read the list at once, outside the
-  once-a-minute limit, except a reconnect just after a return to the tab
-  (below); a `tasks-changed` signal does not, since no task
+  (`surfacesFor().canListen`). The socket's first open, a `members-changed`
+  signal, a dropped socket, a reconnect and a stop each re-read the list at
+  once, outside the once-a-minute limit. A socket that gives up with no open
+  re-reads it at once too, and again at the end of the minute if another
+  wedding's gave up meanwhile, so ten weddings opened in a row on a tier with
+  no hub cost two reads. A `tasks-changed` signal does not, since no task
   changes who may open the wedding. A member removed or who left, and every
   member of a deleted wedding, gets the signal and then a 1008 close, so their
   tab re-reads and stops listening. A member narrowed to `helper` keeps the
   socket: the re-read swaps in the helper's seat, which goes on listening.
   Either kind of signal, and a reconnect, also marks the run sheet stale for
-  every listening seat, a helper's included. See [[realtime]].
+  every listening seat, a helper's included. In a helper's seat the first
+  open, a stop and a give-up mark the run sheet stale too, once the list read
+  has been applied. See [[realtime]].
 - **a 403 from a wedding route.** `Dashboard` provides its own `AuthContext`
   whose `authFetch` is wrapped by `watchForbidden` (`lib/forbidden-watch.ts`).
   Every request below it is watched.
 - **the tab coming back into view, or a move within the dashboard** (module,
   sub-view or wedding). Either one runs at most once a minute
-  (`RECHECK_AFTER_MS`). A module already loaded answers from its cache and
-  sends no request, so without the move trigger a tab in use could go from
-  module to module and never be refused. A 401 on the re-read signs the tab
-  out, and that full page load discards the heap.
+  (`RECHECK_AFTER_MS`). A move that opens a wedding, and a return to the tab
+  with one open, first wait a second for its socket (`SOCKET_WAIT_MS`): the
+  read of a socket that opens in that second is then the only one, and the
+  move or the return sends its own if none has opened. A move inside the
+  wedding, and a return with no wedding open, read at once. A module already
+  loaded answers from its cache and sends no request, so without the move
+  trigger a tab in use could go from module to module and never be refused. A
+  401 on the re-read signs the tab out, and that full page load discards the
+  heap.
 - **a change of the events' times this tab commits** — a save or a delete on the
   Events page that adds or removes an event, moves a start, an end or a zone, or
   renames an event whose times cannot be read
@@ -1043,29 +1087,35 @@ drops the rows. The re-read runs on:
   its rule is [[retention]]'s three years from creation.
 
 Concurrent triggers share one request. The exceptions are a 403 on a request
-sent after the shared request started, and a push signal, reconnect, stop or
-schedule change that arrives after it started: the answer may predate the
-change they report, so a new request goes out. A dropped socket reports no change of its own, so
-it joins a request in flight. A request unanswered after 30 s is
-abandoned, and only the newest request's answer is applied. A failed answer,
-or one without a list, changes nothing. The list is also written locally: a
-created wedding, a rename, or the upgrade return's own refresh. An answer
-that arrives after one of those local writes is thrown away and the list is
-asked for once more.
+sent after the shared request started, and a push signal, first open, reconnect,
+stop or schedule change that arrives after it started: the answer may predate
+the change they report, so a new request goes out. A dropped socket reports no
+change of its own, so it joins a request in flight. A request unanswered after
+30 s is abandoned, and only the newest request's answer is applied. A failed
+answer, or one without a list, changes nothing. The list is also written
+locally: a created wedding, a rename, or the upgrade return's own refresh. An
+answer that arrives after one of those local writes is thrown away and the
+list is asked for once more.
 
 A tab hidden for two ping intervals closes its socket, and shown again it
-reopens it, so a return can bring both the tab's own re-read and a
-reconnect. A reconnect within a second of the tab being shown
-(`RESUME_REOPEN_MS`, timed on the monotonic clock, which a wall-clock step
-cannot shorten) counts as the return's own: it sends no request while one
-started after the show has been applied, waits on one in flight (and on any
-newer one that overtakes it) until it is 30 s old, when any trigger
-abandons it, and sends its own only if none of them is applied. What
-it can miss is a change committed between that request's query and the hub
-admitting the socket, under a second. A later reconnect, or one
-after a return too soon to re-read, sends its own request as above. So a
-return reads the list once when the socket reopens within the second; how
-often a real return does is not measured.
+reopens it. Every reconnect reads the list at once. So a return reads the list
+once when the socket reopens within the second. A slower reopening costs a
+second read where the last one is a minute old, since the return has then sent
+its own. How often a real return reopens within the second is not measured.
+
+A read sent for a first open, a `members-changed` signal, a reconnect, a stop, a
+give-up, a return or a move goes again if it is not applied. It takes the
+answer of any newer list read that overtakes it. If none is applied, or none
+answers in 30 s, one read is owed a minute later, and again until one is
+applied. One timer serves all of them, so they never owe more than one read
+between them.
+
+An owed read, a repeat or the one a give-up owes at the end of the minute, is
+never sent while the tab is hidden. When the tab is shown and the minute is up,
+it takes the place of the return's own read, after the same wait, and a read
+sent since the tab was shown serves for it. The minute runs on the monotonic
+clock. Once applied, an owed read also re-reads a helper's run sheet, which the
+return's own does not.
 
 Push stops in a tab when no hub is bound on the tier, when the socket is
 blocked, after six failed attempts, or when the hub closes the socket with
@@ -1080,11 +1130,12 @@ The views below read from the same socket, never one of their own.
 `Dashboard` sorts each signal by its kind and counts it in one of two
 contexts:
 
-| Event             | Caches marked stale       | Context bumped                                                                             | Read by                                                |
-| ----------------- | ------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
-| `members-changed` | the seats (`hosts-store`) | `MembersChangedContext` ([members-changed.ts](../../cire/host/src/lib/members-changed.ts)) | the co-host panel; the checklist, for its holder faces |
-| `tasks-changed`   | the tasks (`tasks-store`) | `TasksChangedContext` ([tasks-changed.ts](../../cire/host/src/lib/tasks-changed.ts))       | the checklist; Overview's checklist card               |
-| a reconnect       | both                      | both                                                                                       | all of the above                                       |
+| Event                                                 | Caches marked stale                      | Context bumped                                                                             | Read by                                                               |
+| ----------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| `members-changed`                                     | the seats (`hosts-store`), the run sheet | `MembersChangedContext` ([members-changed.ts](../../cire/host/src/lib/members-changed.ts)) | the co-host panel; the checklist, for its holder faces; the run sheet |
+| `tasks-changed`                                       | the tasks (`tasks-store`), the run sheet | `TasksChangedContext` ([tasks-changed.ts](../../cire/host/src/lib/tasks-changed.ts))       | the checklist; Overview's checklist card; the run sheet               |
+| a reconnect                                           | all of the above                         | both                                                                                       | all of the above                                                      |
+| a first open, a stop or a give-up, in a helper's seat | the run sheet, by its mounted view       | `MembersChangedContext`                                                                    | the run sheet                                                         |
 
 Marking a cache stale sends nothing and leaves a read in flight alone: a view
 that is not on screen reads again when it next mounts. A view that is on
@@ -1159,7 +1210,7 @@ What that leaves testable, and where it lives:
 | The Overview in a small window: three late rows before any scroll, its strip in every state, the folded "Later" list, the middle of an unfolded phone left clear, and at every width the order its parts take the Tab key in | `Overview.window.browser.test.tsx` |
 | The page on every frame of the sidebar's slide, and `--rail-beside` on the pages that split at the fold alone | `ModuleSidebar.slide.browser.test.tsx` |
 | The bars' sizes either side of 90, 115 and 155rem, and the room over a stuck bar | `ViewBar.strip.browser.test.tsx` |
-| The collapsed rail: icons and toggle that do not move, collapsed icons at 3:1 and the tooltip's text at 4.5:1 in both themes, the tooltip's place and stacking, a label closed with a transition running inside it gone in one frame, labels only on the collapsed rail, Chrome's names and descriptions, labels kept off a locked row's card and no dwell, a locked row's label back on Escape and gone once the focus leaves the row, the label fade only after a press, the slide only on a press, reduced motion, and the phone's menu ignoring the choice at 390; the phone's bottom bar absent at 1280 with `--foot-h` at 0px, at 390 a fixed box at `bottom: var(--foot-h)` and a toast region standing on its top, and an open menu closed by widening past the rail breakpoint | `ModuleSidebar.collapse.browser.test.tsx`, real Chromium, real `ModuleShell`; clears `cire.host.rail` before and after each test, since the browser context is shared across files. Its frame-time measurement runs only with `VITE_RAIL_SLIDE_BENCH=1`. The toggle, the stored choice across a reload, a locked card opened and closed from the narrow rail and the rail sticking below the real top bar are in the `cire-checklist-starter` E2E flow |
+| The collapsed rail: icons and toggle that do not move, collapsed icons at 3:1 and the tooltip's text at 4.5:1 in both themes, the tooltip's place and stacking, a label closed with a transition running inside it gone in one frame, a row's label in its tooltip only on the collapsed rail and its hint in both, Chrome's names and descriptions, labels kept off a locked row's card and no dwell, a locked row's label back on Escape and gone once the focus leaves the row, the label fade only after a press, the slide only on a press, reduced motion, and the phone's menu ignoring the choice at 390; the phone's bottom bar absent at 1280 with `--foot-h` at 0px, at 390 a fixed box at `bottom: var(--foot-h)` and a toast region standing on its top, and an open menu closed by widening past the rail breakpoint | `ModuleSidebar.collapse.browser.test.tsx`, real Chromium, real `ModuleShell`; clears `cire.host.rail` before and after each test, since the browser context is shared across files. Its frame-time measurement runs only with `VITE_RAIL_SLIDE_BENCH=1`. The toggle, the stored choice across a reload, a locked card opened and closed from the narrow rail and the rail sticking below the real top bar are in the `cire-checklist-starter` E2E flow |
 | The stuck stack on Households, Edit and RSVPs under Guests at 1280 and 390, under the real `TopBar`: layers meeting to the pixel inside the height limits, the household bar on screen, the household list drawn near the screen (at most 30 of 300 drawn, the last reachable, focus and an open menu's household kept, Tab and Shift+Tab past the drawn edge, a search drawing matches edge to edge, the households drawn meeting edge to edge halfway down, across 47rem and after a print, nothing jumping as the page scrolls up or the panel narrows, every household in print, the hidden range line), the editor's cards drawn near the screen (at most 30 drawn and under 4,000 elements before and after the first key, Tab and Shift+Tab past the drawn edge, Add household and "Fix 1 error" landing focus on screen, an open popover's card kept, a card's sideways scroll kept, the cut-short heads read from a card still drawn, the page still as a card gains and loses a guest, the card at the stack's foot held through Undo, Discard and Reload and keep my edits far above, a deleted card closed over, nothing jumping as the page scrolls up three windows, every card in print, the hidden range line), searches, reply filters, sorts, event and sub-tab changes landing at the stack's foot, a first reply recorded deep under every reply order leaving the page where it was, the panel's hold letting go, `--bar-h` ahead of the bar's slide and gone with the bar, focus kept clear, an invite-message link's view on screen, no sideways scroll on a phone, each view's narrow line, the invite builder's two tiers in the bar (one row at 1280, two at 1024, the phone's pill and menu at 390), one tooltip and no per-household popup | `GuestsStack.browser.test.tsx` and its six `GuestsStack.*.browser.test.tsx` siblings (the household list, the editor's cards and the replies, split so Vitest runs them side by side), 300 households in the real `ModuleShell`; a pass or fail per check in `cire/host/.vitest/guests-stack/results-<part>.json`, one per file |
 | The arriving view's fade in the module panel: the first view not fading, a sub-tab press under the stuck bar, a module change to a view with no `Suspense`, the `Suspense` hand-off, the run sheet's day replacing its own loading row at once, reduced motion, the invite builder not re-faded, and the guests editor's save bar outside the fade | `ModuleShell.view-arrive.browser.test.tsx`, real Chromium, real `ModuleShell` under the real `TopBar`; a pass or fail per check in `cire/host/.vitest/view-arrive/results.json`, and pictures of a sub-tab press at 390 and 1280 in light and dark in `e2e-artifacts/cire-host/view-arrive/` |
 | The page's one tooltip: hover after its delay (none if the pointer leaves first, kept while it moves within the control), the skip window, never for a touch or a tap, keyboard focus at once, closed by Escape, activation, a press, leaving or blur, gone with its control, in `<body>` over a sticky bar, `TipNote` a tab stop described once by its text, ringed inside its edge, its keyboard tip or one in a modal keeping Escape, the scale-in on a delayed open only and from the near edge when flipped below, open while the pointer crosses to the panel and rests there, a closing panel gone in one frame, the next tip on a scripted focus move, and one Escape closing both the tip and an earlier popover | `ActionTip.browser.test.tsx`, real Chromium |

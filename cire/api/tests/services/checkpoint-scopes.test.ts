@@ -10,6 +10,7 @@ import { createDb, seedBootstrapWedding } from "../../src/db/setup";
 import { pruneBeforeImages } from "../../src/services/checkpoint";
 import { createR2Stub } from "../../src/services/r2-imports";
 import { appRequest } from "../test-helpers";
+import { roomyChangeLimiters } from "../test-helpers/change-routes";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 
 const W = BOOTSTRAP_WEDDING_ID;
@@ -88,7 +89,11 @@ describe("restore points: ten for the schedule, ten for everything else", () => 
   it("a guest list still reverts after eleven event saves, and the first of those does not", async () => {
     const db = createDb(":memory:");
     seedBootstrapWedding(db);
-    const app = createApp(db, { r2: createR2Stub(), osnTestKey: auth.key });
+    const app = createApp(db, {
+      r2: createR2Stub(),
+      osnTestKey: auth.key,
+      ...roomyChangeLimiters(),
+    });
     const post = (op: string, body: object) =>
       appRequest(app, `${CHANGES}/${op}`, { method: "POST", headers, body: JSON.stringify(body) });
     const change = async (body: object) => {

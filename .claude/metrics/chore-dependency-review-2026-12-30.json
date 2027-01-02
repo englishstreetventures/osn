@@ -1,11 +1,11 @@
 {
   "schema_version": 4,
   "pr": {
-    "number": null,
+    "number": 3303,
     "branch": "chore/dependency-review-2026-12-30",
-    "base_sha": "81c398077ada0adf23c6cfab4d6d8b0c40078ca9",
-    "head_sha": "6952369fd33dacf014eebfa54b95a5140ebc8709",
-    "generated_at": "2026-12-30T07:51:14.036Z",
+    "base_sha": "de85385df5fa35ae9c406a9b7251dfd253d70fe5",
+    "head_sha": "783927d98cf687b22953866a5c8a177bd5797201",
+    "generated_at": "2026-12-31T07:55:12.225Z",
     "merged_at": null,
     "phase": "at-open"
   },
@@ -26,47 +26,47 @@
   "window": {
     "sessions": 1,
     "first_ts": "2026-12-30T06:07:47.038Z",
-    "last_ts": "2026-12-30T07:49:52.466Z",
-    "span_seconds": 6125,
-    "active_seconds": 5510,
-    "compactions": 4
+    "last_ts": "2026-12-31T07:55:03.321Z",
+    "span_seconds": 92836,
+    "active_seconds": 10238,
+    "compactions": 5
   },
   "spend": {
-    "usd_equivalent": 25.72474079999998,
+    "usd_equivalent": 35.9608314,
     "tokens": {
-      "input": 334,
-      "output": 247453,
-      "thinking": 65089,
+      "input": 449,
+      "output": 301668,
+      "thinking": 74709,
       "cache_write_5m": 1600008,
-      "cache_write_1h": 697080,
-      "cache_read": 35988324
+      "cache_write_1h": 1470868,
+      "cache_read": 50793457
     },
     "by_model": {
       "claude-opus-5-6": {
         "tokens": {
-          "input": 334,
-          "output": 247453,
-          "thinking": 65089,
+          "input": 449,
+          "output": 301668,
+          "thinking": 74709,
           "cache_write_5m": 1600008,
-          "cache_write_1h": 697080,
-          "cache_read": 35988324
+          "cache_write_1h": 1470868,
+          "cache_read": 50793457
         },
-        "usd_equivalent": 25.72474079999998,
-        "messages": 171
+        "usd_equivalent": 35.9608314,
+        "messages": 231
       }
     },
     "by_actor": {
       "main": {
         "tokens": {
-          "input": 150,
-          "output": 88671,
-          "thinking": 17249,
+          "input": 265,
+          "output": 142886,
+          "thinking": 26869,
           "cache_write_5m": 0,
-          "cache_write_1h": 697080,
-          "cache_read": 19521296
+          "cache_write_1h": 1470868,
+          "cache_read": 34326429
         },
-        "usd_equivalent": 11.2549192,
-        "messages": 80
+        "usd_equivalent": 21.491009800000008,
+        "messages": 140
       },
       "subagent": {
         "tokens": {
@@ -82,7 +82,7 @@
       }
     },
     "effort": {
-      "medium": 80,
+      "medium": 140,
       "high": 91
     },
     "unpriced_models": []
@@ -90,31 +90,31 @@
   "diff": {
     "files": {
       "generated": 2,
-      "test": 23,
+      "test": 26,
       "docs": 80,
-      "config": 49,
-      "source": 12
+      "config": 50,
+      "source": 14
     },
     "loc": {
       "generated": {
-        "added": 598,
+        "added": 596,
         "deleted": 518
       },
       "test": {
-        "added": 122,
-        "deleted": 82
+        "added": 223,
+        "deleted": 85
       },
       "docs": {
         "added": 2972,
         "deleted": 429
       },
       "config": {
-        "added": 219,
+        "added": 432,
         "deleted": 216
       },
       "source": {
-        "added": 99,
-        "deleted": 410
+        "added": 127,
+        "deleted": 414
       }
     },
     "packages": [
@@ -169,24 +169,27 @@
       "zap/infra"
     ],
     "touches_migration": false,
-    "commits": 6
+    "commits": 10
   },
   "interaction": {
-    "user_turns": 2,
+    "user_turns": 3,
     "corrective_turns": 0,
     "tokens_before_first_edit": 213171,
     "sessions_with_observed_edit": 1,
     "tool_calls": {
-      "Bash": 352,
+      "Bash": 417,
       "Skill": 6,
+      "TaskStop": 5,
       "Agent": 4,
       "SubagentHandback": 4,
       "Read": 2,
-      "ListAgents": 1
+      "ListAgents": 1,
+      "ToolSearch": 1,
+      "Write": 1
     },
     "edit_churn": {
       "files_edited_3plus": 0,
-      "max_edits_one_file": 0
+      "max_edits_one_file": 1
     },
     "skills": {
       "rate-complexity": 1,
@@ -201,12 +204,12 @@
       "reviewer": 3
     },
     "requests": {
-      "main": 80,
+      "main": 140,
       "subagent": 91,
-      "with_tools": 168,
-      "with_one_tool": 69,
-      "context_median": 227300,
-      "context_p90": 336093
+      "with_tools": 222,
+      "with_one_tool": 111,
+      "context_median": 235499,
+      "context_p90": 342735
     }
   },
   "review": null

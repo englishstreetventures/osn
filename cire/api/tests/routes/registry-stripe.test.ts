@@ -32,6 +32,7 @@ import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
+import { storedBeforeGuard } from "../test-helpers/stored-before-guard";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OWNER = "usr_dev_bootstrap_owner";
@@ -1499,26 +1500,22 @@ describe("using an account connected on another wedding", () => {
       const { app, db } = buildApp();
       sourceWedding(db);
       const now = Temporal.Now.instant();
-      db.insert(weddingHosts)
-        .values([
-          {
-            id: "whost_viewer",
+      const seat = (osnProfileId: string, role: "viewer" | "host") =>
+        db
+          .insert(weddingHosts)
+          .values({
+            id: `whost_${osnProfileId}`,
             weddingId: BOOTSTRAP_WEDDING_ID,
-            osnProfileId: "usr_viewer",
+            osnProfileId,
             addedByOsnProfileId: OWNER,
-            role: "viewer",
+            role,
             createdAt: now,
-          },
-          {
-            id: "whost_legacy_host",
-            weddingId: BOOTSTRAP_WEDDING_ID,
-            osnProfileId: "usr_legacy_host",
-            addedByOsnProfileId: OWNER,
-            role: "host",
-            createdAt: now,
-          },
-        ])
-        .run();
+          })
+          .run();
+      seat("usr_viewer", "viewer");
+      storedBeforeGuard(db.$client, "wedding_hosts_role_values", () =>
+        seat("usr_legacy_host", "host"),
+      );
       for (const who of ["usr_viewer", "usr_legacy_host"]) {
         expect((await reuse(app, { fromWeddingId: SOURCE }, who)).status, who).toBe(403);
         expect((await accounts(app, who)).status, who).toBe(403);

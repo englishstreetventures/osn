@@ -54,14 +54,19 @@ export async function deriveGuestLinkKeys(secret: string): Promise<GuestLinkKeys
   return { unsubscribe, confirm, mailbox };
 }
 
+const countedMailbox = (email: string): string =>
+  guestMailbox(email).replace(/^([^@+]+)\+[^@]*@/, "$1@");
+
 /**
- * What stands for the mailbox `email` reaches, whatever its spelling
- * (`guestMailbox`), in a count no wedding keys: its HMAC-SHA-256 under the
- * `mailbox` key, in lower-case hex. Without `CIRE_GUEST_LINK_SECRET` nobody can
+ * What stands for the mailbox `email` reaches in a count no wedding keys: the
+ * HMAC-SHA-256 under the `mailbox` key, in lower-case hex, of its
+ * `guestMailbox` without a `+tag`, whatever the domain. The counts take
+ * `a+b@` and `a@` as one mailbox everywhere; an unsubscribe does so only where
+ * `guestMailbox` does. Without `CIRE_GUEST_LINK_SECRET` nobody can
  * test it against a guessed address, which a plain hash would allow.
  */
 export async function mailboxTag(key: CryptoKey, email: string): Promise<string> {
-  const tag = await crypto.subtle.sign("HMAC", key, encoder.encode(guestMailbox(email)));
+  const tag = await crypto.subtle.sign("HMAC", key, encoder.encode(countedMailbox(email)));
   return new Uint8Array(tag).toHex();
 }
 

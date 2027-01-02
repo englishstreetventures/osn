@@ -20,6 +20,7 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
 }));
 
 import RsvpView from "../../src/components/RsvpView";
+import { distance, rgbOf, shot } from "../test-support/screenshot";
 import { resetViewCaches } from "../test-support/view-caches";
 
 const reply = (guestId: string, firstName: string, extra: Record<string, unknown> = {}) => ({
@@ -65,7 +66,7 @@ const PAYLOAD = {
 
 const BADGES = [
   ["New", "Changed by the guest since you last looked"],
-  ["linked musubi", "Sent from a signed-in linked musubi account"],
+  ["linked Musubi", "Sent from a signed-in linked Musubi account"],
   ["Host-entered", "Recorded by a host (phone/paper RSVP)"],
   [
     "Host-updated",
@@ -149,40 +150,10 @@ const badgeOf = (word: string): HTMLElement => {
 
 const triggerOf = (word: string): HTMLButtonElement => badgeOf(word).closest("button")!;
 
-type Rgb = [number, number, number];
-
-function rgbOf(color: string): Rgb {
-  const ctx = document.createElement("canvas").getContext("2d")!;
-  ctx.fillStyle = color;
-  ctx.fillRect(0, 0, 1, 1);
-  const d = ctx.getImageData(0, 0, 1, 1).data;
-  return [d[0]!, d[1]!, d[2]!];
-}
-
-async function pixels(base64: string) {
-  const image = new Image();
-  image.src = `data:image/png;base64,${base64}`;
-  await image.decode();
-  const canvas = document.createElement("canvas");
-  canvas.width = image.width;
-  canvas.height = image.height;
-  const ctx = canvas.getContext("2d")!;
-  ctx.drawImage(image, 0, 0);
-  const data = ctx.getImageData(0, 0, image.width, image.height).data;
-  const at = (x: number, y: number): Rgb => {
-    const i = (y * image.width + x) * 4;
-    return [data[i]!, data[i + 1]!, data[i + 2]!];
-  };
-  return { width: image.width, height: image.height, at };
-}
-
-const distance = (a: Rgb, b: Rgb) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-
 async function ringSides(trigger: HTMLElement) {
   const badge = trigger.firstElementChild as HTMLElement;
   const line = trigger.closest<HTMLElement>("[data-meta]")!;
-  const shot: unknown = await page.screenshot({ element: line, save: false, base64: true });
-  const img = await pixels(typeof shot === "string" ? shot : (shot as { base64: string }).base64);
+  const img = await shot(line);
   const clip = line.getBoundingClientRect();
   const own = badge.getBoundingClientRect();
   const scale = img.width / clip.width;

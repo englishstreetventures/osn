@@ -292,6 +292,8 @@ async function bootStack(
   ]);
 }
 
+const WORKERS: ReadonlySet<string> = new Set(["billing", "support"]);
+
 async function apisOnLoopbackAlone(): Promise<void> {
   const address = networkAddress(networkInterfaces());
   if (address === null) {
@@ -302,7 +304,7 @@ async function apisOnLoopbackAlone(): Promise<void> {
   }
   const apis = Object.fromEntries(
     appSpecs()
-      .filter((spec) => spec.command === API_COMMAND || spec.name === "billing")
+      .filter((spec) => spec.command === API_COMMAND || WORKERS.has(spec.name))
       .map((spec) => [spec.name, PORTS[spec.name]]),
   );
   const open = await answeringAt(address, apis);

@@ -122,7 +122,7 @@ describe("W3: no install or build step holds a secret", () => {
           "CF_ACCESS_CLIENT_ID",
           "CF_ACCESS_CLIENT_SECRET",
         ]);
-        return step.id === "smoke_osn_api" || step.id === "smoke_musubi_ai"
+        return ["smoke_osn_api", "smoke_musubi_ai", "smoke_musubi_support"].includes(step.id)
           ? access.concat(["INTERNAL_SERVICE_SECRET"])
           : access;
       }

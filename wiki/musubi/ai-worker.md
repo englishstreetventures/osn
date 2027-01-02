@@ -27,7 +27,8 @@ related:
   - "[[devloop-urls]]"
   - "[[production-deploy]]"
   - "[[overview]]"
-last-reviewed: 2026-12-29
+  - "[[support]]"
+last-reviewed: 2026-12-31
 ---
 
 # The Musubi AI Worker
@@ -199,7 +200,7 @@ A deletion never waits for this Worker. The batch that deletes a row queues what
 | Waits | While the deletion sweeps are stopped for a restore ([[backup-dr]]), read once a run | The same, read before each pass |
 | Log line, with no id | `Musubi AI forget failed` | `Musubi AI ending failed` |
 
-One "Remove my Cire data" call queues at most 206 rows, 200 seats below owner and 6 owner seats, and an account's erasure at most 210, so a run clears four of either. A row the Worker refuses holds back half as many others each pass, as each pass splits its rows at random. What fails last goes behind the rest.
+One "Remove my Cire data" call queues at most 206 rows, 200 seats below owner and 6 owner seats (5 where the Musubi support Worker is expected, as on dev), and an account's erasure at most 210, so a run clears four of either. A row the Worker refuses holds back half as many others each pass, as each pass splits its rows at random. What fails last goes behind the rest.
 
 A loan ended late may be a new one. Someone who loses a seat, sits there again and lends again before the run that sends the old seat's row loses the new loan, and has to lend once more. That can happen after any removal that is not sent in its own request, or whose call failed.
 
@@ -256,6 +257,7 @@ Each 503 logs `Musubi AI health check failed` in **osn-api's** logs, with a reas
 | `refused` | The Worker could not read its database, or our code failed there | Read its logs for `musubi_ai: the database failed` and its `code`, `musubi_ai: no database is bound`, `musubi_ai: call failed unexpectedly` or `musubi_ai: the runtime failed` |
 | `answer_outside_contract` | The two Workers disagree on the answer's shape | Deploy the whole musubi stack from one commit |
 | `timed_out` | No answer in five seconds | Read `musubi-ai-dev`'s logs, and check D1's status |
+| `defect` | A fault in osn-api's own code while it asked | Read osn-api's logs for that request, roll back, and correct it |
 
 The musubi stack's dev job asks it after osn-api's own check has passed ([[dev-environment#2. How a deploy runs]]). A wrong answer rolls `musubi-ai-dev` back to its last version, if this run uploaded a new one. The rollback leaves the database's migrations in place, and a first deploy has nothing to go back to ([[production-deploy#The automatic check]]).
 
@@ -359,7 +361,7 @@ The callers' own lines, in **osn-api's** and **cire-api's** logs:
 | `Musubi AI forget failed` (osn-api), `Musubi AI ending failed` (cire-api) | Rows of a queue were kept. `reason` is `not_bound`, `threw`, `timed_out`, `answer_outside_contract` or the Worker's own error; `waiting` counts the rows left | One run: nothing, the next sends them again. Every run: a deleted person's ids are still held. For `not_bound`, compare the caller with its declaration and deploy; otherwise read `musubi-ai-dev`'s logs |
 | `Musubi AI forget drain failed` (osn-api), `Musubi AI ending drain failed` (cire-api) | The caller's own database refused a statement of the queue, and the run stopped there. The rows it had not deleted stay | One run: nothing, the next sends them again. Every run: check the account's daily rows ([[free-tier-limits#Cloudflare D1]]), then the last migration |
 | `scheduled Musubi AI endings failed` (cire-api) | The 04:30 UTC run stopped on a fault in our code; `reason` holds it. The rows no answer had cleared stay for the next run | Correct the fault |
-| `Musubi AI export page failed` (osn-api) | An export went out with a gap, and says so ([[dsar#Art. 15 — Right of access]]) | Read `musubi-ai-dev`'s logs. For `truncated`, the person has more than 40,000 calls: raise `AI_PAGES_AT_MOST` in `osn/api/src/services/account-export.ts` on a tier whose CPU allows it, and leave room under the 32 Worker calls a request may make |
+| `Musubi AI export page failed` (osn-api) | An export went out with a gap, and says so ([[dsar#Art. 15 — Right of access]]) | Read `musubi-ai-dev`'s logs. For `truncated`, the person has more than 40,000 calls: raise `AI_PAGES_AT_MOST` in `osn/api/src/services/account-export.ts` on a tier whose CPU allows it, and lower `SUPPORT_PAGES_AT_MOST` there by as much: with 20 and 10, an export already starts up to 31 of the 32 Workers a request may, itself among them |
 | `Musubi AI call failed` (cire-api) | A `run` or a `whoPays` got no answer cire-api could read. The call may still be charged | Read `musubi-ai-dev`'s logs |
 
 ## Running it locally
@@ -388,7 +390,7 @@ The bridge answers 403 to a request for a host that is not loopback or `*.localh
 
 Two more bind the same bundle to its callers' bundles, in the `test:d1` of each package:
 
-- `tests/workerd/ai-binding.test.ts` in `musubi/infra`, with osn-api: it asks `/health/ai`, exports an account's rows, and has the scheduled run forget a deleted account, once while the Worker answers and once after a run it could not take.
+- `tests/workerd/ai-binding.ts` in `musubi/infra`, which `bindings.test.ts` there runs, with osn-api: it asks `/health/ai`, exports an account's rows, and has the scheduled run forget a deleted account, once while the Worker answers and once after a run it could not take.
 - `tests/workerd/ai-binding.test.ts` in `cire/infra`, with cire-api: a probe one profile pays for and one nobody does, a host's loan ended as the host leaves, and a purged wedding forgotten.
 
 They write `osn.json` and `cire.json` to `e2e-artifacts/musubi-ai-connect/`, the same bytes on each run, and CI uploads both as `musubi-ai-connect`.

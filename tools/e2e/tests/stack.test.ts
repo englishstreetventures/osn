@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
+import { STATE_DIR } from "../src/config";
 import { API_COMMAND, appSpecs, baseEnv, CLOCK_MODULE, INHERITED_ENV } from "../src/stack";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
@@ -15,6 +16,7 @@ describe("baseEnv", () => {
     NODE_ENV: "test",
     CLAUDECODE: "1",
     TURNSTILE_SECRET_KEY: "real-secret",
+    SUPPORT_TURNSTILE_SECRET_KEY: "real-secret",
     DEV_LOGIN_SECRET: "x",
   };
 
@@ -39,6 +41,7 @@ describe("baseEnv", () => {
   test("blanks every CAPTCHA key, overriding the shell", () => {
     const env = baseEnv(shell, 0);
     expect(env["TURNSTILE_SECRET_KEY"]).toBe("");
+    expect(env["SUPPORT_TURNSTILE_SECRET_KEY"]).toBe("");
     expect(env["VITE_TURNSTILE_SITEKEY"]).toBe("");
     expect(env["PUBLIC_TURNSTILE_SITEKEY"]).toBe("");
   });
@@ -90,6 +93,20 @@ describe("appSpecs", () => {
     expect(billing?.env["BILLING_LOCAL_HOST"]).toBe("127.0.0.1");
     expect(billing?.command).not.toContain(CLOCK_MODULE);
     expect(billing?.command).toContain("--no-env-file");
+  });
+
+  test("cire-api is told the marketing site is where the landing runs", () => {
+    const specs = appSpecs();
+    const landing = specs.find((s) => s.name === "cireLanding");
+    const cire = specs.find((s) => s.name === "cireApi");
+    expect(cire?.env["MARKETING_ORIGIN"]).toBe(new URL(landing?.readyUrl ?? "").origin);
+  });
+
+  test("the support Worker runs off the suite clock its workerd cannot share, with a database of the run's own", () => {
+    const support = appSpecs().find((s) => s.name === "support");
+    expect(support?.env["SUPPORT_LOCAL_STATE"]).toBe(resolve(STATE_DIR, "support"));
+    expect(support?.command).not.toContain(CLOCK_MODULE);
+    expect(support?.command).toContain("--no-env-file");
   });
 
   test("cire-api sells wedding upgrades, and the billing Worker posts each purchase change to it", () => {

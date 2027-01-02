@@ -1,5 +1,50 @@
 # @osn/api
 
+## 0.31.28
+
+### Patch Changes
+
+- 46f6ff1: Move the dependencies to releases past their wait: Elysia 2.0.0-rc.13, UI SDK 0.1.0-beta.26, TypeScript 7.1.2, Astro 7.5.5, Vite 8.4.6, Wrangler 4.171.0 and the rest. The two Astro patches go, since their fix is released. Cire host setup links its own stylesheet before it opens. A dialog or menu that is removed while it closes tells its host nothing, and the command palette opens on its first row each time.
+- Updated dependencies [46f6ff1]
+  - @osn/db@0.38.1
+  - @pulse/db@0.20.48
+  - @shared/crypto@0.20.13
+  - @shared/db-utils@0.16.6
+  - @shared/observability@0.30.11
+  - @shared/osn-auth-client@0.10.15
+  - @zap/db@0.9.3
+
+## 0.31.27
+
+### Patch Changes
+
+- Updated dependencies [f3a09a5]
+  - @osn/db@0.38.0
+  - @shared/crypto@0.20.12
+  - @shared/osn-auth-client@0.10.14
+
+## 0.31.26
+
+### Patch Changes
+
+- fa7d111: The `cire-soft-shapes`, `cire-window-sizes` and `guests-speed` flows wait for a recorded reply to land, by the focus it gives back, before they go on. `cire-soft-shapes` records its reply on a seeded event and reads the badge in that guest's own row. `guests-speed` times a reply that no question stops. The local API servers and the suite's stand-ins hold an idle connection for 255 seconds, up from Bun's ten, so a request that reuses one after a short pause no longer meets `ECONNRESET`.
+
+## 0.31.25
+
+### Patch Changes
+
+- Updated dependencies [2abc668]
+  - @shared/observability@0.30.10
+  - @shared/crypto@0.20.11
+  - @shared/osn-auth-client@0.10.13
+
+## 0.31.24
+
+### Patch Changes
+
+- Updated dependencies [2af6a19]
+  - @shared/osn-auth-client@0.10.12
+
 ## 0.31.23
 
 ### Patch Changes

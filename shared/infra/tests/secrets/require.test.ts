@@ -16,6 +16,7 @@ const RULE_ABIDING: Readonly<Record<string, string>> = {
   STRIPE_BILLING_WEBHOOK_SECRET: "whsec_value-of-STRIPE_BILLING_WEBHOOK_SECRET",
   DEV_LOGIN_SECRET: "value-of-DEV_LOGIN_SECRET-32-characters-or-more",
   INTERNAL_SERVICE_SECRET: "value-of-INTERNAL_SERVICE_SECRET-32-characters",
+  CIRE_GUEST_LINK_SECRET: "value-of-CIRE_GUEST_LINK_SECRET-32-characters",
   OSN_ARC_KID_SECRET: "value-of-OSN_ARC_KID_SECRET-32-characters-or-more",
 };
 
@@ -230,12 +231,115 @@ describe("SH1: requireSecrets refuses a dev secret that breaks its tier's rule b
     expect(uploaded("")).toEqual([]);
   });
 
+  test.each([
+    ["a URL", "https://placeholder.cloudflareaccess.com"],
+    ["a host with a path", "placeholder.cloudflareaccess.com/cdn-cgi"],
+    ["a host with a closing slash", "placeholder.cloudflareaccess.com/"],
+    ["a host with a port", "placeholder.cloudflareaccess.com:443"],
+    ["a bare team name", "placeholder-team"],
+    ["a team's display name", "Placeholder Team"],
+    ["a host with an empty label", "placeholder..cloudflareaccess.com"],
+    ["a second line", "placeholder.cloudflareaccess.com\nplaceholder"],
+  ])(
+    "SUPPORT_ACCESS_TEAM holding %s on dev: refused, naming the setting and the rule, never the value",
+    (_what, value) => {
+      const env = { SUPPORT_ACCESS_TEAM: value };
+      const error = thrown(() => requireSecrets({ worker: "musubi-support", stage: "dev", env }));
+      expect(error).toBeInstanceOf(MissingSecretsError);
+      expect(error).toMatchObject({
+        missing: [],
+        malformed: [],
+        breaksRule: ["SUPPORT_ACCESS_TEAM"],
+      });
+      const { message } = error as Error;
+      expect(message).toContain(
+        "SUPPORT_ACCESS_TEAM (must be the Access team's host alone, <team>.cloudflareaccess.com, with no scheme, port or path)",
+      );
+      expect(message.toLowerCase()).not.toContain("placeholder");
+    },
+  );
+
+  test.each([
+    ["a name alone", "placeholder"],
+    ["an address with no dot in its host", "placeholder@localhost"],
+    ["an address with no name", "@placeholder.test"],
+    ["a display name with the address", "Placeholder <placeholder@example.test>"],
+    ["an address in angle brackets", "<placeholder@example.test>"],
+    ["a mailto link", "mailto:placeholder@example.test"],
+    ["two addresses", "placeholder@example.test,placeholder@example.test"],
+    ["a second line", "placeholder@example.test\nplaceholder"],
+  ])(
+    "SUPPORT_OPERATOR_EMAIL holding %s on dev: refused, naming the setting and the rule, never the value",
+    (_what, value) => {
+      const env = { SUPPORT_OPERATOR_EMAIL: value };
+      const error = thrown(() => requireSecrets({ worker: "musubi-support", stage: "dev", env }));
+      expect(error).toBeInstanceOf(MissingSecretsError);
+      expect(error).toMatchObject({
+        missing: [],
+        malformed: [],
+        breaksRule: ["SUPPORT_OPERATOR_EMAIL"],
+      });
+      const { message } = error as Error;
+      expect(message).toContain(
+        "SUPPORT_OPERATOR_EMAIL (must be one email address alone, with no display name)",
+      );
+      expect(message.toLowerCase()).not.toContain("placeholder");
+    },
+  );
+
+  test("the support Worker on dev takes a team's host and an address as they are written", () => {
+    for (const [team, operator] of [
+      ["placeholder.cloudflareaccess.com", "placeholder@example.test"],
+      ["Placeholder.CloudflareAccess.com", "First.Last+support@Mail.Example.test"],
+    ] as const) {
+      const env = { SUPPORT_ACCESS_TEAM: team, SUPPORT_OPERATOR_EMAIL: operator };
+      const out = requireSecrets({ worker: "musubi-support", stage: "dev", env });
+      expect(
+        Object.fromEntries(
+          Object.entries(out).map(([name, value]) => [name, Redacted.value(value)]),
+        ),
+      ).toEqual(env);
+    }
+  });
+
   test("STRIPE_SECRET_KEY on dev takes a test-mode secret or restricted key", () => {
     for (const value of ["sk_test_51Hx0placeholder", "rk_test_51Hx0placeholder"]) {
       const env = { ...envFor("cire-api", "dev"), STRIPE_SECRET_KEY: value };
       const out = requireSecrets({ worker: "cire-api", stage: "dev", env });
       expect(Redacted.value(out.STRIPE_SECRET_KEY)).toBe(value);
     }
+  });
+
+  test.each(["1", "2", "3"])(
+    "SUPPORT_TURNSTILE_SECRET_KEY holding Cloudflare's test secret %sx…AA on dev: refused, naming the secret and the rule, never the value",
+    (first) => {
+      const value = `${first}x${"0".repeat(31)}AA`;
+      const env = { ...envFor("cire-api", "dev"), SUPPORT_TURNSTILE_SECRET_KEY: value };
+      const error = thrown(() => requireSecrets({ worker: "cire-api", stage: "dev", env }));
+      expect(error).toMatchObject({
+        missing: [],
+        malformed: [],
+        breaksRule: ["SUPPORT_TURNSTILE_SECRET_KEY"],
+      });
+      const { message } = error as Error;
+      expect(message).toContain(
+        "SUPPORT_TURNSTILE_SECRET_KEY (must be a Turnstile widget's own secret, not one of the test secrets Cloudflare publishes)",
+      );
+      expect(message).not.toContain(value);
+    },
+  );
+
+  test("SUPPORT_TURNSTILE_SECRET_KEY on dev takes a widget's own secret, and is left out while unset or empty", () => {
+    const name = "SUPPORT_TURNSTILE_SECRET_KEY";
+    const uploaded = (value: string | undefined) => {
+      const env = { ...envFor("cire-api", "dev"), [name]: value };
+      const held = requireSecrets({ worker: "cire-api", stage: "dev", env })[name];
+      return held === undefined ? undefined : Redacted.value(held);
+    };
+    const widget = "0x4AAAAAAA-placeholder_0000000000AA";
+    expect(uploaded(widget)).toBe(widget);
+    expect(uploaded(undefined)).toBeUndefined();
+    expect(uploaded("")).toBeUndefined();
   });
 
   test("DEV_LOGIN_SECRET under 32 characters is refused on dev and in an investigation stage; 32 is taken", () => {
@@ -300,11 +404,13 @@ describe("SH1: requireSecrets refuses a dev secret that breaks its tier's rule b
     ).toBe("s3cr3t".padEnd(32, "x"));
   });
 
-  test("CIRE_GUEST_LINK_SECRET is optional for cire-api on dev, refused under 32 characters when set, and taken at 32", () => {
+  test("CIRE_GUEST_LINK_SECRET is refused unset or under 32 characters for cire-api on dev, and taken at 32", () => {
     const name = "CIRE_GUEST_LINK_SECRET";
     const unset: Record<string, string> = { ...envFor("cire-api", "dev") };
     delete unset[name];
-    expect(requireSecrets({ worker: "cire-api", stage: "dev", env: unset })[name]).toBeUndefined();
+    expect(
+      thrown(() => requireSecrets({ worker: "cire-api", stage: "dev", env: unset })),
+    ).toMatchObject({ missing: [name] });
     const short = "s3cr3t".padEnd(31, "x");
     const error = thrown(() =>
       requireSecrets({
@@ -318,7 +424,7 @@ describe("SH1: requireSecrets refuses a dev secret that breaks its tier's rule b
     expect((error as Error).message).not.toContain(short);
     const long = { ...envFor("cire-api", "dev"), [name]: "s3cr3t".padEnd(32, "x") };
     expect(
-      Redacted.value(requireSecrets({ worker: "cire-api", stage: "dev", env: long })[name]!),
+      Redacted.value(requireSecrets({ worker: "cire-api", stage: "dev", env: long })[name]),
     ).toBe("s3cr3t".padEnd(32, "x"));
   });
 

@@ -932,6 +932,170 @@ describe("GET /api/auth/oidc/callback", () => {
   });
 });
 
+describe("how recent a sign-in must be", () => {
+  const HOST = "https://host.cire.test";
+  const VENDOR = "https://vendor.cire.test";
+  const FOURTH = "https://fourth.cire.test";
+  const SERVED = [TEST_RETURN_ORIGIN, HOST, VENDOR, FOURTH];
+  const TWELVE_HOURS = 43_200;
+  const HOUR = 3_600;
+
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  const servedConfig = () => issuer.config({ allowedReturnOrigins: SERVED });
+  const servedApp = (config: OidcConfig, db: Db = freshDb()) =>
+    mkApp(db, {
+      oidc: config,
+      organiserOrigin: HOST,
+      vendorPortalOrigin: VENDOR,
+      allowedOrigins: SERVED,
+    });
+  const start = (returnTo: string, more = "") =>
+    appRequest(
+      servedApp(servedConfig()),
+      `/api/auth/oidc/start?return_to=${encodeURIComponent(returnTo)}${more}`,
+    );
+  const asked = async (returnTo: string, more = ""): Promise<string[]> => {
+    const res = await start(returnTo, more);
+    expect(res.status).toBe(302);
+    const location = new URL(res.headers.get("location")!);
+    expect(location.origin + location.pathname).toBe(`${TEST_ISSUER}/authorize`);
+    return location.searchParams.getAll("max_age");
+  };
+  const nowSec = () => Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
+
+  it.each([
+    ["the host portal", `${HOST}/#/w/w_1/guests`],
+    ["the vendor portal", `${VENDOR}/`],
+    ["the vendor's claim page", `${VENDOR}/claim/`],
+    ["an invitation", `${TEST_RETURN_ORIGIN}/ada-and-grace`],
+    ["a fourth site the tier serves", `${FOURTH}/`],
+  ])("a sign-in to %s asks for one made in the last 12 hours", async (_, returnTo) => {
+    expect(await asked(returnTo)).toEqual([String(TWELVE_HOURS)]);
+  });
+
+  it.each([
+    "https://host.cire.test.example/",
+    "https://xhost.cire.test/",
+    "https://host.cire.test:8443/",
+    "http://host.cire.test/",
+    `${HOST}@evil.test/`,
+  ])("refuses %s, which only looks like a portal's address", async (returnTo) => {
+    const res = await start(returnTo);
+    expect(res.status).toBe(400);
+    expect(res.headers.get("location")).toBeNull();
+  });
+
+  it.each(["0", "1", "999999999", "", "43200&max_age=999999999"])(
+    "takes no age from the address: max_age=%s",
+    async (value) => {
+      expect(await asked(`${HOST}/`, `&max_age=${value}`)).toEqual([String(TWELVE_HOURS)]);
+      expect(await asked(TEST_RETURN_TO, `&max_age=${value}`)).toEqual([String(TWELVE_HOURS)]);
+    },
+  );
+
+  it.each([
+    ["create", `${VENDOR}/`],
+    ["select_account", `${HOST}/`],
+    ["select_account", TEST_RETURN_TO],
+  ])("asks for the age beside prompt=%s on the way to %s", async (prompt, returnTo) => {
+    const res = await start(returnTo, `&prompt=${prompt}`);
+    const { searchParams } = new URL(res.headers.get("location")!);
+    expect(searchParams.get("prompt")).toBe(prompt);
+    expect(searchParams.get("max_age")).toBe(String(TWELVE_HOURS));
+  });
+
+  async function begin(returnTo: string) {
+    const res = await start(returnTo);
+    const { searchParams } = new URL(res.headers.get("location")!);
+    return {
+      tx: cookieValue(setCookie(res, OIDC_TX_COOKIE_NAME)!),
+      state: searchParams.get("state")!,
+      nonce: searchParams.get("nonce")!,
+    };
+  }
+
+  async function finish(
+    began: { tx: string; state: string; nonce: string },
+    authTime: number | undefined,
+    { db = freshDb(), cookie = "" }: { db?: Db; cookie?: string } = {},
+  ) {
+    const idToken = await issuer.signIdToken({ nonce: began.nonce, authTime });
+    const app = servedApp(
+      { ...servedConfig(), _fetch: stubTokenEndpoint(() => tokenResponse(idToken)).fetch },
+      db,
+    );
+    const res = await appRequest(app, `/api/auth/oidc/callback?code=c&state=${began.state}`, {
+      headers: { cookie: `${OIDC_TX_COOKIE_NAME}=${began.tx}${cookie}` },
+    });
+    expect(res.status).toBe(302);
+    return { app, db, res, location: res.headers.get("location")! };
+  }
+
+  const expectSignedIn = (done: Awaited<ReturnType<typeof finish>>, landing: string) => {
+    expect(done.location).toBe(landing);
+    expect(setCookie(done.res, ORGANISER_COOKIE_NAME)).toBeTruthy();
+  };
+
+  describe.each([
+    [
+      "the host portal",
+      `${HOST}/#/w/w_1`,
+      `${HOST}/login/?returnTo=%2F%23%2Fw%2Fw_1&auth_error=sign_in_failed`,
+    ],
+    [
+      "the vendor's claim page",
+      `${VENDOR}/claim/`,
+      `${VENDOR}/login/?returnTo=%2Fclaim%2F&auth_error=sign_in_failed`,
+    ],
+    [
+      "an invitation",
+      `${TEST_RETURN_ORIGIN}/ada-and-grace`,
+      `${TEST_RETURN_ORIGIN}/ada-and-grace?auth_error=sign_in_failed`,
+    ],
+    ["a fourth site the tier serves", `${FOURTH}/`, `${FOURTH}/?auth_error=sign_in_failed`],
+  ])("the callback of a sign-in to %s", (_, page, refusedAt) => {
+    it.each([
+      ["made 13 hours before", () => nowSec() - 13 * HOUR],
+      ["whose time the token leaves out", () => undefined],
+    ])(`refuses one %s and lands on ${refusedAt}`, async (__, authTime) => {
+      const { res, db, location } = await finish(await begin(page), authTime());
+      expect(location).toBe(refusedAt);
+      expect(setCookie(res, ORGANISER_COOKIE_NAME)).toBeUndefined();
+      expect(setCookie(res, OIDC_TX_COOKIE_NAME)).toContain("Max-Age=0");
+      expect(db.select().from(organiserSessions).all()).toEqual([]);
+    });
+
+    it("takes one made 11 hours before", async () => {
+      expectSignedIn(await finish(await begin(page), nowSec() - 11 * HOUR), page);
+    });
+  });
+
+  it("counts the 12 hours back from the start, not from the end of the issuer's screens", async () => {
+    const at = nowSec();
+    setSystemTime(at * 1000);
+    const began = await begin(`${HOST}/`);
+    setSystemTime((at + 9 * 60) * 1000);
+    expectSignedIn(await finish(began, at - TWELVE_HOURS), `${HOST}/`);
+  });
+
+  it("leaves cire's own session alone: a refused sign-in ends nothing", async () => {
+    const db = freshDb();
+    const live = await signIn(db, { authTime: nowSec() - 48 * HOUR });
+    const { app, res } = await finish(await begin(`${HOST}/`), nowSec() - 48 * HOUR, {
+      db,
+      cookie: `; ${ORGANISER_COOKIE_NAME}=${live}`,
+    });
+    expect(setCookie(res, ORGANISER_COOKIE_NAME)).toBeUndefined();
+    const probe = await appRequest(app, "/api/auth/session", {
+      headers: { cookie: `${ORGANISER_COOKIE_NAME}=${live}` },
+    });
+    expect(await jsonBody(probe)).toMatchObject({ signedIn: true, osnProfileId: TEST_PROFILE_ID });
+  });
+});
+
 describe("GET /api/auth/session", () => {
   it("reports signed out rather than 401 when there is no cookie", async () => {
     const app = mkApp(freshDb(), { oidc: issuer.config() });

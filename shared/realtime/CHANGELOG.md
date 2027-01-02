@@ -1,5 +1,26 @@
 # @shared/realtime
 
+## 0.4.1
+
+### Patch Changes
+
+- 46f6ff1: Move the dependencies to releases past their wait: Elysia 2.0.0-rc.13, UI SDK 0.1.0-beta.26, TypeScript 7.1.2, Astro 7.5.5, Vite 8.4.6, Wrangler 4.171.0 and the rest. The two Astro patches go, since their fix is released. Cire host setup links its own stylesheet before it opens. A dialog or menu that is removed while it closes tells its host nothing, and the command palette opens on its first row each time.
+- Updated dependencies [46f6ff1]
+  - @shared/observability@0.30.11
+
+## 0.4.0
+
+### Minor Changes
+
+- a181b16: A subscription says when its first socket opens (`opened`) and when it gives up with no socket ever open (`unreachable`).
+
+## 0.3.16
+
+### Patch Changes
+
+- Updated dependencies [2abc668]
+  - @shared/observability@0.30.10
+
 ## 0.3.15
 
 ### Patch Changes

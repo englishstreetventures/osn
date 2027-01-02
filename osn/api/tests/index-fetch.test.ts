@@ -121,13 +121,16 @@ describe("handler.scheduled", () => {
     fetchSpy.mockRestore();
   });
 
-  describe("Musubi AI's tidy", () => {
-    const FAILED = "scheduled Musubi AI tidy failed";
+  describe.each([
+    ["Musubi AI", "AI"],
+    ["Musubi support", "SUPPORT"],
+  ] as const)("%s's tidy", (service, binding) => {
+    const FAILED = `scheduled ${service} tidy failed`;
     const LAST_SWEEP = "scheduled organisation-invite sweep failed";
 
-    const aiWith = (tidy: () => Promise<unknown>) => {
+    const bound = (tidy: () => Promise<unknown>) => {
       const spy = vi.fn(tidy);
-      return { spy, AI: { tidy: spy, health: vi.fn() } as unknown as NonNullable<Env["AI"]> };
+      return { spy, bindings: { [binding]: { tidy: spy, health: vi.fn() } } as Partial<Env> };
     };
 
     const failuresIn = (lines: readonly string[]) =>
@@ -144,16 +147,16 @@ describe("handler.scheduled", () => {
 
     const DB = {} as Env["DB"];
 
-    it("runs once a cron where AI is bound, beside the other sweeps, and logs nothing when it succeeds", async () => {
-      const { spy, AI } = aiWith(async () => ({ ok: true }));
-      const logs = await cron({ DB, AI });
+    it("runs once a cron where it is bound, beside the other sweeps, and logs nothing when it succeeds", async () => {
+      const { spy, bindings } = bound(async () => ({ ok: true }));
+      const logs = await cron({ DB, ...bindings });
       expect(spy).toHaveBeenCalledTimes(1);
       expect(spy).toHaveBeenCalledWith();
       expect(logs).toContain(LAST_SWEEP);
       expect(logs).not.toContain(FAILED);
     });
 
-    it("is skipped, and logged as nothing, where no AI is bound", async () => {
+    it("is skipped, and logged as nothing, where it is not bound", async () => {
       const logs = await cron({ DB });
       expect(logs).toContain(LAST_SWEEP);
       expect(logs).not.toContain(FAILED);
@@ -178,8 +181,8 @@ describe("handler.scheduled", () => {
     ])(
       "logs one error, with a fixed reason or the Worker's own error code and never other text, when it %s; every other sweep still runs",
       async (_what, tidy, reason) => {
-        const { AI } = aiWith(tidy);
-        const logs = await cron({ DB, AI });
+        const { bindings } = bound(tidy);
+        const logs = await cron({ DB, ...bindings });
         expect(failuresIn(logs.split("\n"))).toEqual([[true, JSON.stringify({ reason })]]);
         expect(logs).not.toContain("wal_secret_id");
         expect(logs).toContain(LAST_SWEEP);
@@ -187,13 +190,13 @@ describe("handler.scheduled", () => {
     );
 
     it("never holds back the sweep that waits for the others, and is logged as timed out after ten seconds, when the Worker never answers", async () => {
-      const { AI } = aiWith(() => new Promise(() => {}));
+      const { bindings } = bound(() => new Promise(() => {}));
       await captureLogs(async (lines) => {
         const text = () => lines.join("\n").split("\n");
         const { ctx, settled } = collectWaitUntil();
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         try {
-          await handler.scheduled(scheduledEvent, { DB, AI } as Env, ctx);
+          await handler.scheduled(scheduledEvent, { DB, ...bindings } as Env, ctx);
           await vi.advanceTimersByTimeAsync(9_999);
           expect(lines.join("\n")).toContain(LAST_SWEEP);
           expect(failuresIn(text())).toEqual([]);
@@ -207,8 +210,8 @@ describe("handler.scheduled", () => {
     });
 
     it("runs even where osn-api's own database is missing and every other sweep is skipped", async () => {
-      const { spy, AI } = aiWith(async () => ({ ok: true }));
-      const logs = await cron({ AI });
+      const { spy, bindings } = bound(async () => ({ ok: true }));
+      const logs = await cron(bindings);
       expect(spy).toHaveBeenCalledTimes(1);
       expect(logs).not.toContain(LAST_SWEEP);
     });

@@ -75,7 +75,6 @@ export function createChecklistServer(tasks: TaskRow[] = []) {
       slug: "w",
       displayName: "Rosa & Theo",
       weddingMonth: null,
-      weddingDate: null,
       guestCountEstimate: null,
       currency: "AUD",
       budgetTotalMinor: null,

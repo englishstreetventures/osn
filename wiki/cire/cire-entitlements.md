@@ -18,7 +18,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-seating]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2027-01-01
 ---
 # Plan tiers — what a wedding has paid for
 
@@ -58,7 +58,7 @@ configured per deployment — see [[cire-upgrades]].
 
 | Column | Type | Notes |
 |---|---|---|
-| `tier` | `text NOT NULL DEFAULT 'ivory'` | `ivory` \| `gold` \| `crimson` |
+| `tier` | `text NOT NULL DEFAULT 'ivory'` | `ivory` \| `gold` \| `crimson`; two triggers refuse any other value here or in `tier_source` (migration `20261231200016`) |
 | `tier_source` | `text` | How the wedding reached its tier: `purchase`, `comp`, `code` or `migration`. NULL on a wedding that has never left Ivory |
 | `tier_granted_by` | `text` | `stripe:<purchase id>` for a purchase (the buyer is on that purchase row), `script:<operator>` for a comp, `code:<unlock code id>` for a code (the owner who redeemed it is on the redemption row). NULL on a migrated wedding |
 
@@ -87,7 +87,7 @@ that one-off capability. Primary key `(wedding_id, entitlement)`; `source` is
 `purchase` or `comp`; `provider_ref` carries the provider reference on a
 purchase.
 
-**The only key the API reads is `premium_templates`.** A wedding below Crimson
+**The only key is `premium_templates`.** A wedding below Crimson
 may hold it as a one-off; Crimson includes every envelope anyway. The rule,
 "Crimson, or the row", is one function,
 `mayUsePremiumTemplates(tier, holdsRow)` in `cire/api/src/services/tiers.ts`,
@@ -107,10 +107,13 @@ key for the wedding list. It is comp-only: nothing sells it today, and every
 design is free while the premium designs are dormant ([[cire-invite-designs]]).
 Every envelope is premium ([[cire-invite-builder#API surface]]).
 
-The other keys in the enum (`vendors`, `registry`, `capacity_500`,
-`capacity_1000`, `ai`) are what 0073 read to set each wedding's tier. Their rows
-are still in the table and nothing reads them. englishstreetventures/osn#1315
-deletes them and narrows the enum once the tier release is deployed.
+The table has no CHECK on `entitlement`, so every read names the key it asks for
+and a row under any other key opens nothing. Migration
+`drop_legacy_entitlements` deletes the rows of the per-module packs (`vendors`,
+`registry`, `capacity_500`, `capacity_1000`, `ai`), and raises no tier from one: a
+wedding an operator has lowered may still have held its old row. The same names
+stay in `wedding_upgrade_purchases`, as the history of what was sold
+([[cire-upgrades]]).
 
 ---
 
@@ -267,14 +270,13 @@ each reading the tier rather than a stored number:
 imports and editor saves):
 
 ```json
-{ "error": "payment_required", "entitlement": "capacity", "tier": "gold", "limit": 100, "current": 140 }
+{ "error": "payment_required", "tier": "gold", "limit": 100, "current": 140 }
 ```
 
 `tier` is `requiredTier` — the portal names it in the capacity message of a
 sheet import and of a guests-editor save ("upgrade to Gold", `capacityMessage`
-in `cire/host/src/lib/import-errors.ts`) and says plainly when it is `null`. `entitlement: "capacity"` stays
-for a portal build that reads it, until englishstreetventures/osn#1315. Naming a
-plus-one past the cap answers `409 guest_capacity` instead.
+in `cire/host/src/lib/import-errors.ts`) and says plainly when it is `null`.
+Naming a plus-one past the cap answers `409 guest_capacity` instead.
 
 A 402 from the check before the write leaves the change head where it was, so
 the same preview applies after an upgrade, and the portal keeps it open. When
@@ -371,13 +373,11 @@ payload without `peopleLimit` leaves the panel as it was.
 ## The wedding list
 
 `GET /api/organiser/weddings` returns, per wedding, `tier`, `guestCap` (the
-tier's cap) and `entitlements`. Until englishstreetventures/osn#1315,
-`entitlements` carries the legacy keys the tier stands for
-(`legacyEntitlementKeys`): Gold → `registry`, `capacity_500`; Crimson →
-`vendors`, `registry`, `capacity_1000`, `premium_templates`; plus
-`premium_templates` wherever that row is held. A portal build that locks by key
-then locks exactly what the tier leaves locked. `POST /weddings` answers a new
-wedding with `tier: "ivory"`, `entitlements: []`, `guestCap: 100`.
+tier's cap) and `entitlements`. `entitlements` is `["premium_templates"]` on
+Crimson and wherever that row is held, and `[]` otherwise (`listedEntitlements`,
+which decides through `mayUsePremiumTemplates`). The invite builder reads it; the
+portal locks everything else by `tier`. `POST /weddings` answers a new wedding
+with `tier: "ivory"`, `entitlements: []`, `guestCap: 100`.
 
 ## The portal
 
@@ -407,10 +407,7 @@ Vendors opens on: My vendors on Crimson, Browse below it. Below Crimson:
 On every surface:
 
 - **`tierOf(summary)`** (`cire/host/src/lib/tiers.ts`) reads the list's `tier`.
-  With no `tier` at all the list came from an API that predates tiers, and the
-  legacy keys stand in for it with the same mapping 0073 used
-  (`legacyTierFromEntitlements`), so a portal deployed ahead of its API locks
-  nothing the couple paid for. The fallback goes with englishstreetventures/osn#1315.
+  A missing or unknown one reads as Ivory, the tier that opens nothing paid.
 - **`ModuleShell`** coerces a locked module to Overview: a deep link or a stale
   hash lands on a real view, and a locked module's panel never mounts.
 - **The rail and the sheet** keep a locked row visible but dimmed, its icon
@@ -623,7 +620,7 @@ beside the profile:
 The counts and the tier are one statement, so they are of one moment. Without
 the parameter the answer is the profile alone. When `plan.tier` is not the tier
 the portal locks by, `SettingsPanel` calls `onTierOutdated` and `OrganiserApp`
-reads the wedding list again. An answer with any part of `plan` missing leaves
+reads the wedding list again (`rereadTier`). An answer with any part of `plan` missing leaves
 the numbers out and keeps the rest of the card.
 
 Below Crimson an owner is offered each higher plan, with its limits, what it
@@ -633,10 +630,12 @@ opens `UnlockCodeDialog` (`cire/host/src/components/UnlockCodeDialog.tsx`).
 Anyone else reads "An owner can upgrade this wedding." Nothing in the portal
 lowers a plan.
 
-Once a code is taken the tier is patched into the wedding list at once, so the locked
-modules open, and the list is fetched again for the guest cap
-(`handleTierRaised` in `OrganiserApp.tsx`). The dialog stands on its own so the
-onboarding tier step can place it under the tier cards.
+Once a code is taken the tier is written into the wedding list at once, so the
+locked modules open, with `premium_templates` among the wedding's entitlement
+keys when the tier is Crimson (`raisedTo` in `lib/wedding-summary.ts`). The list
+is not read again for that. The dialog stands on its own: setup's plan page
+places it under the tier cards, and a code used there is written into the list
+the same way.
 
 The E2E flow `cire-checklist-holders` redeems seeded codes on a Gold wedding of
 its own: one that names nothing (404), a Gold code (409 `tier_already_held`,
@@ -663,12 +662,12 @@ wording for that is englishstreetventures/osn#1317.
 ## Deploying a change to tiers
 
 The cire stack job deploys the portal and the API in one run, in no set order,
-and every cire release deploys whatever `main` holds for both. So in production
-ship them in **two pull requests and two releases, host first**: merge the portal
-side and release the cire stack, then merge the API side and release again. The new portal
-reads either list shape, while the old portal on the new API would request
-`/tasks` for an Ivory wedding, get a 402 and blank its Overview. The order and the pre-flight
-queries are in [[production-deploy]] §5.6.
+and every cire release deploys whatever `main` holds for both. When the change
+breaks a pairing of old and new, such as an old portal that asks for a route the
+new API answers with 402, ship it in production in **two pull requests and two
+releases, host first**: merge a portal that works with both APIs and release the
+cire stack, then merge the API side and release again. The steps are in
+[[production-deploy]] §5.6.
 
 ## Observability
 

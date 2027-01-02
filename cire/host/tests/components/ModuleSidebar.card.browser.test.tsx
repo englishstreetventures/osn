@@ -134,7 +134,7 @@ function answer({
       ]);
     }
     if (path.endsWith("/rsvps")) return json({ events: [ceremony] });
-    if (path.endsWith("/tasks")) return json({ tasks: [] });
+    if (path.endsWith("/tasks")) return json({ tasks: [], viewerHostId: null });
     if (path.endsWith("/vendors")) return json({ vendors: [] });
     if (path.endsWith("/budget")) {
       return json({ items: [], payments: [], budgetTotalMinor: null, currency: "AUD" });
@@ -568,7 +568,7 @@ describe("the rail's wedding card", () => {
     await page.screenshot({ path: shot("light-event-open-focus") });
     await userEvent.tab();
     expect(document.activeElement).toBe(row("Overview"));
-    await vi.waitFor(() => expect(tip()).toBeNull());
+    await vi.waitFor(() => expect(tip()?.textContent).toBe("Your wedding at a glance"));
   });
 
   for (const state of ["open", "collapsed"] as const) {

@@ -16,7 +16,7 @@ let profiles: ReturnType<typeof createProfileService>;
 
 beforeAll(async () => {
   auth = createAuthService(await makeTestAuthConfig());
-  profiles = createProfileService(auth, { aiExpected: false });
+  profiles = createProfileService(auth, { aiExpected: false, supportExpected: false });
 });
 
 function harness() {

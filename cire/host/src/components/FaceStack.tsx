@@ -5,7 +5,7 @@ import { For, Show } from "solid-js";
 export interface Face {
   id: string;
   avatarUrl?: string | null;
-  /** Shown on hover, where nothing beside the stack says it. */
+  /** Shown under the pointer, in the page's tooltip. */
   name?: string;
 }
 
@@ -27,7 +27,7 @@ export default function FaceStack(props: { people: readonly Face[]; size: keyof 
     <span aria-hidden="true" class={`flex shrink-0 items-center ${SIZE[props.size].overlap}`}>
       <For each={props.people.slice(0, FACES)} keyed={(person) => person.id}>
         {(person) => (
-          <span data-face={person().id} title={person().name} class="rounded-full">
+          <span data-face={person().id} data-tip={person().name} class="rounded-full">
             <PersonAvatar
               fallback="blank"
               ring
@@ -40,9 +40,11 @@ export default function FaceStack(props: { people: readonly Face[]; size: keyof 
       <Show when={rest().length > 0}>
         <span
           data-more
-          title={rest()
-            .flatMap(({ name }) => name ?? [])
-            .join(", ")}
+          data-tip={
+            rest()
+              .flatMap(({ name }) => name ?? [])
+              .join(", ") || undefined
+          }
           class={`bg-surface-raised text-text border-border-strong ring-bg font-body text-ui-xs relative flex shrink-0 items-center justify-center rounded-full border px-1 font-medium tabular-nums ring-2 ${SIZE[props.size].more}`}
         >
           {`+${rest().length}`}

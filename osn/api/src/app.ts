@@ -24,6 +24,7 @@ import { createGraphRoutes } from "./routes/graph";
 import { createInternalGraphRoutes } from "./routes/graph-internal";
 import { createAiHealthRoutes } from "./routes/health-ai";
 import { createCoordinationHealthRoutes } from "./routes/health-coordination";
+import { createSupportHealthRoutes } from "./routes/health-support";
 import { createInternalAccountRoutes } from "./routes/internal-account";
 import { createOrganisationRoutes } from "./routes/organisation";
 import { createInternalOrganisationRoutes } from "./routes/organisation-internal";
@@ -35,6 +36,7 @@ import { frontendOrigin } from "./services/auth/helpers";
 import type { CireOrganiserRevokeConfig } from "./services/cire-organiser-revoke";
 import type { DeletionAppsConfig } from "./services/deletion-apps";
 import type { OrganisationBillingConfig } from "./services/organisation-billing";
+import type { SupportBinding } from "./services/support-account";
 
 /**
  * Everything the Elysia composition below references. Built once at boot (Bun
@@ -136,7 +138,7 @@ export interface AppDeps {
   linkResendCap: CoordinationStores["linkResendCap"];
   /** The coordination round trip `GET /health/coordination` runs. */
   healthProbe: CoordinationStores["healthProbe"];
-  /** Per-IP limiter in front of it and of `GET /health/ai`: native where the Worker has the binding. */
+  /** Per-IP limiter in front of it, `GET /health/ai` and `GET /health/support`: native where the Worker has the binding. */
   healthProbeLimiter: CoordinationStores["healthProbeLimiter"];
   /** The Musubi AI Worker `GET /health/ai` asks; null where none is bound, which it answers 503. */
   ai: AiAccountBinding | null;
@@ -144,6 +146,10 @@ export interface AppDeps {
   aiExpected: boolean;
   /** Where `POST /internal/ai/wallet` is served, and the bearer it takes (`routes/ai-operator.ts`). */
   aiOperator: Pick<AiOperatorConfig, "tier" | "secret">;
+  /** The Musubi support Worker `GET /health/support` asks; null where none is bound, which it answers 503. */
+  support: SupportBinding | null;
+  /** Whether that Worker is expected here (`supportExpected`), so a deleted profile is queued for it. */
+  supportExpected: boolean;
   /**
    * Client-IP trust policy. Derived from `TRUSTED_PROXY_COUNT`. Threaded
    * into the auth + profile route factories so per-IP rate-limit keying + the
@@ -271,6 +277,8 @@ export function createApp(deps: AppDeps) {
     ai,
     aiExpected,
     aiOperator,
+    support,
+    supportExpected,
     clientIpConfig,
     internalServiceSecret,
     changeNoticeSecret,
@@ -318,6 +326,16 @@ export function createApp(deps: AppDeps) {
         appRuntime,
       ),
     )
+    .use(
+      createSupportHealthRoutes(
+        support,
+        healthProbeLimiter,
+        internalServiceSecret,
+        clientIpConfig,
+        observabilityLayer,
+        appRuntime,
+      ),
+    )
     .get("/", () => ({ status: "ok", service: "osn-auth" }));
 
   const withDocs = includeOpenapiPlugin
@@ -333,7 +351,14 @@ export function createApp(deps: AppDeps) {
             },
           },
           exclude: {
-            paths: ["/", "/health", "/health/ai", "/health/coordination", "/ready"],
+            paths: [
+              "/",
+              "/health",
+              "/health/ai",
+              "/health/coordination",
+              "/health/support",
+              "/ready",
+            ],
             staticFile: false,
           },
         }),
@@ -396,7 +421,7 @@ export function createApp(deps: AppDeps) {
     .use(
       createProfileRoutes(
         sharedAuthConfig,
-        { aiExpected },
+        { aiExpected, supportExpected },
         DbLive,
         observabilityLayer,
         profileRateLimiters,
@@ -432,6 +457,7 @@ export function createApp(deps: AppDeps) {
         sharedAuthConfig,
         cookieConfig,
         { binding: ai, expected: aiExpected },
+        { binding: support, expected: supportExpected },
         DbLive,
         observabilityLayer,
         accountExportLimiter,
@@ -484,6 +510,7 @@ export function createApp(deps: AppDeps) {
               authConfig: sharedAuthConfig,
               cireOrganiserRevoke,
               aiExpected,
+              supportExpected,
             },
             DbLive,
             observabilityLayer,

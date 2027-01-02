@@ -8,7 +8,7 @@ related:
   - "[[contributing]]"
   - "[[wiki-search]]"
   - "[[review-findings]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2027-01-01
 ---
 
 # Agent tooling
@@ -109,6 +109,7 @@ The owner's Claude Code configs turn on Claude Code's OS sandbox for Bash: write
 - A `git merge` that brings in a change to one of those three fails there too. It moves neither `HEAD` nor a tracked file, but leaves the files `main` adds behind as untracked, and they block the next try. Before a turn to merge `main`, run `git diff --name-only HEAD...refs/remotes/origin/main -- .claude`. When it names one of the three, ask the owner first whether to run that one merge outside the sandbox. After a failed one, remove an untracked file only when `git hash-object <file>` equals `git rev-parse refs/remotes/origin/main:<file>`.
 - `bun scripts/stop-check.ts --check .` fails there with `lint: vendored plugin check failed` (`diff: /dev/fd/63: Operation not permitted`): `scripts/verify-vendored.sh` compares through process substitution, which reads `/dev/fd`. Run it outside the sandbox.
 - `bunx --bun vitest` runs on Node there, not Bun, and nothing says so. Suites that load `bun:sqlite`, or that need Bun's own `Temporal` ([[dates-and-times]]), then fail, and a pass says nothing about Bun. From the package's folder, `bun --bun node_modules/.bin/vitest run` keeps the workers on Bun inside the sandbox. A suite that writes to `~/.alchemy` or signs a git commit still fails there; run that one outside, on a branch you wrote or have read.
+- Chromium does not start there, so a browser test fails with `browserType.launch: Target page, context or browser has been closed` before any test runs. Run the browser tier outside the sandbox, on a branch you wrote or have read; a try inside spends a turn in [[#The heavy test queue]] for nothing.
 - A hook (the guard, the Stop check, the session hooks) runs outside the sandbox.
 
 *Measured 2026-12-24 — the unit suite of `shared/temporal` in the macOS sandbox, Bun 1.5.0: `bunx --bun vitest run` failed 12 of 40 tests; `bun --bun node_modules/.bin/vitest run` passed all 40.*
@@ -381,7 +382,13 @@ Several browser test files in one command are a heavy run all the same: give the
 
 *Measured 2026-12-30 — `vitest run --project browser` in `cire/host`: 16 files at once outside the queue, at a load average of 250 to 340, failed 65 of 376 cases; the 12 files that failed, two at a time in one turn at 9 to 17, passed all 359.*
 
-**First come, first served, but for two.** A run of the session that fixes a red `main` goes before every other, and then one started in the worktree of the pull request that has the merge turn ([[#The line]]). They never stop the run that has the turn. The merge desk names them on its board; with no desk, or none that has had a good pass for 15 minutes, everything goes in the order it came. A worktree whose `scripts/heavy.ts` is older than this neither goes first nor lets another pass.
+**First come, first served, but for three kinds of run.** They go in this order, each kind by arrival, and then the rest:
+
+1. A run of the session that fixes a red `main`.
+2. A run started in the worktree of the pull request that has the merge turn ([[#The line]]).
+3. A run that fixes a flaky test: one of a session the merge desk started for it ([[#Sessions the desk starts]]), or one started in the worktree of an open pull request of this repository's own with a `Closes` line for an issue the desk opened or commented on for a flaky test. Both count until that issue is closed, the desk's own session for a week at most, and the worktree whoever works in it.
+
+None of them stops the run that has the turn, and `status` says why each one is ahead. The merge desk names them on its board; with no desk, or none that has had a good pass for 15 minutes, everything goes in the order it came. A pass that fails, as when GitHub is down, names nobody until the next good one. A worktree whose `scripts/heavy.ts` is older than one of these rules does not go first by it, and does not wait for a run that does: whichever of the two looks first takes the turn.
 
 - **Run a heavy command with the Bash tool's `run_in_background`**, never with `&`. A mutation run can hold the turn for ten minutes or more, and a foreground shell stops at ten. A waiter leaves the queue when the shell that started it ends, which is what `&` leads to. Do not start a command again while it waits.
 - **It tests the tree as it is when its turn comes**, not when it was started. A run whose checkout moved to another commit meanwhile prints both commits. `test:mutation --changed` works out the changed lines once it has its turn.

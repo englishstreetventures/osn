@@ -67,10 +67,10 @@ The identity and social-graph layer, and the OIDC issuer other apps authenticate
 A bespoke digital wedding invite: a tactile, animated guest site plus a portal where the couple runs the guest list. Once its own repo, now a sibling workspace. The schema is already multi-tenant (a `weddings` root table), so it can become a product without a rewrite.
 
 - Guest site — claim code unlocks the invite, then events, details and RSVP
-- Organiser portal — guest and event tables, spreadsheet import, per-section invite theming, co-hosts added by OSN handle
+- Organiser portal — guest and event tables, spreadsheet import, per-section invite theming, co-hosts added by Musubi handle
 - Vendor portal — vendor profiles and couple enquiries
-- Two auth models that never overlap. Guests trade a family claim code for a hashed session cookie, and never need an OSN account. Organisers sign in with their OSN passkey, checked against wedding ownership
-- Optional account linking lets a guest attach their seat to an OSN account
+- Two auth models that never overlap. Guests trade a family claim code for a hashed session cookie, and never need a Musubi account. Organisers sign in with their Musubi passkey, checked against wedding ownership
+- Optional account linking lets a guest attach their seat to a Musubi account
 
 Detail lives in `wiki/cire/cire.md` and `wiki/cire/cire-auth.md`.
 
@@ -139,6 +139,7 @@ musubi/           # @musubi/* — our implementation of OSN
   social/           # SolidJS app for identity + graph management (:1422; prod musubi.social)
   landing/          # Marketing site, Astro + Solid (:4324)
   ai/               # The Musubi AI Worker — who pays for a model call, holds and charges (dev tier only)
+  support/          # The Musubi support Worker — tickets, answers by email and the owner's inbox (dev tier only)
 
 pulse/            # @pulse/* — events stack
   web/              # SolidJS client (browser SPA)
@@ -184,6 +185,7 @@ tools/            # @tools/* — local-only developer tooling, never shipped
   local-ai/         # The Musubi AI Worker in workerd, against a stand-in for Anthropic
   local-billing/    # Cire's billing Worker in workerd, on local Stripe
   local-stripe/     # An in-process Stripe for the billing Worker
+  local-support/    # The Musubi support Worker in workerd, against stand-ins for Cloudflare Access and mail
   merge-desk/       # Finishes what a merge leaves behind and keeps the line of pull requests
   metrics/          # Session-metrics dashboard over .claude/metrics
   oxlint/house/     # This repo's own lint rules (@tools/oxlint-house)
@@ -272,11 +274,11 @@ bun run dev              # start everything (turbo)
 Most of the time you want one stack, not all of them:
 
 ```bash
-bun run dev:osn          # identity API, local Musubi AI Worker
+bun run dev:osn          # identity API, local Musubi AI and support Workers
 bun run dev:social       # identity API + social app
 bun run dev:pulse        # pulse API + app, identity API, zap API
 bun run dev:zap          # zap API + identity API
-bun run dev:cire         # cire API + guest + organiser, identity API, billing Worker on a local Stripe, local Musubi AI Worker
+bun run dev:cire         # cire API + guest + organiser, identity API, billing Worker on a local Stripe, local Musubi AI and support Workers
 bun run dev:apis         # backends only
 ```
 

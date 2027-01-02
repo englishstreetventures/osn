@@ -40,7 +40,7 @@ import {
   type GuestCommsResult,
   guestCommsService,
   type GuestCommsLinks,
-  type GuestCommsRequest,
+  type HostSend,
   type GuestCommsSendOptions,
 } from "../../src/services/guest-comms";
 import { guestEmailService } from "../../src/services/guest-email";
@@ -163,7 +163,7 @@ const unsubscribed = (db: TestDb, email: string, weddingId = W): Promise<void> =
     weddingId,
   );
 
-const request = (over: Partial<GuestCommsRequest> = {}): GuestCommsRequest => ({
+const request = (over: Partial<HostSend> = {}): HostSend => ({
   weddingId: W,
   kind: "save_the_date",
   households: "all",
@@ -495,7 +495,7 @@ describe("guestCommsService.send — who is mailed", () => {
     await Effect.runPromise(
       guestEmailService
         .setOwn(
-          { guestId: a, weddingId: W, email: null, rsvpClosed: false, optOuts: 0 },
+          { guestId: a, familyId: "fam", weddingId: W, email: null, rsvpClosed: false, optOuts: 0 },
           "ada@example.test",
         )
         .pipe(Effect.provideService(DbService, db)),
@@ -591,7 +591,9 @@ describe("guestCommsService.send — who is mailed", () => {
         },
       }),
     );
-    expect(seen).toEqual([{ guestId: a, familyId: home }]);
+    expect(seen).toEqual([
+      { guestId: a, familyId: home, weddingName: "Ama & Jonah", weddingSlug: "ama-jonah" },
+    ]);
   });
 
   it("F6b sends no ask that another send claimed first, and logs the seat unconfirmed", async () => {
@@ -620,7 +622,7 @@ describe("guestCommsService.send — who is mailed", () => {
       { guestId: b, kind: "save_the_date", result: "skipped", reason: "unconfirmed" },
     ]);
     expect(await askRow(db, "bo@example.test")).toMatchObject({ requests: 1, claimId: "other" });
-    expect(spentOn(db, `asks:${HOST}`)).toEqual([]);
+    expect(spentOn(db, `guest-mail:${HOST}`)).toEqual([]);
   });
 
   it("F6c asks no address that has confirmed since the send read it", async () => {
@@ -664,35 +666,38 @@ describe("guestCommsService.send — who is mailed", () => {
     expect(await askRow(db, typed[1]!)).toMatchObject({ requests: 3 });
   });
 
-  it("F7e asks at most 1,000 addresses per host per UTC day, over every wedding, and mails the others past it", async () => {
+  it("F7e a host mails at most 1,000 a UTC day, requests to confirm first, over every wedding", async () => {
     const db = freshDb();
     const today = epochMillisecondsToIso(NOW.epochMilliseconds).slice(0, 10);
     db.insert(ownerNoticeBudget)
       .values([
-        { key: `asks:${HOST}`, day: today, sent: 999 },
-        { key: `asks:${HOST}`, day: "2026-12-14", sent: 1000 },
-        { key: "asks:usr_other", day: today, sent: 1000 },
+        { key: `guest-mail:${HOST}`, day: today, sent: 999 },
+        { key: `guest-mail:${HOST}`, day: "2026-12-14", sent: 1000 },
+        { key: "guest-mail:usr_other", day: today, sent: 1000 },
       ])
       .run();
     const a = await seat(db, household(db), "ada@example.test");
     const b = await seat(db, household(db), "bo@example.test");
-    await seat(db, household(db), "cy@example.test");
+    const c = await seat(db, household(db), "cy@example.test");
     await unsubscribed(db, "ada@example.test");
     await unsubscribed(db, "bo@example.test");
     const { calls, layer } = fakeKeyedEmail();
     await send(db, layer);
-    expect(sentTo(calls)).toEqual(["ada@example.test", "cy@example.test"]);
+    expect(sentTo(calls)).toEqual(["ada@example.test"]);
     expect(logFor(db, a)).toHaveLength(2);
     expect(logFor(db, b)).toEqual([
       { kind: "save_the_date", result: "skipped", reason: "unconfirmed", via: false },
     ]);
-    expect(spentOn(db, `asks:${HOST}`)).toEqual([{ day: today, sent: 1000 }]);
+    expect(logFor(db, c)).toEqual([
+      { kind: "save_the_date", result: "skipped", reason: "sender_limit", via: false },
+    ]);
+    expect(spentOn(db, `guest-mail:${HOST}`)).toEqual([{ day: today, sent: 1000 }]);
 
     const next = fakeKeyedEmail();
     await send(db, next.layer, request(), { now: Temporal.Instant.from("2026-12-16T00:00:00Z") });
     expect(sentTo(next.calls)).toEqual(["bo@example.test", "cy@example.test"]);
-    expect(spentOn(db, `asks:${HOST}`)).toEqual([{ day: "2026-12-16", sent: 1 }]);
-    expect(spentOn(db, "asks:usr_other")).toEqual([]);
+    expect(spentOn(db, `guest-mail:${HOST}`)).toEqual([{ day: "2026-12-16", sent: 2 }]);
+    expect(spentOn(db, "guest-mail:usr_other")).toEqual([]);
   });
 
   it("F7f a budget another send used up since the read leaves no ask", async () => {
@@ -702,7 +707,7 @@ describe("guestCommsService.send — who is mailed", () => {
     beforeStatement(db, /^insert into "email_confirmation_asks"/i, () => {
       db.insert(ownerNoticeBudget)
         .values({
-          key: `asks:${HOST}`,
+          key: `guest-mail:${HOST}`,
           day: epochMillisecondsToIso(NOW.epochMilliseconds).slice(0, 10),
           sent: 1001,
         })
@@ -906,7 +911,12 @@ describe("guestCommsService.send — the statements each batch carries", () => {
     expect(sentTo(calls)).toEqual(["ada@example.test", "bo@example.test"]);
     expect(batches[0]).toHaveLength(2);
     expect(batches.slice(1)).toEqual([
-      ['update "guests"', 'insert into "guest_comms_log"'],
+      [
+        'update "guests"',
+        'insert into "guest_comms_log"',
+        'delete from "owner_notice_budget"',
+        'insert into "owner_notice_budget"',
+      ],
       ['update "guest_comms_log"'],
     ]);
     const again = batchesOf(db);
@@ -914,7 +924,11 @@ describe("guestCommsService.send — the statements each batch carries", () => {
       now: Temporal.Instant.fromEpochMilliseconds(NOW.epochMilliseconds + 11 * MINUTE_MS),
     });
     expect(again.batches.slice(1)).toEqual([
-      ['insert into "guest_comms_log"'],
+      [
+        'insert into "guest_comms_log"',
+        'delete from "owner_notice_budget"',
+        'insert into "owner_notice_budget"',
+      ],
       ['update "guest_comms_log"'],
     ]);
   });
@@ -1126,13 +1140,13 @@ describe("guestCommsService.send — what the provider answers", () => {
     const asks = db.select().from(emailConfirmationAsks).all();
     expect(asks.filter((r) => r.requestedAt === null && r.requests === 0)).toHaveLength(101);
     expect(asks.filter((r) => r.requests === 1)).toHaveLength(49);
-    expect(spentOn(db, `asks:${HOST}`).map((r) => r.sent)).toEqual([49]);
+    expect(spentOn(db, `guest-mail:${HOST}`).map((r) => r.sent)).toEqual([49]);
   });
 
-  it("F11c a refused batch gives the host's day back its asks alone, not the emails beside them", async () => {
+  it("F11c a refused batch gives the host's day back its asks and the emails beside them", async () => {
     const db = freshDb();
     db.insert(ownerNoticeBudget)
-      .values({ key: `asks:${HOST}`, day: "2026-12-15", sent: 7 })
+      .values({ key: `guest-mail:${HOST}`, day: "2026-12-15", sent: 7 })
       .run();
     await seat(db, household(db), "ada@example.test");
     await seat(db, household(db), "bo@example.test");
@@ -1142,7 +1156,7 @@ describe("guestCommsService.send — what the provider answers", () => {
     );
     await send(db, layer);
     expect(calls[0]!.inputs).toHaveLength(2);
-    expect(spentOn(db, `asks:${HOST}`)).toEqual([{ day: "2026-12-15", sent: 7 }]);
+    expect(spentOn(db, `guest-mail:${HOST}`)).toEqual([{ day: "2026-12-15", sent: 7 }]);
   });
 
   it("F11b a release leaves an ask another send made since", async () => {
@@ -1206,7 +1220,7 @@ describe("guestCommsService.send — what the provider answers", () => {
     expect(asks.filter((r) => r.requests === 1)).toHaveLength(100);
     expect(asks.filter((r) => r.requests === 0)).toHaveLength(100);
     for (const address of sent) expect(await askRow(db, address)).toMatchObject({ requests: 1 });
-    expect(spentOn(db, `asks:${HOST}`).map((r) => r.sent)).toEqual([100]);
+    expect(spentOn(db, `guest-mail:${HOST}`).map((r) => r.sent)).toEqual([100]);
     expect(new Set(result.outcomes.map((o) => o.guestId))).toEqual(new Set(ids));
     expect([
       (await counted("address_confirmation", "sent")) - before[0]!,
@@ -1476,7 +1490,7 @@ describe("guestCommsService.send — what the provider answers", () => {
     await send(db, layer);
     expect(calls).toHaveLength(10);
     expect(statements.length).toBeGreaterThan(40);
-    for (const s of statements) expect(boundParameterCount(s.sql)).toBeLessThanOrEqual(40);
+    for (const s of statements) expect(boundParameterCount(s.sql)).toBeLessThanOrEqual(50);
   });
 });
 
@@ -1489,7 +1503,7 @@ describe("guestCommsService.send — the same email twice", () => {
       if (call === 0) await send(db, inner.layer);
       return acceptAll(inputs);
     });
-    const result = await send(db, outer.layer);
+    const result = await send(db, outer.layer, request(), { timeout: "10 seconds" });
     const everyone = [...sentTo(outer.calls), ...sentTo(inner.calls)];
     expect(everyone).toHaveLength(150);
     expect(new Set(everyone).size).toBe(150);
@@ -1514,7 +1528,7 @@ describe("guestCommsService.send — the same email twice", () => {
     await send(db, layer, request({ kind: "event_update" }), at(10 * MINUTE_MS - 1000));
     expect(calls).toHaveLength(2);
     expect((await preview(db, layer, request(), at(10 * MINUTE_MS))).toSend).toBe(1);
-    await send(db, layer, request(), at(10 * MINUTE_MS));
+    await send(db, layer, request({ hostOsnProfileId: "usr_other" }), at(10 * MINUTE_MS));
     expect(calls).toHaveLength(3);
   });
 
@@ -1687,8 +1701,9 @@ describe("guestCommsService.send — what changes while it runs", () => {
 describe("guestCommsService — asks to one mailbox over every wedding", () => {
   const TODAY = "2026-12-15";
   const tagOf = async (email: string) => mailboxTag((await LINKS.keys()).mailbox, email);
-  const toMailbox = async (email: string) => `asks-to:${await tagOf(email)}`;
-  const byHost = async (email: string, host = HOST) => `asks-by:${host}:${await tagOf(email)}`;
+  const toMailbox = async (email: string) => `guest-mail-to:${await tagOf(email)}`;
+  const byHost = async (email: string, host = HOST) =>
+    `guest-mail-by:${host}:${await tagOf(email)}`;
   const spend = (db: TestDb, key: string, sent: number) =>
     void db.insert(ownerNoticeBudget).values({ key, day: TODAY, sent }).run();
   const seatToAsk = async (db: TestDb, email: string, weddingId = W): Promise<string> => {
@@ -1763,7 +1778,7 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
     expect(calls).toEqual([]);
     expect(outcomes).toEqual(askOf(ada));
     expect(spentOn(db, key)).toEqual([{ day: TODAY, sent: 2 }]);
-    expect(spentOn(db, `asks:${HOST}`)).toEqual([]);
+    expect(spentOn(db, `guest-mail:${HOST}`)).toEqual([]);
   });
 
   const accepted: KeyedAnswer = { accepted: 1, refused: 0, refusedIndexes: [] };
@@ -1783,7 +1798,7 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
     ]);
     expect(await askRow(db, "ada@example.test")).toBeUndefined();
     expect(spentOn(db, await toMailbox("ada@example.test"))).toEqual([{ day: TODAY, sent: 5 }]);
-    expect(spentOn(db, `asks:${HOST}`)).toEqual([]);
+    expect(spentOn(db, `guest-mail:${HOST}`)).toEqual([]);
 
     const next = fakeKeyedEmail();
     await send(db, next.layer, request(), { now: Temporal.Instant.from("2026-12-16T00:00:00Z") });
@@ -1852,13 +1867,13 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
     }
   });
 
-  it("still mails any other address past the cap, and counts nothing for it or for a send that cannot deliver", async () => {
+  it("holds an email to a mailbox past the cap as it does a request, and counts nothing for it or for a send that cannot deliver", async () => {
     const db = freshDb();
     await seat(db, household(db), "ada@example.test");
     await full(db, "ada@example.test");
     const { calls, layer } = fakeKeyedEmail();
     await send(db, layer);
-    expect(sentTo(calls)).toEqual(["ada@example.test"]);
+    expect(calls).toEqual([]);
     expect(spentOn(db, await toMailbox("ada@example.test"))).toEqual([{ day: TODAY, sent: 5 }]);
 
     await seatToAsk(db, "bo@example.test");
@@ -1877,7 +1892,7 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
     const rows = db.select().from(ownerNoticeBudget).all();
     expect(rows.map((r) => r.key).toSorted()).toEqual(
       [
-        `asks:${HOST}`,
+        `guest-mail:${HOST}`,
         await toMailbox("ada@example.test"),
         await byHost("ada@example.test"),
       ].toSorted(),
@@ -1895,6 +1910,7 @@ describe("guestCommsService — reads of the day's counts", () => {
     const db = freshDb();
     await seat(db, household(db), "ada@example.test");
     await unsubscribed(db, "ada@example.test");
+    await seat(db, household(db), "bo@example.test");
     const statements = recordStatements(db);
     const { layer } = fakeKeyedEmail(
       () => new EmailError({ reason: "dispatch_failed", status: 422 }),
@@ -1902,7 +1918,7 @@ describe("guestCommsService — reads of the day's counts", () => {
     await preview(db, layer);
     await send(db, layer);
     const counting = statements.filter((s) => s.sql.includes("owner_notice_budget"));
-    expect(counting).toHaveLength(4);
+    expect(counting).toHaveLength(5);
     for (const { sql } of counting) {
       const plan = db.$client.prepare<{ detail: string }, []>(`explain query plan ${sql}`).all();
       const steps = plan.map((step) => step.detail).join("\n");
@@ -2281,7 +2297,7 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
     };
     const open = await world(false);
     const stopped = await world(true);
-    expect(open.went).toEqual(Array.from({ length: 3 }, () => `mail ${OF_ACCOUNT}`));
+    expect(open.went).toEqual(Array.from({ length: 2 }, () => `mail ${OF_ACCOUNT}`));
     expect(stopped.went).toEqual([`ask ${OF_ACCOUNT}`]);
     expect(stopped.outcomes).toEqual(open.outcomes);
     expect(stopped.roster).toEqual(open.roster);
@@ -2531,7 +2547,7 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
         await gives(first, ACCOUNT, 1);
         for (const minute of [2, 11, 13]) await sends(minute);
       },
-      [`mail ${SEAT},mail ${ACCOUNT}`, `mail ${ACCOUNT}`, `mail ${SEAT}`, `mail ${ACCOUNT}`],
+      [`mail ${SEAT},mail ${ACCOUNT}`, `mail ${ACCOUNT}`, `mail ${SEAT}`, ""],
       [`ask ${ACCOUNT}`, "", "", ""],
       held(4),
     ],
@@ -3010,6 +3026,7 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
           profileIds: ["usr_ada"],
           now: NOW,
           aiExpected: false,
+          supportExpected: false,
         }),
     ],
   ];

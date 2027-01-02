@@ -793,7 +793,10 @@ describe("internal graph routes (ARC-protected)", () => {
       const main = await registerProfile("alice@example.com", "alice");
       const accountId = await accountIdOf(main);
       const { id: other } = await runWithLayer(
-        createProfileService(auth, { aiExpected: false }).createProfile(accountId, "alice_work"),
+        createProfileService(auth, { aiExpected: false, supportExpected: false }).createProfile(
+          accountId,
+          "alice_work",
+        ),
       );
 
       const answerFor = async (handle: string, bearer = token): Promise<unknown> => {
@@ -1161,7 +1164,10 @@ describe("internal graph routes (ARC-protected)", () => {
         const { token: pulseToken } = await setupArcService("pulse-api");
         const main = await registerProfile("sam@example.com", "sam");
         const accountId = await accountIdOf(main);
-        const { createProfile } = createProfileService(auth, { aiExpected: false });
+        const { createProfile } = createProfileService(auth, {
+          aiExpected: false,
+          supportExpected: false,
+        });
         await runWithLayer(createProfile(accountId, "sam_a"));
         await runWithLayer(createProfile(accountId, "sam_b"));
         await registerProfile("samuel@example.com", "samuel");
@@ -1558,7 +1564,7 @@ describe("internal graph routes (ARC-protected)", () => {
       const viewer = await registerProfile("viewer@example.com", "viewer");
       const main = await registerProfile("sam@example.com", "sam");
       const { id: other } = await runWithLayer(
-        createProfileService(auth, { aiExpected: false }).createProfile(
+        createProfileService(auth, { aiExpected: false, supportExpected: false }).createProfile(
           await accountIdOf(main),
           "sam_a",
         ),

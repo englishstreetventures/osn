@@ -1,6 +1,12 @@
 import { describe, it, expect } from "vitest";
 
-import { createTurnstileVerifier, siteverify, SITEVERIFY_URL, type FetchLike } from "../src/index";
+import {
+  createTurnstileVerifier,
+  siteverify,
+  SITEVERIFY_URL,
+  TESTING_SECRET,
+  type FetchLike,
+} from "../src/index";
 
 function stubFetch(
   body: unknown,
@@ -73,6 +79,44 @@ describe("verifier.verify — fail-closed semantics (configured)", () => {
     expect(result.errorCodes).toEqual(["http-502"]);
   });
 
+  it("keeps Cloudflare's own codes from a non-2xx, as it answers a secret it does not know", async () => {
+    const codes = { success: false, "error-codes": ["invalid-input-secret"] };
+    const { fetch } = stubFetch(codes, { ok: false, status: 400 });
+    expect(await createTurnstileVerifier("0xSECRET", fetch)!.verify("token")).toEqual({
+      ok: false,
+      errorCodes: ["http-400", "invalid-input-secret"],
+    });
+  });
+
+  it("rejects a non-2xx that says success, or whose body is not JSON", async () => {
+    const { fetch } = stubFetch({ success: true }, { ok: false, status: 500 });
+    expect((await createTurnstileVerifier("0xSECRET", fetch)!.verify("token")).ok).toBe(false);
+    const page: FetchLike = async () => new Response("<html>", { status: 503 });
+    expect(await createTurnstileVerifier("0xSECRET", page)!.verify("token")).toEqual({
+      ok: false,
+      errorCodes: ["http-503"],
+    });
+  });
+
+  it.each([
+    [200, []],
+    [400, ["http-400"]],
+  ])(
+    "refuses a %d whose codes are not a list of words, and keeps none of them",
+    async (status, kept) => {
+      for (const codes of ["invalid-input-secret", { 0: "invalid-input-secret" }, [7, null]]) {
+        const { fetch } = stubFetch(
+          { success: false, "error-codes": codes },
+          { ok: status < 300, status },
+        );
+        expect(await createTurnstileVerifier("0xSECRET", fetch)!.verify("token")).toEqual({
+          ok: false,
+          errorCodes: kept,
+        });
+      }
+    },
+  );
+
   it("fails closed (never throws) when fetch rejects", async () => {
     const fetchImpl: FetchLike = async () => {
       throw new Error("network down");
@@ -81,6 +125,43 @@ describe("verifier.verify — fail-closed semantics (configured)", () => {
     const result = await verifier.verify("token");
     expect(result.ok).toBe(false);
     expect(result.errorCodes).toEqual(["siteverify-unreachable"]);
+  });
+});
+
+describe("an answer to one of Cloudflare's test secrets", () => {
+  const TESTING = { success: true, metadata: { result_with_testing_key: true } };
+  const REFUSING = { refuseTestingSecret: true };
+  const answerTo = (body: unknown, options?: typeof REFUSING) =>
+    createTurnstileVerifier("0xSECRET", stubFetch(body).fetch, options)!.verify("token");
+
+  it("is refused under a code of its own, beside Cloudflare's, where the verifier is told to", async () => {
+    expect(await answerTo(TESTING, REFUSING)).toEqual({ ok: false, errorCodes: [TESTING_SECRET] });
+    const failing = { ...TESTING, success: false, "error-codes": ["invalid-input-response"] };
+    expect(await answerTo(failing, REFUSING)).toEqual({
+      ok: false,
+      errorCodes: ["invalid-input-response", TESTING_SECRET],
+    });
+  });
+
+  it("passes where the verifier is not told to refuse it", async () => {
+    expect(await answerTo(TESTING)).toEqual({ ok: true, errorCodes: [] });
+    expect(await siteverify("0xSECRET", "token", null, stubFetch(TESTING).fetch)).toEqual({
+      ok: true,
+      errorCodes: [],
+    });
+  });
+
+  it.each([
+    [undefined],
+    [null],
+    [{}],
+    [{ result_with_testing_key: false }],
+    [{ result_with_testing_key: "true" }],
+  ])("is not what a real secret's answer is taken for: metadata %j", async (metadata) => {
+    expect(await answerTo({ success: true, metadata }, REFUSING)).toEqual({
+      ok: true,
+      errorCodes: [],
+    });
   });
 });
 

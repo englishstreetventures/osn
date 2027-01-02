@@ -1,5 +1,194 @@
 # @cire/host
 
+## 0.106.30
+
+### Patch Changes
+
+- 46f6ff1: Move the dependencies to releases past their wait: Elysia 2.0.0-rc.13, UI SDK 0.1.0-beta.26, TypeScript 7.1.2, Astro 7.5.5, Vite 8.4.6, Wrangler 4.171.0 and the rest. The two Astro patches go, since their fix is released. Cire host setup links its own stylesheet before it opens. A dialog or menu that is removed while it closes tells its host nothing, and the command palette opens on its first row each time.
+- Updated dependencies [46f6ff1]
+  - @cire/ui@0.21.10
+  - @cire/waves@0.3.2
+  - @shared/db-utils@0.16.6
+  - @shared/realtime@0.4.1
+  - @shared/rp-auth@0.3.9
+  - @shared/sortable@0.5.1
+  - @shared/toast@0.4.5
+  - @shared/ui@0.31.10
+
+## 0.106.29
+
+### Patch Changes
+
+- a181b16: The portal reads the wedding list when a wedding's live connection first opens, each time it reopens, and when it gives up. A helper's run sheet is read again on a first open and a give-up too. A return to the tab with a wedding open waits up to a second for the connection, whose read is then the only one, and reads the list itself if none has opened. A connection that cannot open costs at most one read a minute, however many weddings are opened. A list read that fails or is never answered goes again a minute later, whether the connection, a signal, a return or a move sent it. An owed read waits while the tab is hidden.
+- a181b16: When a role moves to or from helper with the wedding open, the new screen loads its own rows. The portal counts the open screens of a wedding, empties its stores as the new one opens, and closes them when the last one goes.
+- Updated dependencies [a181b16]
+  - @shared/realtime@0.4.0
+
+## 0.106.28
+
+### Patch Changes
+
+- ad0ec80: Steady three tests of the replies' order: two jump to a guest instead of paging down 600 rows, and one that opened five editors in a row is now a test for each guest.
+
+## 0.106.27
+
+### Patch Changes
+
+- a1a93f8: Three browser tests no longer fail when the machine is busy. The realtime test ends by waiting until its page's socket has gone, and the crop dialog's and household menu's tests read the closing panel inside the page.
+- Updated dependencies [a1a93f8]
+  - @cire/ui@0.21.9
+
+## 0.106.26
+
+### Patch Changes
+
+- ebf7bb2: Under a contrast theme the portal draws an edge, an underline or a solid dot for what is open or current: the open enquiry and gift, today in the date picker, the page in the rail and in the phone's bar and menu, and the folded rail's counts. Module icons and the date field's calendar take the colour of the text around them there.
+- Updated dependencies [ebf7bb2]
+  - @cire/ui@0.21.8
+
+## 0.106.25
+
+### Patch Changes
+
+- 56928dd: Seven more browser tests of moving panels, rows, bars and fades read each movement at set points of its own length, not by counting the frames drawn.
+
+  Where the checklist has one column, Later now moves down smoothly as the first task due soon is added above it, where it first jumped by the space between the two. When the last of those tasks goes, that space closes smoothly too.
+
+  On a slow device, a row added to the budget or the checklist no longer shows at its full height for one frame before it opens.
+
+## 0.106.24
+
+### Patch Changes
+
+- 0938a9b: Two browser tests of growing panels read each panel's height at set points of its animation, not by counting the frames drawn.
+
+## 0.106.23
+
+### Patch Changes
+
+- 9bd8652: The date picker, colour picker and locked-module panels use the shared panel's focus look. The command palette draws the focus ring on the command Enter runs, unless the pointer picked it, and its search row takes an outline under a contrast theme.
+
+## 0.106.22
+
+### Patch Changes
+
+- a473580: A page, part or menu of the host portal whose code did not load says so and offers another try, then a reload, instead of staying blank.
+
+## 0.106.21
+
+### Patch Changes
+
+- 1862878: A migration deletes the entitlement rows the plan tiers replaced (`vendors`, `registry`, `capacity_500`, `capacity_1000`, `ai`). The wedding list's `entitlements` names `premium_templates` alone, the guest limit's 402 drops its `entitlement` field, and the portal reads a wedding listed with no tier as Ivory.
+
+## 0.106.20
+
+### Patch Changes
+
+- @shared/realtime@0.3.16
+
+## 0.106.19
+
+### Patch Changes
+
+- 193fce2: Codes counts and lists the households from one read, counts every household a re-mint gives a new code, and reads them again as the confirmation opens and after a re-mint that may have changed some. While a re-mint nobody answered may still be running, the message offers no code. The confirmation takes the keyboard's focus and gives it back. A redeemed code sets the wedding's plan with no further request. The text boxes in the gift list, a recorded reply and a vendor's notes have no resize grip, and an event card asks the browser to decode its picture asynchronously.
+
+## 0.106.18
+
+### Patch Changes
+
+- 588f6fe: Nothing changes on screen. Cire now sends and reads only your wedding's month,
+  and no longer passes an exact date beside it.
+
+  For developers: `@cire/db` stops declaring `weddings.wedding_date`; the column
+  and its triggers stay in the database.
+
+## 0.106.17
+
+### Patch Changes
+
+- Updated dependencies [e4a2fc0]
+  - @cire/dietary@0.3.2
+  - @cire/places@0.3.0
+  - @cire/ui@0.21.7
+
+## 0.106.16
+
+### Patch Changes
+
+- 4790f2a: Drop `tasks.assigned_host_id` and its index, which nothing has used since a task could have several holders. The organiser portal no longer reads the old one-assignee task shape.
+
+## 0.106.15
+
+### Patch Changes
+
+- ea2e5d3: Cire spells the sign-in account "Musubi" throughout. The organiser and vendor portals, the invitation, the hosts' privacy notice, the email stop pages and cire-api's error messages no longer say "OSN" or "musubi". The account-email notice on the invitation keeps its words.
+- Updated dependencies [ea2e5d3]
+  - @cire/ui@0.21.6
+  - @cire/guest-email@0.1.3
+
+## 0.106.14
+
+### Patch Changes
+
+- Updated dependencies [0a38e98]
+  - @shared/rp-auth@0.3.8
+  - @cire/ui@0.21.5
+
+## 0.106.13
+
+### Patch Changes
+
+- e4550bc: An organiser can preview ten changes a minute to a wedding's guest list or schedule, apply ten and revert ten, each counted apart. Past that the route answers 429 with `Retry-After: 60` and stores nothing. The host portal keeps the edits or the chosen sheet and says to wait a minute and try again. A preview's body is at most 1 MB, an apply's 64 KB and a revert's 1 KB.
+
+## 0.106.12
+
+### Patch Changes
+
+- 1c4bf32: A household that comes back when a change is reverted keeps its invite code where one is kept, and stays deactivated if it was; otherwise it gets a new code. A change of every invite's code style is refused while another change to the wedding is being saved. The preview of an upload says how many households will use the invite codes in the file.
+
+## 0.106.11
+
+### Patch Changes
+
+- 352fc4f: The change history's date test passes in an `en_AU` locale, and the money tests drop the formatters they build with a swapped `Intl`, so the tests after them read their own.
+
+## 0.106.10
+
+### Patch Changes
+
+- a43afbb: A household's code follows the word "Code" on its Edit card, and the preview before a guest list is saved says what deleting a household takes with it. A co-host with no handle shows as "Musubi profile id" and the id. A guest's email line wraps, so the whole of it shows. A module's hint shows on hover and on keyboard focus on the open rail as on the collapsed one, and a link pill drawn as its mark alone shows its word the same way. The face of someone who holds a task shows their name on hover, on a helper's run sheet as in the rest of the portal.
+
+## 0.106.9
+
+### Patch Changes
+
+- Updated dependencies [803c518]
+  - @shared/ui@0.31.9
+  - @cire/ui@0.21.4
+
+## 0.106.8
+
+### Patch Changes
+
+- 70d420e: Mutation runs can mutate a component's markup: Stryker's switches no longer make Solid create a memo where a part reads the prop.
+
+## 0.106.7
+
+### Patch Changes
+
+- Updated dependencies [29f3a9b]
+- Updated dependencies [29f3a9b]
+  - @cire/guest-email@0.1.2
+  - @cire/ui@0.21.3
+
+## 0.106.6
+
+### Patch Changes
+
+- 278fa4e: The empty ring on the vendor portal's Clear pick is drawn in the colour of the host portal's ring for a guest with no reply.
+- Updated dependencies [278fa4e]
+  - @cire/ui@0.21.2
+
 ## 0.106.5
 
 ### Patch Changes

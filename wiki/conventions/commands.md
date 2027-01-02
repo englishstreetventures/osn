@@ -6,7 +6,8 @@ related:
   - "[[contributing]]"
   - "[[testing-patterns]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-24
+  - "[[support]]"
+last-reviewed: 2026-12-31
 ---
 
 # CLI Commands Reference
@@ -19,7 +20,7 @@ bun run build            # Build all packages (turbo)
 bun run typecheck        # Type-check all packages (turbo: bun check, with the .astro mapper in Astro sites)
 ```
 
-Dev servers answer on named HTTPS hosts, not ports — `https://id.musubi.localhost`, `https://host.cire.localhost` — and each worktree gets its own stack. `bun run --cwd tools/local-ai start` runs the Musubi AI Worker alone, with a stand-in for the model, on port 8791 ([[ai-worker#Running it locally]]). The names, the one-time `portless proxy start`, and the `PORTLESS=0` fallback are in [[devloop-urls]].
+Dev servers answer on named HTTPS hosts, not ports — `https://id.musubi.localhost`, `https://host.cire.localhost` — and each worktree gets its own stack. `bun run --cwd tools/local-ai start` runs the Musubi AI Worker alone, with a stand-in for the model, on port 8791 ([[ai-worker#Running it locally]]), and `bun run --cwd tools/local-support start` runs the Musubi support Worker, its inbox included, on port 8792 ([[support#Running it locally]]). The names, the one-time `portless proxy start`, and the `PORTLESS=0` fallback are in [[devloop-urls]].
 
 ## Testing
 
@@ -81,7 +82,7 @@ Pre-commit hooks (via lefthook) automatically run oxlint + bun fmt on staged fil
 Run these from the relevant package directory:
 
 ```bash
-bun run db:generate --name <snake_case>  # Write the next migration (osn, pulse, zap, cire, musubi/ai)
+bun run db:generate --name <snake_case>  # Write the next migration (osn, pulse, zap, cire, musubi/ai, musubi/support)
 bun run db:migrate --name <snake_case>   # The same, in osn, pulse and zap
 bun run db:push          # Push schema changes to the local database
 bun run db:studio        # Open Drizzle Studio (visual DB browser)
@@ -102,11 +103,11 @@ hand-written one. Never run `drizzle-kit generate` or `drizzle-kit up` in a db
 package: the first writes files wrangler never applies, the second renames
 migrations every deployed database has already run.
 
-`db-generate.ts` forces `NOT NULL` onto a primary key that is not an integer. It refuses a table rebuild because D1 enforces foreign keys, so dropping a parent table cascades into its children. A deployed database records each migration it applied by file name and never reads that file again: an edited file never runs again, and a renamed one runs a second time. So a merged migration is never edited, renamed or deleted. The `migrations:rewrite` label lifts those refusals in `scripts/guard-migration-history.ts`, but not the one for an empty file.
+`db-generate.ts` forces `NOT NULL` onto a primary key that is not an integer. It refuses a table rebuild because D1 enforces foreign keys, so dropping a parent table cascades into its children. A deployed database records each migration it applied by file name and never reads that file again: an edited file never runs again, and a renamed one runs a second time. So a merged migration is never edited, renamed or deleted. The `migrations:rewrite` label lifts those refusals in `scripts/guard-migration-history.ts`, but not the one for an empty file, nor those that keep cire's long-lived chain (`cire/db/migrations-archive/long-lived/`), which dev's and production's ledgers hold by name and hash. No `.sql` file there is edited, deleted or renamed, and the label lets one in only as a move out of `cire/db/migrations/` under the same name, byte for byte and mode 100644: a squash (`cire/db/README.md`). Nor, label or not, is a `.sql` file in `cire/db/migrations/`, other than the baseline `0001_initial.sql`, deleted or renamed unless the long-lived chain holds it under the same name.
 
 CI proves the result. The lockstep tests replay each chain against its schema;
 `scripts/check-migration-orders.ts` replays a pull request's new files in the
-two orders a database can meet them, and refuses a new cire, osn, zap, billing or Musubi AI file
+two orders a database can meet them, and refuses a new cire, osn, zap, billing, Musubi AI or Musubi support file
 that sorts before a file already on `main`: Alchemy migrates those databases
 and from `2.0.0-beta.86` refuses a migration that sorts before one it applied. The fix is to rename
 the new file to the current UTC time, keeping the rest of its name; `scripts/guard-migration-history.ts`

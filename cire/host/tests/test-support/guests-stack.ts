@@ -174,7 +174,8 @@ export const cardFor = (n: number) => cards().find((c) => cardNumber(c) === n);
 export const editLine = (scope: Element) =>
   cssPx("calc(var(--chrome-h) + var(--bar-h, 0px))", scope);
 
-async function jumpTo(
+/** Scroll until the part numbered `n` is drawn, jumping by the size of the parts drawn, and return it. */
+export async function jumpTo(
   n: number,
   parts: () => HTMLElement[],
   number: (part: Element) => number,

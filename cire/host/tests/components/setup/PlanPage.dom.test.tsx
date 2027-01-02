@@ -1,10 +1,12 @@
+import { AuthExpiredError } from "@shared/rp-auth";
 import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-const left = vi.hoisted(() => vi.fn());
+const { left, toLogin } = vi.hoisted(() => ({ left: vi.fn(), toLogin: vi.fn() }));
 vi.mock("../../../src/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/lib/api")>()),
   navigateTo: left,
+  redirectToLogin: toLogin,
 }));
 vi.mock("@shared/rp-auth/solid", async () => {
   const { signedInMock } = await import("../../test-support/setup-api");
@@ -52,6 +54,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   left.mockReset();
+  toLogin.mockReset();
   resetPortal();
 });
 
@@ -221,6 +224,24 @@ describe("the plan page", () => {
     expect(screen.queryByRole("radio")).toBeNull();
   });
 
+  it.each([
+    ["cannot be read", () => json({}, 500), 0],
+    ["finds the session expired", () => Promise.reject(new AuthExpiredError()), 1],
+  ])("keeps the plan it holds when the list, read again, %s", async (_case, answer, logins) => {
+    const api = await open();
+    api.next("POST", /upgrade\/session/, () => {
+      api.change("wed_a", { tier: "gold" });
+      return json({ error: "already_held" }, 409);
+    });
+    api.next("GET", /^\/weddings$/, answer);
+    fireEvent.click(plan(/Gold/));
+    fireEvent.click(button("Continue to payment"));
+    await question("Your wedding is on Gold");
+    await waitFor(() => expect(api.count("GET", /^\/weddings$/)).toBe(2));
+    await waitFor(() => expect(toLogin).toHaveBeenCalledTimes(logins));
+    expect(screen.getAllByText("Gold plan")).toHaveLength(2);
+  });
+
   it("shows the plan an accepted code gives, with no toast", async () => {
     const api = await open();
     api.next("POST", /unlock-code/, () => {
@@ -237,6 +258,7 @@ describe("the plan page", () => {
     expect(screen.getAllByText("Crimson plan")).toHaveLength(2);
     expect(said).toEqual([]);
     expect(api.count("PUT", /onboarding/)).toBe(0);
+    expect(api.count("GET", /^\/weddings$/)).toBe(1);
   });
 
   it("stays, with Ivory, when the prices cannot be read", async () => {

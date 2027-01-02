@@ -1,5 +1,55 @@
 # @osn/pulse
 
+## 0.26.46
+
+### Patch Changes
+
+- 46f6ff1: Move the dependencies to releases past their wait: Elysia 2.0.0-rc.13, UI SDK 0.1.0-beta.26, TypeScript 7.1.2, Astro 7.5.5, Vite 8.4.6, Wrangler 4.171.0 and the rest. The two Astro patches go, since their fix is released. Cire host setup links its own stylesheet before it opens. A dialog or menu that is removed while it closes tells its host nothing, and the command palette opens on its first row each time.
+- Updated dependencies [46f6ff1]
+  - @pulse/api@0.31.28
+  - @shared/rp-auth@0.3.9
+  - @shared/toast@0.4.5
+  - @shared/ui@0.31.10
+
+## 0.26.45
+
+### Patch Changes
+
+- @pulse/api@0.31.27
+
+## 0.26.44
+
+### Patch Changes
+
+- Updated dependencies [fa7d111]
+  - @pulse/api@0.31.26
+
+## 0.26.43
+
+### Patch Changes
+
+- @pulse/api@0.31.25
+
+## 0.26.42
+
+### Patch Changes
+
+- @pulse/api@0.31.24
+
+## 0.26.41
+
+### Patch Changes
+
+- Updated dependencies [0a38e98]
+  - @shared/rp-auth@0.3.8
+
+## 0.26.40
+
+### Patch Changes
+
+- Updated dependencies [803c518]
+  - @shared/ui@0.31.9
+
 ## 0.26.39
 
 ### Patch Changes

@@ -25,8 +25,6 @@ import type { Db } from "./index";
 
 export { DEV_OWNER_PROFILE_ID, DEV_OWNER_SEAT_ID };
 
-// DEFER: DDL keeps tasks.assigned_host_id and its index until englishstreetventures/osn#1636 lands.
-// DEFER: DDL keeps email_confirmations and guests.email_confirm_after until englishstreetventures/osn#2872 lands.
 export const DDL = `
 CREATE TABLE IF NOT EXISTS weddings (
   id TEXT PRIMARY KEY,
@@ -89,6 +87,19 @@ CREATE TABLE IF NOT EXISTS families (
 CREATE INDEX IF NOT EXISTS families_wedding_idx ON families(wedding_id);
 CREATE UNIQUE INDEX IF NOT EXISTS families_one_host_per_wedding ON families(wedding_id) WHERE kind = 'host';
 
+CREATE TABLE IF NOT EXISTS removed_households (
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  public_id TEXT NOT NULL,
+  household_id TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  code_changed_at INTEGER,
+  created_at INTEGER NOT NULL,
+  deactivated_at INTEGER,
+  removed_at INTEGER NOT NULL,
+  PRIMARY KEY (wedding_id, public_id)
+);
+CREATE INDEX IF NOT EXISTS removed_households_household_idx ON removed_households(household_id);
+
 CREATE TABLE IF NOT EXISTS guests (
   id TEXT PRIMARY KEY,
   family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
@@ -107,8 +118,7 @@ CREATE TABLE IF NOT EXISTS guests (
   email_consent_at INTEGER,
   email_consent_version TEXT,
   email_attested_by_osn_profile_id TEXT,
-  email_hash TEXT,
-  email_confirm_after INTEGER
+  email_hash TEXT
 );
 CREATE INDEX IF NOT EXISTS guests_family_id_sort_idx ON guests(family_id, sort_order);
 CREATE UNIQUE INDEX IF NOT EXISTS guests_plus_one_of_uniq ON guests(plus_one_of_guest_id) WHERE plus_one_of_guest_id IS NOT NULL;
@@ -133,18 +143,25 @@ CREATE TABLE IF NOT EXISTS guest_comms_log (
   reason TEXT,
   via_account INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
-  CONSTRAINT guest_comms_log_kind_ck CHECK (kind in ('address_confirmation','save_the_date','invite_live','rsvp_chaser','rsvp_reminder','event_update')),
+  CONSTRAINT guest_comms_log_kind_ck CHECK (kind in ('address_confirmation','address_saved','save_the_date','invite_live','rsvp_chaser','rsvp_reminder','event_update')),
   CONSTRAINT guest_comms_log_result_ck CHECK (result in ('sent','failed','unknown','not_sent','skipped'))
 );
 CREATE INDEX IF NOT EXISTS guest_comms_log_wedding_idx ON guest_comms_log(wedding_id, created_at);
 CREATE INDEX IF NOT EXISTS guest_comms_log_guest_idx ON guest_comms_log(guest_id, kind, created_at);
 
-CREATE TABLE IF NOT EXISTS email_confirmations (
-  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
-  email_hash TEXT NOT NULL,
-  confirmed_at INTEGER NOT NULL,
-  PRIMARY KEY (wedding_id, email_hash)
+CREATE TABLE IF NOT EXISTS guest_mail_waiting (
+  guest_id TEXT NOT NULL REFERENCES guests(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  saved_at INTEGER NOT NULL,
+  send_id TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  unsure_since INTEGER,
+  PRIMARY KEY (guest_id, kind),
+  CONSTRAINT guest_mail_waiting_kind_ck CHECK (kind in ('address_confirmation','address_saved','save_the_date','invite_live','rsvp_chaser','rsvp_reminder','event_update'))
 );
+CREATE INDEX IF NOT EXISTS guest_mail_waiting_next_idx ON guest_mail_waiting(next_at);
 
 CREATE TABLE IF NOT EXISTS email_confirmation_asks (
   wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
@@ -420,7 +437,6 @@ CREATE TABLE IF NOT EXISTS tasks (
   template_item TEXT,
   due_offset_days INTEGER,
   due_source TEXT NOT NULL DEFAULT 'manual',
-  assigned_host_id TEXT REFERENCES wedding_hosts(id) ON DELETE SET NULL,
   run_at TEXT,
   run_timezone TEXT,
   event_id TEXT REFERENCES events(id) ON DELETE SET NULL,
@@ -429,7 +445,6 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 CREATE INDEX IF NOT EXISTS tasks_wedding_bucket_sort_idx ON tasks(wedding_id, timeframe_bucket, sort_order);
 CREATE UNIQUE INDEX IF NOT EXISTS tasks_wedding_template_item_unique ON tasks(wedding_id, template_id, template_item) WHERE template_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS tasks_assigned_host_idx ON tasks(assigned_host_id) WHERE assigned_host_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS tasks_id_wedding_unique ON tasks(id, wedding_id);
 CREATE INDEX IF NOT EXISTS tasks_event_idx ON tasks(event_id) WHERE event_id IS NOT NULL;
 
@@ -968,6 +983,15 @@ CREATE TABLE IF NOT EXISTS ai_endings (
   failed_at INTEGER,
   PRIMARY KEY (wedding_id, profile_id)
 );
+CREATE TABLE IF NOT EXISTS support_forgets (
+  kind TEXT NOT NULL,
+  id TEXT NOT NULL,
+  asked_at INTEGER NOT NULL,
+  answered_at INTEGER,
+  failed_at INTEGER,
+  PRIMARY KEY (kind, id),
+  CONSTRAINT support_forgets_kind_ck CHECK (kind in ('person','wedding'))
+);
 CREATE TRIGGER IF NOT EXISTS seating_tables_adopt_plan AFTER INSERT ON seating_tables
 WHEN NEW.plan_id IS NULL
 BEGIN
@@ -1123,6 +1147,56 @@ CREATE TRIGGER IF NOT EXISTS tasks_status_value_update BEFORE UPDATE OF status O
 WHEN NEW.status NOT IN ('open', 'done') AND NEW.status IS NOT OLD.status
 BEGIN
   SELECT RAISE(ABORT, 'task status is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS weddings_tier_values BEFORE INSERT ON weddings
+WHEN NEW.tier NOT IN ('ivory', 'gold', 'crimson') OR NEW.tier_source NOT IN ('purchase', 'comp', 'code', 'migration')
+BEGIN
+  SELECT RAISE(ABORT, 'wedding tier or its source is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS weddings_tier_values_update BEFORE UPDATE OF tier, tier_source ON weddings
+WHEN (NEW.tier NOT IN ('ivory', 'gold', 'crimson') AND NEW.tier IS NOT OLD.tier) OR (NEW.tier_source NOT IN ('purchase', 'comp', 'code', 'migration') AND NEW.tier_source IS NOT OLD.tier_source)
+BEGIN
+  SELECT RAISE(ABORT, 'wedding tier or its source is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS wedding_hosts_role_values BEFORE INSERT ON wedding_hosts
+WHEN NEW.role NOT IN ('owner', 'editor', 'viewer', 'helper') OR NEW.run_sheet_scope NOT IN ('own', 'full')
+BEGIN
+  SELECT RAISE(ABORT, 'seat role or run sheet scope is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS wedding_hosts_role_values_update BEFORE UPDATE OF role, run_sheet_scope ON wedding_hosts
+WHEN (NEW.role NOT IN ('host', 'owner', 'editor', 'viewer', 'helper') AND NEW.role IS NOT OLD.role) OR (NEW.run_sheet_scope NOT IN ('own', 'full') AND NEW.run_sheet_scope IS NOT OLD.run_sheet_scope)
+BEGIN
+  SELECT RAISE(ABORT, 'seat role or run sheet scope is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS families_source_value BEFORE INSERT ON families
+WHEN NEW.source NOT IN ('import', 'manual')
+BEGIN
+  SELECT RAISE(ABORT, 'household source is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS families_source_value_update BEFORE UPDATE OF source ON families
+WHEN NEW.source NOT IN ('import', 'manual') AND NEW.source IS NOT OLD.source
+BEGIN
+  SELECT RAISE(ABORT, 'household source is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS guests_source_values BEFORE INSERT ON guests
+WHEN NEW.source NOT IN ('import', 'manual') OR NEW.email_source NOT IN ('guest', 'organiser_attested')
+BEGIN
+  SELECT RAISE(ABORT, 'guest or email source is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS guests_source_values_update BEFORE UPDATE OF source, email_source ON guests
+WHEN (NEW.source NOT IN ('import', 'manual') AND NEW.source IS NOT OLD.source) OR (NEW.email_source NOT IN ('guest', 'organiser_attested') AND NEW.email_source IS NOT OLD.email_source)
+BEGIN
+  SELECT RAISE(ABORT, 'guest or email source is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS tasks_due_source_value BEFORE INSERT ON tasks
+WHEN NEW.due_source NOT IN ('manual', 'template')
+BEGIN
+  SELECT RAISE(ABORT, 'task due date source is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS tasks_due_source_value_update BEFORE UPDATE OF due_source ON tasks
+WHEN NEW.due_source NOT IN ('manual', 'template') AND NEW.due_source IS NOT OLD.due_source
+BEGIN
+  SELECT RAISE(ABORT, 'task due date source is not a known value');
 END;
 CREATE TRIGGER IF NOT EXISTS rsvps_status_value BEFORE INSERT ON rsvps
 WHEN NEW.status NOT IN ('attending', 'declined', 'maybe')

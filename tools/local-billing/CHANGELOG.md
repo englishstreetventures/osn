@@ -1,5 +1,76 @@
 # @tools/local-billing
 
+## 0.4.33
+
+### Patch Changes
+
+- 46f6ff1: Move the dependencies to releases past their wait: Elysia 2.0.0-rc.13, UI SDK 0.1.0-beta.26, TypeScript 7.1.2, Astro 7.5.5, Vite 8.4.6, Wrangler 4.171.0 and the rest. The two Astro patches go, since their fix is released. Cire host setup links its own stylesheet before it opens. A dialog or menu that is removed while it closes tells its host nothing, and the command palette opens on its first row each time.
+- Updated dependencies [46f6ff1]
+  - @cire/billing@0.3.4
+  - @cire/infra@0.14.1
+  - @shared/infra@0.22.1
+  - @tools/local-stripe@0.1.3
+
+## 0.4.32
+
+### Patch Changes
+
+- Updated dependencies [8f1d75f]
+- Updated dependencies [8f1d75f]
+  - @cire/infra@0.14.0
+  - @shared/infra@0.22.0
+  - @cire/billing@0.3.3
+
+## 0.4.31
+
+### Patch Changes
+
+- Updated dependencies [cac1044]
+  - @cire/infra@0.13.1
+
+## 0.4.30
+
+### Patch Changes
+
+- Updated dependencies [f3a09a5]
+  - @cire/infra@0.13.0
+  - @shared/infra@0.21.3
+  - @cire/billing@0.3.3
+
+## 0.4.29
+
+### Patch Changes
+
+- Updated dependencies [2abc668]
+  - @shared/infra@0.21.2
+  - @cire/billing@0.3.3
+  - @cire/infra@0.12.3
+
+## 0.4.28
+
+### Patch Changes
+
+- Updated dependencies [1ebd7a9]
+  - @cire/infra@0.12.2
+
+## 0.4.27
+
+### Patch Changes
+
+- Updated dependencies [e4550bc]
+  - @cire/infra@0.12.1
+  - @shared/infra@0.21.1
+  - @cire/billing@0.3.2
+
+## 0.4.26
+
+### Patch Changes
+
+- Updated dependencies [29f3a9b]
+  - @cire/infra@0.12.0
+  - @shared/infra@0.21.0
+  - @cire/billing@0.3.2
+
 ## 0.4.25
 
 ### Patch Changes

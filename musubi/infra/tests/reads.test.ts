@@ -44,7 +44,7 @@ const UNSET_ON_DEV: Readonly<Record<string, string>> = {
     "read only by src/local.ts, the Bun dev server, which listens on the address it names; the E2E suite sets it to loopback",
   OSN_REFRESH_TOKEN_TTL: "defaults to 30 days (build-deps.ts); production sets none either",
   OSN_ROTATED_SESSION_SWEEP_MAX_CHUNKS:
-    "dev is on Workers Free: unset, the sweep keeps its default of 8 chunks (services/auth/tokens.ts), inside the 50 D1 queries one cron run may make",
+    "dev is on Workers Free: unset, the sweep keeps its default of 6 chunks (services/auth/tokens.ts), inside the 50 D1 queries one cron run may make",
   OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS:
     "unset, passkeys offer @simplewebauthn/server's default algorithm list (build-deps.ts); production sets none either",
   PORT: "read only by src/local.ts, the Bun dev server",
@@ -52,6 +52,8 @@ const UNSET_ON_DEV: Readonly<Record<string, string>> = {
     "dev runs no pulse-api; OSN_DELETION_ABSENT_APPS names Pulse instead (tests/deletion-apps.test.ts)",
   RESEND_API_URL:
     "the local Resend emulator's origin; a deployed tier refuses to boot with it, and the inventory forbids it on dev",
+  SUPPORT_HTTP_URL:
+    "the local Musubi support Worker's origin, read only by src/local.ts, the Bun dev server (lib/local-support.ts); the Worker binds SUPPORT instead, and the inventory forbids it on dev",
   TRUSTED_PROXY_COUNT:
     "ignored on Workers, which key per-IP limits on cf-connecting-ip (build-deps.ts)",
   TURNSTILE_SECRET_KEY: "dev does not enforce Turnstile; osn-api is key-optional",

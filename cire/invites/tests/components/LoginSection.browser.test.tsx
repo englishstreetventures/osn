@@ -71,7 +71,7 @@ describe.each(FRAMES.map(({ id }) => id))(
         />
       ));
 
-      const heading = await view.findByText("Link your musubi account", {}, { timeout: 3000 });
+      const heading = await view.findByText("Link your Musubi account", {}, { timeout: 3000 });
       const link = heading.closest("section") as HTMLElement;
       expect(link.textContent).toContain("@maximiliana_featherstonehaugh");
       expect(link.textContent).toContain("Linked");
@@ -159,7 +159,7 @@ describe.each(FRAMES.map(({ id }) => id))(
       await userEvent.tab();
       expect(document.activeElement?.textContent).toMatch(/^No, I’m Maximiliana/);
       await userEvent.keyboard("{Enter}");
-      const heading = view.getByRole("heading", { name: "Link your musubi account" });
+      const heading = view.getByRole("heading", { name: "Link your Musubi account" });
       await expect.poll(() => document.activeElement).toBe(heading);
       expect(heading.matches(":focus-visible")).toBe(true);
       expect(getComputedStyle(heading).outlineStyle).not.toBe("none");

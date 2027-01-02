@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { apiWorkerProps, stageHosts, tierSecrets } from "@shared/infra";
+import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { cireDeclaration, GUEST_OBSERVABILITY } from "../src/declaration";
@@ -34,6 +35,10 @@ interface WranglerTier {
   readonly d1_databases: readonly { readonly binding: string; readonly database_name: string }[];
   readonly r2_buckets: readonly { readonly binding: string; readonly bucket_name: string }[];
   readonly images: { readonly binding: string };
+  readonly send_email: readonly {
+    readonly name: string;
+    readonly allowed_sender_addresses: readonly string[];
+  }[];
   readonly triggers: { readonly crons: readonly string[] };
   readonly routes: readonly { readonly pattern: string; readonly custom_domain: boolean }[];
   readonly observability: {
@@ -74,6 +79,10 @@ const DEV_ONLY: Readonly<Record<string, string>> = {
   AI: "the musubi stack deploys the Musubi AI Worker on dev alone; a binding to it on production would fail the plan",
   AI_EXPECTED:
     "true wherever cire-api binds the Musubi AI Worker (aiExpected in lib/ai-worker.ts); on production a removed host is queued for no Worker",
+  SUPPORT:
+    "the musubi stack deploys the Musubi support Worker on dev alone; a binding to it on production would fail the plan",
+  SUPPORT_EXPECTED:
+    "true wherever cire-api binds the Musubi support Worker (supportExpected in lib/support-worker.ts); on production no deleted person or wedding is queued for it",
   STRIPE_CONNECT_CLIENT_ID:
     "production does not run Stripe yet: its inventory row holds no Stripe secret and production-release.yml passes none",
   STRIPE_SECRET_KEY: "the same: Stripe runs on dev only",
@@ -91,11 +100,12 @@ const PRODUCTION_ONLY: Readonly<Record<string, string>> = {
   ZAP_API_URL:
     "dev does not call zap: unset, the enquiry chat bridge is off and no vendor mail is sent",
   GROWTHBOOK_CLIENT_KEY: "dev has no GrowthBook key; every flag serves its coded default",
-  CIRE_OPS_EMAIL:
-    "dev sends no operator alerts: the address is unset there (tests/reads.test.ts, UNSET_ON_DEV)",
   ENQUIRY_HANDOFFS_PER_RUN: "dev keeps the daily run's default of 10, inside its 50 D1 calls",
   ENQUIRY_OWED_EMAILS_PER_RUN: "dev keeps the daily run's default of 5, inside its 50 D1 calls",
 };
+
+const sendEmailOf = (binding: unknown): Promise<unknown> =>
+  Effect.runPromise(binding as Effect.Effect<unknown>);
 
 const INVITES_NON_BINDING_KEYS = new Set([
   "name",
@@ -115,7 +125,7 @@ beforeAll(async () => {
 afterAll(removeEvaluations);
 
 describe("cire on dev against Wrangler's production config", () => {
-  test("K2: cire-api's binding, var and secret names equal production's, apart from the listed differences; cire-invites holds none on either tier", () => {
+  test("K2: cire-api's binding, var and secret names equal production's, apart from the listed differences; cire-invites holds none on either tier", async () => {
     const production = wrangler.env.production;
     const secrets = tierSecrets("cire-api", "production");
     const limiters = production.unsafe.bindings.filter((binding) => binding.type === "ratelimit");
@@ -125,6 +135,7 @@ describe("cire on dev against Wrangler's production config", () => {
       ...production.d1_databases.map((database) => database.binding),
       ...production.r2_buckets.map((bucket) => bucket.binding),
       production.images.binding,
+      ...production.send_email.map((binding) => binding.name),
       ...production.durable_objects.bindings.map((binding) => binding.name),
       ...secrets.secrets,
       ...secrets.optional,
@@ -146,6 +157,13 @@ describe("cire on dev against Wrangler's production config", () => {
           namespaceId: String(Number(limiter.namespace_id) + 100),
           simple: limiter.simple,
         },
+      });
+    }
+
+    for (const { name } of production.send_email) {
+      expect(await sendEmailOf(devEnv[name])).toMatchObject({
+        kind: "Cloudflare.Email.SendEmail",
+        allowedSenderAddresses: [devEnv.CIRE_OPS_EMAIL_FROM],
       });
     }
 
@@ -202,6 +220,7 @@ describe("PA: cire on production against Wrangler's production config", () => {
       Object.entries(env).filter(([, value]) => typeof value === "string"),
     );
     expect(vars).toEqual(wrangler.env.production.vars);
+    expect(vars.MARKETING_ORIGIN).toBe("https://cireweddings.com");
     for (const name of [
       ...tierSecrets("cire-api", "production").secrets,
       ...tierSecrets("cire-api", "production").optional,
@@ -210,7 +229,7 @@ describe("PA: cire on production against Wrangler's production config", () => {
     }
   });
 
-  test("PA2: cire-api's bindings are [env.production]'s: the database and buckets by name, the Images binding, the realtime hub's class, and each limiter's id and budget", () => {
+  test("PA2: cire-api's bindings are [env.production]'s: the database and buckets by name, the Images binding, the realtime hub's class, and each limiter's id and budget", async () => {
     const production_ = wrangler.env.production;
     const env = resourcesOf(production).CireApi?.Props.env ?? {};
     const resources = resourcesOf(production);
@@ -228,6 +247,13 @@ describe("PA: cire on production against Wrangler's production config", () => {
       expect(resources[id]?.Props.name).toBe(bucket.bucket_name);
     }
     expect(env[production_.images.binding]).toMatchObject({ kind: "Cloudflare.Images.Images" });
+    for (const { name, allowed_sender_addresses } of production_.send_email) {
+      expect(allowed_sender_addresses).toEqual([production_.vars.CIRE_OPS_EMAIL_FROM]);
+      expect(await sendEmailOf(env[name])).toMatchObject({
+        kind: "Cloudflare.Email.SendEmail",
+        allowedSenderAddresses: allowed_sender_addresses,
+      });
+    }
     for (const binding of production_.durable_objects.bindings) {
       expect({ [binding.name]: env[binding.name] }).toMatchObject({
         [binding.name]: { kind: "Cloudflare.DurableObject", className: binding.class_name },
@@ -249,6 +275,7 @@ describe("PA: cire on production against Wrangler's production config", () => {
         ...production_.d1_databases.map((d) => d.binding),
         ...production_.r2_buckets.map((b) => b.binding),
         production_.images.binding,
+        ...production_.send_email.map((e) => e.name),
         ...production_.durable_objects.bindings.map((b) => b.name),
         ...production_.unsafe.bindings.map((b) => b.name),
       ].toSorted(),

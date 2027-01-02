@@ -56,6 +56,9 @@ const DEV_ONLY: Readonly<Record<string, string>> = {
   AI: "the musubi stack declares the Musubi AI Worker on dev alone",
   AI_EXPECTED:
     "true wherever osn-api binds the Musubi AI Worker (aiExpected in services/ai-forgets.ts); on production a deleted profile is queued for no Worker",
+  SUPPORT: "the musubi stack declares the Musubi support Worker on dev alone",
+  SUPPORT_EXPECTED:
+    "true wherever osn-api binds the Musubi support Worker (supportExpected in services/support-forgets.ts); on production a deleted profile is queued for no Worker",
   DEV_LOGIN_RETURN_ORIGINS: "dev-login targets exist only off production",
   DEV_LOGIN_SECRET: "dev login is refused on production",
 };
@@ -67,7 +70,7 @@ const PRODUCTION_ONLY: Readonly<Record<string, string>> = {
   OSN_DELETION_REPLAY_SECRET:
     "the operator replays production's deletion records alone: unset, the replay route answers 501; put by hand for a dev drill",
   OSN_ROTATED_SESSION_SWEEP_MAX_CHUNKS:
-    "dev is on Workers Free: unset, the sweep keeps its default of 8 chunks, inside the 50 D1 queries one cron run may make",
+    "dev is on Workers Free: unset, the sweep keeps its default of 6 chunks, inside the 50 D1 queries one cron run may make",
   OSN_DELETION_FANOUT_MAX_JOBS:
     "dev is on Workers Free: unset, the deletion sweeps keep their default of 4 jobs a run, inside the 50 D1 queries one cron run may make",
   OSN_BILLING_FORGET_MAX_PASSES:

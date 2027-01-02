@@ -47,7 +47,14 @@ import {
   type GuestAddressConfirmationData,
   renderGuestAddressConfirmation,
 } from "./guest-address-confirmation";
+import { type GuestAddressSavedData, renderGuestAddressSaved } from "./guest-address-saved";
 import { GUEST_FRAME_FIELDS, type GuestMailFrame } from "./guest-frame";
+import {
+  GUEST_MAIL_TROUBLES,
+  type GuestMailFailingData,
+  type GuestMailTrouble,
+  renderGuestMailFailing,
+} from "./guest-mail-failing";
 import {
   type LinkData,
   type RecoveryLinkData,
@@ -95,6 +102,13 @@ import {
   renderTotpEnrolled,
 } from "./security";
 import { singleLine } from "./single-line";
+import { renderSupportAnswer, type SupportAnswerData } from "./support-answer";
+import {
+  renderSupportAnswerWaiting,
+  type SupportAnswerWaitingData,
+} from "./support-answer-waiting";
+import { renderSupportOwnerLimit, type SupportOwnerLimitData } from "./support-owner-limit";
+import { renderSupportOwnerTickets, type SupportOwnerTicketsData } from "./support-owner-tickets";
 import { renderUpgradeRefund, type UpgradeRefundData } from "./upgrade-refund";
 import { renderVendorClaimInvite, type VendorClaimInviteData } from "./vendor-claim";
 import {
@@ -121,6 +135,8 @@ export type EmailTemplate =
   | "enquiry-reply"
   | "enquiry-quote"
   | "guest-address-confirmation"
+  | "guest-address-saved"
+  | "guest-mail-failing"
   | "link-email-change"
   | "link-recovery"
   | "link-registration"
@@ -142,6 +158,10 @@ export type EmailTemplate =
   | "registry-payout-holder-erased"
   | "registry-payout-retired"
   | "rsvp-change-digest"
+  | "support-answer"
+  | "support-answer-waiting"
+  | "support-owner-limit"
+  | "support-owner-tickets"
   | "upgrade-refund"
   | "vendor-claim-invite"
   | "vendor-claim-review-pending"
@@ -186,6 +206,8 @@ export interface EmailTemplateDataMap {
   "enquiry-reply": EnquiryReplyData;
   "enquiry-quote": EnquiryQuoteData;
   "guest-address-confirmation": GuestAddressConfirmationData;
+  "guest-address-saved": GuestAddressSavedData;
+  "guest-mail-failing": GuestMailFailingData;
   "link-email-change": LinkData;
   "link-recovery": RecoveryLinkData;
   "link-registration": RegistrationLinkData;
@@ -207,6 +229,10 @@ export interface EmailTemplateDataMap {
   "registry-payout-holder-erased": RegistryPayoutHolderErasedData;
   "registry-payout-retired": RegistryPayoutRetiredData;
   "rsvp-change-digest": RsvpChangeDigestData;
+  "support-answer": SupportAnswerData;
+  "support-answer-waiting": SupportAnswerWaitingData;
+  "support-owner-limit": SupportOwnerLimitData;
+  "support-owner-tickets": SupportOwnerTicketsData;
   "upgrade-refund": UpgradeRefundData;
   "vendor-claim-invite": VendorClaimInviteData;
   "vendor-claim-review-pending": VendorClaimReviewPendingData;
@@ -228,6 +254,7 @@ export type GuestTemplate = {
 /** Every {@link GuestTemplate}, at run time. */
 export const GUEST_TEMPLATES = [
   "guest-address-confirmation",
+  "guest-address-saved",
 ] as const satisfies readonly GuestTemplate[];
 
 /** A guest template's data without the frame the pipeline fills. */
@@ -298,6 +325,10 @@ function dispatch<T extends EmailTemplate>(template: T, data: EmailTemplateData<
       return renderGuestAddressConfirmation(
         data as EmailTemplateData<"guest-address-confirmation">,
       );
+    case "guest-address-saved":
+      return renderGuestAddressSaved(data as EmailTemplateData<"guest-address-saved">);
+    case "guest-mail-failing":
+      return renderGuestMailFailing(data as EmailTemplateData<"guest-mail-failing">);
     case "link-recovery":
       return renderRecoveryLink(data as EmailTemplateData<"link-recovery">);
     case "link-registration":
@@ -336,6 +367,14 @@ function dispatch<T extends EmailTemplate>(template: T, data: EmailTemplateData<
       return renderRegistryPayoutRetired(data as EmailTemplateData<"registry-payout-retired">);
     case "rsvp-change-digest":
       return renderRsvpChangeDigest(data as EmailTemplateData<"rsvp-change-digest">);
+    case "support-answer":
+      return renderSupportAnswer(data as EmailTemplateData<"support-answer">);
+    case "support-answer-waiting":
+      return renderSupportAnswerWaiting(data as EmailTemplateData<"support-answer-waiting">);
+    case "support-owner-limit":
+      return renderSupportOwnerLimit(data as EmailTemplateData<"support-owner-limit">);
+    case "support-owner-tickets":
+      return renderSupportOwnerTickets(data as EmailTemplateData<"support-owner-tickets">);
     case "upgrade-refund":
       return renderUpgradeRefund(data as EmailTemplateData<"upgrade-refund">);
     case "vendor-claim-invite":
@@ -353,7 +392,7 @@ function dispatch<T extends EmailTemplate>(template: T, data: EmailTemplateData<
   return _exhaustive;
 }
 
-export { GUEST_FRAME_FIELDS };
+export { GUEST_FRAME_FIELDS, GUEST_MAIL_TROUBLES };
 
 export {
   renderAccountDataLink,
@@ -368,6 +407,8 @@ export {
   renderEnquiryReply,
   renderEnquiryQuote,
   renderGuestAddressConfirmation,
+  renderGuestAddressSaved,
+  renderGuestMailFailing,
   renderRecoveryLink,
   renderRegistrationLink,
   renderStepUpLink,
@@ -386,6 +427,10 @@ export {
   renderRegistryPayoutHolderErased,
   renderRegistryPayoutRetired,
   renderRsvpChangeDigest,
+  renderSupportAnswer,
+  renderSupportAnswerWaiting,
+  renderSupportOwnerLimit,
+  renderSupportOwnerTickets,
   renderVendorClaimInvite,
   renderVendorClaimReviewPending,
   renderWeddingDeleteStarted,
@@ -410,7 +455,10 @@ export type {
   EnquiryNewEmailOnlyData,
   EnquiryNewThreadData,
   GuestAddressConfirmationData,
+  GuestAddressSavedData,
+  GuestMailFailingData,
   GuestMailFrame,
+  GuestMailTrouble,
   InstanceNameData,
   LinkData,
   RecoveryLinkData,
@@ -429,6 +477,10 @@ export type {
   RegistryPayoutRetiredReason,
   RsvpChangeDigestData,
   RsvpDigestChangeKind,
+  SupportAnswerData,
+  SupportAnswerWaitingData,
+  SupportOwnerLimitData,
+  SupportOwnerTicketsData,
   UpgradeRefundData,
   VendorClaimInviteData,
   VendorClaimReviewPendingData,

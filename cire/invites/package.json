@@ -1,6 +1,6 @@
 {
   "name": "@cire/invites",
-  "version": "0.47.1",
+  "version": "0.48.7",
   "private": true,
   "license": "UNLICENSED",
   "author": "English Street Ventures Pty Ltd",
@@ -42,7 +42,7 @@
     "@shared/ui": "workspace:*",
     "@solidjs/web": "^2.0.6",
     "@tailwindcss/vite": "^4.3.5",
-    "astro": "7.5.3",
+    "astro": "7.5.5",
     "solid-js": "^2.0.6",
     "tailwindcss": "^4.3.5"
   },

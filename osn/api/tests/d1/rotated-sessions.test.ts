@@ -472,6 +472,7 @@ describe("account erasure on D1", () => {
     const result = await run(
       runHardDeleteSweep({
         aiExpected: false,
+        supportExpected: false,
         now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
       }),
     );

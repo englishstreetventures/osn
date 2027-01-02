@@ -80,6 +80,8 @@ export interface StageHosts {
   /** osn-api, and so the OIDC issuer. */
   readonly osnApi: string;
   readonly musubiLanding: string;
+  /** The Musubi support Worker: the owner's inbox. */
+  readonly musubiSupport: string;
   readonly cireLanding: string;
   readonly cireApi: string;
   readonly cireInvites: string;
@@ -104,6 +106,7 @@ export function stageHosts(domain: string, stage: string): StageHosts {
     musubiSocial: `musubi.${base}`,
     osnApi: `id.musubi.${base}`,
     musubiLanding: `www.musubi.${base}`,
+    musubiSupport: `support.musubi.${base}`,
     cireLanding: `cire.${base}`,
     cireApi: `api.cire.${base}`,
     cireInvites: `invite.cire.${base}`,

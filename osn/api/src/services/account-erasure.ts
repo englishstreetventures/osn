@@ -83,6 +83,7 @@ import { jobPredatesRestoreRecord } from "./deletion-job-shape";
 import { queueBillingForgets } from "./organisation-billing";
 import { dropInvitesOfAccount } from "./organisation-invite-rules";
 import { OWNERSHIP_DECLINE_WINDOW, successorRow } from "./organisation-succession";
+import { queueSupportForgets } from "./support-forgets";
 
 const ACCOUNT_DELETION_GRACE = duration({ hours: 7 * 24 });
 
@@ -1531,6 +1532,8 @@ const sendHardDeleteNotices = (
 export interface HardDeleteOptions {
   /** Whether the Musubi AI Worker is expected here (`aiExpected`), so the account's profiles are queued for it. */
   readonly aiExpected: boolean;
+  /** Whether the Musubi support Worker is expected here (`supportExpected`), so the account's profiles are queued for it. */
+  readonly supportExpected: boolean;
 }
 
 /**
@@ -1646,7 +1649,8 @@ export const runHardDeleteSweep = (
  *
  * The same batch queues the Musubi AI Worker's forget of the account's wallet
  * and, where the Worker is expected, of its profiles
- * (`services/ai-forgets.ts`).
+ * (`services/ai-forgets.ts`), and the Musubi support Worker's forget of those
+ * profiles, where that one is (`services/support-forgets.ts`).
  *
  * Neither audit table has a foreign key to `accounts` (each outlives its
  * parent by design), so the surviving rows stay queryable by accountId. The
@@ -1784,6 +1788,11 @@ const hardDeleteWithOutcome = (
       queueProfileForgets: queueProfileForgets(
         db,
         options.aiExpected ? eq(users.accountId, accountId) : sql`0`,
+        at,
+      ),
+      queueSupportForgets: queueSupportForgets(
+        db,
+        options.supportExpected ? eq(users.accountId, accountId) : sql`0`,
         at,
       ),
       users: db.delete(users).where(eq(users.accountId, accountId)),

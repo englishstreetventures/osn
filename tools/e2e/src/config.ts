@@ -168,6 +168,8 @@ export const PORTS = {
   cireApiKeyOnly: 4594,
   /** Cire's billing Worker, run locally (`tools/local-billing`): cire-api's and osn-api's `BILLING` calls go to it. */
   billing: 8790,
+  /** Musubi's support Worker, run locally (`tools/local-support`): the owner's inbox, and the calls `src/support.ts` makes. */
+  support: 8792,
   /** The zap-api stand-in cire-api's vendor chat calls go to (`src/zap.ts`). Not a dev app. */
   zap: 4596,
 } as const;
@@ -836,6 +838,8 @@ export const CIRE_BOUND = {
  * Tea (`cire/db/seed/data/events.ts`) gains a venue name and a description, and
  * an event is added and deleted again. No other flow reads Kitchen Tea, and the
  * added event is gone before the flow ends, so the edits reach none of them.
+ * `cire-soft-shapes` reads the first of `seeded`, the Catholic Ceremony, for
+ * the event it records a reply on.
  */
 export const CIRE_EVENT_EDIT = {
   weddingId: "wed_bootstrap",
@@ -904,6 +908,8 @@ export const CIRE_EVENT_EDIT = {
    * A seeded household invited to the Kitchen Tea that no other flow claims:
    * Eli, of TESTFOR. The flow allows Eli a plus-one and opens the invitation
    * as Eli's household, the one kind that is told plus-ones are welcome.
+   * Eli is also the only guest of the Catholic Ceremony no flow replies for
+   * there, and `cire-soft-shapes` needs him unanswered to record his reply.
    */
   allowedGuest: { code: "TESTFOR-JOY-DD44", firstName: "Eli" },
 } as const;

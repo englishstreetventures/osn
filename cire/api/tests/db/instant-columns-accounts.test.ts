@@ -7,6 +7,7 @@ import {
   families,
   guestAccountLinks,
   guestCommsLog,
+  guestMailWaiting,
   guests,
   organiserSessions,
   sessions,
@@ -45,6 +46,7 @@ const ROWS = [
     guestCommsLog,
     { id: "gcl_1", weddingId: WEDDING, guestId: GUEST, kind: "invite_live", result: "sent" },
   ],
+  [guestMailWaiting, { guestId: GUEST, kind: "address_saved", sendId: "s" }],
   [emailConfirmationAsks, { weddingId: WEDDING, mailboxHash: "m" }],
   [directoryVendors, { id: "dv_1", name: "V" }],
   [vendors, { id: "ven_1", weddingId: WEDDING, name: "V", category: "florist" }],
@@ -143,7 +145,7 @@ function contract(open: () => Promise<Db>) {
         columns.add(where);
       }
     }
-    expect(columns.size).toBe(27);
+    expect(columns.size).toBe(30);
   });
 
   it.each([

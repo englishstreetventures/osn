@@ -11,7 +11,6 @@ import {
   CapacityExceeded,
   isPaidTier,
   isTier,
-  legacyEntitlementKeys,
   normaliseTier,
   peopleLimitOf,
   peopleLimitSql,
@@ -27,7 +26,8 @@ import {
 } from "../../src/services/tiers";
 import type { Tier } from "../../src/services/tiers";
 import { boundParameterCount, recordStatements, setTier } from "../test-helpers";
-import { insertWedding } from "../test-helpers/wedding";
+import { storedBeforeGuard } from "../test-helpers/stored-before-guard";
+import { insertRetiredEntitlement, insertWedding } from "../test-helpers/wedding";
 
 type TestDb = ReturnType<typeof createDb>;
 
@@ -136,10 +136,14 @@ describe("the tier ladder", () => {
     const stored = { wed_i: "ivory", wed_g: "gold", wed_c: "crimson", wed_x: "platinum" } as const;
     for (const [id, tier] of Object.entries(stored)) {
       seedWedding(db, id);
-      db.update(weddings)
-        .set({ tier: tier as Tier })
-        .where(eq(weddings.id, id))
-        .run();
+      const store = () =>
+        db
+          .update(weddings)
+          .set({ tier: tier as Tier })
+          .where(eq(weddings.id, id))
+          .run();
+      if (tier === "platinum") storedBeforeGuard(db.$client, "weddings_tier_values", store);
+      else store();
     }
     const limits = Object.fromEntries(
       Object.keys(stored).map((id) => [
@@ -181,10 +185,14 @@ describe("the tier ladder", () => {
       ["wed_x", "platinum"],
     ] as const) {
       seedWedding(db, id);
-      db.update(weddings)
-        .set({ tier: tier as Tier })
-        .where(eq(weddings.id, id))
-        .run();
+      const store = () =>
+        db
+          .update(weddings)
+          .set({ tier: tier as Tier })
+          .where(eq(weddings.id, id))
+          .run();
+      if (tier === "platinum") storedBeforeGuard(db.$client, "weddings_tier_values", store);
+      else store();
     }
     const ranks = db
       .select({ id: weddings.id, rank: tierRankSql(weddings.tier) })
@@ -196,31 +204,6 @@ describe("the tier ladder", () => {
       wed_c: TIERS.indexOf("crimson"),
       wed_x: TIERS.indexOf("ivory"),
     });
-  });
-});
-
-describe("legacyEntitlementKeys", () => {
-  it("stands each tier in for the keys it replaced", () => {
-    expect(legacyEntitlementKeys("ivory", false)).toEqual([]);
-    expect(legacyEntitlementKeys("gold", false)).toEqual(["registry", "capacity_500"]);
-    expect(legacyEntitlementKeys("crimson", false)).toEqual([
-      "vendors",
-      "registry",
-      "capacity_1000",
-      "premium_templates",
-    ]);
-  });
-
-  it("adds a held premium_templates row below Crimson, once", () => {
-    expect(legacyEntitlementKeys("ivory", true)).toEqual(["premium_templates"]);
-    expect(legacyEntitlementKeys("gold", true)).toEqual([
-      "registry",
-      "capacity_500",
-      "premium_templates",
-    ]);
-    expect(
-      legacyEntitlementKeys("crimson", true).filter((k) => k === "premium_templates"),
-    ).toHaveLength(1);
   });
 });
 
@@ -315,6 +298,16 @@ describe("tierService.hasPremiumTemplates", () => {
     expect(await run(db, tierService.hasPremiumTemplates(other))).toBe(false);
   });
 
+  it("refuses a row under any other key, in every form of the read", async () => {
+    const db = createDb();
+    const w = seedWedding(db, "wed_g", "gold");
+    for (const key of ["vendors", "registry", "capacity_500", "capacity_1000", "ai"]) {
+      insertRetiredEntitlement(db, w, key);
+    }
+    expect(await run(db, tierService.hasPremiumTemplates(w))).toBe(false);
+    expect(await run(db, tierService.hasPremiumTemplates(w, "gold"))).toBe(false);
+  });
+
   describe("with the tier a role gate already read", () => {
     it("answers Crimson without a statement", async () => {
       const db = createDb();
@@ -348,15 +341,7 @@ describe("tierService.premiumTemplateHolders", () => {
     const b = seedWedding(db, "wed_b");
     const c = seedWedding(db, "wed_c");
     grantPremiumTemplates(db, a);
-    db.insert(weddingEntitlements)
-      .values({
-        weddingId: b,
-        entitlement: "vendors",
-        source: "comp",
-        grantedAt: Temporal.Now.instant(),
-        grantedBy: "x",
-      })
-      .run();
+    insertRetiredEntitlement(db, b, "vendors");
     const holders = await run(db, tierService.premiumTemplateHolders([a, b, c]));
     expect([...holders]).toEqual([a]);
     expect((await run(db, tierService.premiumTemplateHolders([]))).size).toBe(0);
@@ -414,19 +399,12 @@ describe("tierService.assertGuestCapacity", () => {
     expect(err.requiredTier).toBeNull();
   });
 
-  it("ignores every legacy entitlement row: only the tier sets the cap", async () => {
+  it("ignores every entitlement row, retired keys included: only the tier sets the cap", async () => {
     const db = createDb();
     const w = seedWedding(db);
-    for (const entitlement of ["capacity_500", "capacity_1000", "vendors", "registry"] as const) {
-      db.insert(weddingEntitlements)
-        .values({
-          weddingId: w,
-          entitlement,
-          source: "comp",
-          grantedAt: Temporal.Now.instant(),
-          grantedBy: "x",
-        })
-        .run();
+    grantPremiumTemplates(db, w);
+    for (const key of ["capacity_500", "capacity_1000", "vendors", "registry"]) {
+      insertRetiredEntitlement(db, w, key);
     }
     expect(Exit.isFailure(await assert(db, w, 101))).toBe(true);
   });

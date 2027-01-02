@@ -21,7 +21,7 @@ import {
 } from "@shared/db-utils/deletion-records";
 import { makeLogEmailLive } from "@shared/email";
 import { Temporal } from "@shared/temporal";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { Effect } from "effect";
 
@@ -29,6 +29,7 @@ import type { AppOptions } from "../../src/app";
 import { createApp } from "../../src/app";
 import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
+import { setExecutionCtx } from "../../src/lib/execution-ctx";
 import {
   LOCAL_OWNER_NOTICE_MARK_SECRET,
   memoryOwnerNoticeMarkers,
@@ -47,14 +48,17 @@ import {
   failAfterRunning,
   failStatements,
   jsonBody,
+  TEST_CF_IP,
 } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
+import { gift } from "../test-helpers/gift";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { KID_SECRET, OSN_HOLDS, OSN_ISSUER, osnArc } from "../test-helpers/osn-arc";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
+import { fakeForgetWorker } from "../test-helpers/support-worker";
 import { insertWedding } from "../test-helpers/wedding";
 
 const PREVIEW = "/internal/account-deletion-preview";
@@ -439,6 +443,66 @@ describe("the account-deletion calls", () => {
     expect(db.select().from(weddingHosts).where(eq(weddingHosts.osnProfileId, P)).all()).toEqual(
       [],
     );
+  });
+
+  it("erase answers the held wedding it deleted, linked to the hosts' privacy notice", async () => {
+    const { db, app } = setup([P], undefined, undefined, {
+      marketingOrigin: "https://cireweddings.com",
+    });
+    gift(db, "w1", "disputed");
+    const res = await post(app, ERASE, await arc.token("account:erase"), eraseBody);
+    expect(res.status).toBe(200);
+    expect(await jsonBody(res)).toEqual({
+      kept: [
+        {
+          what: "A deleted wedding you owned, kept until a payment or gift for it settles, then erased in Cire's daily clean-up.",
+          erasedOn: null,
+          requestUrl: "https://cireweddings.com/privacy/hosts/",
+        },
+      ],
+    });
+  });
+
+  it("erase queues the person's support tickets, and asks for them at once, with one time, where that Worker is expected", async () => {
+    const worker = fakeForgetWorker();
+    const { db, app } = setup(undefined, undefined, undefined, {
+      support: { binding: worker.binding, expected: true, open: false },
+    });
+    const res = await post(app, ERASE, await arc.token("account:erase"), eraseBody);
+    expect(res.status).toBe(200);
+    const rows = db.all<{ profile: string; before: number }>(
+      sql`SELECT id AS profile, asked_at AS before FROM support_forgets`,
+    );
+    expect(rows).toEqual([{ profile: P, before: expect.any(Number) }]);
+    expect(worker.calls).toEqual([{ method: "forgetPeople", input: { people: rows } }]);
+  });
+
+  it("erase answers before the support Worker does, and hands the ask to the request's waitUntil", async () => {
+    const later: Promise<unknown>[] = [];
+    let release = () => {};
+    const worker = fakeForgetWorker(
+      () => new Promise((resolve) => (release = () => resolve({ ok: true }))),
+    );
+    const { app } = setup(undefined, undefined, undefined, {
+      support: { binding: worker.binding, expected: true, open: false },
+    });
+    const request = new Request(`http://localhost${ERASE}`, {
+      method: "POST",
+      headers: {
+        "cf-connecting-ip": TEST_CF_IP,
+        "content-type": "application/json",
+        authorization: await arc.token("account:erase"),
+      },
+      body: JSON.stringify(eraseBody),
+    });
+    setExecutionCtx(request, { waitUntil: (work) => void later.push(work) });
+    expect((await app.fetch(request)).status).toBe(200);
+    let settled = false;
+    const asked = Promise.all(later).then(() => (settled = true));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect({ calls: worker.calls.length, settled }).toEqual({ calls: 1, settled: false });
+    release();
+    await asked;
   });
 
   it("erase queues the end of the person's Musubi AI loans where the Worker is expected", async () => {

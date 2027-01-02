@@ -15,6 +15,7 @@ import { createApp } from "../../src/app";
 import type { AppOptions } from "../../src/app";
 import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
+import { setExecutionCtx } from "../../src/lib/execution-ctx";
 import { CIRE_METRICS } from "../../src/metrics";
 import type { OsnRemovalBridge } from "../../src/services/osn-bridge";
 import {
@@ -23,10 +24,13 @@ import {
   failStatements,
   jsonBody,
   recordStatements,
+  TEST_CF_IP,
 } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
+import { gift } from "../test-helpers/gift";
 import { counterValue } from "../test-helpers/metrics-harness";
+import { fakeForgetWorker } from "../test-helpers/support-worker";
 import { insertWedding } from "../test-helpers/wedding";
 
 const SECRET = "operator-erasure-".repeat(3);
@@ -281,14 +285,20 @@ describe("POST /internal/erase-cire-data — who may call it", () => {
 
 describe("POST /internal/erase-cire-data — what one call sends", () => {
   it.each([
-    [false, 3, [200], 35],
-    [false, 4, [202, 200], 29],
-    [true, 2, [200], 35],
-    [true, 3, [202, 200], 31],
+    [false, false, 3, [200], 35],
+    [false, false, 4, [202, 200], 29],
+    [true, false, 2, [200], 35],
+    [true, false, 3, [202, 200], 31],
+    [false, true, 3, [200], 36],
+    [false, true, 4, [202, 200], 30],
+    [true, true, 2, [200], 36],
+    [true, true, 3, [202, 200], 32],
   ])(
-    "Worker expected %j, %i owned weddings: answers %j, at most %i of 50 D1 statements a call",
-    async (expected, owned, statuses, most) => {
-      const h = setup({ ai: { binding: null, expected } }, (db) => {
+    "AI Worker expected %j, support Worker expected %j, %i owned weddings: answers %j, at most %i of 50 D1 statements a call",
+    async (expected, supported, owned, statuses, most) => {
+      const worker = fakeForgetWorker();
+      const support = { binding: worker.binding, expected: supported, open: false };
+      const h = setup({ ai: { binding: null, expected }, support }, (db) => {
         for (let i = 0; i < owned; i += 1) wedding(db, `w${i}`, [P, OTHER]);
         wedding(db, "w_held", [OTHER, P]);
         holds(db, "w_held", P);
@@ -304,8 +314,46 @@ describe("POST /internal/erase-cire-data — what one call sends", () => {
       }
       expect(Math.max(...sent)).toBe(most);
       expect(seatsOf(h.db, P)).toEqual([{ weddingId: "w_held", role: "owner" }]);
+      expect(worker.calls).toEqual(
+        supported
+          ? [
+              {
+                method: "forgetPeople",
+                input: { people: [{ profile: P, before: expect.any(Number) }] },
+              },
+            ]
+          : [],
+      );
     },
   );
+});
+
+describe("POST /internal/erase-cire-data — the ask to forget the person's tickets", () => {
+  it("runs after the answer, which does not wait for the Worker, and is handed to the request's waitUntil", async () => {
+    const later: Promise<unknown>[] = [];
+    let release = () => {};
+    const worker = fakeForgetWorker(
+      () => new Promise((resolve) => (release = () => resolve({ ok: true }))),
+    );
+    const { app } = setup({ support: { binding: worker.binding, expected: true, open: false } });
+    const request = new Request(`http://localhost${PATH}`, {
+      method: "POST",
+      headers: {
+        "cf-connecting-ip": TEST_CF_IP,
+        "content-type": "application/json",
+        authorization: `Bearer ${SECRET}`,
+      },
+      body: JSON.stringify({ profileIds: [P] }),
+    });
+    setExecutionCtx(request, { waitUntil: (work) => void later.push(work) });
+    expect((await app.fetch(request)).status).toBe(200);
+    let settled = false;
+    const asked = Promise.all(later).then(() => (settled = true));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect({ calls: worker.calls.length, settled }).toEqual({ calls: 1, settled: false });
+    release();
+    await asked;
+  });
 });
 
 describe("POST /internal/erase-cire-data — what it refuses before any write", () => {
@@ -535,6 +583,20 @@ describe("POST /internal/erase-cire-data — what it refuses before any write", 
 });
 
 describe("POST /internal/erase-cire-data — the erasure", () => {
+  it("answers a held wedding it deleted as a kept item linked to the hosts' privacy notice", async () => {
+    const h = setup({ marketingOrigin: "https://cireweddings.com" }, (db) => {
+      wedding(db, "w_mine", [P]);
+      gift(db, "w_mine", "disputed");
+    });
+    const res = await post(h.app, { profileIds: [P], deleteEverything: true });
+
+    expect(res.status).toBe(200);
+    expect(await jsonBody(res)).toMatchObject({
+      status: "done",
+      kept: [{ erasedOn: null, requestUrl: "https://cireweddings.com/privacy/hosts/" }],
+    });
+  });
+
   it("erases all but the held seat, names the wedding it kept, records what it did, and leaves the bystander alone", async () => {
     const h = setup();
     const done = await requests("done");

@@ -33,7 +33,7 @@ const graph = createGraphService();
 
 beforeAll(async () => {
   auth = createAuthService(await makeTestAuthConfig());
-  profiles = createProfileService(auth, { aiExpected: false });
+  profiles = createProfileService(auth, { aiExpected: false, supportExpected: false });
 });
 
 const nowSec = () => toEpochSeconds(now());
@@ -783,6 +783,7 @@ describe("a pending invite stands only while its sender could still send it", ()
       yield* readyForHardDelete(carol.accountId);
       const result = yield* accountErasure.runHardDeleteSweep({
         aiExpected: false,
+        supportExpected: false,
         now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
       });
       expect(result.purged).toBe(2);
@@ -1040,6 +1041,7 @@ describe("handing an organisation over", () => {
       yield* readyForHardDelete(alice.accountId);
       yield* accountErasure.runHardDeleteSweep({
         aiExpected: false,
+        supportExpected: false,
         now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
       });
       expect(yield* refusal(org.acceptInvite(orgId, carol.id))).toEqual({

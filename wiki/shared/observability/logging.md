@@ -7,8 +7,9 @@ related:
   - "[[overview]]"
   - "[[tracing]]"
   - "[[metrics]]"
+  - "[[support]]"
 packages: ["@shared/observability"]
-last-reviewed: 2026-12-25
+last-reviewed: 2026-12-31
 ---
 
 # Logging
@@ -27,7 +28,7 @@ Use `Effect.logInfo` / `Effect.logWarn` / `Effect.logError` inside Effect pipeli
 
 On a Worker that object is what Workers Logs indexes: it extracts and indexes the keys of a logged object, and keeps a logged string as one message that only a text match finds ([Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/), read 2026-11-05). A line's level in Workers Logs is the console method's. The entry's own fields are `message`, `level`, `timestamp`, `cause`, `annotations`, `spans` and `fiberId`, so an annotation is queried as `annotations.<key>`.
 
-Each Worker's `[observability]` block decides what is kept: `enabled = true` writes logs, `head_sampling_rate` samples invocations (1 everywhere today), and `[observability.logs] invocation_logs = false` drops the per-invocation record, which every cire Worker sets because the record stores the request URL and cire paths carry the wedding slug. Workers Free keeps logs three days and Workers Paid seven, and both seven from 2026-12-01, within the limits in [[free-tier-limits#Monitoring]].
+Each Worker's `[observability]` block decides what is kept: `enabled = true` writes logs, `head_sampling_rate` samples invocations (1 everywhere today), and `[observability.logs] invocation_logs = false` drops the per-invocation record, which every cire Worker sets because the record stores the request URL and cire paths carry the wedding slug. The Musubi support Worker sets it too, since its inbox's paths carry a ticket's id. Workers Free keeps logs three days and Workers Paid seven, and both seven from 2026-12-01, within the limits in [[free-tier-limits#Monitoring]].
 
 ## Log level guide
 
@@ -116,6 +117,7 @@ there by hand.
 - User PII fields that exist in the schema: `email`, `handle`, `displayName`
 - Billing: the provider's `secretKey` and `webhookSecret`, and the Stripe customer fields an invoice, a Checkout session or a customer object carries into the Worker — `customer_details`, `customer_address`, `customer_email`, `customer_name`, `customer_phone`, `customer_shipping`, `customer_tax_ids`, `address`, `tax_ids` ([[billing]]). Matching is exact-key, so `address` also scrubs any other object's `address`
 - Musubi AI: `anthropicKey`, and `walletId` / `wallet_id`, which stands for an account and must not appear beside a profile ([[ai-worker]])
+- Support tickets: `replyTo` / `reply_to`, the address a ticket gives, and `subjectName` / `subject_name`, a wedding's or a listing's name; and `operatorEmail`, the owner's own address ([[support]])
 - TOTP: `totpSecret`, `otpauthUri` and `secretCiphertext` (+ snake_case). A TOTP secret cannot be stored as a hash ([[totp]]), so the raw secret, the `otpauth://` URI and the ciphertext column are all on the list: a log sink holding both the ciphertext and the Worker's key would join two trust domains the code keeps apart
 - Cire: `publicId` / `public_id`, which on `families` is the family claim code, a credential exchanged for a session rather than a public id ([[cire-auth]]), and `dietary` / `dietaryPresets`, free text or presets alike: both can reveal religion or health, and a structured value is not anonymous; and `textValue` / `text_value`, a guest's free-text answer to a couple's question ([[cire-rsvp-questions]]), for the same reason; and `sharedEvents` / `shared_events` and `sharedArea` / `shared_area`, the event names and the area a couple sent a vendor ([[cire-vendors]])
 

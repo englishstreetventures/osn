@@ -12,7 +12,7 @@ related:
   - "[[cire-host-portal-layout]]"
   - "[[infrastructure-as-code]]"
 packages: ["@shared/realtime"]
-last-reviewed: 2026-12-09
+last-reviewed: 2027-01-01
 ---
 
 # Realtime push
@@ -114,15 +114,19 @@ When a cap closed a socket, the hub's 101 says which in the `x-realtime-capacity
 
 | Event | When |
 |---|---|
+| `opened` | its first socket opened |
 | `message` | a well-formed signal arrived |
 | `dropped` | an open socket was lost |
 | `reconnected` | a socket opened after a loss or a pause |
 | `stopped` | it gave up after a socket had been open |
+| `unreachable` | it gave up and no socket had ever opened |
+
+Each event is a prompt to read again; the product decides what. cire's `tasks-changed` reads the views that show tasks and no wedding list, and its `dropped` joins a list read already in flight (below).
 
 - **Backoff.** Retries wait a random time up to 1 s, doubling per failure up to 30 s. An attempt counts as failed when its socket closes before the hub has answered anything on it, so a socket that opens and is cut at once does not reset the count.
-- **Giving up.** After 6 consecutive failed attempts (at most 1 + 2 + 4 + 8 + 16 = 31 s of waiting, plus connect time), or at once on 1008, it stops, emits `stopped` if a socket had been open, and calls `onFallback`. The product's existing refetch triggers remain.
-- **After giving up with no socket ever open**, every later subscription to the same origin in that page makes a single attempt for 5 minutes. A socket that answers clears it, and a subscription that has connected before keeps its full budget when it resumes from a pause.
-- **Hidden tabs.** Once the tab has been hidden for two ping intervals, it closes its socket with 1000 and stops pinging, which counts as no failure; a hidden tab sends at most two pings before that. When the tab is shown it reconnects with its full attempt budget and emits `reconnected`, so each return costs a new subscribe: one Worker request, one Durable Object request and the product's checks. `pauseWhenHidden: false` turns this off.
+- **Giving up.** After 6 consecutive failed attempts (at most 1 + 2 + 4 + 8 + 16 = 31 s of waiting, plus connect time), or at once on 1008, it stops, emits `stopped` if a socket had been open and `unreachable` if none had, and calls `onFallback`. The product's existing refetch triggers remain.
+- **After giving up with no socket ever open**, every later subscription to the same origin in that page makes a single attempt for 5 minutes, and emits `unreachable` when it fails. A product that opens many topics bounds the re-reads itself, as cire does (below). A socket that answers clears it, and a subscription that has connected before keeps its full budget when it resumes from a pause.
+- **Hidden tabs.** Once the tab has been hidden for two ping intervals, it closes its socket with 1000 and stops pinging, which counts as no failure; a hidden tab sends at most two pings before that. When the tab is shown it reconnects with its full attempt budget (a single attempt where no socket had opened and an earlier give-up on that origin is still remembered) and emits `reconnected`, also where no socket had opened before the pause, so each return costs a new subscribe: one Worker request, one Durable Object request and the product's checks. `pauseWhenHidden: false` turns this off.
 
 ## When push is unavailable
 
@@ -132,11 +136,11 @@ When a cap closed a socket, the hub's 101 says which in the `x-realtime-capacity
 | A product's local Bun dev server that never runs the Worker entry | The subscribe path reaches the web framework and answers 404. Clients fall back. |
 | Hub error or Free-plan Durable Object quota spent | Subscribe answers 503, and publish logs and counts `error` while the write succeeds. See [[free-tier-limits]]. |
 | Network drop or deploy | The runtime closes every hub socket on a deploy. Clients reconnect, and both the loss and the reconnect count as signals. |
-| The browser cannot connect at all | The client gives up as above, and the product's refetch triggers remain. |
+| The browser cannot connect at all | The client gives up as above and emits `unreachable`, a last prompt to read again. The product's refetch triggers remain. |
 
 Nothing about access control depends on a signal arriving.
 
-For one change, a member who keeps access and is evicted gets three signals: the message, the eviction's `dropped`, and `reconnected`. A revoked member gets the message and `stopped`, or only `stopped` when their socket was past its maximum age. The others on the topic get the message. Each prompts a re-read. The message needs a fresh re-read, since a read already in flight may predate the change, and so does the reconnect, since a signal can be lost while the socket is down. The `dropped` carries no time of change, so a product can let it join a re-read already in flight: after an eviction, that is the message's re-read, which already postdates the change. cire does this. A product can also let the `reconnected` that follows a return to a hidden tab rely on a re-read the return itself started, since that read began after the socket closed: cire does this for a reconnect within a second of the tab being shown, and what it can miss is a change committed between that read's query and the hub admitting the socket.
+For one change, a member who keeps access and is evicted gets three signals: the message, the eviction's `dropped`, and `reconnected`. A revoked member gets the message and `stopped`, or only `stopped` when their socket was past its maximum age. The others on the topic get the message. Each prompts a re-read. The message needs a fresh re-read, since a read already in flight may predate the change, and so does the reconnect, since a signal can be lost while the socket is down. The `dropped` carries no time of change, so a product can let it join a re-read already in flight: after an eviction, that is the message's re-read, which already postdates the change. cire does this. A product that also reads when a tab is shown again gives the socket time to reopen first, so the `reconnected` read is the only one: cire waits a second, and sends the return's own read if no socket has opened by then.
 
 ## Adopters
 
@@ -145,7 +149,7 @@ For one change, a member who keeps access and is evicted gets three signals: the
   - **Publish.** On `cire:wedding:<id>`, in the request's `waitUntil` ([services/realtime.ts](../../cire/api/src/services/realtime.ts)), and only when the write changed something:
     - `members-changed` after a seat is added, re-roled (the role moved), removed or left (a seat went), after a helper's run-sheet scope moves, and after the wedding is deleted (revoking every seat holder). A removal and a leave **revoke** that member, so their sockets close with 1008 and their tab stops. A role change revokes only a role that may not listen, which none is, so a member narrowed to `helper` keeps listening. A scope change, narrowing or widening, closes nobody.
     - `tasks-changed` after every checklist write that changed the checklist, a settings save that re-dated a seeded task included, and after a schedule change, applied or reverted, that created, updated or removed an event — which moves the time of every task linked to it, or changes a run of show the run sheet shows; one that changes a run of show alone is an update too — also when one fails part way. The list is in [[cire-checklist-tasks#Live refresh]].
-  - **Portal.** `Dashboard` listens on the open wedding for every seat, a helper's included. `members-changed` re-reads the wedding list and tells the views that show seats; `tasks-changed` tells the views that show tasks and reads no list; a reconnect does both, though one within a second of a return relies on the return's own list read instead of sending one. Both kinds mark the run sheet stale, a helper's included, and a mounted run sheet reads again on either ([[cire-run-sheet]]). A view's own write drops a re-read that may predate it, and the read goes again once the view's last write has ended. Signals that land while a task re-read is out cost one more read between them. When push stops, the portal reports the outcome to `POST /api/realtime/fallback`. See [[cire-host-portal-layout]].
+  - **Portal.** `Dashboard` listens on the open wedding for every seat, a helper's included. `members-changed` re-reads the wedding list and tells the views that show seats; `tasks-changed` tells the views that show tasks and reads no list; a reconnect does both, and a return to the tab waits up to a second for it before it reads the list itself. The first open re-reads the list, and so does giving up; in a helper's seat each then re-reads the run sheet. Where no socket ever opens, that is at once and then at most once a minute, however many weddings are opened, and never while the tab is hidden. Both kinds mark the run sheet stale, a helper's included, and a mounted run sheet reads again on either ([[cire-run-sheet]]). A view's own write drops a re-read that may predate it, and the read goes again once the view's last write has ended. Signals that land while a task re-read is out cost one more read between them. When push stops, the portal reports the outcome to `POST /api/realtime/fallback`. See [[cire-host-portal-layout]].
 
 ## Observability
 

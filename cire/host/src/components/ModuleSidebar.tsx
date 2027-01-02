@@ -20,8 +20,6 @@ import {
   createUniqueId,
   flush,
   For,
-  lazy,
-  Loading,
   omit,
   onCleanup,
   onSettled,
@@ -41,6 +39,7 @@ import {
   moduleDef,
   type ModuleSection,
 } from "../lib/module-nav";
+import { PANEL_FOCUS_RING } from "../lib/panel-ring";
 import { createPointerDwell } from "../lib/pointer-dwell";
 import type { RailCard } from "../lib/rail-card";
 import { type RailCounts, repliesWords } from "../lib/rail-counts";
@@ -58,12 +57,17 @@ import {
   PanelLeftOpen,
   Search,
 } from "./icons";
+import { lazyDialog } from "./lazy-part";
 import LockedExport from "./LockedExport";
 import { LockBlurb, LockTitle } from "./LockWords";
 import ModuleIcon from "./ModuleIcon";
 import UpgradeDialog from "./UpgradeDialog";
 
-const MenuSheet = lazy(() => import("./MenuSheet"));
+const MenuSheet = lazyDialog(() => import("./MenuSheet"), {
+  what: "The menu",
+  isOpen: (props) => props.open,
+  close: (props) => props.onOpenChange(false),
+});
 
 const rowLayout = "font-body flex w-full items-center tracking-ui-normal";
 
@@ -94,6 +98,8 @@ const tabActive = "text-gold-ink font-semibold";
 const tabMark =
   "grid h-7 w-full max-w-12 place-items-center rounded-full transition-ui-colors duration-(--dur-fast) ease-(--ease-out)";
 
+const tabMarkActive = "bg-gold/10 forced-colors:border";
+
 const tabWord =
   "max-w-full truncate max-[20rem]:overflow-visible max-[20rem]:text-[min(var(--text-ui-xs),5vw)]";
 
@@ -107,7 +113,8 @@ const menuRow =
 
 const menuTileIdle = "border-border bg-surface-raised text-text hover:border-border-strong";
 
-const menuTileActive = "border-gold-dim bg-gold/10 text-gold-ink font-semibold";
+const menuTileActive =
+  "border-gold-dim bg-gold/10 text-gold-ink font-semibold forced-colors:underline forced-colors:underline-offset-4";
 
 const menuTileLocked = "border-border bg-transparent text-text-faint cursor-default";
 
@@ -348,7 +355,7 @@ function RailPill(props: { style: JSX.CSSProperties }) {
   return (
     <span
       aria-hidden="true"
-      class="bg-gold/10 pointer-events-none absolute top-0 left-0 rounded-sm"
+      class="bg-gold/10 pointer-events-none absolute top-0 left-0 rounded-sm forced-colors:border"
       style={props.style}
     >
       <span class="bg-gold-mark absolute inset-y-1 left-0 w-0.5 rounded-full" />
@@ -832,7 +839,6 @@ function LockedRow(props: {
         sideOffset={8}
         initialFocus={preview() ? "none" : CARD_CONTROLS}
         finalFocus={leaving() ? "none" : "trigger"}
-        focusRing={!props.canUpgrade}
         motion="menu-pop"
         variant="accent"
         padding="loose"
@@ -844,7 +850,7 @@ function LockedRow(props: {
         onPointerLeave={(event: PointerEvent) => {
           if (props.dwell) dwell.leave(event);
         }}
-        class="flex w-64 flex-col gap-2"
+        class={`flex w-64 flex-col gap-2 ${PANEL_FOCUS_RING}`}
       >
         <Eyebrow>Included with {TIER_LABEL[lock().tier]}</Eyebrow>
         <PopoverTitle render={(attrs) => <LockTitle {...attrs} />}>{lock().title}</PopoverTitle>
@@ -1059,7 +1065,7 @@ export default function ModuleSidebar(props: {
   const [sliding, setSliding] = createSignal(false);
   const [fitting, setFitting] = createSignal(false);
   const [cardOpen, setCardOpen] = createSignal(false);
-  const railTips = () => collapsed() && !cardOpen();
+  const collapsedTips = () => collapsed() && !cardOpen();
   const navId = createUniqueId();
 
   const toggleRail = () => {
@@ -1132,7 +1138,7 @@ export default function ModuleSidebar(props: {
             <span
               aria-hidden="true"
               data-rail-dot=""
-              class="bg-text absolute -top-0.5 -right-0.5 size-1.5 rounded-full"
+              class="bg-text absolute -top-0.5 -right-0.5 size-1.5 rounded-full forced-colors:border-3"
             />
           </Show>
         </span>
@@ -1170,13 +1176,17 @@ export default function ModuleSidebar(props: {
         when={locked()}
         fallback={
           <RailTip
-            enabled={railTips()}
-            label={mod.label}
+            enabled={!cardOpen()}
+            label={collapsed() ? mod.label : undefined}
             detail={
               <>
                 <span class={tipDetail}>{mod.hint}</span>
-                <Show when={note}>{(text) => <span class={tipDetail}>{text()()}</span>}</Show>
-                <Show when={count()}>{(c) => <span class={tipDetail}>{c().spoken}</span>}</Show>
+                <Show when={collapsed() && note}>
+                  {(text) => <span class={tipDetail}>{text()()}</span>}
+                </Show>
+                <Show when={collapsed() && count()}>
+                  {(c) => <span class={tipDetail}>{c().spoken}</span>}
+                </Show>
               </>
             }
           >
@@ -1184,22 +1194,14 @@ export default function ModuleSidebar(props: {
               ref={(mod.section === "footer" ? footerPill : pill).item(mod.id)}
               aria-current={isActive() ? "page" : undefined}
               aria-label={count() ? `${mod.label}, ${count()!.spoken}` : undefined}
-              title={collapsed() ? undefined : mod.hint}
               onClick={() => props.onSelect(mod.id)}
               class={`${rowClass()} ${isActive() ? railActive : rowIdle}`}
-              render={(attrs) => (
-                <button
-                  {...unreferenced(attrs)}
-                  aria-describedby={collapsed() ? hintId : undefined}
-                />
-              )}
+              render={(attrs) => <button {...unreferenced(attrs)} aria-describedby={hintId} />}
             >
               <Body />
-              <Show when={collapsed()}>
-                <span id={hintId} hidden>
-                  {mod.hint}
-                </span>
-              </Show>
+              <span id={hintId} hidden>
+                {mod.hint}
+              </span>
             </TooltipTrigger>
           </RailTip>
         }
@@ -1209,7 +1211,7 @@ export default function ModuleSidebar(props: {
           placement="right-start"
           rowClass={`${rowClass()} ${rowLocked}`}
           dwell={!collapsed()}
-          tip={railTips()}
+          tip={collapsedTips()}
           onCardChange={setCardOpen}
           onUpgrade={(row) => offerUpgrade(lockOffer(mod), row)}
           canUpgrade={props.canManage}
@@ -1408,7 +1410,7 @@ export default function ModuleSidebar(props: {
             <div class="border-border mt-2 shrink-0 border-t pt-2">
               <div ref={footerPill.track} class="relative flex flex-col gap-0.5">
                 <RailPill style={footerPill.style()} />
-                <RailTip enabled={railTips()} label={planName()}>
+                <RailTip enabled={collapsedTips()} label={planName()}>
                   <TooltipTrigger
                     data-rail-plan=""
                     class={`${rowLayout} ${railRowText} ${collapsed() ? "" : "gap-3"} text-text-muted short:hidden cursor-default px-3`}
@@ -1488,7 +1490,7 @@ export default function ModuleSidebar(props: {
                         onClick={() => select(id)}
                         class={`${tabBase} ${isActive() ? tabActive : tabIdle}`}
                       >
-                        <span class={`${tabMark} ${isActive() ? "bg-gold/10" : ""}`}>
+                        <span class={`${tabMark} ${isActive() ? tabMarkActive : ""}`}>
                           <ModuleIcon icon={mod.icon} />
                         </span>
                         <span class={tabWord}>{mod.label}</span>
@@ -1508,7 +1510,7 @@ export default function ModuleSidebar(props: {
                     aria-label={`${moreWord()}, open wedding navigation`}
                     class={`${tabBase} ${inMenu() ? tabActive : sheetOpen() ? "text-gold-ink" : tabIdle}`}
                   >
-                    <span class={`${tabMark} ${inMenu() ? "bg-gold/10" : ""}`}>
+                    <span class={`${tabMark} ${inMenu() ? tabMarkActive : ""}`}>
                       <ModuleIcon icon={inMenu() ? current().icon : LayoutGrid} />
                     </span>
                     <span aria-hidden="true" class={tabWord}>
@@ -1516,59 +1518,57 @@ export default function ModuleSidebar(props: {
                     </span>
                   </button>
                   <Show when={probed()}>
-                    <Loading>
-                      <MenuSheet
-                        open={sheetOpen()}
-                        onOpenChange={(open) => {
-                          if (!open) haptic("dismiss");
-                          setSheetOpen(open);
-                        }}
-                        returnFocus={returnFocus}
+                    <MenuSheet
+                      open={sheetOpen()}
+                      onOpenChange={(open) => {
+                        if (!open) haptic("dismiss");
+                        setSheetOpen(open);
+                      }}
+                      returnFocus={returnFocus}
+                    >
+                      <nav
+                        aria-label="All wedding modules"
+                        class="flex flex-col gap-4 px-4 pt-3 pb-5"
                       >
-                        <nav
-                          aria-label="All wedding modules"
-                          class="flex flex-col gap-4 px-4 pt-3 pb-5"
-                        >
-                          <Show when={props.onSearch}>
-                            {(search) => (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSheetOpen(false);
-                                  search()();
-                                }}
-                                class={`${menuRow} ${menuTileIdle} min-[20rem]:hidden`}
-                              >
-                                <ModuleIcon icon={Search} class="text-gold-dim" />
-                                Search
-                              </button>
-                            )}
-                          </Show>
-                          <For each={SHEET_GROUPS}>
-                            {(group) => {
-                              const headId = createUniqueId();
-                              return (
-                                <div class="flex flex-col gap-2">
-                                  <Show when={group.section.heading}>
-                                    {(heading) => (
-                                      <Eyebrow as="h3" tone="muted" id={headId} class="mx-1">
-                                        {heading()}
-                                      </Eyebrow>
-                                    )}
-                                  </Show>
-                                  <ul
-                                    aria-labelledby={group.section.heading ? headId : undefined}
-                                    class="grid grid-cols-4 gap-2 max-[20rem]:grid-cols-2"
-                                  >
-                                    <For each={group.modules}>{(mod) => sheetTile(mod)}</For>
-                                  </ul>
-                                </div>
-                              );
-                            }}
-                          </For>
-                        </nav>
-                      </MenuSheet>
-                    </Loading>
+                        <Show when={props.onSearch}>
+                          {(search) => (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSheetOpen(false);
+                                search()();
+                              }}
+                              class={`${menuRow} ${menuTileIdle} min-[20rem]:hidden`}
+                            >
+                              <ModuleIcon icon={Search} class="text-gold-dim" />
+                              Search
+                            </button>
+                          )}
+                        </Show>
+                        <For each={SHEET_GROUPS}>
+                          {(group) => {
+                            const headId = createUniqueId();
+                            return (
+                              <div class="flex flex-col gap-2">
+                                <Show when={group.section.heading}>
+                                  {(heading) => (
+                                    <Eyebrow as="h3" tone="muted" id={headId} class="mx-1">
+                                      {heading()}
+                                    </Eyebrow>
+                                  )}
+                                </Show>
+                                <ul
+                                  aria-labelledby={group.section.heading ? headId : undefined}
+                                  class="grid grid-cols-4 gap-2 max-[20rem]:grid-cols-2"
+                                >
+                                  <For each={group.modules}>{(mod) => sheetTile(mod)}</For>
+                                </ul>
+                              </div>
+                            );
+                          }}
+                        </For>
+                      </nav>
+                    </MenuSheet>
                   </Show>
                 </li>
               </Show>

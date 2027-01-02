@@ -1,6 +1,14 @@
 import type { JSX } from "@solidjs/web";
 import { clsx } from "clsx";
-import { children, createUniqueId, omit, onSettled, Show, type Component } from "solid-js";
+import {
+  children,
+  createMemo,
+  createUniqueId,
+  omit,
+  onSettled,
+  Show,
+  type Component,
+} from "solid-js";
 
 import {
   DESCRIPTION,
@@ -112,10 +120,11 @@ const Checkbox: Component<CheckboxProps> = (props) => {
   const size = () => props.size ?? "md";
   const hasWords = () => props.label !== undefined || hasDescription();
   const flag = (on: boolean | undefined) => (on ? "" : undefined);
+  const checked = createMemo(() => props.checked);
 
   let input!: HTMLInputElement;
   onSettled(() => {
-    input.checked = props.checked;
+    input.checked = checked();
   });
 
   const element = (
@@ -123,7 +132,7 @@ const Checkbox: Component<CheckboxProps> = (props) => {
       ref={input}
       type="checkbox"
       class={native() ? NATIVE_CHECKBOX : "peer base:sr-only"}
-      checked={props.checked}
+      checked={checked()}
       name={props.name}
       value={props.value}
       id={props.id}
@@ -145,7 +154,7 @@ const Checkbox: Component<CheckboxProps> = (props) => {
       }}
       onChange={(event) => {
         const next = event.currentTarget.checked;
-        event.currentTarget.checked = props.checked;
+        event.currentTarget.checked = checked();
         props.onChange?.(next);
       }}
     />
@@ -154,7 +163,7 @@ const Checkbox: Component<CheckboxProps> = (props) => {
   const drawnBox = (
     <span
       aria-hidden="true"
-      data-checked={flag(props.checked)}
+      data-checked={flag(checked())}
       data-disabled={flag(props.disabled)}
       class={clsx(
         "base:border-ui-choice-edge base:bg-ui-ground base:data-[checked]:bg-ui-accent base:data-[checked]:text-ui-on-accent base:data-[checked]:border-ui-accent-mark base:grid base:size-4 base:shrink-0 base:place-items-center base:rounded-ui-sm base:border base:data-[disabled]:opacity-50",
@@ -163,7 +172,7 @@ const Checkbox: Component<CheckboxProps> = (props) => {
         DRAWN_FOCUS,
       )}
     >
-      <Show when={props.checked}>
+      <Show when={checked()}>
         <svg
           xmlns="http://www.w3.org/2000/svg"
           viewBox="0 0 24 24"

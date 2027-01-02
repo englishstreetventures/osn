@@ -75,6 +75,7 @@ export async function startIssuerServer(
   const server = Bun.serve({
     port,
     hostname: "127.0.0.1",
+    idleTimeout: 255,
     async fetch(request) {
       const url = new URL(request.url);
       if (url.pathname === "/cloudflare-dns.com/dns-query") {

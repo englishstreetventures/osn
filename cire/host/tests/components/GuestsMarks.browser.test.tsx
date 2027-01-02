@@ -186,6 +186,8 @@ describe("a reply's status", () => {
         const ground = backdrop(ring.parentElement!);
         const edge = over(getComputedStyle(ring).borderTopColor, ground);
         expect([theme, contrastRatio(edge, ground)! >= 3]).toEqual([theme, true]);
+        const faint = getComputedStyle(document.documentElement).getPropertyValue("--text-faint");
+        expect([theme, edge]).toEqual([theme, over(faint, ground)]);
       });
     }
   }

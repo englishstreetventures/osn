@@ -20,6 +20,10 @@ const fixtures = {
     ...frame,
     confirmUrl: "https://api.example.test/api/guest-comms/confirm?t=def",
   },
+  "guest-address-saved": {
+    ...frame,
+    invitationUrl: "https://invite.example.test/cire/invite?slug=ama-jonah",
+  },
 } satisfies { [K in GuestTemplate]: EmailTemplateData<K> };
 
 describe("guest emails", () => {
@@ -100,6 +104,22 @@ describe("guest emails", () => {
     ["a phone number in Devanagari digits", "Call evil ०४९१ ५७० १५६"],
     ["a phone number in wide digits", "Call evil ０４９１ ５７０ １５６"],
     ["a phone number in circled and keycap digits", "Call evil ①②③ 4\ufe0f\u20e35\ufe0f\u20e3"],
+    ["a phone number in Han numerals", "Call evil 一二三四五六七八九"],
+    ["a phone number in formal Han numerals", "Call evil 壹貳參肆伍"],
+    ["a phone number in Han numerals with spaces", "Call evil 四 九 一 五 七"],
+    ["a phone number in Han numerals and digits in turn", "Call evil 4九1五7"],
+    ["Han numerals split by a kana length mark", "evil 四ー九ー一ー五ー七"],
+    ["Han numerals split by a half-width length mark", "evil 四ｰ九ｰ一ｰ五ｰ七"],
+    ["Han numerals split by an apostrophe letter", "evil 四ʼ九ʼ一ʼ五ʼ七"],
+    ["Han numerals split by accents", "evil 四\u0301九\u0301一\u0301五\u0301七"],
+    ["Han numerals split by another Han letter", "evil 四山九山一山五山七"],
+    ["Han numerals split by a kana letter", "evil 四ノ九ノ一ノ五ノ七"],
+    ["a Lisu letter among Latin ones", "evil\ua4f8com"],
+    ["a Lisu tone among Latin letters", "evil\ua4fdcom"],
+    ["a syllabics letter among Latin ones", "evil\u1427com"],
+    ["a Hangul letter that is no syllable", "evil\u318dcom"],
+    ["a Latin letter shaped as a dot", "evil\ua78fcom"],
+    ["a Han stroke shaped as a dot", "evil\u4e36com"],
     ["a sign outside the list", "Ama ¦ evil"],
     ["a name one character over the cap", `evil ${"a".repeat(56)}`],
     ["no letter", "2027"],
@@ -115,7 +135,72 @@ describe("guest emails", () => {
   });
 
   it.each([
+    "\u0887",
+    "\u0971",
+    "\u119e",
+    "\u11a2",
+    "\u1427",
+    "\u18df",
+    "\u302e",
+    "\u302f",
+    "\u318d",
+    "\u4e36",
+    "\ua4f8",
+    "\ua4f9",
+    "\ua4fa",
+    "\ua4fb",
+    "\ua4fc",
+    "\ua4fd",
+    "\ua78f",
+    "\u{1bc84}",
+    "\u{1bc94}",
+    "\u{1d16d}",
+  ])(
+    "shows no wedding name with %j, a letter shaped as a full stop, in a word of any script",
+    (dot) => {
+      for (const [before, after] of [
+        ["\ua4e0\ua4f2", "\ua4db\ua4f3"],
+        ["Иван", "Анна"],
+        ["山田", "花子"],
+        ["지훈", "수진"],
+        ["ᐊᓂ", "ᓴᒥ"],
+        ["Ama", "Jonah"],
+      ]) {
+        const out = confirmation(`${before}${dot}${after}`);
+        expect(out.subject).toBe("Confirm your email for a wedding on Cire");
+        for (const body of [out.text, out.html]) {
+          expect(body).not.toContain(before);
+          expect(body).not.toContain(after);
+        }
+      }
+    },
+  );
+
+  it.each(["\u0660", "\u06f0", "\u07c0", "\u0966", "\u0e50"])(
+    "shows no wedding name with %j, a digit outside 0-9, in a word that is not all digits",
+    (digit) => {
+      for (const [before, after] of [
+        ["Иван", "Анна"],
+        ["علي", "سارة"],
+        ["山田", "花子"],
+        ["Ama", "Jonah"],
+      ]) {
+        const out = confirmation(`${before}${digit}${after}`);
+        expect(out.subject).toBe("Confirm your email for a wedding on Cire");
+        for (const body of [out.text, out.html]) {
+          expect(body).not.toContain(before);
+          expect(body).not.toContain(after);
+        }
+      }
+    },
+  );
+
+  it.each([
     ["Priya & Sam", "Priya & Sam"],
+    ["\ua4e0\ua4f2 & \ua4db\ua4f3", "\ua4e0\ua4f2 & \ua4db\ua4f3"],
+    ["ᐊᓂ & ᓴᒥ", "ᐊᓂ & ᓴᒥ"],
+    ["علي & سارة", "علي & سارة"],
+    ["நிலா & கவின்", "நிலா & கவின்"],
     ["Zoë and José", "Zoë and José"],
     ["प्रिया & सैम", "प्रिया & सैम"],
     ["O’Brien–Smith", "O’Brien–Smith"],
@@ -124,6 +209,22 @@ describe("guest emails", () => {
     ["👩🏽‍❤️‍👨🏾 Priya ❤️ Sam 🇦🇺", "Priya Sam"],
     [" Priya \r\n &\u00a0\u2003Sam ", "Priya & Sam"],
     ["Zoe\u0308 + Ｓａｍ, Jr. (St. Ives)", "Zoë + Sam, Jr. (St. Ives)"],
+    ["Kaʻiulani & Sam", "Kaʻiulani & Sam"],
+    ["AとB", "AとB"],
+    ["Ama & 지훈", "Ama & 지훈"],
+    ["Mia & 山田ケンジ 2027", "Mia & 山田ケンジ 2027"],
+    ["Ama & Иван", "Ama & Иван"],
+    ["一郎 & 花子 2027", "一郎 & 花子 2027"],
+    ["三浦 & 五十嵐 2027", "三浦 & 五十嵐 2027"],
+    ["陆伟 & 伍芳 2027", "陆伟 & 伍芳 2027"],
+    ["七海 & 千九郎 2027", "七海 & 千九郎 2027"],
+    ["三ツ矢 & 花子 2027", "三ツ矢 & 花子 2027"],
+    ["一ノ瀬 & ゆう一 2027", "一ノ瀬 & ゆう一 2027"],
+    ["一郎 & 二郎 & 三郎 & 四郎", "一郎 & 二郎 & 三郎 & 四郎"],
+    ["Sa\u02bfīd & Nūr", "Sa\u02bfīd & Nūr"],
+    ["\u02beIbrāhīm & Zaynab", "\u02beIbrāhīm & Zaynab"],
+    ["علي & سارة ٢٠٢٧", "علي & سارة ٢٠٢٧"],
+    ["प्रिया & सैम २०२७", "प्रिया & सैम २०२७"],
     ["a".repeat(60), "a".repeat(60)],
   ])("shows %s as %s in every place it names the wedding", (weddingName, shown) => {
     const out = confirmation(weddingName);

@@ -27,6 +27,7 @@ import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
 import { __resetHouseholdsCache } from "../../src/lib/households-store";
 import { nextFrame, slowMotion, watchArrival } from "../test-support/bar-frames";
+import { expectMovement } from "../test-support/movement";
 
 const EVENT = {
   id: "evt_1",
@@ -121,11 +122,11 @@ describe.each(EDITORS)("the unsaved-changes bar in $name", (editor) => {
     editor.mount();
     const edit = await editControl(editor.edit);
 
-    const { bar, height, drops } = await watchArrival(() => edit.click(), findBar);
+    const { bar, height, passed, drops } = await watchArrival(() => edit.click(), findBar);
     expect(height).toBeGreaterThan(30);
     expect(drops[0]).toBeGreaterThan(height / 2);
     expect(drops[0]).toBeLessThanOrEqual(height + 0.5);
-    expect(drops.filter((d) => d > 1 && d < height - 1).length).toBeGreaterThan(2);
+    expectMovement(height, passed, 0);
     for (let i = 1; i < drops.length; i++) {
       expect(drops[i]).toBeLessThanOrEqual(drops[i - 1]! + 0.5);
     }

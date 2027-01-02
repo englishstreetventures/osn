@@ -12,9 +12,20 @@ vi.mock("@shared/toast", async () => {
 vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
 vi.mock("../../src/components/ModuleShell", () => ({
   warmPanel: () => {},
-  default: (props: { weddingId: string; module: string; onModule: (module: string) => void }) => (
+  default: (props: {
+    weddingId: string;
+    module: string;
+    tier: string;
+    entitlements: string[];
+    onModule: (module: string) => void;
+  }) => (
     <>
-      <h2 tabindex="-1" data-testid="dashboard">
+      <h2
+        tabindex="-1"
+        data-testid="dashboard"
+        data-tier={props.tier}
+        data-entitlements={props.entitlements.join(" ")}
+      >
         {props.weddingId} {props.module}
       </h2>
       <button onClick={() => props.onModule("guests")}>go-guests</button>
@@ -349,16 +360,13 @@ describe("the wedding setup holds", () => {
     });
     await screen.findByRole("radio", { name: /Gold/ });
     const old = held();
-    api.next("POST", /unlock-code/, () => {
+    api.next("POST", /upgrade\/session/, () => {
       api.change("wed_a", { tier: "crimson" });
-      return json({ tier: "crimson" });
+      return json({ error: "already_held" }, 409);
     });
     api.next("GET", /^\/weddings$/, old.response);
-    fireEvent.click(button("Have a code?"));
-    fireEvent.input(await screen.findByRole("textbox", { name: "Code" }), {
-      target: { value: "abcd" },
-    });
-    fireEvent.click(button("Use code"));
+    fireEvent.click(screen.getByRole("radio", { name: /Crimson/ }));
+    fireEvent.click(button("Continue to payment"));
     await question("Your wedding is on Crimson");
     await waitFor(() => expect(api.count("GET", /^\/weddings$/)).toBe(2));
     fireEvent.click(button("Open your dashboard"));
@@ -367,6 +375,51 @@ describe("the wedding setup holds", () => {
     await waitFor(() => expect(api.count("GET", /^\/weddings$/)).toBe(3));
     await dashboard();
     expect(screen.queryByRole("link", { name: "Finish setting up" })).toBeNull();
+  });
+
+  it("carries the plan a code gave to the dashboard, with no further read of the list", async () => {
+    const api = openPortal("/#/w/wed_a/setup/plan", {
+      weddings: [inSetup("plan")],
+      upgrades: BOTH_PLANS,
+    });
+    await screen.findByRole("radio", { name: /Gold/ });
+    api.next("POST", /unlock-code/, () => {
+      api.change("wed_a", { tier: "crimson", entitlements: ["premium_templates"] });
+      return json({ tier: "crimson" });
+    });
+    fireEvent.click(button("Have a code?"));
+    fireEvent.input(await screen.findByRole("textbox", { name: "Code" }), {
+      target: { value: "abcd" },
+    });
+    fireEvent.click(button("Use code"));
+    await question("Your wedding is on Crimson");
+    fireEvent.click(button("Open your dashboard"));
+    await setupHasHidden(SEALED_MS);
+    const shown = await dashboard();
+    expect(shown.dataset.tier).toBe("crimson");
+    expect(shown.dataset.entitlements).toBe("premium_templates");
+    expect(api.count("GET", /^\/weddings$/)).toBe(1);
+  });
+
+  it("carries a paid plan to the dashboard when the list cannot be read again", async () => {
+    const api = openPortal("/#/w/wed_a/setup/plan", {
+      weddings: [inSetup("plan")],
+      upgrades: BOTH_PLANS,
+    });
+    await screen.findByRole("radio", { name: /Gold/ });
+    api.next("POST", /upgrade\/session/, () => {
+      api.change("wed_a", { tier: "gold" });
+      return json({ error: "already_held" }, 409);
+    });
+    api.next("GET", /^\/weddings$/, () => json({}, 500));
+    fireEvent.click(screen.getByRole("radio", { name: /Gold/ }));
+    fireEvent.click(button("Continue to payment"));
+    await question("Your wedding is on Gold");
+    await waitFor(() => expect(api.count("GET", /^\/weddings$/)).toBe(2));
+    fireEvent.click(button("Open your dashboard"));
+    await setupHasHidden(SEALED_MS);
+    expect((await dashboard()).dataset.tier).toBe("gold");
+    expect(api.count("GET", /^\/weddings$/)).toBe(2);
   });
 
   it("says setup could not be read, and reads it again", async () => {

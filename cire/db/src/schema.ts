@@ -24,8 +24,7 @@ export const weddings = sqliteTable(
     codeStyle: text("code_style", { enum: ["simple", "secure"] })
       .notNull()
       .default("secure"),
-    // DEFER: weddingDate and the two triggers that keep it in step with weddingMonth stay until englishstreetventures/osn#2979 lands.
-    weddingDate: text("wedding_date"),
+    // DEFER: wedding_date and its two triggers stay in the database, undeclared here, until englishstreetventures/osn#2979 lands.
     guestCountEstimate: integer("guest_count_estimate"),
     currency: text("currency").notNull().default("AUD"),
     budgetTotalMinor: integer("budget_total_minor"),
@@ -120,6 +119,36 @@ export const families = sqliteTable(
     uniqueIndex("families_one_host_per_wedding")
       .on(t.weddingId)
       .where(sql`kind = 'host'`),
+  ],
+);
+
+/**
+ * The invite code of each household a change deleted, as its row stood when it
+ * was deleted: the code, when it changed, and when its invite was turned off
+ * (NULL while on). A revert gives a household it makes again the code its row
+ * here holds, on or off as the row says, and a new code where there is no row.
+ * Ending a code deletes the row or sets `deactivated_at`.
+ */
+export const removedHouseholds = sqliteTable(
+  "removed_households",
+  {
+    weddingId: text("wedding_id")
+      .notNull()
+      .references(() => weddings.id, { onDelete: "cascade" }),
+    publicId: text("public_id").notNull(),
+    /** The deleted row's id, so no foreign key. */
+    householdId: text("household_id").notNull(),
+    /** The household's name as `normaliseName` spells it, to find others of the same name. */
+    nameKey: text("name_key").notNull(),
+    codeChangedAt: instant("code_changed_at"),
+    /** When the deleted household was created. */
+    createdAt: instant("created_at").notNull(),
+    deactivatedAt: instant("deactivated_at"),
+    removedAt: instant("removed_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.weddingId, t.publicId] }),
+    index("removed_households_household_idx").on(t.householdId),
   ],
 );
 
@@ -240,6 +269,7 @@ export const emailSuppressions = sqliteTable(
 /** The kinds of email a wedding sends its guests. */
 export const GUEST_MAIL_KINDS = [
   "address_confirmation",
+  "address_saved",
   "save_the_date",
   "invite_live",
   "rsvp_chaser",
@@ -283,7 +313,7 @@ export const guestCommsLog = sqliteTable(
     index("guest_comms_log_guest_idx").on(t.guestId, t.kind, t.createdAt),
     check(
       "guest_comms_log_kind_ck",
-      sql`kind in ('address_confirmation','save_the_date','invite_live','rsvp_chaser','rsvp_reminder','event_update')`,
+      sql`kind in ('address_confirmation','address_saved','save_the_date','invite_live','rsvp_chaser','rsvp_reminder','event_update')`,
     ),
     check(
       "guest_comms_log_result_ck",
@@ -293,14 +323,53 @@ export const guestCommsLog = sqliteTable(
 );
 
 /**
+ * Guest emails that did not go yet: one row for each guest and kind, until the
+ * email goes, cannot go any more, or is 72 hours old. The write that promises an
+ * email makes its row. Holds no address and no hash: each try plans the email
+ * again from the guest's row, and mails nothing once `email_consent_at` is no
+ * longer `saved_at`.
+ *
+ * `send_id` names the email to Resend, which sends what it knows once. While
+ * `unsure_since` is set, a try since then was counted and may have gone: a later
+ * try at the seat's own address, where that one went, keeps the `send_id` and is
+ * not counted. A try at a linked account always takes a new one and counts. Null
+ * says that no try under this `send_id` may have gone.
+ */
+export const guestMailWaiting = sqliteTable(
+  "guest_mail_waiting",
+  {
+    guestId: text("guest_id")
+      .notNull()
+      .references(() => guests.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: GUEST_MAIL_KINDS }).notNull(),
+    savedAt: instant("saved_at").notNull(),
+    sendId: text("send_id").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    nextAt: instant("next_at").notNull(),
+    createdAt: instant("created_at").notNull(),
+    unsureSince: instant("unsure_since"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.guestId, t.kind] }),
+    index("guest_mail_waiting_next_idx").on(t.nextAt),
+    check(
+      "guest_mail_waiting_kind_ck",
+      sql`kind in ('address_confirmation','address_saved','save_the_date','invite_live','rsvp_chaser','rsvp_reminder','event_update')`,
+    ),
+  ],
+);
+
+/**
  * The emails a wedding has sent one mailbox to ask whether an address it
- * unsubscribed may be emailed again, which bound the next: one every 7 days, 3
- * in all, until a guest saves an address of that mailbox or links an account
- * that has one. `mailbox_hash` is the hash an `unsubscribed` row of the mailbox has
- * in `email_suppressions`, taken over the address's mailbox form (`guestMailbox`
+ * unsubscribed may be emailed again, which bound the next: one every
+ * 7 days, or 24 hours after a guest's own save of the address, 3 in all, until a
+ * guest saves an address of that mailbox or links an account that has one.
+ * `mailbox_hash` is the hash an `unsubscribed` row of the mailbox has in
+ * `email_suppressions`, taken over the address's mailbox form (`guestMailbox`
  * in `@cire/guest-email`: no `+tag` at a few named providers, and no dots at
- * Gmail), so one mailbox is counted once however its address is spelled there. `claim_id` names the batch that made the
- * latest ask, so only that batch gives it back when the email did not go.
+ * Gmail), so one mailbox is counted once however its address is spelled there.
+ * `claim_id` names the batch that made the latest ask, so only that batch gives it
+ * back when the email did not go.
  */
 export const emailConfirmationAsks = sqliteTable(
   "email_confirmation_asks",
@@ -388,7 +457,9 @@ export const tasks = sqliteTable(
     notes: text("notes"),
     timeframeBucket: text("timeframe_bucket").notNull(),
     dueAt: text("due_at"),
-    status: text("status").notNull().default("open"),
+    status: text("status", { enum: ["open", "done"] })
+      .notNull()
+      .default("open"),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: instant("created_at").notNull(),
     completedAt: instant("completed_at"),
@@ -403,7 +474,6 @@ export const tasks = sqliteTable(
     eventId: text("event_id").references(() => events.id, { onDelete: "set null" }),
     runOffsetMinutes: integer("run_offset_minutes"),
     eventRemovedAt: instant("event_removed_at"),
-    // DEFER: assigned_host_id stays in the database, undeclared here, until englishstreetventures/osn#1636 lands.
   },
   (t) => [
     index("tasks_wedding_bucket_sort_idx").on(t.weddingId, t.timeframeBucket, t.sortOrder),
@@ -720,16 +790,13 @@ export const vendorClaims = sqliteTable(
   (t) => [index("vendor_claims_vendor_idx").on(t.directoryVendorId)],
 );
 
-// DEFER: the legacy entitlement keys and their rows stay until englishstreetventures/osn#1315 lands.
 export const weddingEntitlements = sqliteTable(
   "wedding_entitlements",
   {
     weddingId: text("wedding_id")
       .notNull()
       .references(() => weddings.id, { onDelete: "cascade" }),
-    entitlement: text("entitlement", {
-      enum: ["premium_templates", "vendors", "ai", "capacity_500", "capacity_1000", "registry"],
-    }).notNull(),
+    entitlement: text("entitlement", { enum: ["premium_templates"] }).notNull(),
     source: text("source", { enum: ["purchase", "comp"] }).notNull(),
     grantedAt: instant("granted_at").notNull(),
     grantedBy: text("granted_by").notNull(),
@@ -1089,14 +1156,23 @@ export const hostRsvpNotices = sqliteTable(
  * Emails counted against a key on one UTC day, shared by every Worker isolate,
  * which an in-memory limiter is not. Owner notices count on `wedding:<id>`,
  * `refund:<wedding id>`, `retire:<wedding id>` and `actor:<osn profile id>`;
- * address confirmations count on `asks:<osn profile id>`, the profile that sends,
- * on `asks-to:<tag>`, the mailbox asked, for every wedding together, and on
- * `asks-by:<osn profile id>:<tag>`, that profile's asks of that mailbox. The tag is
+ * guest emails, requests to confirm included, count on `guest-mail:<osn profile
+ * id>`, the profile that sends, on `guest-mail-to:<tag>`, the mailbox, for every
+ * wedding together, and on `guest-mail-by:<osn profile id>:<tag>`, that profile's
+ * emails to that mailbox. Those a guest's own save sends count on the wedding
+ * instead, on `guest-mail-wedding:<id>` and `guest-mail-wedding-to:<id>:<tag>`,
+ * on `guest-mail-saves:<osn profile id>`, the wedding's creator, and on
+ * `guest-mail-saves-to:<tag>`, the mailbox, for every wedding together. A
+ * household's own saves count on `guest-saves:<family id>` and
+ * `guest-saves:<family id>:<tag>`. `guest-mail-alert:<reason>` is the operator's
+ * one alert of the day for that reason: 1 once it is delivered, 0 until then, and
+ * minus the epoch second a sender took it at while that sender has it. The tag is
  * an HMAC of the mailbox under a key from `CIRE_GUEST_LINK_SECRET` (`mailboxTag`
  * in `cire/api/src/lib/guest-comms-links.ts`), so without that secret no guessed
  * address can be tested against it. Rows older than the current day are deleted
- * by the next notice or the next send to guests, through the index on `day`, so
- * that delete reads only the rows it removes.
+ * by the next owner notice or the next guest email that is counted, a guest's own
+ * save's included, through the index on `day`; an alert not delivered stays 3
+ * days more.
  */
 export const ownerNoticeBudget = sqliteTable(
   "owner_notice_budget",
@@ -1863,4 +1939,35 @@ export const aiEndings = sqliteTable(
     failedAt: integer("failed_at"),
   },
   (t) => [primaryKey({ columns: [t.weddingId, t.profileId] })],
+);
+
+/**
+ * People and weddings whose data is gone from here, for the Musubi support
+ * Worker to forget: a person's tickets, or a wedding's name on the tickets of
+ * others. Written in the batch that ends the data, and deleted once the Worker
+ * has answered `ok: true` twice, at least an hour apart. No foreign key: the
+ * row outlives what it names.
+ */
+export const supportForgets = sqliteTable(
+  "support_forgets",
+  {
+    kind: text("kind", { enum: ["person", "wedding"] }).notNull(),
+    /** A profile's id, or a wedding's. */
+    id: text("id").notNull(),
+    /**
+     * Unix milliseconds: when the data went from here, and not when the
+     * Worker was asked. A person's tickets begun by then go, and later ones
+     * stay. It is this database's clock, but for a replay after a restore,
+     * which writes the time in the deletion's record, by a Worker's clock.
+     */
+    askedAt: integer("asked_at").notNull(),
+    /** Unix milliseconds: the Worker's first `ok: true`. NULL until then. */
+    answeredAt: integer("answered_at"),
+    /** Unix milliseconds: the last call that did not answer `ok: true`. NULL until one fails, and after the first answer. */
+    failedAt: integer("failed_at"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.kind, t.id] }),
+    check("support_forgets_kind_ck", sql`kind in ('person','wedding')`),
+  ],
 );

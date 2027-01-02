@@ -23,22 +23,26 @@ describe("buildDevEnv", () => {
       CIRE_API_URL: "https://api.cire.localhost",
       BILLING_HTTP_URL: "https://billing.cire.localhost",
       AI_HTTP_URL: "https://ai.musubi.localhost",
+      SUPPORT_HTTP_URL: "https://support.musubi.localhost",
     });
     expect(buildDevEnv("@osn/api", urlFor("@osn/api"))).not.toHaveProperty(
       "WEDDING_UPGRADES_ENABLED",
     );
   });
 
-  it("gives @cire/api the three guest/organiser origins and the JWKS path", () => {
+  it("gives @cire/api the three guest/organiser origins, the marketing site's and the JWKS path", () => {
     expect(buildDevEnv("@cire/api", urlFor("@cire/api"))).toEqual({
       WEB_ORIGIN:
         "https://invite.cire.localhost,https://host.cire.localhost,https://vendor.cire.localhost",
+      MARKETING_ORIGIN: "https://cire.localhost",
       OSN_ISSUER_URL: "https://id.musubi.localhost",
       OSN_JWKS_URL: "https://id.musubi.localhost/.well-known/jwks.json",
       CIRE_API_ORIGIN: "https://api.cire.localhost",
       ZAP_API_URL: "https://zap.cire.localhost",
       BILLING_HTTP_URL: "https://billing.cire.localhost",
       AI_HTTP_URL: "https://ai.musubi.localhost",
+      SUPPORT_HTTP_URL: "https://support.musubi.localhost",
+      SUPPORT_OPEN: "true",
       WEDDING_UPGRADES_ENABLED: "true",
     });
   });
@@ -62,12 +66,25 @@ describe("buildDevEnv", () => {
     expect(buildDevEnv("@tools/local-ai", urlFor("@tools/local-ai"))).toEqual({});
   });
 
-  it("names no billing or Musubi AI Worker under another TLD, where both APIs would refuse it and not start", () => {
+  it("names the local Musubi support Worker to both APIs alone, and to no list of browser origins", () => {
+    const host = new URL(`https://${DEV_APPS["@tools/local-support"].name}.localhost`).host;
+    const named = (Object.keys(DEV_APPS) as DevAppId[]).flatMap((id) =>
+      Object.entries(buildDevEnv(id, urlFor(id)))
+        .filter(([, value]) => value.includes(host))
+        .map(([key]) => `${id} ${key}`),
+    );
+    expect(named.toSorted()).toEqual(["@cire/api SUPPORT_HTTP_URL", "@osn/api SUPPORT_HTTP_URL"]);
+    expect(buildDevEnv("@tools/local-support", urlFor("@tools/local-support"))).toEqual({});
+  });
+
+  it("names no local Worker under another TLD, where both APIs would refuse it and not start", () => {
     for (const id of ["@osn/api", "@cire/api"] as const) {
       const env = buildDevEnv(id, { PORTLESS_URL: `https://${DEV_APPS[id].name}.local.test` });
       expect(env.OSN_ISSUER_URL).toBe("https://id.musubi.local.test");
       expect(env).not.toHaveProperty("BILLING_HTTP_URL");
       expect(env).not.toHaveProperty("AI_HTTP_URL");
+      expect(env).not.toHaveProperty("SUPPORT_HTTP_URL");
+      expect(env).not.toHaveProperty("SUPPORT_OPEN");
       expect(env).not.toHaveProperty("WEDDING_UPGRADES_ENABLED");
     }
     const billing = buildDevEnv("@tools/local-billing", {
@@ -76,12 +93,14 @@ describe("buildDevEnv", () => {
     expect(billing).not.toHaveProperty("BILLING_EVENTS_URL");
   });
 
-  it("names no billing or Musubi AI Worker over plain http, which both APIs would refuse too", () => {
+  it("names no local Worker over plain http, which both APIs would refuse too", () => {
     for (const id of ["@osn/api", "@cire/api"] as const) {
       const env = buildDevEnv(id, { PORTLESS_URL: `http://${DEV_APPS[id].name}.localhost` });
       expect(env.OSN_ISSUER_URL).toBe("http://id.musubi.localhost");
       expect(env).not.toHaveProperty("BILLING_HTTP_URL");
       expect(env).not.toHaveProperty("AI_HTTP_URL");
+      expect(env).not.toHaveProperty("SUPPORT_HTTP_URL");
+      expect(env).not.toHaveProperty("SUPPORT_OPEN");
       expect(env).not.toHaveProperty("WEDDING_UPGRADES_ENABLED");
     }
     const billing = buildDevEnv("@tools/local-billing", {
@@ -127,7 +146,7 @@ describe("buildDevEnv", () => {
   it("derives only absolute http(s) origins", () => {
     for (const id of Object.keys(DEV_APPS) as DevAppId[]) {
       for (const [key, value] of Object.entries(buildDevEnv(id, urlFor(id)))) {
-        if (key === "OSN_RP_ID" || key === "WEDDING_UPGRADES_ENABLED") continue;
+        if (["OSN_RP_ID", "SUPPORT_OPEN", "WEDDING_UPGRADES_ENABLED"].includes(key)) continue;
         for (const origin of value.split(",")) {
           expect(origin).toMatch(/^https?:\/\/[^,\s]+$/);
         }

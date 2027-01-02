@@ -90,27 +90,6 @@ describe("saveTaskRunTime", () => {
     expect(peekCachedTasks("wed_1")).toBeNull();
   });
 
-  it("reports a 200 from an API that ignored the run time as not saved, and keeps the row", async () => {
-    await ensureTasksLoaded("wed_1", async () => [row()]);
-    const {
-      runAt: _r,
-      runTimezone: _z,
-      eventId: _e,
-      runOffsetMinutes: _o,
-      anchored: _a,
-      eventRemoved: _x,
-      ...older
-    } = linked;
-    const server = api(() => json({ task: older }));
-    const result = await saveTaskRunTime(server.fetch, "wed_1", "tsk_1", {
-      kind: "offset",
-      eventId: "evt_1",
-      offsetMinutes: -30,
-    });
-    expect(result).toEqual({ ok: false, reason: "not_saved" });
-    expect(peekCachedTasks("wed_1")?.[0]?.runAt ?? null).toBeNull();
-  });
-
   it.each([
     [422, { error: "event_not_in_wedding" }, "event_not_in_wedding"],
     [422, { error: "run_time_out_of_range" }, "out_of_range"],

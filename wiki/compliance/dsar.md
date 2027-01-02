@@ -10,7 +10,8 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-30
+  - "[[support]]"
+last-reviewed: 2027-01-01
 ---
 
 # DSAR Runbook
@@ -43,7 +44,7 @@ runbook, two regimes, because the operational steps overlap.
    - **Do not** require government ID for a basic DSAR — over-collection.
 4. **Verify scope** — the request must specify the right exercised. "I want my data" = Art. 15 (access). "I want it deleted" = Art. 17. "I want it sent to Acme" = Art. 20 (portability). Document the inferred scope back to the requester before acting.
 5. **Authorised agent path** — verify notarised power-of-attorney + the underlying user's identity per step 3. CCPA also allows the user to confirm directly.
-6. **Execute** — see "Per-right execution" below.
+6. **Execute** — see "Per-right execution" below. For a request for access or erasure, also search the support inbox for the person's address, whether or not they have an account ([[#Support tickets from someone with no account]]).
 7. **Respond** — include what was provided / deleted, the format, the lawful basis to refuse anything refused (see "Refusals"), and the right to lodge a complaint with a supervisory authority (GDPR Art. 77 — list the relevant DPA based on user's residence).
 8. **Log** — add a row to `dsar_requests` (planned table) including: opened, closed, regime, right exercised, decisions, evidence path. Retain 24 months (CCPA min).
 
@@ -94,6 +95,7 @@ Use `GET /account/export`. The endpoint returns a JSON bundle:
   - `musubi_ai.permissions[]` — each approval of a product and each loan: `id`, `product`, `loan`, `profile`, `group`, `monthlyLimit`, `used`, `endedAt`.
   - `musubi_ai.free_use[]` — what each profile's free groups have spent: `product`, `profile`, `spent`.
   - `musubi_ai.calls[]` — each model call a profile ran, or that the wallet or a profile's free limit paid for. A call the person ran has `feature`, `model`, `paidBy`, `group`, `charged`, `inputTokens`, `outputTokens`, `outcome` and `at`; the model, the charge and the tokens are null where somebody else's loan paid. A call somebody else ran has only `paidBy`, `charged` and its UTC `day`, and never says who (Art. 15(4)); once its ids are cleared after 90 days ([[retention]]) it says `no_longer_known`. No prompt and no answer is kept, so none is here.
+- `musubi_support.tickets[]` — every support ticket the account's profiles sent while signed in, in every product, read over the service binding from the Musubi support Worker ([[support]]), on the tiers that bind it; production binds none, so its export has no such line. It also comes while the account's deletion is pending. Each has `reference`, `product`, `sender`, `profile`, `replyTo`, `status`, `about` (the page, the wedding or listing named, a reason and a limit cited), `createdAt`, `lastMessageAt`, `readAt`, and `messages`, each with its `author`, `text` and `createdAt`: the person's own words and the owner's answers. A ticket sent while signed out has no profile, so it is not here; a request about one is met from the inbox ([[#Support tickets from someone with no account]]). Test: `osn/api/tests/services/account-export.test.ts`.
 - `consents[]` — once consent records ship.
 - `dsar_requests[]` — once the `dsar_requests` table ships.
 
@@ -102,11 +104,24 @@ Use `GET /account/export`. The endpoint returns a JSON bundle:
 - **NDJSON envelope** — one JSON object per line, prefixed by a header line `{"version":1,"sections":[...]}` and terminated by `{"end":true}`. This lets the response stream via `ReadableStream` without ever holding the full bundle in memory.
 - **Per-section keyset pagination** — every multi-row section (`security_events`, `sessions`, `connections`, `pulse.rsvps`, `pulse.events_hosted`, `zap.chats`) is fetched in batches of `LIMIT 500` ordered by `id` with `WHERE id > :cursor`. No `OFFSET` (degrades on large tables).
 - **ARC fan-out sub-bundles streamed** — `pulse.*`, `zap.*` and `cire.*` sections are fetched via ARC and re-serialised line-by-line into the outer NDJSON; the bridge call uses chunked transfer too.
-- **Memory** — streamed: each osn section is read in keyset pages of 500 and each app's sub-bundle is piped through line by line, so the Worker never holds the whole bundle. Only `musubi_ai.calls` has a cap, below.
+- **Memory** — streamed: each osn section is read in keyset pages of 500 and each app's sub-bundle is piped through line by line, so the Worker never holds the whole bundle. Of the sections osn-api reads itself, `musubi_ai.calls` and `musubi_support.tickets` have a cap, below; zap's and cire's are with their sections above.
 - **Apps one after another** — osn-api asks each app in `DELETION_APPS` in turn, 10 s each ([`routes/account-export.ts`](../../osn/api/src/routes/account-export.ts)). An app that fails, or that the tier gives no address, becomes one `{"degraded":"pulse|zap|cire","reason":"..."}` line, so the person sees the gap and can ask again later.
 - **Musubi AI in pages** — osn-api asks the AI Worker for 2,000 calls at a time, 10 s for each page and at most 20 pages, before it asks the apps. A page that fails ends the section with `{"degraded":"musubi_ai","reason":"..."}`, whose reason is `threw`, `timed_out`, `refused` or `answer_outside_contract`; the pages before it stay. Past 20 pages (40,000 calls) the reason is `truncated`, and it is `not_bound` where the tier runs the Worker (`AI_EXPECTED`) but has no binding to it. Each such line also logs one error, `Musubi AI export page failed`, with the reason and the page and no id. A tier that does not run the Worker writes no line.
+- **Musubi support in pages** — after Musubi AI and before the apps, osn-api asks the support Worker for at most 200 tickets at a time, fewer when they hold much text, 10 s for each page and at most 10 pages. A page that fails ends the section with `{"degraded":"musubi_support","reason":"..."}` and the same reasons, `truncated` past 10 pages and `not_bound` where the tier runs the Worker (`SUPPORT_EXPECTED`) but has no binding to it. Each logs one error, `Musubi support export page failed`, with the reason and the page and no id. A fault in either Worker does not stop the other's section. A tier that does not run the Worker writes no line.
 
 Auth: bearer access token + step-up token. Rate-limit: 1 export per 24 h per account.
+
+### Support tickets from someone with no account
+
+Art. 15 and Art. 17. A guest on an invite and a visitor who is signed out can write to support ([[support#The open form]]). Their ticket holds the address they gave and what they wrote, for up to 12 months after its last message, and names no profile. So no export and no account deletion reaches it, and a search of accounts finds nothing. This applies on each tier that runs the Musubi support Worker; production runs none, so there is nothing to search there.
+
+1. **Check who is asking** as for any request by email: send the code to the address they say they wrote from. Support never checked that address when the ticket came, so do this before you say whether a ticket exists.
+2. **Search the inbox** for that address at `/search` on the tier's support host ([[support#The inbox]]). Capitals do not matter. It lists the newest 50 tickets and says when there are more. A person who has the reference of a ticket sent from another address can be found by it, once they have shown that address is theirs too.
+3. **Access (Art. 15).** Open each ticket and give the person what its page shows: the reference, product, status, page, wedding and times, and every message, theirs and ours. The inbox has no download, so copy it out. Someone else can have typed their address, and a message can name other people: leave out what is about somebody else (Art. 15(4)).
+4. **Erasure (Art. 17).** On each ticket's page choose "Delete this ticket", then "Delete the ticket". Its messages and the emails about it go with it. If a message arrived after the page was drawn, the inbox says so and deletes nothing: read it, then delete again. Search for the address once more, and stop when nothing is found.
+5. **Answer** with what was given or deleted, or that the search found no ticket.
+
+A ticket found this way can name a profile, when someone signed in also gave an address. It is in that account's export, and goes with the account ([[account-deletion#Musubi support]]).
 
 ### Art. 16 — Rectification
 
@@ -126,6 +141,8 @@ Status: **shipped**. Two flows:
 
 - **Flow A — full OSN account delete.** `DELETE /account` on osn-api, from Musubi's Settings. Soft-deletes the account at once; once the 7-day window has passed, the six-hourly cron calls every app over ARC with the person's answers, then hard-deletes the account ([[account-deletion]]).
 - **Flow B — per-app delete.** The OSN account stays, and each app's removal takes a passkey step-up ([[account-deletion#Leaving one app takes a passkey]]). A host removes their Cire data with `DELETE /api/organiser/account` on cire-api, at once, unless they hold a wedding's payout account (below, and [[#Cire (wedding-invite) data]]); to leave Pulse, `DELETE /account` on pulse-api, whose hosted events are kept 14 days for their guests ([[account-deletion#Leaving one app]]).
+
+Someone with no account can have written to support. Neither flow reaches that ticket, and the operator deletes it by hand ([[#Support tickets from someone with no account]]).
 
 How the flows work — the screens, the soft delete, the seven-day window and its limited session, the fan-out to every app, the hard delete, organisations, handle holds and emails — is in [[account-deletion]]. What a request needs from it:
 
@@ -240,7 +257,7 @@ owners, each with an `owner` seat. Two consequences:
     account links (by the account or a
     profile), first clearing `submitted_via_link` on the replies their seats
     sent; `registry_stripe_oauth_states`, `realtime_subscribe_budget` and
-    the `actor:`, `asks:` and `asks-by:` rows of `owner_notice_budget` (the
+    the `actor:`, `guest-mail:`, `guest-mail-by:` and `guest-mail-saves:` rows of `owner_notice_budget` (the
     day's `vendor_invite_counts` rows stay, those under a tag of the profile
     or of its wedding included: the next 04:00 UTC run after their day deletes
     them, at most 28 hours after that day began); an enquiry the person opened
@@ -256,19 +273,25 @@ owners, each with an `owner` seat. Two consequences:
     and none while an upgrade purchase or gift from the last 14 days is still
     pending, while any gift on it is disputed, however long that takes, or
     while a change to it is still writing (`purgeHeld`,
-    `cire/api/src/services/maintenance-sweeps.ts`). So, just before it clears
+    `cire/api/src/services/maintenance-sweeps.ts`). Where the Musubi support
+    Worker is expected, the purge also takes the wedding's id and name off the
+    support tickets that name it, and the tickets stay with whoever wrote them
+    ([[support#The two queues]]). Because a wedding can be held so, just before it clears
     the deleters, the call that finishes counts the deleted weddings with no
     owner left whose deleter is one of the profiles and that `purgeHeld`
     holds, and answers them as one kept item, which the `account-deleted`
     email lists: "A deleted wedding you owned, kept until a payment or gift
     for it settles, then erased in Cire's daily clean-up." (or "<n> deleted
-    weddings …"), with no date and no link. It names no wedding, since a
-    wedding's name usually names the couple. Three limits: a repeat call
-    after osn-api lost cire's done answer reports nothing kept, since the
-    deleters are gone by then; a wedding someone else deleted and then left to
-    the person alone names no profile of theirs, so it is not counted; nor is
-    one an earlier "Remove my Cire data" deleted, which cleared its deleter
-    then.
+    weddings …"), with no date. The item links the hosts' privacy notice,
+    `/privacy/hosts/` on the marketing site `MARKETING_ORIGIN` names, and has
+    no link where that variable is unset or not `https:`
+    ([`hosts-notice-url.ts`](../../cire/api/src/lib/hosts-notice-url.ts)). It
+    names no wedding, since a wedding's name usually names the couple. Three
+    limits: a repeat call after osn-api lost cire's done answer reports nothing
+    kept, since the deleters are gone by then; a wedding someone else deleted
+    and then left to the person alone names no profile of theirs, so it is not
+    counted; nor is one an earlier "Remove my Cire data" deleted, which cleared
+    its deleter then.
   - *A host removing their Cire data* and keeping the account
     ([[cire-auth#A host removes their Cire data]]): the same erasure, at once,
     for every profile of the account, after a passkey step-up the person
@@ -309,6 +332,15 @@ owners, each with an `owner` seat. Two consequences:
 
     A person who wants these gone deletes their Musubi account, and osn-api's
     `forget` clears them.
+
+    **What goes from the Musubi support Worker**, on the tiers that run it
+    ([[support#The two queues]]; production does not): every ticket a profile
+    of the account sent from the host or the vendor portal, with its messages
+    and answers. The Worker is asked at once and twice more, from the queue
+    `support_forgets`, which holds each profile's id until the second answer
+    ([[retention]]). A ticket about their Musubi account stays, and so does one
+    the person opens after they sign in to cire again. An account deletion's
+    erasure and an operator's do the same.
   - *A guest removing their Cire data* and keeping the account
     ([[cire-auth#A guest removes their Cire data]]): after the same
     confirmation on Musubi, every guest account link naming the account or
@@ -392,7 +424,13 @@ owners, each with an `owner` seat. Two consequences:
   answers are stored that no screen or file shows
   ([[cire-rsvp-questions#What the couple reads]]), in two tables: a guest's own in `rsvp_answers`, read by
   **guest id**, and the household's in `rsvp_household_answers`, read by
-  **family id** (`guests.family_id`), which no guest id finds. A no leaves
+  **family id** (`guests.family_id`), which no guest id finds. When a change in
+  the portal deletes a household, `removed_households` keeps its name and invite
+  code for a revert ([[retention]]), and no screen shows it. Cire supplies those
+  rows for an access request and deletes them for an erasure: every row of the
+  wedding (`wedding_id`) with the household's `name_key` (its name in lower case,
+  spaces tidied), its code (`public_id`) or an id it had (`household_id`).
+  A no leaves
   none to read: it deletes the guest's own, with their dietary needs, and the
   household's once nobody of it may come ([[cire-rsvp-questions#A no removes the answers]]). The rest are
   hidden from the couple in four cases:
@@ -562,11 +600,16 @@ owners, each with an `owner` seat. Two consequences:
   The mailbox's hash also finds its `email_confirmation_asks` row (how often it
   was asked to confirm after an unsubscribe, and when last). The guest's
   `guest_comms_log` rows are found by their `guest_id`: which wedding emails went, were skipped or failed, and when; no
-  address is kept there. How many confirmation emails the mailbox had that day
-  sits in `owner_notice_budget` under a keyed tag of it (`asks-to:`, and
-  `asks-by:` with the host's profile id). Only cire-api's
-  `CIRE_GUEST_LINK_SECRET` can work out which tag is whose, and the rows go
-  with the next confirmation email or owner notice after the day. An
+  address is kept there. A `guest_mail_waiting` row, found the same way, says
+  that the email after their own save has not gone yet; the first hourly run
+  after 72 hours deletes it, later while a restore's stop stands. How many guest
+  emails the mailbox had that day sits in
+  `owner_notice_budget` under a keyed tag of it (`guest-mail-to:` and
+  `guest-mail-saves-to:`, and with a host's profile id, a wedding or a
+  household before it `guest-mail-by:`, `guest-mail-wedding-to:` and
+  `guest-saves:`). Only cire-api's `CIRE_GUEST_LINK_SECRET` can work out which
+  tag is whose, and the rows go with the next guest email or owner notice
+  after the day. An
   unsubscribe from a guest email to the address deletes it from every guest of the
   wedding who has it and leaves an `unsubscribed` suppression row, which is
   treated as the objection above. Only the confirmation link sent to that
@@ -619,7 +662,8 @@ owners, each with an `owner` seat. Two consequences:
   The row stays, so the code's use and the wedding's tier keep their record; it
   goes with the wedding when the purge deletes it ([[retention]]).
 - **Checklist assignments (migration 0091).** Each `task_assignees` row names
-  a `wedding_hosts` seat holding a task and when it was put on it, so which
+  a `wedding_hosts` seat holding a task and when it was put on it (for a row
+  migration 0091 copied, when the migration ran), so which
   tasks an organiser holds is part of their cire data. An access request finds
   them through the requester's seats:
   `SELECT a.wedding_id, t.title, t.status, a.assigned_at FROM task_assignees a JOIN wedding_hosts h ON h.id = a.host_id AND h.wedding_id = a.wedding_id JOIN tasks t ON t.id = a.task_id WHERE h.osn_profile_id = ?`.
@@ -629,15 +673,7 @@ owners, each with an `owner` seat. Two consequences:
   through the foreign key (ON DELETE CASCADE) and keeps the tasks, which are the
   wedding's planning record, with their other holders, so no separate step is
   needed. An OSN account deletion removes the seat, so its assignments go
-  with it. Until the first
-  cire-api release after the one shipping 0091 reaches production drops it
-  (englishstreetventures/osn#1636), `tasks.assigned_host_id` (migration 0087)
-  also holds, per task, the seat that held it when 0091 copied it onto
-  `task_assignees`, read and written only by the Worker before 0091 if it
-  serves again; an access request reads it too,
-  `SELECT t.wedding_id, t.title FROM tasks t JOIN wedding_hosts h ON h.id = t.assigned_host_id WHERE h.osn_profile_id = ?`,
-  and removing the seat clears it (ON DELETE SET NULL). See
-  [[cire-checklist-tasks#Assignees]].
+  with it. See [[cire-checklist-tasks#Assignees]].
 - **Mentions in task notes.** A task's notes may mention an organiser by their
   seat id, `@[whost_…]` inside `tasks.notes`. An access request finds them
   through the requester's seats:

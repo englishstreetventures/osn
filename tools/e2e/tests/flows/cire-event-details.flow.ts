@@ -127,7 +127,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
       if (path === "/events" || path === "/changes/head") reads.push(path);
     });
     const rows = responseTo(page, "GET", `${WEDDING_API}/events`);
-    await page.getByRole("button", { name: "Continue with musubi" }).click();
+    await page.getByRole("button", { name: "Continue with Musubi" }).click();
     expect((await rows).status(), "events read").toBe(200);
     await expect(kitchenTea).toBeVisible();
     flow.check(

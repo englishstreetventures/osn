@@ -132,6 +132,7 @@ const RUTH: WeddingSummary = {
   slug: "ruth-and-vik",
   displayName: "Ruth & Vik",
   role: "owner",
+  tier: "ivory",
   entitlements: [],
   guestCap: 100,
 };
@@ -193,7 +194,7 @@ for (const theme of THEMES) {
             },
           ],
         },
-        tasks: { tasks: [TASK] },
+        tasks: { tasks: [TASK], viewerHostId: null },
         vendors: { vendors: [{ id: "v1", name: "Bloom & Co" }] },
         events: [ceremony],
         guests: [],

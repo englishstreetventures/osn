@@ -228,7 +228,7 @@ describe("saveAnswers", () => {
     it("has its due dates read again after a new month, there and then", async () => {
       const api = new FakeApi({ weddings: [inSetup("month", { tier: "gold" })] });
       setCachedTasks("wed_a", [task("old")]);
-      api.next("GET", /tasks/, () => json({ tasks: [task("new")] }));
+      api.next("GET", /tasks/, () => json({ tasks: [task("new")], viewerHostId: null }));
       await answer(api, { weddingMonth: "2027-04" });
       await vi.waitFor(() => {
         expect(tasksAccessor("wed_a")()?.map(({ id }) => id)).toEqual(["new"]);
@@ -240,9 +240,9 @@ describe("saveAnswers", () => {
       const old = held();
       api.next("GET", /tasks/, old.response);
       const reading = ensureTasks("wed_a", api.fetch);
-      api.next("GET", /tasks/, () => json({ tasks: [task("new")] }));
+      api.next("GET", /tasks/, () => json({ tasks: [task("new")], viewerHostId: null }));
       await answer(api, { weddingMonth: "2027-04" });
-      old.answer(json({ tasks: [task("old")] }));
+      old.answer(json({ tasks: [task("old")], viewerHostId: null }));
       await reading;
       await vi.waitFor(() => {
         expect(tasksAccessor("wed_a")()?.map(({ id }) => id)).toEqual(["new"]);

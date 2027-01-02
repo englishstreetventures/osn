@@ -22,6 +22,7 @@ import {
   guestAccountLinks,
   guestCommsLog,
   guestEvents,
+  guestMailWaiting,
   guests,
   hostRsvpNotices,
   imports,
@@ -60,7 +61,6 @@ import {
   weddingFaqs,
   platformSales,
   realtimeSubscribeBudget,
-  weddingEntitlements,
   weddingHosts,
   weddingInviteCustomisations,
   weddingReplayHolds,
@@ -69,14 +69,10 @@ import {
   weddingUpgradePurchases,
   BOOTSTRAP_WEDDING_ID,
 } from "@cire/db";
-import {
-  GUEST_RSVP_CONSENT,
-  ORGANISER_RSVP_ATTESTATION,
-  PLUS_ONE_RSVP_ATTESTATION,
-} from "@cire/dietary";
+import { GUEST_RSVP_CONSENT, ORGANISER_RSVP_ATTESTATION } from "@cire/dietary";
 import { hashRecoveryCode } from "@shared/crypto/recovery";
 import { insertManyViaJsonEach, jsonEachIn } from "@shared/db-utils";
-import { EmailService, type SendEmailInput } from "@shared/email";
+import { EmailError, EmailService, type SendEmailInput } from "@shared/email";
 import { Temporal } from "@shared/temporal";
 import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { and, asc, count, eq, inArray, isNotNull, like, type Query, sql } from "drizzle-orm";
@@ -99,6 +95,7 @@ import type { DigestStopTarget } from "../../src/lib/digest-stop";
 import { decodeEnquiryCursor, type EnquiryCursor } from "../../src/lib/enquiry-page";
 import { guestLinkKeysFor } from "../../src/lib/guest-comms-links";
 import { rsvpBasisKeyFor } from "../../src/lib/rsvp-basis";
+import { NO_SUPPORT } from "../../src/lib/support-worker";
 import { isDirectoryDuplicate } from "../../src/routes/vendor-directory";
 import type { DesiredFamily, ImportPlan } from "../../src/schemas/import";
 import { INVITE_IMAGE_SLOTS } from "../../src/schemas/invite";
@@ -189,6 +186,7 @@ import { rsvpDigestService } from "../../src/services/rsvp-digest";
 import { rsvpExportService } from "../../src/services/rsvp-export";
 import { runSheetService } from "../../src/services/run-sheet";
 import { runSheetExportService } from "../../src/services/run-sheet-export";
+import { createSavedAddressMail } from "../../src/services/saved-address-mail";
 import {
   SeatingPlanLimit,
   SeatingPlanNotFound,
@@ -255,7 +253,6 @@ const MIGRATION_0063 = "0063_invite_section_visibility.sql";
 const MIGRATION_0065 = "0065_invite_sections_switched_on.sql";
 const MIGRATION_0073 = "0073_wedding_tiers.sql";
 const MIGRATION_0076 = "0076_wedding_owners.sql";
-const MIGRATION_0091 = "0091_task_assignees.sql";
 const MIGRATION_TASK_RUN_TIME = "20261021153838_task_run_time.sql";
 const MIGRATION_SEATING_PLANS = "20261026040620_seating_plans.sql";
 const MIGRATION_CONTRIBUTION_CURRENCY = "20261106023546_contribution_currency_check.sql";
@@ -1620,6 +1617,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       });
       const seat = {
         guestId: GUEST_1,
+        familyId: "fam",
         weddingId: BOOTSTRAP_WEDDING_ID,
         email: oldAddress,
         rsvpClosed: false,
@@ -1662,6 +1660,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       });
     const seat = {
       guestId: GUEST_1,
+      familyId: "fam",
       weddingId: BOOTSTRAP_WEDDING_ID,
       email: address,
       rsvpClosed: false,
@@ -2098,7 +2097,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         weddingSettingsService.save(BOOTSTRAP_WEDDING_ID, { weddingMonth: "2099-09" }, "usr_d1"),
       );
       expect(saved.tasksRedated).toBeGreaterThan(0);
-      expect(saved.wedding).toMatchObject({ weddingMonth: "2099-09", weddingDate: "2099-09-01" });
+      expect(saved.wedding).toMatchObject({ weddingMonth: "2099-09" });
       expect(saved.wedding).toEqual(await run(weddingSettingsService.get(BOOTSTRAP_WEDDING_ID)));
       const budgetTask = () =>
         db
@@ -5120,7 +5119,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
               status: "attending",
               ...dietary,
               consentSource: "inviter_attested",
-              consentVersion: PLUS_ONE_RSVP_ATTESTATION.version,
+              plusOne: true,
             },
             {
               guestId: GUEST_2,
@@ -5128,7 +5127,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
               status: "attending",
               ...dietary,
               consentSource: "organiser_attested",
-              consentVersion: ORGANISER_RSVP_ATTESTATION.version,
             },
           ],
           FAMILY_ID,
@@ -6111,73 +6109,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
   );
 
   it(
-    "runs migration 0091 on D1's own SQLite: each assignee becomes a holder, the old column kept",
-    async () => {
-      const chainMf = new Miniflare({
-        modules: true,
-        script: "export default { fetch() { return new Response('ok'); } };",
-        d1Databases: { DB: ":memory:" },
-      });
-      try {
-        const chainD1 = (await chainMf.getD1Database("DB")) as unknown as D1Database;
-        const files = listMigrations(LONG_LIVED_DIR);
-        const cut = files.indexOf(MIGRATION_0091);
-        expect(cut).toBeGreaterThan(0);
-        for (const file of files.slice(0, cut)) {
-          for (const stmt of fileStatements(file, LONG_LIVED_DIR)) {
-            await chainD1.prepare(stmt).run();
-          }
-        }
-        for (const stmt of [
-          "INSERT INTO weddings (id, slug, display_name, created_at, updated_at) VALUES ('wed_h1', 'h1', 'H1', 1, 1), ('wed_h2', 'h2', 'H2', 1, 1)",
-          "INSERT INTO wedding_hosts (id, wedding_id, osn_profile_id, added_by_osn_profile_id, role, created_at) VALUES ('whost_h1_owner', 'wed_h1', 'usr_h1', 'usr_h1', 'owner', 1), ('whost_h1_ed', 'wed_h1', 'usr_ed', 'usr_h1', 'editor', 1), ('whost_h2_owner', 'wed_h2', 'usr_h2', 'usr_h2', 'owner', 1)",
-          "INSERT INTO tasks (id, wedding_id, title, timeframe_bucket, created_at, assigned_host_id) VALUES ('tsk_ed', 'wed_h1', 'Book the venue', '12m', 1, 'whost_h1_ed'), ('tsk_none', 'wed_h1', 'Send thanks', 'after', 1, NULL), ('tsk_stray', 'wed_h1', 'Order the cake', '3m', 1, 'whost_h2_owner'), ('tsk_h2', 'wed_h2', 'Pick the music', '6m', 1, 'whost_h2_owner')",
-        ]) {
-          await chainD1.prepare(stmt).run();
-        }
-        const tasksBefore = await chainD1.prepare("SELECT * FROM tasks ORDER BY id").all();
-
-        const before = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
-        const statements = fileStatements(MIGRATION_0091, LONG_LIVED_DIR);
-        expect(statements).toHaveLength(6);
-        for (const stmt of statements) await chainD1.prepare(stmt).run();
-
-        const holders = async () =>
-          (
-            await chainD1
-              .prepare(
-                "SELECT task_id, host_id, wedding_id, assigned_at FROM task_assignees ORDER BY task_id",
-              )
-              .all<{ task_id: string; host_id: string; wedding_id: string; assigned_at: number }>()
-          ).results;
-        const copied = await holders();
-        expect(copied.map((r) => [r.task_id, r.host_id, r.wedding_id])).toEqual([
-          ["tsk_ed", "whost_h1_ed", "wed_h1"],
-          ["tsk_h2", "whost_h2_owner", "wed_h2"],
-        ]);
-        for (const row of copied) {
-          expect(row.assigned_at).toBeGreaterThanOrEqual(before);
-          expect(row.assigned_at).toBeLessThan(before + 60);
-        }
-        expect((await chainD1.prepare("SELECT * FROM tasks ORDER BY id").all()).results).toEqual(
-          tasksBefore.results,
-        );
-
-        await chainD1.prepare("DELETE FROM wedding_hosts WHERE id = 'whost_h1_ed'").run();
-        expect((await holders()).map((r) => r.task_id)).toEqual(["tsk_h2"]);
-        expect(
-          await chainD1
-            .prepare("SELECT id, assigned_host_id FROM tasks WHERE id = 'tsk_ed'")
-            .first<{ id: string; assigned_host_id: string | null }>(),
-        ).toEqual({ id: "tsk_ed", assigned_host_id: null });
-      } finally {
-        await chainMf.dispose();
-      }
-    },
-    MF_TIMEOUT_MS,
-  );
-
-  it(
     "runs migration 20261021153838_task_run_time on D1's own SQLite: tasks keep their rows and holders, and an event delete unlinks",
     async () => {
       const chainMf = new Miniflare({
@@ -6899,7 +6830,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
                 handedBack.push(accountId);
               }),
           },
-          { aiExpected: false },
+          { aiExpected: false, support: NO_SUPPORT },
         ),
       );
       expect(result.purged).toBe(1);
@@ -6927,6 +6858,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
           "rsvp_question_options",
           "rsvp_answers",
           "rsvp_household_answers",
+          "guest_mail_waiting",
         ].includes(table);
         if (direct) continue;
         const [row] = await db.all<{ n: number }>(
@@ -6942,6 +6874,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
         sql.raw(`SELECT count(*) AS n FROM guests WHERE family_id = 'fam_${gone}'`),
       );
       expect(orphans!.n).toBe(0);
+      expect(
+        await db.all(sql.raw("SELECT guest_id FROM guest_mail_waiting ORDER BY guest_id")),
+      ).toEqual([{ guest_id: `gst_${live}` }]);
       const seatCount = async (weddingId: string) =>
         (
           await db.all<{ n: number }>(
@@ -6987,13 +6922,12 @@ describe("cire/api over real D1 (Miniflare)", () => {
         });
       }
       for (const [weddingId, entitlement] of lifted) {
-        await db.insert(weddingEntitlements).values({
-          weddingId,
-          entitlement,
-          source: "comp",
-          grantedAt: stamp,
-          grantedBy: "usr_test",
-        });
+        await d1
+          .prepare(
+            "INSERT INTO wedding_entitlements (wedding_id, entitlement, source, granted_at, granted_by) VALUES (?, ?, 'comp', ?, 'usr_test')",
+          )
+          .bind(weddingId, entitlement, stamp.epochMilliseconds / 1000)
+          .run();
       }
       await db.insert(weddingUpgradePurchases).values({
         id: "upg_d1_legacy",
@@ -7030,6 +6964,78 @@ describe("cire/api over real D1 (Miniflare)", () => {
     },
     MF_TIMEOUT_MS,
   );
+
+  it("deletes the rows the plan tiers replaced, and nothing else", async () => {
+    const file = listMigrations(MIGRATIONS_DIR).find((f) =>
+      f.endsWith("_drop_legacy_entitlements.sql"),
+    );
+    if (file === undefined) throw new Error("no migration drop_legacy_entitlements");
+    const legacy = ["vendors", "registry", "capacity_500", "capacity_1000", "ai"];
+    const stamp = Temporal.Instant.fromEpochMilliseconds(1_790_000_000_000);
+    const seeded = [
+      { id: "wed_retire_never", tier: "ivory", tierSource: null, tierGrantedBy: null },
+      { id: "wed_retire_lowered", tier: "ivory", tierSource: "comp", tierGrantedBy: "script:ops" },
+      { id: "wed_retire_gold", tier: "gold", tierSource: "migration", tierGrantedBy: null },
+      { id: "wed_retire_crimson", tier: "crimson", tierSource: "code", tierGrantedBy: "code:ulc" },
+    ] as const;
+    for (const [n, wedding] of seeded.entries()) {
+      await db.insert(weddings).values({
+        ...wedding,
+        slug: wedding.id,
+        displayName: "W",
+        createdAt: stamp,
+        updatedAt: stamp,
+      });
+      for (const key of [...legacy, "premium_templates"]) {
+        await d1
+          .prepare(
+            "INSERT INTO wedding_entitlements (wedding_id, entitlement, source, granted_at, granted_by, provider_ref) VALUES (?, ?, ?, ?, ?, ?)",
+          )
+          .bind(
+            wedding.id,
+            key,
+            n % 2 ? "purchase" : "comp",
+            1_700_000_000 + n,
+            `usr_${n}`,
+            `cs_${n}`,
+          )
+          .run();
+      }
+      for (const [i, product] of (["vendors", "registry", "gold"] as const).entries()) {
+        await db.insert(weddingUpgradePurchases).values({
+          id: `upg_retire_${n}_${i}`,
+          weddingId: wedding.id,
+          entitlement: product,
+          status: i === 0 ? "succeeded" : i === 1 ? "refunded" : "pending",
+          createdByOsnProfileId: "usr_test",
+          createdAt: stamp,
+          updatedAt: stamp,
+        });
+      }
+    }
+    const rows = async (query: string) => (await d1.prepare(query).all()).results;
+    const others = async () => ({
+      weddings: await rows("SELECT * FROM weddings ORDER BY id"),
+      purchases: await rows("SELECT * FROM wedding_upgrade_purchases ORDER BY id"),
+      held: await rows(
+        "SELECT * FROM wedding_entitlements WHERE entitlement = 'premium_templates' ORDER BY wedding_id",
+      ),
+    });
+    const before = await others();
+    expect(before.held.filter((r) => String(r.wedding_id).startsWith("wed_retire_"))).toHaveLength(
+      seeded.length,
+    );
+    expect(
+      await rows("SELECT DISTINCT entitlement FROM wedding_entitlements ORDER BY entitlement"),
+    ).toHaveLength(legacy.length + 1);
+
+    for (const stmt of fileStatements(file, MIGRATIONS_DIR)) await d1.prepare(stmt).run();
+
+    expect(await rows("SELECT DISTINCT entitlement FROM wedding_entitlements")).toEqual([
+      { entitlement: "premium_templates" },
+    ]);
+    expect(await others()).toEqual(before);
+  });
 
   it("deletes a finished refund record seven years old, once, on D1", async () => {
     const at = Temporal.Instant.from("2040-03-15T04:00:00Z");
@@ -9135,6 +9141,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
           profileIds: [erased],
           onPayoutHolderLeft: (weddingId) => Effect.sync(() => void told.push(weddingId)),
           aiExpected: false,
+          supportExpected: false,
         }),
       );
       expect(answer).toEqual({ status: "done", kept: [] });
@@ -9186,6 +9193,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         profileIds: [holder],
         scope: "all_but_payout",
         aiExpected: false,
+        supportExpected: false,
       }),
     );
     expect(result).toEqual({ status: "done", kept: [] });
@@ -9255,11 +9263,17 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         accountId: "acc_d1_ai",
         profileIds: [leaver],
         aiExpected: true,
+        supportExpected: false,
       }),
     );
     expect(erased.status).toBe("done");
     await run(
-      maintenanceSweeps.purgeDeletedWeddings(Temporal.Now.instant(), {}, {}, { aiExpected: true }),
+      maintenanceSweeps.purgeDeletedWeddings(
+        Temporal.Now.instant(),
+        {},
+        {},
+        { aiExpected: true, support: NO_SUPPORT },
+      ),
     );
     const rows = [
       [edited, leaver, null],
@@ -9352,6 +9366,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
           accountId: "acc_d1_erased",
           profileIds: profiles,
           aiExpected: false,
+          supportExpected: false,
         }),
       );
       expect(answer).toEqual({ status: "done", kept: [] });
@@ -9375,7 +9390,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
           Temporal.Now.instant(),
           {},
           {},
-          { aiExpected: false },
+          { aiExpected: false, support: NO_SUPPORT },
         ),
       );
       expect(result.purged).toBe(1);
@@ -9412,6 +9427,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
           accountId: "acc_d1_held",
           profileIds: [erased],
           aiExpected: false,
+          supportExpected: false,
         }),
       );
       expect(first).toEqual({ status: "not_finished" });
@@ -9420,6 +9436,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
           accountId: "acc_d1_held",
           profileIds: [erased],
           aiExpected: false,
+          supportExpected: false,
         }),
       );
       expect(answer).toEqual({
@@ -9454,7 +9471,7 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
           Temporal.Now.instant(),
           {},
           {},
-          { aiExpected: false },
+          { aiExpected: false, support: NO_SUPPORT },
         ),
       );
       expect(
@@ -9663,20 +9680,20 @@ describe("guest comms over real D1 (Miniflare)", () => {
       await db
         .select({ sent: ownerNoticeBudget.sent })
         .from(ownerNoticeBudget)
-        .where(eq(ownerNoticeBudget.key, "asks:usr_comms_1000")),
+        .where(eq(ownerNoticeBudget.key, "guest-mail:usr_comms_1000")),
     ).toEqual([{ sent: 1000 }]);
     expect(
       await db
         .select({ sent: ownerNoticeBudget.sent, mailboxes: count() })
         .from(ownerNoticeBudget)
-        .where(like(ownerNoticeBudget.key, "asks-to:%"))
+        .where(like(ownerNoticeBudget.key, "guest-mail-to:%"))
         .groupBy(ownerNoticeBudget.sent),
     ).toEqual([{ sent: 1, mailboxes: 1000 }]);
     expect(
       await db
         .select({ sent: ownerNoticeBudget.sent, mailboxes: count() })
         .from(ownerNoticeBudget)
-        .where(like(ownerNoticeBudget.key, "asks-by:usr_comms_1000:%"))
+        .where(like(ownerNoticeBudget.key, "guest-mail-by:usr_comms_1000:%"))
         .groupBy(ownerNoticeBudget.sent),
     ).toEqual([{ sent: 1, mailboxes: 1000 }]);
     await db.delete(weddings).where(eq(weddings.id, weddingId));
@@ -9760,7 +9777,7 @@ describe("guest comms over real D1 (Miniflare)", () => {
     for (const weddingId of weddingIds) await commsWedding(weddingId, 120, false);
     await db
       .insert(ownerNoticeBudget)
-      .values({ key: "asks:usr_cap", day: "2026-12-15", sent: 850 });
+      .values({ key: "guest-mail:usr_cap", day: "2026-12-15", sent: 850 });
     const senders = weddingIds.map((weddingId) => ({ weddingId, ...fakeKeyedEmail() }));
     await Promise.all(
       senders.map(({ weddingId, layer }) => sendComms(db, weddingId, "usr_cap", layer)),
@@ -9770,11 +9787,110 @@ describe("guest comms over real D1 (Miniflare)", () => {
       await db
         .select({ sent: ownerNoticeBudget.sent })
         .from(ownerNoticeBudget)
-        .where(eq(ownerNoticeBudget.key, "asks:usr_cap")),
+        .where(eq(ownerNoticeBudget.key, "guest-mail:usr_cap")),
     ).toEqual([{ sent: 1000 }]);
     for (const weddingId of weddingIds) {
       await db.delete(weddings).where(eq(weddings.id, weddingId));
     }
+  });
+});
+
+describe("a guest's own save over real D1 (Miniflare)", () => {
+  it("keeps the email a rate limit held, sends it an hour later under a count of one, and stops at the household's third", async () => {
+    const weddingId = "wed_own_save";
+    const now = Temporal.Now.instant();
+    const stamps = { createdAt: now, updatedAt: now };
+    await db
+      .insert(weddings)
+      .values({ id: weddingId, slug: weddingId, displayName: "Ama & Jonah", ...stamps });
+    await db.insert(weddingHosts).values(ownerSeat(weddingId, "usr_own_a"));
+    await db
+      .insert(weddingHosts)
+      .values({ ...ownerSeat(weddingId, "usr_own_b"), addedByOsnProfileId: "usr_own_a" });
+    await db
+      .insert(families)
+      .values({ id: "fam_own", weddingId, publicId: "OWN", familyName: "Own", ...stamps });
+    await db
+      .insert(guests)
+      .values({ id: "gst_own", familyId: "fam_own", firstName: "Ada", ...stamps });
+    const mailer = (layer: ReturnType<typeof fakeKeyedEmail>["layer"]) =>
+      createSavedAddressMail({
+        emailLayer: layer,
+        links: {
+          apiOrigin: "https://api.example.test",
+          keys: guestLinkKeysFor("guest-link-secret-for-d1-tests-0123456789")!,
+          privacyNoticeUrl: "https://invite.example.test/privacy",
+        },
+        webOrigin: "https://invite.example.test",
+        restoreStop: { bucket: undefined, deployed: false },
+        alert: null,
+      });
+    const at = Temporal.Instant.from("2026-12-15T10:00:00Z");
+    const limited = mailer(
+      fakeKeyedEmail(
+        () =>
+          new EmailError({
+            reason: "rate_limited",
+            status: 429,
+            providerError: "rate_limit_exceeded",
+          }),
+      ).layer,
+    );
+    const save = async () => {
+      const counting = await run(limited.counting(weddingId));
+      const { promised } = await run(
+        guestEmailService.setOwn(
+          {
+            guestId: "gst_own",
+            weddingId,
+            familyId: "fam_own",
+            email: null,
+            rsvpClosed: false,
+            optOuts: 0,
+          },
+          "own@example.test",
+          { counting: counting!, now: at },
+        ),
+      );
+      return promised;
+    };
+    const first = await save();
+    await run(limited.send(first!, at));
+    expect(await db.select().from(guestMailWaiting)).toMatchObject([
+      { guestId: "gst_own", unsureSince: null },
+    ]);
+    const { calls, layer } = fakeKeyedEmail();
+    await run(mailer(layer).drain(at.add({ hours: 1 })));
+    expect(calls.map((c) => c.inputs.map((input) => input.to))).toEqual([["own@example.test"]]);
+    expect(await db.select().from(guestMailWaiting)).toEqual([]);
+    await db.insert(guestMailWaiting).values({
+      guestId: "gst_own",
+      kind: "address_saved",
+      savedAt: at,
+      sendId: "outlived",
+      nextAt: at.add({ hours: 2 }),
+      createdAt: at,
+      unsureSince: at.add({ hours: 1 }),
+    });
+    await run(mailer(layer).drain(at.add({ hours: 2 })));
+    expect(calls).toHaveLength(1);
+    expect(await db.select().from(guestMailWaiting)).toEqual([]);
+    const counts = await db
+      .select({ key: ownerNoticeBudget.key, sent: ownerNoticeBudget.sent })
+      .from(ownerNoticeBudget)
+      .where(like(ownerNoticeBudget.key, "guest-mail%"));
+    const own = counts.filter(({ key }) => /own_|saves-to:/.test(key));
+    expect(own.map(({ key }) => key.replace(/[0-9a-f]{64}$/, "TAG")).toSorted()).toEqual([
+      "guest-mail-saves-to:TAG",
+      "guest-mail-saves:usr_own_a",
+      `guest-mail-wedding-to:${weddingId}:TAG`,
+      `guest-mail-wedding:${weddingId}`,
+    ]);
+    expect(own.map(({ sent }) => sent)).toEqual([1, 1, 1, 1]);
+    expect(await save()).toBeDefined();
+    expect(await save()).toBeUndefined();
+    await db.delete(weddings).where(eq(weddings.id, weddingId));
+    expect(await db.select().from(guestMailWaiting)).toEqual([]);
   });
 });
 
@@ -9834,7 +9950,6 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
     dietary: "",
     dietaryPresets: [],
     dietaryConsent: true,
-    consentVersion: GUEST_RSVP_CONSENT.version,
   });
 
   const writes = (optionId: string, rev = 1): AnswerWrites => ({
@@ -9941,7 +10056,6 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
               {
                 ...reply(GUEST_1),
                 consentSource: "organiser_attested",
-                consentVersion: ORGANISER_RSVP_ATTESTATION.version,
                 recordedByOsnProfileId: "usr_host",
                 attestedName,
               },
@@ -9986,7 +10100,7 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
     expect(await db.select().from(rsvpAnswers)).toHaveLength(1);
   });
 
-  it("a clear or a tick refused inside the write leaves the answer and its record stored, by every path", async () => {
+  it("a clear refused inside the write leaves the answer and its record stored, by every path", async () => {
     await seedQuestions();
     await run(save("rqo_d1_beef"));
     const stored = async () => ({
@@ -10002,13 +10116,12 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
       personClears: [{ questionId: MEAL, guestId: GUEST_1 }],
       householdClears: [BUS],
     };
-    const unticked = { ...reply(GUEST_1), dietaryConsent: false, consentVersion: undefined };
+    const unticked = { ...reply(GUEST_1), dietaryConsent: false };
     const renamed = { ...unticked, attestedName: "Somebody Else" };
     const organisers = {
       consentSource: "organiser_attested",
       recordedByOsnProfileId: "usr_host",
     } as const;
-    const dietaryOnly = { ...unticked, dietary: "Halal", dietaryConsent: true, ...organisers };
     const refusals: [string, Effect.Effect<unknown, { _tag: string }, DbService>][] = [
       ["PlusOneChanged", rsvpService.submitRsvpsAndList([renamed], FAMILY_ID, undefined, clears)],
       ["PlusOneChanged", rsvpService.recordReply({ ...renamed, ...organisers }, clears)],
@@ -10026,8 +10139,6 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
           answers: { writes: clears, consentVersion: null },
         }),
       ],
-      ["ConsentOutdated", rsvpService.recordReply(dietaryOnly)],
-      ["ConsentOutdated", rsvpService.submitRsvpsAndList([reply(GUEST_2), dietaryOnly], FAMILY_ID)],
     ];
     for (const [tag, refusal] of refusals) {
       expect((await run(Effect.flip(refusal)))._tag).toBe(tag);
@@ -10052,7 +10163,6 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
       ...reply(GUEST_1),
       status: "declined",
       dietaryConsent: false,
-      consentVersion: undefined,
       attestedName,
     });
     const organisers = {

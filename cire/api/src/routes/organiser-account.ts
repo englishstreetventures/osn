@@ -44,6 +44,7 @@ import { accountRemovalService } from "../services/account-removal";
 import type { HeldPayoutWedding, RemovalSeat } from "../services/account-removal";
 import type { OsnRemovalBridge } from "../services/osn-bridge";
 import type { WeddingSignals } from "../services/realtime";
+import { forgetAtOnce, type SupportForgetting } from "../services/support-forgets";
 
 const PREFIX = "/api/organiser";
 
@@ -136,6 +137,8 @@ export interface OrganiserAccountRouteOptions {
   readonly deletionRecords?: DeletionRecordStore;
   /** Whether the Musubi AI Worker is expected here (`aiExpected`), so each seat that goes is queued for it. */
   readonly aiExpected: boolean;
+  /** The Musubi support Worker, asked at once to forget the people an erasure ends, and queued to be asked again where it is expected. */
+  readonly support: SupportForgetting;
 }
 
 export const createOrganiserAccountRoutes = (
@@ -143,7 +146,7 @@ export const createOrganiserAccountRoutes = (
   osnAuthOptions: OsnAuthOptions,
   options: OrganiserAccountRouteOptions,
 ) => {
-  const { bridge, organiserOrigin, secureCookies, aiExpected } = options;
+  const { bridge, organiserOrigin, secureCookies, aiExpected, support } = options;
   const origin = organiserOrigin.replace(/\/+$/, "");
   const returnTo = `${origin}/#/remove-data`;
   const records = instrumentDeletionRecords(
@@ -359,6 +362,7 @@ export const createOrganiserAccountRoutes = (
                 scope: "host",
                 answeredDeletes: answeredDeletes(body.choices, body.deleteEverything),
                 aiExpected,
+                supportExpected: support.expected,
               },
               progress,
             )
@@ -370,13 +374,16 @@ export const createOrganiserAccountRoutes = (
                 }),
               ),
             );
-          const { result, owned, lowerSeatWeddings, payoutHeld } = erased;
+          const { result, owned, lowerSeatWeddings, payoutHeld, forget } = erased;
           yield* settleDeletionRecord(
             records,
             recorded,
             payoutHeld.length > 0 && owned.length === 0
               ? null
               : { ...removal, outcome: erasureOutcome(progress, result.status === "done") },
+          );
+          yield* Effect.promise(() =>
+            afterWrite(request, forgetAtOnce(support.binding, { people: forget })),
           );
 
           if (options.ownerNotices) {

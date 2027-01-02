@@ -76,7 +76,6 @@ describe("useTopic", () => {
     socket.serverSend(
       JSON.stringify({ topic: "cire:wedding:wed_a", kind: "members-changed", at: 1 }),
     );
-    expect(events).toHaveLength(1);
-    expect(events[0]?.reason).toBe("message");
+    expect(events.map((event) => event.reason)).toEqual(["opened", "message"]);
   });
 });

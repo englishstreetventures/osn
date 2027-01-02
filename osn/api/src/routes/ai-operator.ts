@@ -11,7 +11,7 @@ import { Data, Effect, Layer, Schema } from "effect";
 import { Elysia, t } from "elysia";
 import { Value } from "typebox/value";
 
-import { AiDone, AiRefused, askAi } from "../lib/ask-ai";
+import { WorkerDone, WorkerRefused, askWorker } from "../lib/ask-worker";
 import { refuseWithoutBearerSecret } from "../lib/bearer-secret";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 import { runSecretFor, type RunSecret } from "../lib/run-secret";
@@ -48,7 +48,7 @@ const WalletBody = t.Object(
 
 const Approved = Schema.Union([
   Schema.Struct({ ok: Schema.Literal(true), permission: Schema.NonEmptyString }),
-  AiRefused,
+  WorkerRefused,
 ]);
 
 class NoSuchProfile extends Data.TaggedError("NoSuchProfile")<{}> {}
@@ -70,7 +70,7 @@ const ask = <Answer, Raw>(
   answer: Schema.Codec<Answer>,
   timeoutMs: number,
 ): Effect.Effect<Answer, WalletFailed> =>
-  askAi(call, answer, timeoutMs).pipe(Effect.mapError(failedAs));
+  askWorker(call, answer, timeoutMs).pipe(Effect.mapError(failedAs));
 
 const openApproved = (
   { ai, timeoutMs = WORKER_TIMEOUT_MS }: AiOperatorConfig,
@@ -100,7 +100,7 @@ const openApproved = (
         DatabaseError: (error) => Effect.fail(databaseFailed(error)),
       }),
     );
-    const opened = yield* ask(() => ai.openWallet({ wallet }), AiDone, timeoutMs);
+    const opened = yield* ask(() => ai.openWallet({ wallet }), WorkerDone, timeoutMs);
     if (!opened.ok) return yield* Effect.fail(failedAs(opened.error));
     const approved = yield* ask(
       () => ai.approve({ wallet, product: "cire", profile, monthlyLimit }),

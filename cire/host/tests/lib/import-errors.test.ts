@@ -267,6 +267,12 @@ describe("formatImportError — non-parse failures", () => {
     }
   });
 
+  it("asks for a minute's wait on a 429, whatever the body says", () => {
+    const says = "Too many changes at once. Wait a minute and try again.";
+    expect(formatImportError(429, { error: "Too many requests" })).toBe(says);
+    expect(formatImportError(429, {})).toBe(says);
+  });
+
   it("falls back to the API error string, then the status", () => {
     expect(formatImportError(500, { error: "Storage error" })).toBe("Storage error");
     expect(formatImportError(503, {})).toBe("Request failed (503)");

@@ -143,6 +143,7 @@ test("checks exactly the directories the Alchemy stacks migrate", () => {
     ["cire/infra", "BILLING_DB_MIGRATIONS"],
     ["musubi/infra", "OSN_DB_MIGRATIONS"],
     ["musubi/infra", "MUSUBI_AI_DB_MIGRATIONS"],
+    ["musubi/infra", "MUSUBI_SUPPORT_DB_MIGRATIONS"],
     ["zap/infra", "ZAP_DB_MIGRATIONS"],
   ].map(([stack = "", name = ""]) => {
     const source = readFileSync(join(root, stack, "src/declaration.ts"), "utf8").match(
@@ -172,6 +173,7 @@ function repository(): { root: string; git: (...args: string[]) => string } {
   for (const live of [
     "cire/db/migrations",
     "musubi/ai/migrations",
+    "musubi/support/migrations",
     "osn/db/drizzle",
     "pulse/db/drizzle",
     "shared/billing-worker/migrations",

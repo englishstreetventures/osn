@@ -8,7 +8,6 @@ import {
   createMemo,
   createSignal,
   flush,
-  lazy,
   Loading,
   onCleanup,
   onSettled,
@@ -82,6 +81,7 @@ import {
   UsersRound,
 } from "./icons";
 import InviteMessageLinks, { type InviteMessagePlace } from "./InviteMessageLinks";
+import lazyPart from "./lazy-part";
 import LockedVendorList from "./LockedVendorList";
 import ModuleSidebar, { BESIDE_RAIL } from "./ModuleSidebar";
 import Overview from "./Overview";
@@ -109,18 +109,18 @@ const loadSeatingFloor = () =>
   Promise.all([loadSeating(), import("./seating/FloorView")]).then(([seating]) => seating);
 const loadRunSheet = () => import("./RunSheetView");
 
-const AnswersView = lazy(loadAnswers);
-const EventsView = lazy(loadEvents);
-const GuestsEditor = lazy(loadGuestsEditor);
-const InviteBuilder = lazy(loadInviteBuilder);
-const QuestionsView = lazy(loadQuestions);
-const RegistryView = lazy(loadRegistry);
-const RegistrySettingsView = lazy(loadRegistrySettings);
-const VendorsView = lazy(loadVendors);
-const DirectoryBrowseView = lazy(loadDirectoryBrowse);
-const EnquiriesView = lazy(loadEnquiries);
-const SeatingView = lazy(loadSeating);
-const RunSheetView = lazy(loadRunSheet);
+const AnswersView = lazyPart(loadAnswers);
+const EventsView = lazyPart(loadEvents);
+const GuestsEditor = lazyPart(loadGuestsEditor);
+const InviteBuilder = lazyPart(loadInviteBuilder);
+const QuestionsView = lazyPart(loadQuestions);
+const RegistryView = lazyPart(loadRegistry);
+const RegistrySettingsView = lazyPart(loadRegistrySettings);
+const VendorsView = lazyPart(loadVendors);
+const DirectoryBrowseView = lazyPart(loadDirectoryBrowse);
+const EnquiriesView = lazyPart(loadEnquiries);
+const SeatingView = lazyPart(loadSeating);
+const RunSheetView = lazyPart(loadRunSheet);
 
 type PanelModule = { readonly default: Component<never> };
 
@@ -553,6 +553,7 @@ export default function ModuleShell(props: ModuleShellProps) {
   }
 
   const [codesRevision, setCodesRevision] = createSignal(0);
+  const [isUnreadBelow, setUnreadBelow] = createSignal(false);
 
   const [replacements, setReplacements] = createSignal(0, { ownedWrite: true });
   function replaceTabs(): () => void {
@@ -963,6 +964,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                         <RemintPanel
                           weddingId={props.weddingId}
                           onReminted={() => setCodesRevision((n) => n + 1)}
+                          isUnreadBelow={isUnreadBelow()}
                         />
                       </Show>
                       <Loading fallback={<PanelLoading />}>
@@ -976,6 +978,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                           onView={(view) => props.onSub(view)}
                           inviteMessageLinks={inviteMessageLinks("codes")}
                           codesRevision={codesRevision()}
+                          onHouseholdsUnread={setUnreadBelow}
                         />
                       </Loading>
                     </div>

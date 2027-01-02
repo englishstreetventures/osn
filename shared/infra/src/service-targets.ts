@@ -53,3 +53,24 @@ export const MUSUBI_AI_CIRE: ServiceTarget = {
   worker: "MusubiAi",
   entrypoint: "CireAi",
 };
+
+/**
+ * The Musubi support Worker's `MusubiSupport`, which reaches every product's
+ * tickets and which osn-api alone binds. Both are in the musubi stack, so it is
+ * bound in-stack.
+ */
+export const MUSUBI_SUPPORT: ServiceTarget = {
+  stack: "musubi",
+  worker: "MusubiSupport",
+  entrypoint: "MusubiSupport",
+};
+
+/**
+ * The Musubi support Worker's `CireSupport`, the tickets of Cire alone, which
+ * cire-api alone binds, from the cire stack.
+ */
+export const MUSUBI_SUPPORT_CIRE: ServiceTarget = {
+  stack: "musubi",
+  worker: "MusubiSupport",
+  entrypoint: "CireSupport",
+};

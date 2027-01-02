@@ -16,6 +16,8 @@ related:
   - "[[rate-limit-incident]]"
   - "[[shared/observability/metrics]]"
   - "[[ai-worker]]"
+  - "[[cire-guest-event-editor]]"
+  - "[[support]]"
 packages:
   - "@osn/api"
   - "@pulse/api"
@@ -24,7 +26,7 @@ packages:
   - "@shared/rate-limit"
   - "@shared/coordination"
   - "@musubi/ai"
-last-reviewed: 2026-12-23
+last-reviewed: 2027-01-01
 ---
 # Rate Limiting
 
@@ -70,9 +72,18 @@ osn-api runs on Cloudflare Workers. Its **one-minute limiters** run on the **Clo
 | One-minute per-IP auth limiters (register, login, passkey, step-up, session, security-event, passkey management, cross-device, recovery status and code entry, TOTP, OIDC) | **Native binding**, `RL_AUTH_IP_*` | Brute-force-facing throttles; the binding is atomic at the edge and costs no store call |
 | Graph and organisation writes, recommendation suggest and search (per user) | **Native binding**, `RL_USER_20_60` / `RL_USER_60_60` | Search fires once per keystroke; a binding costs nothing per call |
 | Organisation invites and ownership offers (`orgInvite`, 20 a minute per **account**, under `org.invite:<accountId>`, checked after `orgWrite` and an account read, since the token carries no account id) | **Native binding**, `RL_USER_20_60` | One person with several profiles shares one budget ([[identity-model#Organisation Invites]]) |
-| Profile create, delete and rename (`PATCH /profiles/:profileId`, ten a minute), `GET /health/coordination` and `GET /health/ai` (one budget, counted apart), the account export's per-IP guard, `GET /account/deletion-status` (per IP; `GET /account/deletion-preview` spends the same limiter) and the minute budgets of `GET /.well-known/arc-jwks.json?kid=` (`arcJwksIp`: a direct caller's asks per address, and asks for a kid osn-api cannot verify under `probe:` keys) | **Native binding**, the `RL_AUTH_IP_*` tiers under their own key prefix | One-minute windows |
+| Profile create, delete and rename (`PATCH /profiles/:profileId`, ten a minute), `GET /health/coordination`, `GET /health/ai` and `GET /health/support` (one budget, counted apart), the account export's per-IP guard, `GET /account/deletion-status` (per IP; `GET /account/deletion-preview` spends the same limiter) and the minute budgets of `GET /.well-known/arc-jwks.json?kid=` (`arcJwksIp`: a direct caller's asks per address, and asks for a kid osn-api cannot verify under `probe:` keys) | **Native binding**, the `RL_AUTH_IP_*` tiers under their own key prefix | One-minute windows |
 | Hour-window per-IP auth limiters (`recoveryGenerate`, `recoveryComplete`, `recoveryEmailBegin`, `emailChangeBegin`, `oidcClientCreate`) | **Coordination store** | The native binding supports only `period` 10 or 60 s |
 | Per-account caps (`profileSwitchCap`, `emailChangeBeginCap`), the recovery link caps (`recoveryLinkAddressCap`, three a day per account and client network, an IPv6 client counted by its /64 (`clientNetwork` in `@shared/rate-limit`); `recoveryResendCap`, three Resends a day per account; `recoveryLinkCeiling`, twenty links a day per account — [[email-links]] §Recovery), the cap on resent sign-up links per mailbox key (`registrationSendCap`, six an hour; [[email-links]]), the cap on first sign-up links per mailbox key (`registrationFirstLinkCap`, ten an hour, the mailbox's first always admitted; [[email-links#Sign-up]]), the account export limiter (one a day per account), the organisation invite email budget (`orgInviteEmail`, 100 emails a day per sending account, checked once an invite or offer is written: refused, or with the store down, the invite stands and no email goes, counted on `osn.org.invite.email_skipped`) and the account deletion and restore limiters (per IP, an hour) | **Coordination store** | Windows of an hour or a day |
+
+**cire-api's support routes** have two limiters, on native bindings of their own ([[support#cire-api's routes]], [[support#The open form]]):
+
+| Binding | Counts | Budget |
+|---|---|---|
+| `SUPPORT_RATE_LIMITER` | The signed-in routes, by profile, and `GET /api/support/open`, by address under the key `open:<address>` | 60 a minute for each key |
+| `SUPPORT_OPEN_RATE_LIMITER` | `POST /api/support/open`, by address | 5 a minute |
+
+An IPv6 address counts by its /64 (`clientNetwork` in `@shared/rate-limit`), for the read and the send. Both fail closed. A binding that throws answers 429, and so does an address that cannot be read. A deployed Worker without the binding answers 503 `rate_limiter_unavailable`, except on `GET /api/support`, which then says support is off. While support is closed the routes answer before they ask either, so no request on a deployed tier spends one.
 
 **The Musubi AI Worker** has one limiter, on a native binding of its own: 20 calls a minute from one profile, `RL_AI_PROFILE_20_60` ([[ai-worker#The limits]]). It fails closed too: a binding that throws answers `rate_limited`, and a missing one `unavailable`.
 
@@ -192,6 +203,24 @@ Pulse's limiters are in-memory only: both entries, the Bun server (`pulse/api/sr
 ### Pulse Per-IP Read / Share Limits (W4 / P4)
 
 The **unauthenticated** Pulse surfaces — `GET /events/discover`, `POST /events/:id/share`, `POST /events/:id/exposure` — are limited **per IP** (discover 60/min, share 60/min, exposure 120/min; the exposure ceiling is higher because legitimate page reloads, link previews, and bot scans of a sourced URL all register there). `getClientIp(headers, options)` resolves the keying IP under its spoofing-resistant trust policy (`PULSE_TRUSTED_PROXY_COUNT`, or `trustCloudflare` behind CF; `socketIp` wired from Bun's `server.requestIP` in direct mode). An **unresolved IP fails closed** (429) via `isUnresolvedIp` rather than sharing a single `unknown` bucket — see [[#Client-IP Trust Policy]]. The budgets are `PULSE_IP_LIMITS` in `pulse/api/src/lib/rate-limit.ts`, which the routes' default limiters read too, with the OIDC sign-in legs beside them (20/min for `/api/auth/oidc/start` and `/callback`, 120/min for the session probe and sign-out). A deferred follow-up will bind these pings to an HMAC-signed share token so the counters cannot be inflated by a caller who simply replays the endpoint with a fresh IP.
+
+### Cire per-organiser change limits
+
+An organiser can preview ten changes a minute to a wedding's guest list or schedule, apply ten and revert ten. The key is the OSN profile id, so two organisers of one wedding count apart, and one organiser's weddings count together.
+
+| Route under `/api/organiser/weddings/:weddingId/changes` | Limit | Option on `createApp` |
+|---|---|---|
+| `POST /preview` | 10 / min | `changePreviewLimiter` |
+| `POST /apply` | 10 / min | `changeApplyLimiter` |
+| `POST /revert` | 10 / min | `changeRevertLimiter` |
+| `GET /head`, `GET /list` | none | |
+
+- **One budget each**, because a save in the portal is a preview and then an apply. One shared budget of ten would refuse the sixth save in a minute.
+- **The check runs after the editor gate and before the body is read**, so a refused change stores no upload and writes no row. Someone who may not edit the wedding gets 403 and spends nothing. A request the route then refuses, such as a sheet with a fault, has spent one.
+- **The answer is 429** `{ "error": "Too many requests" }` with `Retry-After: 60`, from `limitByUser` ([rate-limit.ts](../../cire/api/src/middleware/rate-limit.ts)). The portal keeps the edits, or the chosen sheet, and asks the host to wait a minute ([change-limit.ts](../../cire/host/src/lib/change-limit.ts)).
+- **The counters are in memory**, made with the app in [app.ts](../../cire/api/src/app.ts), like cire's other per-organiser limits on the guest list and the exports.
+
+The routes are in [[cire-guest-event-editor#7. API surface]]. The E2E stack turns these three limits off ([[testing-patterns]]).
 
 ## Config
 

@@ -1,5 +1,78 @@
 # @cire/db
 
+## 0.64.1
+
+### Patch Changes
+
+- cac1044: The cire database refuses a value outside the set in `weddings.tier` and `tier_source`, `wedding_hosts.role` and `run_sheet_scope`, `families.source`, `guests.source` and `email_source`, and `tasks.due_source`. A migration adds a pair of triggers for each table. A new seat in `wedding_hosts` names its role: `owner`, `editor`, `viewer` or `helper`. The migration changes no stored row, and a row that already holds another value can still be edited. `tasks.status`, which the database already guards, declares `open` and `done` in the schema.
+
+## 0.64.0
+
+### Minor Changes
+
+- f3a09a5: cire-api serves support requests from hosts and vendors under `/api/support`, over a service binding to the Musubi support Worker. The routes are closed unless `SUPPORT_OPEN` is `"true"`, which no deployed tier sets. On dev, a deleted account or profile, a removal of someone's Cire data and a purged wedding are queued in `support_forgets`, in osn-api's and cire's databases, until the Worker has twice confirmed that it forgot them. An account export holds the person's support tickets there. Production binds no support Worker, queues nothing for one and exports nothing from one. The Worker's `open` for Cire takes `begunAt`, and its `forgetPeople` a time for each person. `dev:cire` and `dev:osn` start the Worker locally.
+
+## 0.63.7
+
+### Patch Changes
+
+- 1862878: A migration deletes the entitlement rows the plan tiers replaced (`vendors`, `registry`, `capacity_500`, `capacity_1000`, `ai`). The wedding list's `entitlements` names `premium_templates` alone, the guest limit's 402 drops its `entitlement` field, and the portal reads a wedding listed with no tier as Ivory.
+
+## 0.63.6
+
+### Patch Changes
+
+- 588f6fe: Nothing changes on screen. Cire now sends and reads only your wedding's month,
+  and no longer passes an exact date beside it.
+
+  For developers: `@cire/db` stops declaring `weddings.wedding_date`; the column
+  and its triggers stay in the database.
+
+## 0.63.5
+
+### Patch Changes
+
+- e4a2fc0: RSVPs take dietary needs only under the consent wording the invite and the portal show now. `POST /api/rsvp` answers 422 to dietary needs sent with an older `consentVersion`, or none, and with an older attestation for a plus-one; the organiser's save answers 422 `dietary_attestation_outdated`. A yes or a no with no dietary needs still needs no version. Replies already stored under an older wording keep it, and their dietary needs still show.
+
+  - `@cire/api`: `dietary_consent_outdated` and the `consent_outdated` reason of `cire.rsvp.blocked` are gone. A member's dietary needs under an older version answer `consent_required`, and under none `plus_one_dietary_unavailable`, the code whose words on an older page ask for a reload.
+  - `@cire/api`: a consent record goes with the last thing it covers. A yes or a maybe that leaves no dietary need, and no answer the record covers, clears it, as a no does, on the guest's save and the organiser's.
+  - `@cire/invites`: a save refused with `consent_required` says "Your reply couldn't be saved. Please reload the page and try again."
+  - `@cire/dietary`: the four dietary-only wordings are gone. What each one said is kept in the data map.
+  - `@cire/db`: the dev seed's organiser reply names the current attestation.
+
+## 0.63.4
+
+### Patch Changes
+
+- 4790f2a: Drop the `email_confirmations` table and the `guests.email_confirm_after` column, which nothing has read or written since guest emails stopped waiting for a confirmation.
+- 4790f2a: Drop `tasks.assigned_host_id` and its index, which nothing has used since a task could have several holders. The organiser portal no longer reads the old one-assignee task shape.
+
+## 0.63.3
+
+### Patch Changes
+
+- da357f4: The migration history guard keeps the long-lived chain, with or without the `migrations:rewrite` label. A `.sql` file in `migrations-archive/long-lived/` is not edited, deleted or renamed, and gets in only as a move out of `migrations/` under the same name, byte for byte and mode 100644, which needs the label. A `.sql` file in `migrations/`, other than `0001_initial.sql`, is deleted or renamed only when `long-lived/` holds it under the same name.
+
+## 0.63.2
+
+### Patch Changes
+
+- 82cb68f: A reply shows "linked Musubi" under "Answered by" only while the guest who sent it still has a Musubi account linked. A one-off update takes the mark off earlier replies whose sender has since unlinked or deleted their account. Removing a guest from your guest list now also clears the stored mark on the replies they sent for others; your replies list already showed none there. The replies themselves do not change.
+
+## 0.63.1
+
+### Patch Changes
+
+- 1c4bf32: A household that comes back when a change is reverted keeps its invite code where one is kept, and stays deactivated if it was; otherwise it gets a new code. A change of every invite's code style is refused while another change to the wedding is being saved. The preview of an upload says how many households will use the invite codes in the file.
+
+## 0.63.0
+
+### Minor Changes
+
+- 29f3a9b: A guest who saves their email address on a wedding invitation now gets an email at it, usually within minutes, and the page says that it is coming. An address that was unsubscribed gets the request to confirm instead, at most once a day. An email that Resend does not take waits and goes later, for up to 72 hours, and the operator is told through Cloudflare the first time a day that guest email fails for a reason.
+
+  Every guest email now counts against the day's limits: 1,000 from one host, 5 to one mailbox over every wedding, and 2 from one host to one mailbox. Emails that follow a guest's own save count on the wedding and its creator instead of a host, and take at most 3 of a mailbox's 5. A mailbox is counted without its `+tag` at every domain. On a deployed tier the sample wedding sends no email of this kind, and a Resend key sends guest email alone: every other cire-api email also needs `CIRE_OTHER_EMAIL_ENABLED`.
+
 ## 0.62.5
 
 ### Patch Changes

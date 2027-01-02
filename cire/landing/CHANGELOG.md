@@ -1,5 +1,73 @@
 # @cire/landing
 
+## 0.8.11
+
+### Patch Changes
+
+- 46f6ff1: Move the dependencies to releases past their wait: Elysia 2.0.0-rc.13, UI SDK 0.1.0-beta.26, TypeScript 7.1.2, Astro 7.5.5, Vite 8.4.6, Wrangler 4.171.0 and the rest. The two Astro patches go, since their fix is released. Cire host setup links its own stylesheet before it opens. A dialog or menu that is removed while it closes tells its host nothing, and the command palette opens on its first row each time.
+- Updated dependencies [46f6ff1]
+  - @cire/ui@0.21.10
+  - @shared/ui@0.31.10
+
+## 0.8.10
+
+### Patch Changes
+
+- Updated dependencies [a1a93f8]
+  - @cire/ui@0.21.9
+
+## 0.8.9
+
+### Patch Changes
+
+- ebf7bb2: Under a contrast theme the marketing site outlines the hero's chosen chip and underlines the journey's chosen tab and the privacy page being read. The package has a browser test tier, `test:browser`.
+- Updated dependencies [ebf7bb2]
+  - @cire/ui@0.21.8
+
+## 0.8.8
+
+### Patch Changes
+
+- Updated dependencies [e4a2fc0]
+  - @cire/dietary@0.3.2
+  - @cire/ui@0.21.7
+
+## 0.8.7
+
+### Patch Changes
+
+- ea2e5d3: Cire spells the sign-in account "Musubi" throughout. The organiser and vendor portals, the invitation, the hosts' privacy notice, the email stop pages and cire-api's error messages no longer say "OSN" or "musubi". The account-email notice on the invitation keeps its words.
+- Updated dependencies [ea2e5d3]
+  - @cire/ui@0.21.6
+
+## 0.8.6
+
+### Patch Changes
+
+- @cire/ui@0.21.5
+
+## 0.8.5
+
+### Patch Changes
+
+- Updated dependencies [803c518]
+  - @shared/ui@0.31.9
+  - @cire/ui@0.21.4
+
+## 0.8.4
+
+### Patch Changes
+
+- Updated dependencies [29f3a9b]
+  - @cire/ui@0.21.3
+
+## 0.8.3
+
+### Patch Changes
+
+- Updated dependencies [278fa4e]
+  - @cire/ui@0.21.2
+
 ## 0.8.2
 
 ### Patch Changes

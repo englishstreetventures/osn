@@ -590,6 +590,7 @@ describe("the deletion fan-out", () => {
         expect(
           yield* runHardDeleteSweep({
             aiExpected: false,
+            supportExpected: false,
             now: Temporal.Instant.fromEpochMilliseconds(nowMs),
           }),
         ).toEqual({ purged: 0 });

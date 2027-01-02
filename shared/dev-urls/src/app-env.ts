@@ -13,6 +13,17 @@ const localAiUrl = (urls: Urls): Record<string, string> => {
   return portlessHttps(url) ? { AI_HTTP_URL: url } : {};
 };
 
+// WARNING: cire-api and osn-api refuse any other origin in SUPPORT_HTTP_URL and do not start.
+const localSupportUrl = (urls: Urls): Record<string, string> => {
+  const url = urls["@tools/local-support"];
+  return portlessHttps(url) ? { SUPPORT_HTTP_URL: url } : {};
+};
+
+const openSupport = (urls: Urls): Record<string, string> => {
+  const local = localSupportUrl(urls);
+  return local.SUPPORT_HTTP_URL === undefined ? local : { ...local, SUPPORT_OPEN: "true" };
+};
+
 // WARNING: cire-api and osn-api refuse any other origin in BILLING_HTTP_URL and do not start.
 const localBillingUrl = (urls: Urls): Record<string, string> => {
   const url = urls["@tools/local-billing"];
@@ -57,16 +68,19 @@ export const DEV_ENV = {
       CIRE_API_URL: urls["@cire/api"],
       ...localBillingUrl(urls),
       ...localAiUrl(urls),
+      ...localSupportUrl(urls),
     };
   },
   "@cire/api": (urls: Urls, self: DevAppId, env: DevEnv) => ({
     WEB_ORIGIN: devOriginList(["@cire/invites", "@cire/host", "@cire/vendor"], self, env),
+    MARKETING_ORIGIN: urls["@cire/landing"],
     OSN_ISSUER_URL: urls["@osn/api"],
     OSN_JWKS_URL: `${urls["@osn/api"]}/.well-known/jwks.json`,
     CIRE_API_ORIGIN: urls["@cire/api"],
     ZAP_API_URL: urls["@zap/api"],
     ...localBillingUrl(urls),
     ...localAiUrl(urls),
+    ...openSupport(urls),
     ...weddingUpgrades(urls),
   }),
   "@pulse/api": (urls: Urls, _self: DevAppId, _env: DevEnv) => ({
@@ -123,6 +137,7 @@ export const DEV_ENV = {
     ...billingEventsUrl(urls),
   }),
   "@tools/local-ai": () => ({}),
+  "@tools/local-support": () => ({}),
   "@tools/lab": () => ({}),
   "@tools/metrics": () => ({}),
 } satisfies Record<DevAppId, (urls: Urls, self: DevAppId, env: DevEnv) => Record<string, string>>;

@@ -140,6 +140,15 @@ describe("GET /health/ai", () => {
     ["the Worker refuses", "refused", answering({ ok: false, error: "unavailable" })],
     ["the Worker answers nothing", "answer_outside_contract", answering(undefined)],
     [
+      "reading the answer throws",
+      "defect",
+      answering({
+        get ok() {
+          throw new Error("wal_secret_id gone");
+        },
+      }),
+    ],
+    [
       "the Worker answers outside its contract",
       "answer_outside_contract",
       answering({ ok: "yes" }),

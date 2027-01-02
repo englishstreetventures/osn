@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 
-import { AiDone, askAi } from "../lib/ask-ai";
+import { WorkerDone, askWorker } from "../lib/ask-worker";
 import type { AiAccountBinding } from "./ai-account";
 
 const TIDY_TIMEOUT_MS = 10_000;
@@ -12,7 +12,7 @@ const TIDY_TIMEOUT_MS = 10_000;
  * and never by the text it threw. Never fails.
  */
 export const tidyAi = (ai: Pick<AiAccountBinding, "tidy">): Effect.Effect<void> =>
-  askAi(() => ai.tidy(), AiDone, TIDY_TIMEOUT_MS).pipe(
+  askWorker(() => ai.tidy(), WorkerDone, TIDY_TIMEOUT_MS).pipe(
     Effect.flatMap((answer) => (answer.ok ? Effect.void : Effect.fail<string>(answer.error))),
     Effect.catch((reason) => Effect.logError("scheduled Musubi AI tidy failed", { reason })),
     Effect.withSpan("musubi_ai.tidy.request"),

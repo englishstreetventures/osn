@@ -71,14 +71,18 @@ export async function painted(): Promise<void> {
   await new Promise(requestAnimationFrame);
 }
 
-/** Has the portal read its list again, as it does for a tab come back to after a minute. */
+/** Comes back to the tab after a minute, and waits until the portal has read its list
+ *  again. With a wedding open it reads a second after the return, when no socket has
+ *  opened by then: a test that must act sooner needs another trigger. */
 export async function readListAgain(api: FakeApi): Promise<void> {
   const before = api.count("GET", /^\/weddings$/);
   const now = epochMilliseconds();
   const wasFaked = vi.isFakeTimers();
   vi.setSystemTime(now + 61_000);
   document.dispatchEvent(new Event("visibilitychange"));
-  await waitFor(() => expect(api.count("GET", /^\/weddings$/)).toBeGreaterThan(before));
+  await waitFor(() => expect(api.count("GET", /^\/weddings$/)).toBeGreaterThan(before), {
+    timeout: 5_000,
+  });
   if (wasFaked) vi.setSystemTime(now);
   else vi.useRealTimers();
 }

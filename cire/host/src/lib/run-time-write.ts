@@ -1,13 +1,6 @@
 import { apiUrl, isAuthExpired, weddingPath } from "./api";
 import { inTaskTurn } from "./task-patch";
-import {
-  beginTaskWrite,
-  peekCachedTasks,
-  readTaskRow,
-  setCachedTasks,
-  type TaskRow,
-  type TaskWire,
-} from "./tasks-store";
+import { beginTaskWrite, peekCachedTasks, setCachedTasks, type TaskRow } from "./tasks-store";
 
 /**
  * A task's whole run time, as `PATCH …/tasks/:taskId` takes it in `runTime`
@@ -23,14 +16,8 @@ export type RunTimePatch =
   | { kind: "offset"; eventId: string; offsetMinutes: number }
   | { kind: "clock"; eventId: string; at: string };
 
-/** Why a run time was not saved. `not_saved`: the API answered without the
- *  task's time, so it is older than run times and ignored the field. */
-export type RunTimeRefusal =
-  | "not_saved"
-  | "event_not_in_wedding"
-  | "out_of_range"
-  | "signed_out"
-  | "failed";
+/** Why a run time was not saved. */
+export type RunTimeRefusal = "event_not_in_wedding" | "out_of_range" | "signed_out" | "failed";
 
 type RunTimeSaveResult = { ok: true; task: TaskRow } | { ok: false; reason: RunTimeRefusal };
 
@@ -93,9 +80,7 @@ export async function saveTaskRunTime(
       const refused = (await res.json().catch(() => ({}))) as { error?: unknown };
       return { ok: false, reason: refusalOf(refused.error) };
     }
-    const { task } = (await res.json()) as { task: TaskWire };
-    if (!("anchored" in task)) return { ok: false, reason: "not_saved" };
-    const saved = readTaskRow(task);
+    const saved = ((await res.json()) as { task: TaskRow }).task;
     const rows = peekCachedTasks(weddingId);
     if (rows)
       setCachedTasks(

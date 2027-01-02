@@ -1,5 +1,7 @@
 import { flush } from "solid-js";
-import { onTestFinished } from "vitest";
+import { expect, onTestFinished } from "vitest";
+
+import { ranToEnd, readHeld } from "./movement";
 
 const AFTER_END = 6;
 const MOST_FRAMES = 600;
@@ -17,19 +19,21 @@ export function slowMotion(): void {
 }
 
 /**
- * Presses, then reads a bar fixed to the window's foot on every frame from the
- * first: how far its foot is below the window's (`drops`), the frame its
- * transition ended on, and how long that transition was.
+ * Presses, then reads how far the foot of a bar fixed to the window's foot is
+ * below the window's: at set points of its transition, held (`passed`), and,
+ * as the transition then runs, on every frame from the first (`drops`). Also
+ * the frame the transition ended on, and how long it was.
  */
 export async function watchArrival(press: () => void, find: () => HTMLElement) {
   press();
   flush();
   const bar = find();
   const height = bar.getBoundingClientRect().height;
-  const span = Math.max(
-    0,
-    ...bar.getAnimations().map((a) => Number(a.effect?.getComputedTiming().endTime)),
-  );
+  const runs = bar.getAnimations();
+  const span = Math.max(0, ...runs.map((a) => Number(a.effect?.getComputedTiming().endTime)));
+  const drop = () => bar.getBoundingClientRect().bottom - window.innerHeight;
+  const passed = readHeld(runs, drop);
+  const wholeRise = ranToEnd(runs);
   const drops: number[] = [];
   let ended = -1;
   while (ended < 0 || drops.length < ended + AFTER_END) {
@@ -37,7 +41,8 @@ export async function watchArrival(press: () => void, find: () => HTMLElement) {
     // oxlint-disable-next-line no-await-in-loop -- one frame at a time
     await nextFrame();
     if (ended < 0 && bar.getAnimations().length === 0) ended = drops.length;
-    drops.push(bar.getBoundingClientRect().bottom - window.innerHeight);
+    drops.push(drop());
   }
-  return { bar, height, drops, ended, span };
+  expect(await wholeRise, "the bar's transition reaches its end").toBe(true);
+  return { bar, height, passed, drops, ended, span };
 }

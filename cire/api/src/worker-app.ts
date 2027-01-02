@@ -17,11 +17,19 @@ import { createSessionRoutedClient, runInD1Session } from "./db/d1-session";
 import { effectDbFor } from "./db/effect-handle";
 import { parseWeddingIdList } from "./lib/account-linking";
 import { type AiBinding, aiExpected } from "./lib/ai-worker";
+import { type OpsAlertChannel, opsAlertChannel } from "./lib/guest-mail-alert";
 import { oidcConfigFromEnv } from "./lib/oidc";
 import { ownerNoticeMarkersFor, workerMarkSecret } from "./lib/owner-notice-markers";
-import { registryOutboundLimiters } from "./lib/registry-limiters";
-import { resendEmailConfig, workerEmailLayer } from "./lib/resend-email";
+import { registryOutboundLimiters, supportLimiters } from "./lib/registry-limiters";
+import { otherEmailConfig, resendEmailConfig, workerEmailLayer } from "./lib/resend-email";
 import { runSecretOf } from "./lib/run-secret";
+import {
+  type SupportBinding,
+  supportBotCheck,
+  supportExpected,
+  supportOpen,
+  supportTurnstileVerifier,
+} from "./lib/support-worker";
 import { siteOriginOptions } from "./lib/web-origin";
 import { runCire } from "./observability";
 import { createRealtimeRoute, type RealtimeRoute } from "./routes/realtime";
@@ -49,10 +57,12 @@ export interface Env {
   ASSETS?: R2Bucket;
   DELETION_RECORDS?: R2Bucket;
   CIRE_OWNER_NOTICE_MARK_SECRET?: string;
-  /** Seals the guest email unsubscribe and confirm links; optional on every tier. */
+  /** Seals the guest email unsubscribe and confirm links; without it no guest email goes. */
   CIRE_GUEST_LINK_SECRET?: string;
   IMAGES?: ImagesBinding;
   WEB_ORIGIN: string;
+  /** The marketing site's origin, for the privacy notice an erasure's kept item links, and for the support form there. */
+  MARKETING_ORIGIN?: string;
   OSN_JWKS_URL: string;
   OSN_AUDIENCE: string;
   OSN_ISSUER_URL: string;
@@ -73,6 +83,12 @@ export interface Env {
   AI?: AiBinding;
   /** `"true"` where the tier runs that Worker, so a dropped binding keeps its queue (`lib/ai-worker.ts`). */
   AI_EXPECTED?: string;
+  /** The Musubi support Worker's `CireSupport`. */
+  SUPPORT?: SupportBinding;
+  /** `"true"` where the tier runs that Worker, so a dropped binding keeps its queue (`lib/support-worker.ts`). */
+  SUPPORT_EXPECTED?: string;
+  /** `"true"` lets a person ask for help (`lib/support-worker.ts`). */
+  SUPPORT_OPEN?: string;
   VENDOR_BILLING_CHECKOUT_ENABLED?: string;
   VENDOR_BILLING_ENFORCED?: string;
   VENDOR_BILLING_INR_ENABLED?: string;
@@ -82,8 +98,12 @@ export interface Env {
   REGISTRY_IMAGE_RATE_LIMITER?: WorkersRateLimitBinding;
   REGISTRY_THUMB_RATE_LIMITER?: WorkersRateLimitBinding;
   REGISTRY_GUEST_RATE_LIMITER?: WorkersRateLimitBinding;
+  SUPPORT_RATE_LIMITER?: WorkersRateLimitBinding;
+  SUPPORT_OPEN_RATE_LIMITER?: WorkersRateLimitBinding;
   REALTIME_HUB?: DurableObjectNamespace<TopicHub>;
   TURNSTILE_SECRET_KEY?: string;
+  /** Turnstile's secret for the open support form alone, which is shut on a deployed tier without it. */
+  SUPPORT_TURNSTILE_SECRET_KEY?: string;
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
   STRIPE_CONNECT_CLIENT_ID?: string;
@@ -91,7 +111,13 @@ export interface Env {
   STRIPE_ACCOUNT_COUNTRY?: string;
   RESEND_API_KEY?: string;
   RESEND_API_URL?: string;
+  /** `true` lets a deployed tier send more than guest email through Resend. */
+  CIRE_OTHER_EMAIL_ENABLED?: string;
   CIRE_OPS_EMAIL?: string;
+  /** The sender of the operator's alerts through `OPS_EMAIL`. */
+  CIRE_OPS_EMAIL_FROM?: string;
+  /** Cloudflare's email service, for the alert that Resend is failing. */
+  OPS_EMAIL?: OpsAlertChannel["binding"];
   GROWTHBOOK_CLIENT_KEY?: string;
   GROWTHBOOK_API_HOST?: string;
   KV_GB_PAYLOAD?: KVNamespace;
@@ -119,6 +145,10 @@ export const logUnnamedTier = () =>
         "set OSN_ENV to local, dev, staging or production; until then logs use the local format and no operator alert is sent",
     }),
   );
+
+/** Where `env`'s operator hears that guest email is failing, if anywhere. */
+export const opsAlertChannelOf = (env: Env): OpsAlertChannel | null =>
+  opsAlertChannel({ ...env, tier: parseDeploymentEnvironment(env.OSN_ENV) });
 
 /** The origins `WEB_ORIGIN` lists. */
 export const originsOf = (env: Env): string[] =>
@@ -194,7 +224,8 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
       Effect.logError("email disabled: Resend misconfigured", { detail: resend.problem }),
     );
   }
-  const emailLayer = workerEmailLayer(resend.config, isDeployedTier(env));
+  const otherEmail = otherEmailConfig(env, resend.config, isDeployedTier(env));
+  const emailLayer = workerEmailLayer(otherEmail, isDeployedTier(env));
   const enquiryZapClient = await createZapChatClientFromEnv({
     zapApiUrl: env.ZAP_API_URL,
     arcPrivateKeyJwk: env.CIRE_API_ARC_PRIVATE_KEY,
@@ -250,6 +281,7 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
   const appOptions: AppOptions = {
     effectDb: effectDbFor(d1, "fetch"),
     allowedOrigins: origins,
+    marketingOrigin: env.MARKETING_ORIGIN,
     claimLimiter: edgeLimiter,
     accountLinkLimiter: edgeLimiter,
     inviteLimiter: edgeLimiter,
@@ -277,12 +309,15 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
     osnArcKidSecret: env.OSN_ARC_KID_SECRET,
     derivedKeySecret: env.CIRE_OIDC_CLIENT_SECRET ?? null,
     guestLinkSecret: env.CIRE_GUEST_LINK_SECRET ?? null,
+    apiOrigin: env.CIRE_API_ORIGIN,
+    deployed: isDeployedTier(env),
+    opsAlert: opsAlertChannelOf(env),
     resolveOsnAccountId,
     memberStepExcludedWeddings: memberStepExclusion.weddings,
     resolveOsnProfileByHandle,
     osnBlockCheck,
     resolveOsnProfileDisplays,
-    organiserEmailLookup: resend.config
+    organiserEmailLookup: otherEmail
       ? ((await createOrganiserEmailLookupFromEnv({
           osnApiUrl: env.OSN_API_URL,
           arcPrivateKeyJwk: env.CIRE_API_ARC_PRIVATE_KEY,
@@ -302,16 +337,24 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
     stripeConnectOAuth: oauth.oauth,
     stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET ?? null,
     weddingUpgradesEnabled: sellsWeddingUpgrades(env),
-    settleFromPrimary: (read) => runInD1Session(d1, read),
+    fromPrimary: (read) => runInD1Session(d1, read),
     stripeAccountCountry: env.STRIPE_ACCOUNT_COUNTRY,
     flags,
     orgMembership,
     profileOrgs,
     emailLayer,
+    guestEmailLayer: workerEmailLayer(resend.config, isDeployedTier(env)),
     enquiryZapClient,
     enquiryEmailLayer: emailLayer,
     billingBinding: env.BILLING,
     ai: { binding: env.AI ?? null, expected: aiExpected(env) },
+    support: {
+      binding: env.SUPPORT ?? null,
+      expected: supportExpected(env),
+      open: supportOpen(env),
+    },
+    supportTurnstileVerifier: supportTurnstileVerifier(env),
+    supportBotCheck: supportBotCheck(env),
     deployedTier: isDeployedTier(env),
     vendorBillingCheckoutEnabled: billingFlags.checkoutEnabled,
     vendorBillingEnforced: billingFlags.enforced,
@@ -319,7 +362,7 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
   };
   Object.assign(appOptions, siteOriginOptions(origins));
   if (sessionEdgeLimiter) appOptions.claimSessionLimiter = sessionEdgeLimiter;
-  Object.assign(appOptions, registryLimiters);
+  Object.assign(appOptions, registryLimiters, supportLimiters(env, isDeployedTier(env)));
   if (registryGuestEdgeLimiter) appOptions.registryGuestLimiter = registryGuestEdgeLimiter;
   if (env.REALTIME_HUB) appOptions.realtimeHub = env.REALTIME_HUB;
   if (!env.REALTIME_HUB && isDeployedTier(env)) {

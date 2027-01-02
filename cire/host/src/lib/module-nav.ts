@@ -30,12 +30,12 @@ export interface ModuleLock {
 
 /** A module's nav entry. `icon` is a small leading mark that makes the row
  *  scannable, drawn through `ModuleIcon` so every surface sizes it alike;
- *  `hint` is its one-line description — a native tooltip on the expanded
- *  rail, the second line of the row's tooltip on the collapsed rail, and
- *  visible text in the command palette. A locked row is the one
- *  exception on the rail: it carries no `title`, because a native
- *  tooltip appears in well under the dwell its upgrade popover waits for and
- *  the two would race, and its collapsed label names the tier instead.
+ *  `hint` is its one-line description — a rail row's accessible description
+ *  and its tooltip, under the label on the collapsed rail and alone on the
+ *  expanded one, and visible text in the command palette. A locked row is the
+ *  one exception on the rail: expanded it has no tooltip, which would open
+ *  long before the dwell its upgrade popover waits for, and collapsed its
+ *  tooltip names the tier instead.
  *  `lock`, where present, names the tier that unlocks the module. */
 export interface ModuleDef {
   id: Module;

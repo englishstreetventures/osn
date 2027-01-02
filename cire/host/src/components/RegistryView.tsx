@@ -834,7 +834,7 @@ export default function RegistryView(props: RegistryViewProps) {
                                     sortable.isActiveDraggable()
                                       ? "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)"
                                       : pick.pane() && pick.id() === id
-                                        ? "border-border bg-brand-wash"
+                                        ? "border-border bg-brand-wash open-mark"
                                         : "border-border bg-surface/10",
                                     {
                                       "transition-transform duration-(--dur-base) ease-(--ease-in-out)":

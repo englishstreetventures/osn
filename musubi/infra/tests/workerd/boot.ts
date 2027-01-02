@@ -8,6 +8,12 @@ import { Miniflare, Response as MiniflareResponse } from "miniflare";
 import { musubiDeclaration, musubiProductionApis } from "../../src/declaration";
 import { AI_WORKER, aiWorkerOptions, migrateAi, type BuiltAi } from "./ai-worker";
 import { modulesOf, type BuiltWorker } from "./build";
+import {
+  migrateSupport,
+  SUPPORT_WORKER,
+  supportWorkerOptions,
+  type BuiltSupport,
+} from "./support-worker";
 
 export type Stage = "dev" | "production";
 
@@ -51,8 +57,9 @@ export interface Booted {
  * Boots a built osn-api in Miniflare with every binding, var and secret the
  * declaration gives it; an outbound call answers 502, and a service binding
  * 503. Given `ai`, each service binding the declaration points at the Musubi AI
- * Worker reaches that one instead, on a migrated database. `extraSecrets` are
- * those a person sets by hand, which the inventory does not list.
+ * Worker reaches that one instead, on a migrated database, and so does the one
+ * at the Musubi support Worker given `support`. `extraSecrets` are those a
+ * person sets by hand, which the inventory does not list.
  */
 export async function bootOsnApi(
   outdir: string,
@@ -60,6 +67,7 @@ export async function bootOsnApi(
   stage: Stage,
   ai?: BuiltAi,
   extraSecrets: Readonly<Record<string, string>> = {},
+  support?: BuiltSupport,
 ): Promise<Booted> {
   const api = osnApiOf(stage);
   const secrets = { ...(await secretsOf(stage)), ...extraSecrets };
@@ -105,7 +113,9 @@ export async function bootOsnApi(
                 name,
                 ai !== undefined && binding.target.worker === "MusubiAi"
                   ? { name: AI_WORKER, entrypoint: binding.target.entrypoint }
-                  : () => new MiniflareResponse(null, { status: 503 }),
+                  : support !== undefined && binding.target.worker === "MusubiSupport"
+                    ? { name: SUPPORT_WORKER, entrypoint: binding.target.entrypoint }
+                    : () => new MiniflareResponse(null, { status: 503 }),
               ],
             ]
           : [],
@@ -114,13 +124,18 @@ export async function bootOsnApi(
     outboundService: () => new MiniflareResponse("not served", { status: 502 }),
   };
   const mf = new Miniflare({
-    workers: ai === undefined ? [osnApi] : [osnApi, aiWorkerOptions(ai)],
+    workers: [
+      osnApi,
+      ...(ai === undefined ? [] : [aiWorkerOptions(ai)]),
+      ...(support === undefined ? [] : [supportWorkerOptions(support)]),
+    ],
     handleRuntimeStdio: (stdout: Readable, stderr: Readable) => {
       for (const stream of [stdout, stderr])
         stream.on("data", (chunk: Buffer) => logs.push(String(chunk)));
     },
   });
   if (ai !== undefined) await migrateAi(mf);
+  if (support !== undefined) await migrateSupport(mf);
   const [db] = named("d1");
   if (db !== undefined) {
     const database = await mf.getD1Database(db[0]);

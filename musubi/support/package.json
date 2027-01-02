@@ -1,0 +1,38 @@
+{
+  "name": "@musubi/support",
+  "version": "0.3.1",
+  "private": true,
+  "type": "module",
+  "author": "English Street Ventures Pty Ltd",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/englishstreetventures/osn.git"
+  },
+  "exports": {
+    "./contract": "./src/contract.ts",
+    "./env": "./src/env.ts",
+    "./runtime": "./src/runtime.ts"
+  },
+  "scripts": {
+    "typecheck": "bun check --no-script && bun check --no-script -p tests/tsconfig.json",
+    "test": "bunx --bun vitest",
+    "test:run": "bunx --bun vitest run",
+    "db:generate": "bun run ../../scripts/db-generate.ts ."
+  },
+  "dependencies": {
+    "@shared/db-utils": "workspace:*",
+    "@shared/email": "workspace:*",
+    "@shared/observability": "workspace:*",
+    "@shared/temporal": "workspace:*",
+    "drizzle-orm": "1.0.0-rc.6",
+    "effect": "4.1.7",
+    "jose": "6.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261214.1",
+    "@shared/typescript-config": "workspace:*",
+    "drizzle-kit": "1.0.0-rc.6",
+    "vitest": "5.1.2"
+  }
+}

@@ -673,6 +673,24 @@ export const aiForgets = sqliteTable(
   ],
 );
 
+/**
+ * A deleted profile whose tickets the Musubi support Worker has still to
+ * delete. The statement that queues a row runs in the same batch as the one
+ * that deletes the profile, and before it. `osn/api`'s
+ * `services/support-forgets.ts` sends each row whose profile no longer exists,
+ * and deletes it at the Worker's second `ok: true`, an hour or more after the
+ * first. No foreign key: the row outlives the profile.
+ */
+export const supportForgets = sqliteTable("support_forgets", {
+  profileId: text("profile_id").primaryKey(),
+  /** Unix milliseconds: when the deletion queued it. */
+  queuedAt: integer("queued_at").notNull(),
+  /** Unix milliseconds: the first `ok: true`. NULL until then. */
+  answeredAt: integer("answered_at"),
+  /** Unix milliseconds: the last call that did not answer `ok: true`. NULL while none has failed since the last that did. */
+  failedAt: integer("failed_at"),
+});
+
 export type Organisation = typeof organisations.$inferSelect;
 export type NewOrganisation = typeof organisations.$inferInsert;
 export type OrganisationMember = typeof organisationMembers.$inferSelect;

@@ -24,7 +24,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2027-01-01
 ---
 
 # Cire development guide
@@ -151,7 +151,7 @@ on one fluent Elysia chain. Where a new route goes:
 
 | Where | What goes there |
 |---|---|
-| Before `originGuard` | A route no browser session authenticates, whose callers do not all send an allowed `Origin`: the CSP collector, the internal revoke back-channel, osn-api's two account-deletion calls and its account-export call (ARC, [[cire-auth#osn-api's ARC calls (account deletion)]]), the RSVP digest's stop link, guest email's unsubscribe and confirm links ([[cire-guest-comms#Links]]) and the invite lookup. A global `onBeforeHandle` covers only what is mounted after it, so these skip the guard with no entry in `EXEMPT_PATHS` |
+| Before `originGuard` | A route no browser session authenticates, whose callers do not all send an allowed `Origin`: the CSP collector, the internal revoke back-channel, osn-api's two account-deletion calls and its account-export call (ARC, [[cire-auth#osn-api's ARC calls (account deletion)]]), the RSVP digest's stop link, guest email's unsubscribe and confirm links ([[cire-guest-comms#Links]]), the invite lookup, and the open support form, which checks `Origin` itself ([[support#The open form]]). A global `onBeforeHandle` covers only what is mounted after it, so these skip the guard with no entry in `EXEMPT_PATHS` |
 | After the chain | The Stripe Connect webhook and the upgrade routes. The upgrade routes mount wherever the `BILLING` binding is, and sell only with `WEDDING_UPGRADES_ENABLED` ([[cire-upgrades#Buying through the billing Worker]]). No type limit keeps the webhook here |
 | Anywhere else | Inside the chain, after the guard. A route that exists only under a setting mounts as `setting ? routes : new Elysia()`, as Connect onboarding does |
 
@@ -303,8 +303,8 @@ Platform conventions are in [[testing-patterns]]; the real-Chromium tier is in
   there too (`cire/api/tests/test-helpers/`, `cire/host/tests/test-support/`).
   Cire's Miniflare-backed D1 tier is the files `test:d1` names under
   `cire/api/tests/db/`, among them `d1-integration.test.ts`,
-  `d1-event-order.test.ts` and `migrate-wrapper.test.ts`, and the Worker entry
-  and guest email send tests under `cire/api/tests/workerd/`, run on their own
+  `d1-event-order.test.ts`, `d1-household-codes.test.ts` and
+  `migrate-wrapper.test.ts`, and the Worker entry and guest email send tests under `cire/api/tests/workerd/`, run on their own
   with `bun run --cwd cire/api test:d1`. The package's ordinary `test` script
   leaves out the slow ones and the `workerd` folder with
   `--path-ignore-patterns`, as the other packages leave out theirs, but workerd
@@ -602,7 +602,11 @@ migration, then the seed.
 `db:generate` refuses a `__new_<table>` rebuild, which drops the table, and D1
 enforces foreign keys, so the drop cascades into every child table. Write such a
 change by hand with `--custom`. SQLite refuses to drop an indexed column, so `DROP INDEX` comes first,
-and each statement needs its own `--> statement-breakpoint`, because
+and so does `DROP TRIGGER` for a trigger that names the column. While one does, D1
+refuses the column drop; `bun:sqlite` lets it through where `PRAGMA legacy_alter_table`
+is on, as it is on macOS, and then every write that fires the trigger fails. If the
+trigger also guards other columns, the same migration creates it again for those
+columns alone. Each statement needs its own `--> statement-breakpoint`, because
 `d1-integration.test.ts` and D1's `prepare` take one statement at a time. A data
 step that has to run before the drop goes at the top of the same file.
 `0076_wedding_owners.sql` is the example, and `migration-0076.test.ts` is the
@@ -616,7 +620,7 @@ means taking it out of `cire/db/src/schema.ts`, not only out of the reads:
 Drizzle names every declared column in each insert, select and `returning`, so
 a declared column is still in the Worker's statements. In that first release,
 `db:generate` writes a drop or a `__new_<table>` rebuild for the column. Delete
-it from the migration by hand, and leave the snapshot as drizzle-kit wrote it.
+that from the migration by hand, and the file with it if no statement is left.
 Keep the column in `setup.ts`, and list it in `UNDECLARED_COLUMNS` in
 `ddl-lockstep.test.ts`, which excuses it from the Drizzle comparison only while
 the chain still has it. This works only for a nullable column or one with a
@@ -625,9 +629,10 @@ it with NULL or the default. A `NOT NULL` column with no default cannot be
 retired this way, since each insert would fail, and needs its own plan; the same
 test fails on one. A whole table goes the same way, listed in `UNDECLARED_TABLES`
 there; no insert names it, so its columns need no default. The drop comes once the first release is in production:
-`db:generate --custom`, then `DROP INDEX` and `DROP COLUMN` as above.
-`tasks.assigned_host_id` is the example: `0091_task_assignees.sql` keeps it, and
-englishstreetventures/osn#1636 drops it.
+`db:generate --custom`, then `DROP INDEX` and `DROP COLUMN` as above, or `DROP
+TABLE`. In the same change the column or table leaves `setup.ts`, and its entry
+leaves `UNDECLARED_COLUMNS` or `UNDECLARED_TABLES`.
+`migration-drop-task-assigned-host.test.ts` is the shape of the drop's test.
 
 **A column the serving Worker does not name is filled by a trigger.** A release
 that adds a column every new row needs, where the Worker before it inserts rows
@@ -674,8 +679,7 @@ The same cire stack job uploads the portal and cire-api in no set order
 so the portal can serve against the API before the one it ships with. A portal
 that reads only the new shape throws, or shows nothing, for that window. Read the
 old shape as well, at the one place every answer passes through, until the old
-API is gone: `readTaskRow` (`cire/host/src/lib/tasks-store.ts`) takes a task's
-`assigneeHostIds`, or the single `assignedHostId` the API before holders sends.
+API is gone.
 
 ### Deploying
 

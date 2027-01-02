@@ -92,6 +92,7 @@ async function applyToCode(db: TestDb, w: W, e: WEv): Promise<boolean | null> {
           accountId: `acc_${e.account}`,
           profileIds: profilesOf(e.account),
           aiExpected: false,
+          supportExpected: false,
         }),
       );
       expect(result).toMatchObject({ _tag: "Success", success: { status: "done" } });

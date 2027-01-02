@@ -102,7 +102,7 @@ class OsnBlockCheckError extends Data.TaggedError("OsnBlockCheckError")<{
   reason: string;
 }> {}
 
-const NO_SUCH_HANDLE = { error: "No OSN account with that handle" } as const;
+const NO_SUCH_HANDLE = { error: "No Musubi account with that handle" } as const;
 
 const notifyOwnerChange = (
   db: Db,
@@ -400,7 +400,7 @@ export const createOrganiserHostsWriteRoutes = (
                         Effect.sync(() => {
                           metricHostAdded("osn_unavailable");
                           set.status = 502;
-                          return { error: "OSN handle lookup failed" };
+                          return { error: "Musubi handle lookup failed" };
                         }),
                       ),
                     ),
@@ -410,7 +410,7 @@ export const createOrganiserHostsWriteRoutes = (
                         Effect.sync(() => {
                           metricHostAdded("osn_unavailable");
                           set.status = 502;
-                          return { error: "OSN handle lookup failed" };
+                          return { error: "Musubi handle lookup failed" };
                         }),
                       ),
                     ),

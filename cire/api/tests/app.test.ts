@@ -172,6 +172,7 @@ const BEFORE_GUARD = new Set([
   "POST /api/guest-comms/unsubscribe",
   "POST /api/guest-comms/confirm",
   "POST /api/invite/resolve",
+  "POST /api/support/open",
 ]);
 const EXEMPT = new Set(["POST /api/stripe/webhook"]);
 

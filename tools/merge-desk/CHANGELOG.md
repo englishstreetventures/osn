@@ -1,5 +1,23 @@
 # @tools/merge-desk
 
+## 1.2.2
+
+### Patch Changes
+
+- 46f6ff1: Move the dependencies to releases past their wait: Elysia 2.0.0-rc.13, UI SDK 0.1.0-beta.26, TypeScript 7.1.2, Astro 7.5.5, Vite 8.4.6, Wrangler 4.171.0 and the rest. The two Astro patches go, since their fix is released. Cire host setup links its own stylesheet before it opens. A dialog or menu that is removed while it closes tells its host nothing, and the command palette opens on its first row each time.
+
+## 1.2.1
+
+### Patch Changes
+
+- 2abc668: The desk takes .local-support, the local support Worker's database, for a generated folder and does not archive it.
+
+## 1.2.0
+
+### Minor Changes
+
+- e05c006: The desk names flaky-test fixes on its board, and the heavy test queue lets their runs go before ordinary ones, after the fix for a red `main` and the pull request with the merge turn. It names the sessions it started for a flaky test, and the worktree of each open pull request that closes an issue it opened or commented on for one.
+
 ## 1.1.0
 
 ### Minor Changes

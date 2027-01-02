@@ -128,7 +128,8 @@ interface InviteBuilderProps {
   weddingName: string;
   /** Owner or editor: copying a household's message also marks it sent. */
   canEdit: boolean;
-  /** The wedding's entitlement keys — locks premium designs in the selector. */
+  /** The wedding list's `entitlements`: a premium design is locked without
+   *  `premium_templates` in it. */
   entitlements: string[];
   /** Which of the Invite module's views to show. */
   view: InviteView;
@@ -142,6 +143,8 @@ interface InviteBuilderProps {
   /** Counts the owner's re-mints on Codes, so the message's copy reads the new
    *  codes. */
   codesRevision?: number;
+  /** Told whether Codes' message says the households could not be read. */
+  onHouseholdsUnread?: (isUnread: boolean) => void;
 }
 
 const WIDE_BUILDER_REM = 56;
@@ -1475,6 +1478,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                     savedLine={d().inviteMessage ?? null}
                     draftLine={draft.inviteMessage}
                     codesRevision={props.codesRevision}
+                    onUnread={props.onHouseholdsUnread}
                   />
                 </Show>
                 {props.inviteMessageLinks}

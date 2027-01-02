@@ -24,7 +24,7 @@ import { createSignInPress } from "./sign-in-press";
  * session cookie. The host and vendor portals say the same words here; the
  * page around it names the portal (`sign-in-card.astro`).
  *
- * **One button, not two.** There is no "Create account with musubi": both
+ * **One button, not two.** There is no "Create account with Musubi": both
  * would leave for the same issuer and end in the same place, and only the
  * issuer knows whether this person has an account. Its sign-in screen offers
  * "No account yet? Create one", so nobody is stranded, and cire never guesses.
@@ -35,7 +35,7 @@ import { createSignInPress } from "./sign-in-press";
  * the issuer's is `SameSite=Lax`, so no background request from here carries
  * it.
  *
- * **After the press**, only the label changes, to "Connecting to musubi…", at
+ * **After the press**, only the label changes, to "Connecting to Musubi…", at
  * full strength; a second press is ignored and announced, and a back-forward
  * restore or `SIGN_IN_PENDING_RESET_MS` puts the button back. That is
  * `createSignInPress` (`sign-in-press.ts`), which the vendor's claim page
@@ -124,7 +124,7 @@ export default function SignInPanel(props: { apiBase: string; auth?: SignInAuth 
       </Show>
 
       <p class={COPY}>
-        Cire uses your musubi account to sign you in. Your passkey stays with musubi — Cire never
+        Cire uses your Musubi account to sign you in. Your passkey stays with Musubi — Cire never
         sees it.
       </p>
 
@@ -139,7 +139,7 @@ export default function SignInPanel(props: { apiBase: string; auth?: SignInAuth 
       </Button>
       <output class="base:sr-only">{signIn.status()}</output>
 
-      <p class={COPY}>No musubi account yet? You can create one on the next screen.</p>
+      <p class={COPY}>No Musubi account yet? You can create one on the next screen.</p>
     </div>
   );
 }

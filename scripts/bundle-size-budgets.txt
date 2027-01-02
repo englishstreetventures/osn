@@ -432,9 +432,30 @@ cire/invites   worker  243314 15900   # measured shared 243714, atelier 14430, g
 # household codes, the downloads as a card of their own, and the price dialog that starts clean when it opens again. It
 # adds no dependency. The other 1457 B is main's own: its source at c46adc2b0, built beside this one, totals 852087 B.
 # The threshold is the measured total.
-# cire/host is then lowered by 2535 B (englishstreetventures/osn#3275, 2026-12-31): setup's styles are one sheet,
-# with the dependency sweep's releases. The threshold is the measured total with main at 4a72c1661b merged in.
-cire/host      static  851157   # measured 851157
+# cire/host is then raised by 2084 B for Codes (2026-12-31): one list of households for the re-mint and the message, the
+# read as the confirmation opens, its focus, the line for a list that did not load, and the wait before codes are
+# offered after a re-mint nobody answered. It adds no dependency. The increase is against the threshold above, 853692;
+# main was not built again, so any change main made since that was measured is in it. The threshold is the measured
+# total.
+# cire/host is then raised by 1280 B for parts whose code did not load (englishstreetventures/osn#2586, 2026-12-31): the
+# notice and the dialog that say so, with "Try again" and a reload, in the first chunk with every place that uses them.
+# It adds no dependency. The increase is against the threshold above; main was not built again. The threshold is the
+# measured total.
+# cire/host is then raised by 285 B for the focus marks on popover panels and the command palette (2026-12-31): the ring
+# and outline classes, and the palette's record of whether the pointer picked its row. It adds no dependency. The
+# increase is against the threshold above, 857056; main was not built again. The threshold is the measured total.
+# cire/host is then raised by 1 B for an added row that holds its start until its opening begins, and for the space above
+# Later, which opens and closes with it (2027-01-01): four CSS values. It adds no dependency. The increase is against
+# the threshold above, 857341; main was not built again. The threshold is the measured total.
+# cire/host is then raised by 285 B for the marks a contrast theme draws on what is open, chosen or current (2027-01-01):
+# their classes, and the rule in @cire/ui's Button and SegmentedTabs. It adds no dependency. The increase is against the
+# threshold above, 857342; main was not built again. The threshold is the measured total.
+# cire/host is then raised by 373 B for how the portal follows its live connection, and the count of a wedding's open
+# scopes (2027-01-01). It adds no dependency. The increase is against the threshold above, 857627; main was not built
+# again. The threshold is the measured total.
+# cire/host is then lowered by 3771 B (englishstreetventures/osn#3275, 2026-12-31): setup's styles are one sheet,
+# with the dependency sweep's releases. The threshold is the measured total with main at 1539e6a75a merged in.
+cire/host      static  854229   # measured 854229
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -517,9 +538,12 @@ cire/host      static  851157   # measured 851157
 # dependency added. The threshold is the measured total.
 # cire/vendor is then raised by 112 B (englishstreetventures/osn#3259, 2026-12-30): a currency's decimals come from the
 # list in @cire/places/amount, not from the browser. It adds no dependency. The threshold is the measured total.
-# cire/vendor is then lowered by 1055 B (englishstreetventures/osn#3275, 2026-12-31) with the dependency sweep's
-# releases. The threshold is the measured total with main at 4a72c1661b merged in.
-cire/vendor    static  225067   # measured 225067
+# cire/vendor is then raised by 231 B for the outline a contrast theme draws on a chosen Button or SegmentedTabs choice of
+# @cire/ui's (2027-01-01). It adds no dependency. The increase is against the threshold above, 226122; main was not built
+# again. The threshold is the measured total.
+# cire/vendor is then lowered by 1089 B (englishstreetventures/osn#3275, 2026-12-31) with the dependency sweep's
+# releases. The threshold is the measured total with main at 1539e6a75a merged in.
+cire/vendor    static  225264   # measured 225264
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
@@ -561,7 +585,10 @@ cire/vendor    static  225067   # measured 225067
 # cire/landing is then set to its measured total, 1 B up (2026-12-30).
 # cire/landing is then raised by 98 B for the same snug step (englishstreetventures/osn#3125, 2026-12-29), which its
 # stylesheet scans and no page of its draws. The threshold is the measured total with main at 5d77b915c merged in.
-cire/landing   static  75408    # measured 75408
+# cire/landing is then raised by 223 B for the marks a contrast theme draws on the hero's chips, the journey's tabs and the
+# privacy row, and @cire/ui's Button rule (2027-01-01). It adds no dependency. The increase is against the threshold
+# above, 75636; main was not built again. The threshold is the measured total.
+cire/landing   static  75635    # measured 75635
 # musubi/landing and pulse/landing are raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-10): Solid 2's
 # client runtime (@solidjs/signals, @solidjs/web, solid-js) and the Astro Solid renderer's island props store,
 # +19938 B and +21391 B on the Task 1 tree's 15387 and 17057. No headroom: the threshold is the measured total.

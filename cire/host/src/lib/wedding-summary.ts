@@ -1,5 +1,5 @@
 import type { OnboardingStep } from "../components/setup/setup-pages";
-import type { Tier } from "./tiers";
+import type { PaidTier, Tier } from "./tiers";
 import type { WeddingRole } from "./wedding-roles";
 
 export interface WeddingSummary {
@@ -10,13 +10,12 @@ export interface WeddingSummary {
    *  is `surfacesFor()` in `lib/wedding-roles` — the only place the portal
    *  decides anything from this field. */
   role: WeddingRole;
-  // DEFER: optional for APIs that predate tiers until englishstreetventures/osn#1315 lands.
-  tier?: Tier;
-  /** Entitlement keys on this wedding, from the same list: the legacy keys its
-   *  tier implies, plus `premium_templates` where that is held. The invite
-   *  builder reads `premium_templates` from them. */
-  entitlements: string[];
-  /** The tier's guest ceiling. Defaults to 100. */
+  /** The wedding's plan tier. Read it through `tierOf` in `lib/tiers`. */
+  tier: Tier;
+  /** `premium_templates` where the wedding may use them: on Crimson, or held as
+   *  a one-off below it. The invite builder unlocks premium designs by it. */
+  entitlements: "premium_templates"[];
+  /** The tier's guest ceiling as the list last gave it. Defaults to 100. */
   guestCap: number;
   /** Sent only to an owner or an editor, and only when Cire is within 90 days
    *  of deleting the wedding's guest list three years after it was created,
@@ -25,6 +24,20 @@ export interface WeddingSummary {
   /** The setup page this wedding has reached. Sent only to an owner, and only
    *  while setup is not finished. */
   setup?: { step: OnboardingStep };
+}
+
+/**
+ * `wedding` on a tier it has just been raised to, with the `entitlements` the
+ * list endpoint answers for that tier: Crimson includes the premium templates,
+ * and Gold keeps them only where the wedding held them (`listedEntitlements` in
+ * `cire/api/src/services/tiers.ts`).
+ */
+export function raisedTo(wedding: WeddingSummary, tier: PaidTier): WeddingSummary {
+  return {
+    ...wedding,
+    tier,
+    entitlements: tier === "crimson" ? ["premium_templates"] : (wedding.entitlements ?? []),
+  };
 }
 
 /** Why, and from when, the guest-data sweep deletes a wedding's guest list by

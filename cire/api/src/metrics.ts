@@ -15,6 +15,7 @@ import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import type { ChecklistTemplateId } from "./lib/checklist-templates";
+import type { SupportRefusal } from "./lib/support-worker";
 import type { AiRefusal } from "./services/ai";
 import type { RunSheetScope, WeddingRole } from "./services/hosts";
 import type { ImageVariant, OutputFormat } from "./services/invite-image-transform";
@@ -53,6 +54,8 @@ export const CIRE_METRICS = {
   rsvpDigestEmails: "cire.rsvp_digest.emails",
   guestCommsAddresses: "cire.guest_comms.addresses",
   guestCommsLinks: "cire.guest_comms.links",
+  guestMailWaiting: "cire.guest_mail.waiting",
+  guestMailAlerts: "cire.guest_mail.alerts",
   dietaryPreset: "cire.rsvp.dietary_preset.selected",
   plusOneChanged: "cire.plus_one.changed",
   plusOneBlocked: "cire.plus_one.blocked",
@@ -142,6 +145,7 @@ export const CIRE_METRICS = {
   deletionReplayBearerRefusals: "cire.deletion.replay.bearer_refusals",
   aiCalls: "cire.ai.calls",
   aiEndings: "cire.ai.endings",
+  supportCalls: "cire.support.calls",
   billingCalls: "cire.billing.call.count",
   enquiryRouting: "cire.enquiry.routing.count",
   enquiryDisclosureRefused: "cire.enquiry.disclosure_refused.count",
@@ -153,8 +157,8 @@ export const CIRE_METRICS = {
  *  per-IP limiter (429 before the handler) and reserved for that call-site. */
 type ClaimResult = "ok" | "invalid_credentials" | "rate_limited" | "error";
 
-/** Turnstile-gated guest surface. Bounded literal union — never a raw path. */
-export type TurnstileEndpoint = "claim" | "rsvp";
+/** Turnstile-gated surface. Bounded literal union — never a raw path. */
+export type TurnstileEndpoint = "claim" | "rsvp" | "support";
 
 /** Terminal RSVP status after an upsert — matches the cire `rsvps.status` enum. */
 type RsvpStatus = "attending" | "declined" | "maybe";
@@ -490,7 +494,8 @@ type OrganiserSessionRevokedAttrs = { result: "ok" | "error" | "unauthorised" | 
  * `provider_error` — OSN handed us back an `error=` instead of a code.
  * `state_mismatch` — no transaction cookie, or its `state` did not match.
  * `exchange_failed` — the back-channel token request was refused or unreachable.
- * `token_invalid` — the ID token failed verification, or lacked a profile id.
+ * `token_invalid` — the ID token failed verification, lacked a profile id, or
+ *   named a sign-in older than the start leg asked for, or no sign-in time.
  * `bad_request` — the caller's own inputs were wrong (e.g. a foreign
  *   `return_to`); nothing reached the provider.
  */
@@ -548,10 +553,10 @@ type RsvpUpsertedAttrs = { status: RsvpStatus; source: RsvpWriter; result: "ok" 
  *  invited to or not attending, a value of the wrong kind, or a person or
  *  reply not in the save; `question_changed` = an answer to wording, an option
  *  or a question the couple has changed or retired since the page loaded, or
- *  an answer given while the wedding is below gold; `consent_required` = answers
- *  without a tick on the RSVP consent wording that names them;
- *  `consent_outdated` = a member's dietary-only tick over an answered reply
- *  whose consent another kind of writer recorded;
+ *  an answer given while the wedding is below gold; `consent_required` = answers,
+ *  or a member's dietary needs, without a tick on the current RSVP consent
+ *  wording (the response says `plus_one_dietary_unavailable` when those needs
+ *  come from a page that names no wording);
  *  `reply_changed` = a reply a part of which the page left alone, when that
  *  part is no longer what is stored, found by the route's read or inside the
  *  write;
@@ -567,7 +572,6 @@ type RsvpBlockedReason =
   | "answer_invalid"
   | "question_changed"
   | "consent_required"
-  | "consent_outdated"
   | "reply_changed"
   | "too_many_answers";
 type RsvpBlockedAttrs = { reason: RsvpBlockedReason };
@@ -584,6 +588,7 @@ export type RsvpDigestOutcome = "sent" | "failed" | "no_address" | "lookup_faile
 /** Which guest email a comms log row is about. */
 export type GuestCommsMetricKind =
   | "address_confirmation"
+  | "address_saved"
   | "save_the_date"
   | "invite_live"
   | "rsvp_chaser"
@@ -592,6 +597,12 @@ export type GuestCommsMetricKind =
 /** What happened to one address: the comms log's result. */
 export type GuestCommsMetricOutcome = "sent" | "failed" | "unknown" | "not_sent" | "skipped";
 type GuestCommsAddressesAttrs = { kind: GuestCommsMetricKind; outcome: GuestCommsMetricOutcome };
+/** What one try, or the end of its life, did to an email a guest's save made. */
+export type GuestMailWaitingOutcome = "sent" | "kept" | "dropped" | "expired";
+type GuestMailWaitingAttrs = { outcome: GuestMailWaitingOutcome };
+/** What became of one alert to the operator that guest email is failing. */
+export type GuestMailAlertOutcome = "sent" | "failed" | "no_channel";
+type GuestMailAlertsAttrs = { outcome: GuestMailAlertOutcome };
 /** One follow of a guest email's link, by what came of it. */
 export type GuestCommsLinkOutcome = "done" | "nothing" | "invalid" | "failed" | "unavailable";
 type GuestCommsLinksAttrs = { link: "unsubscribe" | "confirm"; outcome: GuestCommsLinkOutcome };
@@ -1256,6 +1267,18 @@ const guestCommsAddresses = createCounter<GuestCommsAddressesAttrs>({
   unit: "{address}",
 });
 
+const guestMailWaiting = createCounter<GuestMailWaitingAttrs>({
+  name: CIRE_METRICS.guestMailWaiting,
+  description: "Emails a guest's own save made, by what a try or their age did to them",
+  unit: "{email}",
+});
+
+const guestMailAlerts = createCounter<GuestMailAlertsAttrs>({
+  name: CIRE_METRICS.guestMailAlerts,
+  description: "Alerts to the operator that guest email is failing, by outcome",
+  unit: "{alert}",
+});
+
 const guestCommsLinks = createCounter<GuestCommsLinksAttrs>({
   name: CIRE_METRICS.guestCommsLinks,
   description: "Guest email unsubscribe and confirm links acted on, by outcome",
@@ -1674,11 +1697,11 @@ export const metricClaimAttempt = (result: ClaimResult): void => claimAttempts.i
 
 const turnstileRejected = createCounter<{ endpoint: TurnstileEndpoint }>({
   name: CIRE_METRICS.turnstileRejected,
-  description: "Guest requests rejected by Turnstile siteverify (fail-closed), by surface",
+  description: "Requests rejected by Turnstile siteverify (fail-closed), by surface",
   unit: "{rejection}",
 });
 
-/** Records a fail-closed Turnstile rejection on a configured guest gate. */
+/** Records a fail-closed Turnstile rejection on a configured gate. */
 export const metricTurnstileRejected = (endpoint: TurnstileEndpoint): void =>
   turnstileRejected.inc({ endpoint });
 
@@ -1791,6 +1814,14 @@ export const metricGuestCommsAddresses = (
   outcome: GuestCommsMetricOutcome,
   count: number,
 ): void => guestCommsAddresses.add(count, { kind, outcome });
+
+/** `count` emails of guests' own saves, by what a try or their age did to them. */
+export const metricGuestMailWaiting = (outcome: GuestMailWaitingOutcome, count = 1): void =>
+  guestMailWaiting.add(count, { outcome });
+
+/** One alert to the operator that guest email is failing. */
+export const metricGuestMailAlert = (outcome: GuestMailAlertOutcome): void =>
+  guestMailAlerts.add(1, { outcome });
 
 /** One POST to a guest email's unsubscribe or confirm link. */
 export const metricGuestCommsLink = (
@@ -2335,6 +2366,30 @@ const aiCalls = createCounter<{ method: AiCallMethod; outcome: AiCallOutcome }>(
 
 export const metricAiCall = (method: AiCallMethod, outcome: AiCallOutcome): void =>
   aiCalls.inc({ method, outcome });
+
+/** What cire-api asks the Musubi support Worker, for a person or once their data or a wedding is gone. It names the call's span too. */
+export type SupportOperation =
+  | "unread"
+  | "list"
+  | "open"
+  | "open_signed_out"
+  | "status"
+  | "read"
+  | "write_again"
+  | "close"
+  | "forget_people"
+  | "forget_subjects";
+/** `ok`, or why the call came to nothing. */
+export type SupportCallOutcome = "ok" | SupportRefusal;
+
+const supportCalls = createCounter<{ operation: SupportOperation; outcome: SupportCallOutcome }>({
+  name: CIRE_METRICS.supportCalls,
+  description: "Calls to the Musubi support Worker, by operation and outcome",
+  unit: "{call}",
+});
+
+export const metricSupportCall = (operation: SupportOperation, outcome: SupportCallOutcome): void =>
+  supportCalls.inc({ operation, outcome });
 
 /** What a queued ending tells the Musubi AI Worker: one person's loans for a wedding, or the whole wedding. */
 export type AiEndingKind = "loans" | "group";

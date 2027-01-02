@@ -290,7 +290,7 @@ describe("InviteMessageCopy", () => {
     mount(json({ error: "nope" }, 500));
 
     const note = await waitFor(() =>
-      screen.getByText("Could not load the households. Refresh to try again."),
+      screen.getByText("Couldn't load your households. Refresh to try again."),
     );
     expect(picker().getAttribute("aria-describedby")).toBe(note.id);
     expect(optionLabels()).toEqual(["No household (placeholder code)"]);
@@ -303,7 +303,7 @@ describe("InviteMessageCopy", () => {
     mount(new TypeError("network down"));
 
     await waitFor(() =>
-      expect(screen.getByText("Could not load the households. Refresh to try again.")).toBeTruthy(),
+      expect(screen.getByText("Couldn't load your households. Refresh to try again.")).toBeTruthy(),
     );
   });
 
@@ -355,7 +355,7 @@ describe("InviteMessageCopy", () => {
 
     await loaded();
     expect(authFetchMock).toHaveBeenCalledTimes(2);
-    expect(screen.queryByText("Could not load the households. Refresh to try again.")).toBeNull();
+    expect(screen.queryByText("Couldn't load your households. Refresh to try again.")).toBeNull();
   });
 
   it("keeps a newer read's list when an older read fails after it", async () => {
@@ -370,7 +370,7 @@ describe("InviteMessageCopy", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(optionLabels()).toContain("Sharma · SHARMA-KITE-77Q2");
-    expect(screen.queryByText("Could not load the households. Refresh to try again.")).toBeNull();
+    expect(screen.queryByText("Couldn't load your households. Refresh to try again.")).toBeNull();
   });
 
   it("sends a signed-out organiser to sign in", async () => {
@@ -383,7 +383,7 @@ describe("InviteMessageCopy", () => {
     mount(new Error("AuthExpiredError"));
 
     await waitFor(() => expect(redirectSpy).toHaveBeenCalled());
-    expect(screen.queryByText("Could not load the households. Refresh to try again.")).toBeNull();
+    expect(screen.queryByText("Couldn't load your households. Refresh to try again.")).toBeNull();
   });
 
   it("says when there is no household to choose yet", async () => {

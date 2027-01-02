@@ -145,7 +145,9 @@ describe("what a deletion queues", () => {
       seedAccount(sqlite, "other", ["other"]);
       openWallet(sqlite, "other");
       return Effect.gen(function* () {
-        expect(yield* runHardDeleteSweep({ aiExpected: expected })).toEqual({ purged: 1 });
+        expect(yield* runHardDeleteSweep({ aiExpected: expected, supportExpected: false })).toEqual(
+          { purged: 1 },
+        );
         expect(queuedIds(sqlite)).toEqual([...rows]);
         expect(sqlite.query("SELECT account_id AS id FROM ai_wallets").all()).toEqual([
           { id: "acc_other" },
@@ -159,7 +161,9 @@ describe("what a deletion queues", () => {
     seedAccount(sqlite, "a", ["a"]);
     dueForDeletion(sqlite, "a");
     return Effect.gen(function* () {
-      expect(yield* runHardDeleteSweep({ aiExpected: false })).toEqual({ purged: 1 });
+      expect(yield* runHardDeleteSweep({ aiExpected: false, supportExpected: false })).toEqual({
+        purged: 1,
+      });
       expect(queued(sqlite)).toEqual([]);
     }).pipe(Effect.provide(layer));
   });
@@ -174,7 +178,10 @@ describe("what a deletion queues", () => {
         const { layer, sqlite } = createTestLayerWithSqlite();
         seedAccount(sqlite, "a", ["a", "b"]);
         openWallet(sqlite, "a");
-        const profiles = createProfileService(auth, { aiExpected: expected });
+        const profiles = createProfileService(auth, {
+          aiExpected: expected,
+          supportExpected: false,
+        });
         return Effect.gen(function* () {
           yield* profiles.deleteProfile("acc_a", "usr_b");
           expect(queuedIds(sqlite)).toEqual([...rows]);
@@ -187,7 +194,7 @@ describe("what a deletion queues", () => {
     const { layer, sqlite } = createTestLayerWithSqlite();
     seedAccount(sqlite, "a", ["a"]);
     seedAccount(sqlite, "other", ["other", "other2"]);
-    const profiles = createProfileService(auth, { aiExpected: true });
+    const profiles = createProfileService(auth, { aiExpected: true, supportExpected: false });
     return Effect.gen(function* () {
       yield* Effect.flip(profiles.deleteProfile("acc_a", "usr_a"));
       yield* Effect.flip(profiles.deleteProfile("acc_a", "usr_other2"));

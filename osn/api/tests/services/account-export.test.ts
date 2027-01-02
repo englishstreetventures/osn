@@ -1,7 +1,14 @@
 import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
 
-import { exportLines, type AiExportBinding } from "../../src/services/account-export";
+import {
+  exportLines,
+  type AiExportBinding,
+  type SupportExportBinding,
+  type SupportExportConfig,
+} from "../../src/services/account-export";
+import { NO_AI } from "../../src/services/ai-forgets";
+import { NO_SUPPORT } from "../../src/services/support-forgets";
 import { capturedLogs } from "../helpers/captured-logs";
 import { createTestLayerWithSqlite } from "../helpers/db";
 
@@ -112,6 +119,7 @@ const exported = async (
     db,
     accountId: "acc_alice",
     ai: { binding, expected },
+    support: NO_SUPPORT,
     run: (effect) => Effect.runPromise(effect.pipe(Effect.provide(logs.layer))),
     ...(aiTimeoutMs === undefined ? {} : { aiTimeoutMs }),
     downstreams: [{ namespace: "pulse", url: "http://pulse/export", audience: "pulse-api" }],
@@ -271,6 +279,7 @@ describe("the account export's Musubi AI sections", () => {
           db: seeded().db,
           accountId: "acc_alice",
           ai: { binding: ai.binding, expected: true },
+          support: NO_SUPPORT,
           run: (effect) =>
             Effect.runPromise(effect.pipe(Effect.provide(capturedLogs().layer))).then((value) => {
               pageRead = true;
@@ -326,5 +335,250 @@ describe("the account export's Musubi AI sections", () => {
     expect(lines.filter(({ section }) => section === "musubi_ai.calls")).toHaveLength(20);
     expect(lines.slice(20)).toEqual(cut ? [{ degraded: "musubi_ai", reason: "truncated" }] : []);
     expect(logged).toEqual(cut ? pageFailed("truncated", 21) : []);
+  });
+});
+
+const TICKET = {
+  reference: "CS-ALPHA1",
+  product: "cire",
+  sender: "host",
+  profile: "usr_alice_1",
+  replyTo: "alice@example.com",
+  status: "answered",
+  about: {
+    page: "guests",
+    subject: { id: "wed_1", name: "Alice and Sam" },
+    reason: "plan_full",
+    limit: { kind: "cire_mail", day: "2026-12-30" },
+  },
+  createdAt: 10,
+  lastMessageAt: 30,
+  readAt: 40,
+  messages: [
+    { author: "customer", text: "The guest list is empty.", createdAt: 11 },
+    { author: "support", text: "It is back.", createdAt: 30 },
+  ],
+};
+const BARE = {
+  ...TICKET,
+  reference: "CS-BRAVO2",
+  product: "musubi",
+  sender: "account",
+  profile: "usr_alice_2",
+  replyTo: null,
+  status: "new",
+  about: { page: "account" },
+  readAt: null,
+  messages: [TICKET.messages[0]],
+};
+const ticketsOf = (tickets: readonly unknown[], next: string | null = null) => ({
+  ok: true,
+  tickets,
+  next,
+});
+
+type SupportInput = Parameters<SupportExportBinding["exportRows"]>[0];
+
+const supporting = (answer: (input: SupportInput, call: number) => unknown) => {
+  const asked: SupportInput[] = [];
+  const binding: SupportExportBinding = {
+    exportRows: async (input) => {
+      asked.push(input);
+      return answer(input, asked.length) as never;
+    },
+  };
+  return { asked, binding };
+};
+
+const exportedWith = async (
+  support: SupportExportConfig,
+  {
+    ai = NO_AI,
+    supportTimeoutMs,
+  }: {
+    ai?: Parameters<typeof exportLines>[0]["ai"];
+    supportTimeoutMs?: number;
+  } = {},
+) => {
+  const lines: Record<string, unknown>[] = [];
+  const logs = capturedLogs();
+  for await (const line of exportLines({
+    db: seeded().db,
+    accountId: "acc_alice",
+    ai,
+    support,
+    run: (effect) => Effect.runPromise(effect.pipe(Effect.provide(logs.layer))),
+    ...(supportTimeoutMs === undefined ? {} : { supportTimeoutMs }),
+    downstreams: [{ namespace: "pulse", url: "http://pulse/export", audience: "pulse-api" }],
+    fetchStream: async () => new Response('{"section":"pulse.rsvps","record":{}}\n'),
+  })) {
+    lines.push(JSON.parse(line) as Record<string, unknown>);
+  }
+  return { lines, logged: logs.lines.map(({ level, message }) => [level, message]) };
+};
+
+const ofSupport = (lines: readonly Record<string, unknown>[]) =>
+  lines.filter(
+    (line) =>
+      String(line.section).startsWith("musubi_support") || line.degraded === "musubi_support",
+  );
+
+const supportPageFailed = (reason: string, page: number) => [
+  ["ERROR", ["Musubi support export page failed", { reason, page }]],
+];
+
+const APPS_THEN_END = [{ section: "pulse.rsvps", record: {} }, { end: true }];
+
+describe("the account export's Musubi support section", () => {
+  it("writes each ticket over two pages, after the Musubi AI sections and before the apps'", async () => {
+    const support = supporting((_input, call) =>
+      call === 1
+        ? ticketsOf([{ ...TICKET, id: "ticket_internal", bytes: 24 }], "ticket_page")
+        : ticketsOf([BARE]),
+    );
+    const ai = answering(() => ({ ...EMPTY, calls: [own(1)] }));
+    const { lines, logged } = await exportedWith(
+      { binding: support.binding, expected: true },
+      { ai: { binding: ai.binding, expected: true } },
+    );
+    expect(support.asked).toEqual([
+      { profiles: PROFILES },
+      { profiles: PROFILES, after: "ticket_page" },
+    ]);
+    expect(lines.slice(-5)).toEqual([
+      { section: "musubi_ai.calls", record: own(1) },
+      { section: "musubi_support.tickets", record: TICKET },
+      { section: "musubi_support.tickets", record: BARE },
+      ...APPS_THEN_END,
+    ]);
+    expect(lines[0]?.sections).toContain("musubi_support.tickets");
+    expect(JSON.stringify(lines)).not.toMatch(/ticket_internal|ticket_page/);
+    expect(logged).toEqual([]);
+  });
+
+  it("writes nothing of it where the tier does not run the Worker, as on production", async () => {
+    const { lines, logged } = await exportedWith(NO_SUPPORT);
+    expect(ofSupport(lines)).toEqual([]);
+    expect(logged).toEqual([]);
+    expect(lines.slice(-2)).toEqual(APPS_THEN_END);
+  });
+
+  it("says the section is missing where the Worker is expected and not bound", async () => {
+    const { lines, logged } = await exportedWith({ binding: null, expected: true });
+    expect(ofSupport(lines)).toEqual([{ degraded: "musubi_support", reason: "not_bound" }]);
+    expect(logged).toEqual(supportPageFailed("not_bound", 1));
+    expect(lines.slice(-2)).toEqual(APPS_THEN_END);
+  });
+
+  const failing: readonly (readonly [string, string, () => unknown])[] = [
+    [
+      "throws",
+      "threw",
+      () => {
+        throw new Error("CS-ALPHA1 is locked");
+      },
+    ],
+    ["refuses", "refused", () => ({ ok: false, error: "unavailable" })],
+    ["does not answer", "timed_out", () => new Promise(() => {})],
+    ["answers nothing", "answer_outside_contract", () => undefined],
+    [
+      "answers a ticket with no words",
+      "answer_outside_contract",
+      () => ticketsOf([TICKET, { ...TICKET, messages: undefined }]),
+    ],
+  ];
+
+  it.each(failing)(
+    "says the section is missing where the Worker %s, and writes every other one",
+    async (_what, reason, answer) => {
+      const support = supporting(answer);
+      const { lines, logged } = await exportedWith(
+        { binding: support.binding, expected: true },
+        { supportTimeoutMs: 30 },
+      );
+      expect(ofSupport(lines)).toEqual([{ degraded: "musubi_support", reason }]);
+      expect(support.asked).toHaveLength(1);
+      expect(lines.filter(({ section }) => section === "profiles")).toHaveLength(2);
+      expect(lines.slice(-2)).toEqual(APPS_THEN_END);
+      expect(logged).toEqual(supportPageFailed(reason, 1));
+    },
+  );
+
+  it("still reads the tickets where the Musubi AI Worker fails", async () => {
+    const support = supporting(() => ticketsOf([TICKET]));
+    const { lines } = await exportedWith(
+      { binding: support.binding, expected: true },
+      { ai: { binding: null, expected: true } },
+    );
+    expect(ofAi(lines)).toEqual([{ degraded: "musubi_ai", reason: "not_bound" }]);
+    expect(ofSupport(lines)).toEqual([{ section: "musubi_support.tickets", record: TICKET }]);
+  });
+
+  it("keeps the first page and says the rest is missing where the second is refused", async () => {
+    const support = supporting((_input, call) =>
+      call === 1 ? ticketsOf([TICKET], "ticket_page") : { ok: false, error: "unavailable" },
+    );
+    const { lines, logged } = await exportedWith({ binding: support.binding, expected: true });
+    expect(ofSupport(lines)).toEqual([
+      { section: "musubi_support.tickets", record: TICKET },
+      { degraded: "musubi_support", reason: "refused" },
+    ]);
+    expect(logged).toEqual(supportPageFailed("refused", 2));
+  });
+
+  it.each([
+    [10, false],
+    [11, true],
+  ])("reads at most 10 pages: of %i, cut short is %s", async (pages, cut) => {
+    const support = supporting((_input, call) =>
+      ticketsOf([TICKET], call < pages ? `ticket_${call}` : null),
+    );
+    const { lines: all, logged } = await exportedWith({
+      binding: support.binding,
+      expected: true,
+    });
+    const lines = ofSupport(all);
+    expect(support.asked).toHaveLength(10);
+    expect(lines.filter(({ section }) => section === "musubi_support.tickets")).toHaveLength(10);
+    expect(lines.slice(10)).toEqual(
+      cut ? [{ degraded: "musubi_support", reason: "truncated" }] : [],
+    );
+    expect(logged).toEqual(cut ? supportPageFailed("truncated", 11) : []);
+  });
+
+  it("starts at most 31 of the 32 Workers a request may, its own one of them, with both Workers past their last page", async () => {
+    const support = supporting((_input, call) => ticketsOf([TICKET], `ticket_${call}`));
+    const ai = answering((_input, call) => ({ ...EMPTY, next: { at: call, row: call } }));
+    const { lines } = await exportedWith(
+      { binding: support.binding, expected: true },
+      { ai: { binding: ai.binding, expected: true } },
+    );
+    expect(ofAi(lines).at(-1)).toEqual({ degraded: "musubi_ai", reason: "truncated" });
+    expect(ofSupport(lines).at(-1)).toEqual({ degraded: "musubi_support", reason: "truncated" });
+    expect(1 + ai.asked.length + support.asked.length).toBe(31);
+  });
+
+  it("gives a page 10 seconds where no limit is passed in", async () => {
+    vi.useFakeTimers();
+    try {
+      const asked = Promise.withResolvers<void>();
+      const support = supporting(() => {
+        asked.resolve();
+        return new Promise(() => {});
+      });
+      let done = false;
+      const exporting = exportedWith({ binding: support.binding, expected: true }).finally(() => {
+        done = true;
+      });
+      await asked.promise;
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(ofSupport((await exporting).lines)).toEqual([
+        { degraded: "musubi_support", reason: "timed_out" },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

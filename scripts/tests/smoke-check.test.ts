@@ -2088,10 +2088,13 @@ describe("annotation", () => {
 });
 
 describe("SMOKE_TARGETS", () => {
-  test("covers every surface on dev, and on production every one but Musubi AI, which ships to dev alone", () => {
+  test("covers every surface on dev, and on production every one but Musubi AI and Musubi support, which ship to dev alone", () => {
     const keys = Object.keys(SMOKE_TARGETS) as (keyof typeof SMOKE_TARGETS)[];
     expect(keys.filter((key) => devTarget(key) === undefined)).toEqual([]);
-    expect(keys.filter((key) => productionTarget(key) === undefined)).toEqual(["musubi_ai"]);
+    expect(keys.filter((key) => productionTarget(key) === undefined)).toEqual([
+      "musubi_ai",
+      "musubi_support",
+    ]);
   });
 
   test("SM1: names the Worker each production stack deploys, by its production name; only the guest site needs the marketing origin", () => {
@@ -2164,6 +2167,27 @@ describe("SMOKE_TARGETS", () => {
     );
     expect(onProduction.length).toBeGreaterThan(0);
     expect(onProduction.filter(({ url }) => url.endsWith("/health/ai"))).toEqual([]);
+  });
+
+  test("checks the Musubi support Worker on dev alone, through osn-api's /health/support with the bearer, and rolls back musubi-support-dev", () => {
+    expect(devTarget("musubi_support")?.probes({ origin: OSN_API_DEV })).toEqual([
+      {
+        url: `${OSN_API_DEV}/health/support`,
+        expects: { kind: "json", fields: { ok: true } },
+        bearer: "INTERNAL_SERVICE_SECRET",
+      },
+    ]);
+    expect(devTarget("musubi_support")?.worker).toBe("musubi-support-dev");
+    expect(devTarget("musubi_support")?.access).toBe(false);
+    const onProduction = (Object.keys(SMOKE_TARGETS) as (keyof typeof SMOKE_TARGETS)[]).flatMap(
+      (key) =>
+        productionTarget(key)?.probes({
+          origin: "https://a.example.test",
+          marketing: "https://b.example.test",
+        }) ?? [],
+    );
+    expect(onProduction.length).toBeGreaterThan(0);
+    expect(onProduction.filter(({ url }) => url.endsWith("/health/support"))).toEqual([]);
   });
 
   test("checks osn-api's coordination store round trip on both tiers", () => {

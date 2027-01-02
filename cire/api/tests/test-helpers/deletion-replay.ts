@@ -190,11 +190,12 @@ export function rowsOf(
   );
 }
 
-/** `rows` as a run's sign-out leaves them: no session but a revoke mark, and no link's address. */
+/** `rows` as a run's sign-out leaves them: no session but a revoke mark, no link's address and no waiting guest email. */
 export const signedOut = (rows: Rows): Rows => ({
   ...rows,
   organiser_sessions: rows.organiser_sessions!.filter((row) => String(row.id).startsWith("osr_")),
   sessions: [],
+  guest_mail_waiting: [],
   guest_account_links: rows.guest_account_links!.map((row) =>
     Object.assign({}, row, { account_email: null }),
   ),
@@ -323,6 +324,7 @@ export const replayInput = (
   cursor,
   nowMs: NOW_MS,
   aiExpected: call.aiExpected ?? false,
+  supportExpected: false,
   ...(call.budget === undefined ? {} : { statementBudget: call.budget }),
 });
 

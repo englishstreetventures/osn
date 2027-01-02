@@ -100,6 +100,7 @@ export function baseEnv(
     ASTRO_TELEMETRY_DISABLED: "1",
     WRANGLER_SEND_METRICS: "false",
     TURNSTILE_SECRET_KEY: "",
+    SUPPORT_TURNSTILE_SECRET_KEY: "",
     VITE_TURNSTILE_SITEKEY: "",
     PUBLIC_TURNSTILE_SITEKEY: "",
     PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN: "",
@@ -141,8 +142,9 @@ function cireStripeEnv(testMode: StripeTestModeSettings | undefined): AppSpec["e
  * osn-api; without it cire-api finds no owner's address, mails no owner and
  * adds nobody to a wedding by handle.
  * `stripeTestMode` replaces cire-api's Stripe settings (`cireStripeEnv`).
- * The billing Worker runs off the suite clock: workerd and the Stripe it talks
- * to read the real one, and no flow compares its times with the suite's.
+ * The billing and support Workers run off the suite clock: workerd and the
+ * Stripe the first talks to read the real one, and no flow compares their times
+ * with the suite's.
  */
 export function appSpecs(cireArc?: CireArcKey, stripeTestMode?: StripeTestModeSettings): AppSpec[] {
   const ownerAddresses: Record<string, string> = {};
@@ -243,8 +245,10 @@ export function appSpecs(cireArc?: CireArcKey, stripeTestMode?: StripeTestModeSe
         CIRE_E2E_RSVP_DEADLINE: CIRE_RSVP_DEADLINE,
         CIRE_E2E_REGISTRY: "1",
         CIRE_E2E_CLIENT_ADDRESS: "1",
+        CIRE_E2E_UNMETERED_CHANGES: "1",
         CIRE_E2E_ORGANISER: "1",
         WEB_ORIGIN: CIRE_WEB_ORIGINS,
+        MARKETING_ORIGIN: ORIGINS.cireLanding,
         OSN_ISSUER_URL: ORIGINS.osnApi,
         OSN_JWKS_URL: `${ORIGINS.osnApi}/.well-known/jwks.json`,
         CIRE_API_ORIGIN: ORIGINS.cireApi,
@@ -292,6 +296,16 @@ export function appSpecs(cireArc?: CireArcKey, stripeTestMode?: StripeTestModeSe
         BILLING_RETURN_ORIGINS: ORIGINS.cireVendor,
         BILLING_PURCHASE_RETURN_ORIGINS: ORIGINS.cireHost,
         BILLING_EVENTS_URL: `http://${API_HOSTNAME}:${PORTS.cireApi}`,
+      },
+    },
+    {
+      name: "support",
+      dir: "tools/local-support",
+      command: ["bun", "--no-env-file", "src/main.ts"],
+      readyUrl: `${ORIGINS.support}/search`,
+      env: {
+        SUPPORT_LOCAL_PORT: String(PORTS.support),
+        SUPPORT_LOCAL_STATE: resolve(STATE_DIR, "support"),
       },
     },
     {

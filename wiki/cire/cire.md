@@ -27,7 +27,7 @@ related:
   - "[[cire-guest-comms]]"
   - "[[account-deletion]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2027-01-01
 ---
 
 # Cire
@@ -66,7 +66,7 @@ Two separate systems by design — full contract in [[cire-auth]]:
 - **Per-section invite theming (#152)** — organisers theme each invite section with a bounded set of fonts + colours (migration `0014`). The allowlist is CSS-injection-safe: only known font keys and validated colour values reach the rendered styles, so a malicious value can't break out into arbitrary CSS. The colour validator's single source of truth is the zero-dependency `@cire/theme` package (`isSafeCssColor`) — `cire/api` validates at write time and `cire/invites` re-checks at render time from the same definition. A shared **scoped token bridge** (`sectionTokenBridge`, 2026-07-09) re-points the guest site's Tailwind tokens at the validated `--invite-*` vars per section, so the theme reaches every descendant (event-card buttons, hover states, the RSVP/details modals). This fixed the reported "details theme only changed the header" bug. Migration `0028` made the last hardcoded guest-facing copy editable (events-section eyebrow/heading + the post-claim welcome greeting), and the guest tab `<title>` follows the couple's hero title. A shared invite link unfurls as a card with that title and the couple's hero photo, or a fixed wax-seal image when there is none. Full contract in [[cire-invite-builder]].
 - **Google Maps Embed preview (#146)** — venue/location previews use the Maps Embed API, key-optional with a CSS-card fallback when no key is set (same graceful-degradation pattern as Turnstile and the optional email).
 - **Turnstile bot protection (#154)** — the guest claim is gated by Cloudflare Turnstile, key-optional and fail-closed; **inert until a widget is created**. RSVP carries no challenge, since the claim already gates it. See [[turnstile]].
-- **Organiser Security / Devices section (#155)** — the portal's `SecurityPanel` ("Your devices & passkeys") links to Musubi instead of mounting `@osn/auth-ui`'s `PasskeysView`. Passkeys are bound to `musubi.social`, so `host.cireweddings.com` cannot run the ceremony, and under the OIDC redirect the portal holds no OSN token to manage them with. "Manage on musubi" opens Musubi's Settings → Security (`/settings#security`) in a new tab, and says that signing out of Cire leaves the Musubi account signed in. See [[passkey-primary]], [[sessions]].
+- **Organiser Security / Devices section (#155)** — the portal's `SecurityPanel` ("Your devices & passkeys") links to Musubi instead of mounting `@osn/auth-ui`'s `PasskeysView`. Passkeys are bound to `musubi.social`, so `host.cireweddings.com` cannot run the ceremony, and under the OIDC redirect the portal holds no OSN token to manage them with. "Manage on Musubi" opens Musubi's Settings → Security (`/settings#security`) in a new tab, and says that signing out of Cire leaves the Musubi account signed in. See [[passkey-primary]], [[sessions]].
 - **Remove my Cire data** — the portal's account menu opens a screen (`#/remove-data`, `RemoveCireData`) where a host removes their Cire data and keeps their Musubi account: it lists each wedding they hold a seat on and what removal does to it, offers each wedding they alone own its download and a way to add another owner, sends them to Money gifts to hand over any wedding's payout account they hold, takes an answer for each, sends them to Musubi to confirm it's them, and removes everything at once ([[cire-auth#A host removes their Cire data]], [[dsar#Cire (wedding-invite) data]]). Above that, when the account is linked to guest seats, a guest part lists those weddings by name and, after the same confirmation, removes the links and the "signed in" mark on the replies their seats sent, and nothing else ([[cire-auth#A guest removes their Cire data]]). A wedding's download page (`#/w/<id>/settings/export`) also offers an owner the way to add another owner; Musubi's account deletion links each wedding the person alone owns there.
 
 ## Data model
@@ -83,7 +83,7 @@ Two separate systems by design — full contract in [[cire-auth]]:
 ## Local dev
 
 ```bash
-bun run dev:cire   # @cire/api + @cire/invites + @cire/host + @osn/api + the local billing and Musubi AI Workers
+bun run dev:cire   # @cire/api + @cire/invites + @cire/host + @osn/api + the local billing, Musubi AI and Musubi support Workers
 ```
 
 `@osn/api` is included because organiser sign-in redirects to the OSN issuer. Every
@@ -215,6 +215,8 @@ Open tabs catch up on their next refetch.
 
 Push is off when cire-api has no `REALTIME_HUB` binding: `/realtime/*` answers
 503, publishes do nothing, and tabs fall back to their own refetch triggers.
+A tab also reads the wedding list once when an open wedding's subscription
+gives up, then at most once a minute however many weddings are opened.
 Each deployed isolate then logs `REALTIME_HUB binding missing in a deployed
 tier` once, as an error ([`src/index.ts`](../../cire/api/src/index.ts)), which
 is expected while push is off. No var turns push off; the binding is the

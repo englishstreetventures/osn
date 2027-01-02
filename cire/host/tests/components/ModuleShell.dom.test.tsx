@@ -83,7 +83,6 @@ const SETTINGS: WeddingSettings = {
   slug: "r-and-v",
   displayName: "R & V",
   weddingMonth: "2099-06",
-  weddingDate: "2099-06-01",
   guestCountEstimate: null,
   currency: "AUD",
   budgetTotalMinor: null,
@@ -130,7 +129,8 @@ beforeEach(() => {
   authFetch.mockReset();
   authFetch.mockImplementation(async (input: unknown) => {
     const path = String(input).split("?")[0]!;
-    if (path.endsWith("/tasks")) return json({ tasks: [{ ...TASK, dueAt: soon() }] });
+    if (path.endsWith("/tasks"))
+      return json({ tasks: [{ ...TASK, dueAt: soon() }], viewerHostId: null });
     if (path.endsWith("/vendors")) return json({ vendors: [VENDOR] });
     if (path.endsWith("/budget")) return json(NO_BUDGET);
     if (path.endsWith("/rsvps")) return json({ events: [REPLY_EVENT] });
@@ -258,6 +258,7 @@ vi.mock("../../src/components/InviteBuilder", async () => {
       canEdit: boolean;
       view: string;
       codesRevision?: number;
+      onHouseholdsUnread?: (isUnread: boolean) => void;
       inviteMessageLinks?: JSX.Element;
     }) => {
       builderMounts += 1;
@@ -282,6 +283,9 @@ vi.mock("../../src/components/InviteBuilder", async () => {
         >
           {p.weddingId}
           {p.inviteMessageLinks}
+          <button type="button" onClick={() => p.onHouseholdsUnread?.(true)}>
+            stub-unread
+          </button>
         </div>
       );
     },
@@ -291,9 +295,10 @@ vi.mock("../../src/components/RemintPanel", () => ({
   default: (p: {
     weddingId: string;
     onReminted?: () => void;
+    isUnreadBelow?: boolean;
     inviteMessageLinks?: JSX.Element;
   }) => (
-    <div data-testid="codes">
+    <div data-testid="codes" data-unread-below={String(p.isUnreadBelow)}>
       <button type="button" onClick={() => p.onReminted?.()}>
         stub-remint
       </button>
@@ -665,7 +670,7 @@ describe("ModuleShell", () => {
       within(rail()).queryByRole("group", { name: "Countdown and replies" })?.textContent;
     const setMonth = () => within(rail()).queryByRole("link", { name: "Set a month" });
     const noEvents = () => answer("/events", () => json([]));
-    const UNDECIDED = { ...SETTINGS, weddingMonth: null, weddingDate: null };
+    const UNDECIDED = { ...SETTINGS, weddingMonth: null };
     const answer = (path: string, respond: () => Response | Promise<Response>) => {
       const rest = authFetch.getMockImplementation()!;
       authFetch.mockImplementation(async (input: unknown) =>
@@ -1112,6 +1117,9 @@ describe("ModuleShell", () => {
     expect(builder.getAttribute("data-codes-revision")).toBe("0");
     fireEvent.click(screen.getByRole("button", { name: "stub-remint" }));
     expect(builder.getAttribute("data-codes-revision")).toBe("1");
+    expect(codes.getAttribute("data-unread-below")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "stub-unread" }));
+    expect(codes.getAttribute("data-unread-below")).toBe("true");
   });
 
   it("gives an editor co-host Codes for the message, without the owner's re-mint", async () => {

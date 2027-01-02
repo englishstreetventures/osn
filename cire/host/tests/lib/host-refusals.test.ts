@@ -7,7 +7,7 @@ describe("addHostError", () => {
     [
       "an unknown handle",
       404,
-      { error: "No OSN account with that handle" },
+      { error: "No Musubi account with that handle" },
       "No Musubi account found for @ghost.",
     ],
     [
@@ -57,7 +57,7 @@ describe("addHostError", () => {
     [
       "a service that is down",
       502,
-      { error: "OSN handle lookup failed" },
+      { error: "Musubi handle lookup failed" },
       "Could not add them. Please try again.",
     ],
   ])("words the refusal of %s", (_, status, body, sentence) => {

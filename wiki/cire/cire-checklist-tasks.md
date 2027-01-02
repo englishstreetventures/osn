@@ -12,7 +12,7 @@ related:
   - "[[d1-limits]]"
   - "[[toast]]"
   - "[[realtime]]"
-last-reviewed: 2026-12-30
+last-reviewed: 2027-01-01
 ---
 # Checklist / Tasks
 
@@ -31,9 +31,10 @@ Built by the baseline `0001_initial.sql` (`migrations-archive/0038_tasks.sql`
 first); `0086_task_templates.sql` added the four template columns and the
 unique index with `ALTER TABLE ADD` and no rebuild, and
 `0091_task_assignees.sql` the unique index on `(id, wedding_id)` that the
-holders table references ([[#Assignees]]). `0087_task_assigned_host.sql` added
-`assigned_host_id`, below the table. `20261021153838_task_run_time.sql` added the five
-run-time columns and `tasks_event_idx`, again in place ([[cire-run-sheet]]).
+holders table references ([[#Assignees]]). `20261021153838_task_run_time.sql` added
+the five run-time columns and `tasks_event_idx`, again in place
+([[cire-run-sheet]]). `20261230182825_drop_task_assigned_host.sql` drops the
+single-assignee column and its index, which the baseline creates.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -50,7 +51,7 @@ run-time columns and `tasks_event_idx`, again in place ([[cire-run-sheet]]).
 | `template_id` | `text` | the template that seeded the task (`'starter'`); NULL on a task the couple typed |
 | `template_item` | `text` | the item's stable key in that template; NULL on a typed task |
 | `due_offset_days` | `integer` | days from the wedding's anchor ([[#Due dates that follow the wedding]]) the item was seeded with, negative before it; NULL on a typed task |
-| `due_source` | `text` NOT NULL | `'template'`: `due_at` follows the wedding's anchor. `'manual'` (default, and every typed task): `due_at` is whatever the couple set, or NULL for a starter task they added with no due date |
+| `due_source` | `text` NOT NULL | `'template'`: `due_at` follows the wedding's anchor. `'manual'` (default, and every typed task): `due_at` is whatever the couple set, or NULL for a starter task they added with no due date. Two triggers refuse any other value |
 | `run_at` | `text` | a fixed time on the day, `YYYY-MM-DDTHH:MM:SS±HH:MM`, or the time a task kept when its event was removed; NULL on an untimed or linked task |
 | `run_timezone` | `text` | the IANA zone of `run_at`, as the organiser chose it |
 | `event_id` | `text` | FK → `events(id)` ON DELETE SET NULL; the event a linked task's time is counted from |
@@ -65,27 +66,6 @@ read.
 
 Who holds a task is not a column here: it is the `task_assignees` table
 ([[#Assignees]]).
-
-> [!important] `assigned_host_id` is in the database and nowhere else
-> `0087_task_assigned_host.sql` added `assigned_host_id` (nullable `text`, FK →
-> `wedding_hosts(id)` ON DELETE SET NULL) and its partial index
-> `tasks_assigned_host_idx (assigned_host_id) WHERE assigned_host_id IS NOT NULL`,
-> for a single assignee. `0091_task_assignees.sql` copied each value onto
-> `task_assignees` and left the column, because every deploy migrates before the
-> new Worker serves and the Worker before it still reads the column
-> ([[production-deploy#4. Database migrations]]). `cire/db/src/schema.ts` does not
-> declare it, since Drizzle names every declared column in each insert, select
-> and returning, so no statement this API sends names it; only the Worker before
-> `0091` reads and writes it, if it serves again. The test DDL in
-> `cire/api/src/db/setup.ts` keeps it, and `cire/api/tests/db/ddl-lockstep.test.ts`
-> excuses it from the Drizzle comparison alone. Never declare it again, and never
-> copy it onto `task_assignees` a second time: a holder removed since `0091` may
-> still be in it. englishstreetventures/osn#1636 drops it, in the first cire-api
-> release after the one shipping `0091` reaches production.
->
-> If cire-api rolls back past this release, holders changed while the old Worker
-> serves are lost when the new Worker returns. Roll forward rather than leave the
-> old Worker serving.
 
 **Indexes:**
 
@@ -363,9 +343,9 @@ a profile id, because the helper run sheet filters on the seat
 
 ### `task_assignees` table
 
-Built by `0091_task_assignees.sql`: one row per task and seat. The migration
-also gave each task whose `assigned_host_id` named a seat of its own wedding one
-holder row, stamped with the time it ran.
+Built by `0091_task_assignees.sql`: one row per task and seat. A row the
+migration copied from a task's single assignee carries the time the migration
+ran in `assigned_at`.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -498,12 +478,7 @@ An open task nobody holds shows an empty dotted circle, "Nobody assigned yet"
 
 The reader's seat is `viewerHostId` from `GET /tasks`; `readTaskList` in
 `tasks-store.ts` keeps it beside the rows, and both readers of the list — the
-checklist and Overview — go through it. Every task the portal reads, from the
-list or from a write's answer, goes through `readTaskRow`, which also reads the
-API before holders: that API sends one `assignedHostId` and no
-`assigneeHostIds`, and the cire stack job uploads the portal and cire-api in one run in no set order
-([[production-deploy#5.6 Approval order when a cire release changes what a plan tier opens]]),
-so the portal shows that one seat as the task's holder, or nobody. The seats come from `lib/hosts-store.ts`,
+checklist and Overview — go through it. The seats come from `lib/hosts-store.ts`,
 a cache with the contract in [[cire-host-portal-layout#Organiser client caches: stale-while-revalidate]];
 the checklist reads it only once some task is held or some note mentions
 someone, or when an owner or editor opens a task. Until the seats answer, the stack shows an empty avatar per
@@ -590,7 +565,7 @@ bucket by bucket.
 
 | Route | Body | Answer |
 |---|---|---|
-| `GET …/tasks/templates/:templateId` | — | `{ preview: { templateId, countsFrom, weddingDate, items } }`; each item `{ key, title, timeframeBucket, dueAt, state }` |
+| `GET …/tasks/templates/:templateId` | — | `{ preview: { templateId, countsFrom, items } }`; each item `{ key, title, timeframeBucket, dueAt, state }` |
 | `POST …/tasks/templates/:templateId` | `{ items: string[], undated?: string[] }`: the ticked keys that get their due date, and the ticked keys that get none | `{ added, tasks }`, the whole checklist after the apply |
 
 An unknown template answers 404 `template_not_found`; a key the template does
@@ -611,12 +586,10 @@ claiming it was added.
 couple deleted it). `countsFrom` is the anchor, `YYYY-MM-DD`, and null while the
 wedding has neither a month nor an event with a readable day. Every `dueAt` is
 null then: nothing is guessed, and the portal asks for a month or an event
-instead. `weddingDate` carries the same value as `countsFrom` for a portal from
-before the month, until englishstreetventures/osn#2979. The preview is one
-SELECT from `weddings`: the anchor, and two `json_group_array` subqueries. Each
-binds the wedding id rather than reading `weddings.id`, because drizzle writes a
-column in a selected `sql` field without its table, and inside a subquery over
-`tasks` a bare `id` is the task's.
+instead. The preview is one SELECT from `weddings`: the anchor, and two
+`json_group_array` subqueries. Each binds the wedding id rather than reading
+`weddings.id`, because drizzle writes a column in a selected `sql` field without
+its table, and inside a subquery over `tasks` a bare `id` is the task's.
 
 The apply is one batch with no read before it
 (`cire/api/src/services/task-templates.ts`):
@@ -679,7 +652,7 @@ two equal across a leap day.
 | Event | What happens to `due_at` |
 |---|---|
 | Apply | The anchor moved by the item's offset, passed or not; NULL without an anchor. An item in `undated` gets NULL and `due_source = 'manual'`, so neither a new anchor nor a reopen ever dates it |
-| A settings save that carries `weddingMonth`, or a `weddingDate` alone | `reanchorTemplateDueDates` re-dates every open task with `due_source = 'template'` whose date is not the one its anchor gives, in the same batch as the month's write; a new date that has already passed is stored as NULL unless it is later than the stored one ([[#A new date that has already passed]]). A save that does not move the anchor writes no task row. A done task keeps its date, a date the couple set is never touched, and a refused save stores no month, so the anchor stays where it was. Clearing the month leaves the first event of any kind as the anchor, and with no event clears these due dates |
+| A settings save that carries `weddingMonth` | `reanchorTemplateDueDates` re-dates every open task with `due_source = 'template'` whose date is not the one its anchor gives, in the same batch as the month's write; a new date that has already passed is stored as NULL unless it is later than the stored one ([[#A new date that has already passed]]). A save that does not move the anchor writes no task row. A done task keeps its date, a date the couple set is never touched, and a refused save stores no month, so the anchor stays where it was. Clearing the month leaves the first event of any kind as the anchor, and with no event clears these due dates |
 | An event is added, changed or removed | The same statement, once, in one group with the last statement that writes `events` in `applyImport` (`cire/api/src/services/import.ts`), so the two commit in one batch and a change too long for one batch cannot store its last event without the new dates. The Events page, the spreadsheet import and a revert all write through it, and nothing else writes an event's day. A change to the guests alone writes no task |
 | The couple sends a `dueAt` | The task's `due_source` becomes `'manual'`, unless the date sent is the one already there. The portal sends a date only when the couple changed it |
 | Reopening (`status: "open"` with no `dueAt`) | A seeded task done before the anchor moved catches up with it, by the same rule: the new date where it is later than the one it had, passed or not; NULL where an earlier one has passed; and the date it had where the anchor has not moved |
@@ -687,16 +660,17 @@ two equal across a leap day.
 Neither Settings nor a schedule change has a tier gate, so both re-date the
 tasks of a wedding below Gold too; they are correct when it comes back to Gold.
 
-**The old date, until englishstreetventures/osn#2979.** `weddings.wedding_date`
-is still in the table and no code reads or writes it. Two triggers from
-`20261222215205_wedding_month_and_setup.sql` keep it in step for a Worker from
-before that migration, should one serve again: `weddings_date_sets_month`
-carries a date in another month into `wedding_month`, and
-`weddings_month_sets_date` carries a month the date is not in into
-`wedding_date`, as its 1st. A date already in the month stays as it is.
-`GET …/settings` answers `weddingDate` as the month's 1st beside `weddingMonth`,
-and `PUT …/settings` takes a `weddingDate` alone as its month; with both keys,
-`weddingMonth` wins. The portal sends both.
+**The old date column, until englishstreetventures/osn#2979.**
+`weddings.wedding_date` is still in the table. `cire/db/src/schema.ts` does not
+declare it, so no statement the Worker sends names it. A Worker from a release
+that still declares the column names it in its inserts, so the drop waits until
+production, and any version it could roll back to, runs a Worker that does not.
+Two triggers keep it in step with the month: `weddings_date_sets_month` carries a date in
+another month into `wedding_month`, and `weddings_month_sets_date` carries a
+month the date is not in into `wedding_date`, as its 1st. So a save of the month
+still writes the old column. A date already in the month stays as it is.
+`PUT …/settings` ignores a `weddingDate` in a body, as it does any key it does
+not know.
 
 #### A new date that has already passed
 
@@ -944,8 +918,7 @@ Public API:
 | `beginTaskWrite(weddingId)` | Mark one of the portal's own task writes as out; returns the function that marks it done (idempotent). See [Live refresh](#live-refresh) |
 | `openTaskCount(weddingId)` | `number \| null` — open-task count for the Overview widget |
 | `taskCounts(weddingId)` | `{ open, done, total } \| null` — reactive counts for the Overview completion bar |
-| `readTaskList(weddingId, list)` | Take a `GET /tasks` answer apart: keeps its `viewerHostId` for the wedding and returns the rows, each through `readTaskRow`, for the loader. Keeps nothing for a closed wedding |
-| `readTaskRow(task)` | A task from either API shape (`TaskWire`) as a `TaskRow`: its `assigneeHostIds`, else the single `assignedHostId` the API before holders sends as its one holder, else none. The create, tick and starter-apply answers go through it too |
+| `readTaskList(weddingId, list)` | Take a `GET /tasks` answer apart: keeps its `viewerHostId` for the wedding and returns the rows for the loader. Keeps nothing for a closed wedding |
 | `viewerHostIdOf(weddingId)` | `string \| null` — the reader's own seat, as the last task read named it; reactive |
 
 `TaskRow` mirrors `TaskDto` from the API (ms-epoch numbers for `createdAt` /

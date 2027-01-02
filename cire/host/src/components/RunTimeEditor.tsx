@@ -51,7 +51,6 @@ export interface RunTimeEditorProps {
 const MAX_OFFSET_MINUTES = 1440;
 
 const REFUSED = {
-  not_saved: "This time wasn't saved — reload and try again.",
   event_not_in_wedding: "That event is gone — pick another.",
   out_of_range: "Pick a time within a day of the event.",
   failed: "Couldn't save the time.",

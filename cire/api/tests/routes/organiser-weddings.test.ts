@@ -36,7 +36,7 @@ import { captureLogs } from "../test-helpers/capture-logs";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { guestNamed, seedPlusOne } from "../test-helpers/plus-one";
-import { insertWedding } from "../test-helpers/wedding";
+import { insertRetiredEntitlement, insertWedding } from "../test-helpers/wedding";
 
 const BOOTSTRAP_OWNER = "usr_dev_bootstrap_owner";
 const OTHER_WEDDING_ID = "wed_other";
@@ -198,11 +198,11 @@ describe("GET /api/organiser/weddings", () => {
     return body.weddings.find((x) => x.id === BOOTSTRAP_WEDDING_ID)!;
   }
 
-  function grant(db: TestDb, entitlement: "premium_templates" | "vendors" | "capacity_500") {
+  function grantPremiumTemplates(db: TestDb) {
     db.insert(weddingEntitlements)
       .values({
         weddingId: BOOTSTRAP_WEDDING_ID,
-        entitlement,
+        entitlement: "premium_templates",
         source: "comp",
         grantedAt: Temporal.Now.instant(),
         grantedBy: "usr_admin",
@@ -211,37 +211,32 @@ describe("GET /api/organiser/weddings", () => {
       .run();
   }
 
-  it("returns tier ivory, no entitlements and guestCap 100 for a wedding on the free tier", async () => {
-    const { app } = buildApp();
-    expect(await listed(app)).toMatchObject({ tier: "ivory", entitlements: [], guestCap: 100 });
-  });
+  it.each([
+    ["ivory", false, [], 100],
+    ["ivory", true, ["premium_templates"], 100],
+    ["gold", false, [], 500],
+    ["gold", true, ["premium_templates"], 500],
+    ["crimson", false, ["premium_templates"], 1000],
+    ["crimson", true, ["premium_templates"], 1000],
+  ] as const)(
+    "lists a wedding on %s, premium_templates row held: %p, as %p with guestCap %p",
+    async (tier, held, entitlements, guestCap) => {
+      const { db, app } = buildApp();
+      setTier(db, BOOTSTRAP_WEDDING_ID, tier);
+      if (held) grantPremiumTemplates(db);
+      const wedding = await listed(app);
+      expect({
+        tier: wedding.tier,
+        entitlements: wedding.entitlements,
+        guestCap: wedding.guestCap,
+      }).toEqual({ tier, entitlements: [...entitlements], guestCap });
+    },
+  );
 
-  it("returns the tier, its guest cap and the legacy keys it stands for", async () => {
+  it("lists nothing for a row under any other key", async () => {
     const { db, app } = buildApp();
-    setTier(db, BOOTSTRAP_WEDDING_ID, "gold");
-    expect(await listed(app)).toMatchObject({
-      tier: "gold",
-      entitlements: ["registry", "capacity_500"],
-      guestCap: 500,
-    });
-    setTier(db, BOOTSTRAP_WEDDING_ID, "crimson");
-    expect(await listed(app)).toMatchObject({
-      tier: "crimson",
-      entitlements: ["vendors", "registry", "capacity_1000", "premium_templates"],
-      guestCap: 1000,
-    });
-  });
-
-  it("adds a held premium_templates row below Crimson", async () => {
-    const { db, app } = buildApp();
-    grant(db, "premium_templates");
-    expect((await listed(app)).entitlements).toEqual(["premium_templates"]);
-  });
-
-  it("ignores every legacy entitlement row other than premium_templates", async () => {
-    const { db, app } = buildApp();
-    grant(db, "vendors");
-    grant(db, "capacity_500");
+    insertRetiredEntitlement(db, BOOTSTRAP_WEDDING_ID, "vendors");
+    insertRetiredEntitlement(db, BOOTSTRAP_WEDDING_ID, "capacity_500");
     expect(await listed(app)).toMatchObject({ tier: "ivory", entitlements: [], guestCap: 100 });
   });
 
@@ -1267,7 +1262,7 @@ describe("POST /api/organiser/weddings/:weddingId/families/:familyId/deactivate 
         weddingId: BOOTSTRAP_WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
-        role: "host",
+        role: "editor",
         createdAt: Temporal.Now.instant(),
       })
       .run();
@@ -1389,7 +1384,7 @@ describe("GET /api/organiser/weddings/:weddingId/rsvps.csv", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
-        role: "host",
+        role: "editor",
         createdAt: Temporal.Now.instant(),
       })
       .run();
@@ -1485,7 +1480,7 @@ describe("GET /api/organiser/weddings/:weddingId/guests.csv", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
-        role: "host",
+        role: "editor",
         createdAt: Temporal.Now.instant(),
       })
       .run();
@@ -1547,7 +1542,7 @@ describe("GET /api/organiser/weddings/:weddingId/events.csv", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
-        role: "host",
+        role: "editor",
         createdAt: Temporal.Now.instant(),
       })
       .run();
@@ -1642,7 +1637,7 @@ describe("GET /api/organiser/weddings/:weddingId/gifts.csv", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
-        role: "host",
+        role: "editor",
         createdAt: Temporal.Now.instant(),
       })
       .run();
@@ -2221,7 +2216,7 @@ describe("GET /api/organiser/weddings/:weddingId/rsvps (read-only JSON view)", (
         weddingId: BOOTSTRAP_WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
-        role: "host",
+        role: "editor",
         createdAt: Temporal.Now.instant(),
       })
       .run();
@@ -2327,7 +2322,7 @@ describe("GET /api/organiser/weddings/:weddingId/export/{events,guests}.csv", ()
         weddingId: BOOTSTRAP_WEDDING_ID,
         osnProfileId: COHOST,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
-        role: "host",
+        role: "editor",
         createdAt: Temporal.Now.instant(),
       })
       .run();
@@ -2522,7 +2517,7 @@ describe("the dashboard's RSVP read and its own per-user limit", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         osnProfileId: cohost,
         addedByOsnProfileId: BOOTSTRAP_OWNER,
-        role: "host",
+        role: "editor",
         createdAt: Temporal.Now.instant(),
       })
       .run();

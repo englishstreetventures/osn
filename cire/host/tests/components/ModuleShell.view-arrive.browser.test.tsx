@@ -1,6 +1,6 @@
 import { cleanup, screen, within } from "@tools/solid-testing";
 import { createMemo } from "solid-js";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -66,6 +66,7 @@ import { __resetGuestsCache } from "../../src/lib/guests-store";
 import { __resetHouseholdsCache } from "../../src/lib/households-store";
 import { __resetRunSheetCache } from "../../src/lib/run-sheet-store";
 import { EVENTS_300, GUESTS_300, HOUSEHOLDS_300, RSVPS_300 } from "../test-support/guests-300";
+import { movementFault, readHeld } from "../test-support/movement";
 import {
   type PageOptions,
   type PageRoutes,
@@ -233,6 +234,25 @@ async function framesOf(sampler: ReturnType<typeof sampleFrames>, view: () => El
   return sampler.out.filter((f) => f.view === el);
 }
 
+function holdFades() {
+  const fades = new Map<Element, number[]>();
+  const observer = new MutationObserver((records) => {
+    for (const view of records.flatMap((record) => [...record.addedNodes])) {
+      if (!(view instanceof Element)) continue;
+      const fade = view
+        .getAnimations()
+        .filter((a) => a instanceof CSSTransition && a.transitionProperty === "opacity");
+      fades.set(
+        view,
+        readHeld(fade, () => opacity(view)),
+      );
+    }
+  });
+  observer.observe(arrivals(), { childList: true });
+  onTestFinished(() => observer.disconnect());
+  return (seen: Frame[]) => movementFault(0, fades.get(seen[0]!.view!) ?? [], 1);
+}
+
 const rising = (seen: Frame[]) =>
   seen.every((f, i) => i === 0 || f.opacity >= seen[i - 1]!.opacity);
 
@@ -257,17 +277,15 @@ describe("a view arriving in the module panel", () => {
     window.scrollTo(0, Math.round(document.documentElement.scrollHeight / 2));
     await frames();
     const before = arrivals().firstElementChild;
+    const faultIn = holdFades();
     const sampler = sampleFrames();
     await userEvent.click(within(viewBar()).getByRole("tab", { name: "RSVPs" }));
     const seen = await framesOf(sampler, () => {
       const el = arrivals().firstElementChild;
       return el === before ? null : el;
     });
-    expectPass(
-      "sub-tab: below full opacity on the new view's first frame",
-      seen.length > 0 && seen[0]!.opacity < 1,
-      seen.map((f) => f.opacity.toFixed(3)).join(" "),
-    );
+    const fault = faultIn(seen);
+    expectPass("sub-tab: the new view fades in from nothing", fault === null, fault ?? "");
     expectPass("sub-tab: at full opacity by the end", seen.at(-1)?.opacity === 1);
     expectPass("sub-tab: never falls back on the way", rising(seen));
     expectPass(
@@ -285,17 +303,15 @@ describe("a view arriving in the module panel", () => {
     const shell = render({ module: "guests", sub: "list" });
     await loaded("list");
     const before = arrivals().firstElementChild;
+    const faultIn = holdFades();
     const sampler = sampleFrames();
     shell.setModule("budget");
     const seen = await framesOf(sampler, () => {
       const el = arrivals().firstElementChild;
       return el === before ? null : el;
     });
-    expectPass(
-      "module: below full opacity on the new view's first frame",
-      seen.length > 0 && seen[0]!.opacity < 1,
-      seen.map((f) => f.opacity.toFixed(3)).join(" "),
-    );
+    const fault = faultIn(seen);
+    expectPass("module: the new view fades in from nothing", fault === null, fault ?? "");
     expectPass("module: at full opacity by the end", seen.at(-1)?.opacity === 1);
     expectPass("module: never falls back on the way", rising(seen));
   });
@@ -317,14 +333,12 @@ describe("a view arriving in the module panel", () => {
       "suspense: the fallback is what the panel shows",
       fallback.parentElement === arrivals(),
     );
+    const faultIn = holdFades();
     const sampler = sampleFrames();
     seatingGate.open();
     const seen = await framesOf(sampler, () => screen.queryByTestId("seating-view"));
-    expectPass(
-      "suspense: below full opacity on the view's first frame",
-      seen.length > 0 && seen[0]!.opacity < 1,
-      seen.map((f) => f.opacity.toFixed(3)).join(" "),
-    );
+    const fault = faultIn(seen);
+    expectPass("suspense: the view fades in from nothing", fault === null, fault ?? "");
     expectPass("suspense: at full opacity by the end", seen.at(-1)?.opacity === 1);
     expectPass("suspense: never falls back on the way", rising(seen));
   });

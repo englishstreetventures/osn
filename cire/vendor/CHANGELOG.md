@@ -1,5 +1,84 @@
 # @cire/vendor
 
+## 0.12.13
+
+### Patch Changes
+
+- 46f6ff1: Move the dependencies to releases past their wait: Elysia 2.0.0-rc.13, UI SDK 0.1.0-beta.26, TypeScript 7.1.2, Astro 7.5.5, Vite 8.4.6, Wrangler 4.171.0 and the rest. The two Astro patches go, since their fix is released. Cire host setup links its own stylesheet before it opens. A dialog or menu that is removed while it closes tells its host nothing, and the command palette opens on its first row each time.
+- Updated dependencies [46f6ff1]
+  - @cire/ui@0.21.10
+  - @shared/rp-auth@0.3.9
+  - @shared/toast@0.4.5
+  - @shared/ui@0.31.10
+
+## 0.12.12
+
+### Patch Changes
+
+- Updated dependencies [a1a93f8]
+  - @cire/ui@0.21.9
+
+## 0.12.11
+
+### Patch Changes
+
+- Updated dependencies [ebf7bb2]
+  - @cire/ui@0.21.8
+
+## 0.12.10
+
+### Patch Changes
+
+- Updated dependencies [e4a2fc0]
+  - @cire/dietary@0.3.2
+  - @cire/places@0.3.0
+  - @cire/ui@0.21.7
+
+## 0.12.9
+
+### Patch Changes
+
+- ea2e5d3: Cire spells the sign-in account "Musubi" throughout. The organiser and vendor portals, the invitation, the hosts' privacy notice, the email stop pages and cire-api's error messages no longer say "OSN" or "musubi". The account-email notice on the invitation keeps its words.
+- Updated dependencies [ea2e5d3]
+  - @cire/ui@0.21.6
+
+## 0.12.8
+
+### Patch Changes
+
+- Updated dependencies [0a38e98]
+  - @shared/rp-auth@0.3.8
+  - @cire/ui@0.21.5
+
+## 0.12.7
+
+### Patch Changes
+
+- Updated dependencies [803c518]
+  - @shared/ui@0.31.9
+  - @cire/ui@0.21.4
+
+## 0.12.6
+
+### Patch Changes
+
+- 70d420e: Mutation runs can mutate a component's markup: Stryker's switches no longer make Solid create a memo where a part reads the prop.
+
+## 0.12.5
+
+### Patch Changes
+
+- Updated dependencies [29f3a9b]
+  - @cire/ui@0.21.3
+
+## 0.12.4
+
+### Patch Changes
+
+- 278fa4e: The empty ring on the vendor portal's Clear pick is drawn in the colour of the host portal's ring for a guest with no reply.
+- Updated dependencies [278fa4e]
+  - @cire/ui@0.21.2
+
 ## 0.12.3
 
 ### Patch Changes

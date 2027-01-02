@@ -37,8 +37,9 @@ import { rsvpExportService, toCsv } from "../services/rsvp-export";
 import { seatingExportService } from "../services/seating-export";
 import { downloadFidelity, stateExportService } from "../services/state-export";
 import { tableExportService } from "../services/table-export";
-import { legacyEntitlementKeys, tierService } from "../services/tiers";
+import { listedEntitlements, tierService } from "../services/tiers";
 import { weddingsService } from "../services/weddings";
+import { claimRefused } from "./organiser-changes";
 
 const manualParse = { parse: () => ({}) };
 
@@ -100,7 +101,7 @@ export const createOrganiserWeddingsRoutes = (db: Db, osnAuthOptions: OsnAuthOpt
             { concurrency: "unbounded" },
           );
           for (const w of list.weddings) {
-            w.entitlements = legacyEntitlementKeys(w.tier, premium.has(w.id));
+            w.entitlements = listedEntitlements(w.tier, premium.has(w.id));
             const named = undated.get(w.id);
             if (w.guestDataBound && named) {
               w.guestDataBound = {
@@ -250,7 +251,8 @@ export const createOrganiserWeddingsRoutes = (db: Db, osnAuthOptions: OsnAuthOpt
  * on the caller's profile, between sign-in and the owner gate: each new code
  * writes one record outside the database, in `deletionRecords`, so that a
  * restore of the database does not bring the old code back. The record is
- * written once the code is, and also when that write failed, since it may have
+ * written once the code is, or once the code kept for a household a change has
+ * deleted is ended, and also when either write failed, since it may have
  * landed; the answer stands whether or not the record can be written.
  */
 export const createOrganiserRegenerateCodeRoute = (
@@ -286,7 +288,11 @@ export const createOrganiserRegenerateCodeRoute = (
               Effect.provideService(DbService, db),
               Effect.tap((code) => recordChange(code)),
               Effect.tapError((error) =>
-                error._tag === "RegenerateWriteError" ? recordChange(error, true) : Effect.void,
+                error._tag === "RegenerateWriteError"
+                  ? recordChange(error, true)
+                  : error._tag === "FamilyNotInWedding" && error.changedAt !== undefined
+                    ? recordChange({ changedAt: error.changedAt })
+                    : Effect.void,
               ),
               Effect.map((r) => ({ familyId: r.familyId, publicId: r.publicId })),
               Effect.catchTags({
@@ -769,7 +775,7 @@ export const createOrganiserRemintRoutes = (
               Effect.provideService(DbService, db),
               Effect.tap((r) => recordChange(r.changedAt, r.codeStyle)),
               Effect.tapError((error) =>
-                error._tag === "RemintWriteError"
+                error._tag === "RemintWriteError" && error.changedAt !== undefined
                   ? recordChange(error.changedAt, null)
                   : Effect.void,
               ),
@@ -786,10 +792,10 @@ export const createOrganiserRemintRoutes = (
                   return { error: "wedding_not_found" };
                 }),
               ),
-              Effect.catchTag("CodesReplaced", () =>
-                Effect.sync(() => {
-                  set.status = 409;
-                  return { error: "code_changed" };
+              Effect.catchTag("ChangeConflict", (e) =>
+                Effect.gen(function* () {
+                  yield* Effect.logWarning("re-mint refused: a change is being saved");
+                  return claimRefused(set, e, "State changed — try again");
                 }),
               ),
               Effect.catchTag("RemintWriteError", () =>

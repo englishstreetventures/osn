@@ -258,7 +258,7 @@ describe("GuestEmailBox", () => {
   it("says who gave the address and what it is for, and promises no email", () => {
     const { box } = renderBox({ email: own, delivery: null });
     expect(box.textContent).toMatch(/You added this\. It is for your hosts’ emails/);
-    expect(box.textContent).not.toMatch(/stopped|musubi/);
+    expect(box.textContent).not.toMatch(/stopped|Musubi/);
     expect(screen.queryByRole("button", { name: "Start emails again" })).toBeNull();
   });
 
@@ -407,15 +407,14 @@ describe("GuestEmailBox", () => {
       fetchMock.mockResolvedValueOnce(Response.json({ email: next }));
       fireEvent.click(screen.getByRole("button", { name: "Use this email" }));
       await waitFor(() => expect(mail()).toEqual({ email: next, delivery: null }));
-      expect(screen.getByRole("status").textContent).toBe("");
+      expect(screen.getByRole("status").textContent).toBe("Saved.");
     });
   });
 
   describe("with the address unsubscribed", () => {
-    const NOTE =
-      "We’ll ask you by email to confirm this address. No other wedding email comes to it until you do.";
+    const NOTE = "Saved. We’ll ask you by email to confirm this address, once a day at most.";
     const LEAD =
-      "These emails were stopped from a link in one, so we deleted your address. If you want them again, add it here. We’ll then ask you by email to confirm it.";
+      "These emails were stopped from a link in one, so we deleted your address. If you want them again, add it here. You’ll then need to confirm it by email.";
     const add = (address: string) => {
       fireEvent.input(screen.getByLabelText("Your email, Ada"), { target: { value: address } });
       fireEvent.click(screen.getByRole("checkbox", { name: /emails about this wedding/ }));
@@ -430,7 +429,9 @@ describe("GuestEmailBox", () => {
       expect(box.textContent).not.toMatch(/Optional/);
       expect(screen.getByLabelText<HTMLInputElement>("Your email, Ada").readOnly).toBe(false);
       add("ada@example.test");
-      fetchMock.mockResolvedValueOnce(Response.json({ email: own, delivery: "unsubscribed" }));
+      fetchMock.mockResolvedValueOnce(
+        Response.json({ email: own, delivery: "unsubscribed", emailComing: true }),
+      );
       fireEvent.click(screen.getByRole("button", { name: button }));
       await waitFor(() => expect(mail()).toEqual({ email: own, delivery: "unsubscribed" }));
       expect(sent()).toMatchObject({ memberGuestId: "g-ada", email: "ada@example.test" });
@@ -447,7 +448,7 @@ describe("GuestEmailBox", () => {
       fetchMock.mockResolvedValueOnce(Response.json({ email: next }));
       fireEvent.click(screen.getByRole("button", { name: "Add email" }));
       await waitFor(() => expect(mail()).toEqual({ email: next, delivery: null }));
-      expect(screen.getByRole("status").textContent).toBe("");
+      expect(screen.getByRole("status").textContent).toBe("Saved.");
       expect(box.textContent).not.toMatch(/confirm/);
     });
 
@@ -510,7 +511,9 @@ describe("GuestEmailBox", () => {
       const { mail } = renderBox({ email: own, delivery: "unsubscribed" });
       fireEvent.click(screen.getByRole("button", { name: "Start emails again" }));
       fireEvent.click(await screen.findByRole("checkbox", { name: /emails about this wedding/ }));
-      fetchMock.mockResolvedValueOnce(Response.json({ email: own, delivery: "unsubscribed" }));
+      fetchMock.mockResolvedValueOnce(
+        Response.json({ email: own, delivery: "unsubscribed", emailComing: true }),
+      );
       fireEvent.click(screen.getByRole("button", { name: "Start emails again" }));
       await waitFor(() => expect(screen.getByRole("status").textContent).toBe(NOTE));
       expect(mail()).toEqual({ email: own, delivery: "unsubscribed" });
@@ -518,9 +521,9 @@ describe("GuestEmailBox", () => {
     });
   });
 
-  describe("with the member's musubi account linked", () => {
+  describe("with the member's Musubi account linked", () => {
     const toAccount =
-      /While your musubi account is linked, any wedding emails go to its email address\./;
+      /While your Musubi account is linked, any wedding emails go to its email address\./;
 
     it("says the emails go to the account, not to the stored address", async () => {
       const { mail, box } = renderBox({ email: own, delivery: "account" });
@@ -534,7 +537,7 @@ describe("GuestEmailBox", () => {
 
     it("says it to a member with no address too, as soon as they link", async () => {
       const { box, setMail } = renderBox({ email: null, delivery: null });
-      expect(box.textContent).not.toMatch(/musubi/);
+      expect(box.textContent).not.toMatch(/Musubi/);
       setMail({ email: null, delivery: "account" });
       await waitFor(() => expect(box.textContent).toMatch(toAccount));
       expect(box.textContent).toMatch(

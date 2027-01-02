@@ -1,6 +1,6 @@
 {
   "name": "@cire/host",
-  "version": "0.106.5",
+  "version": "0.106.30",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -45,7 +45,7 @@
     "@tanstack/virtual-core": "3.21.1",
     "@ui-sdk/core": "0.1.0-beta.26",
     "@ui-sdk/solid": "0.1.0-beta.26",
-    "astro": "7.5.3",
+    "astro": "7.5.5",
     "cropperjs": "2.3.1",
     "lucide": "1.93.0",
     "solid-js": "^2.0.6",

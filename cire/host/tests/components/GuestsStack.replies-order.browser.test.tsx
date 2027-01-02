@@ -76,6 +76,7 @@ import {
   reply,
   replyButton,
   replyLine,
+  revealAt,
   ROW,
   searchbox,
   SORT_OF,
@@ -202,18 +203,18 @@ describe("the replies draw near the screen", () => {
       };
       return { ...event, unresponded: event.unresponded.with(swapAt, arrival) };
     };
-    const { guest } = await firstReplyReadAgain((saved) => ({
-      events: [readBack(saved.guestId), ...RSVPS_300.events.slice(1)],
-    }));
+    const { guest } = await firstReplyReadAgain(
+      (saved) => ({ events: [readBack(saved.guestId), ...RSVPS_300.events.slice(1)] }),
+      { jump: true },
+    );
     const fresh = mergeRows(readBack(guest.guestId));
     for (const [id, what] of [
       ["gst_new_arrival", "the guest new to the page"],
       [guest.guestId, "the saved guest"],
     ] as const) {
       const key = `${EVENT.id}/${id}`;
-      const placed = await revealWhere((r) => r.getAttribute("data-row-key") === key, ROW);
-      const position = placeIn(placed);
       const want = fresh.findIndex((r) => r.guestId === id);
+      const position = placeIn(await revealAt(key, want));
       expectPass(
         `rsvps save read, new guest: ${what} is where a fresh order puts them`,
         position === want,
@@ -238,9 +239,9 @@ describe("the replies draw near the screen", () => {
       expect(dt?.nextElementSibling?.textContent).toBe(String(after.declined));
     });
     const key = `${EVENT.id}/${guest.guestId}`;
-    const placed = await revealWhere((r) => r.getAttribute("data-row-key") === key, ROW);
-    expect(placed.textContent).toContain("Declined");
     const want = mergeRows(after).findIndex((r) => r.guestId === guest.guestId);
+    const placed = await revealAt(key, want);
+    expect(placed.textContent).toContain("Declined");
     const position = placeIn(placed);
     expectPass(
       "rsvps fresh read: the guest files with the replies",
@@ -286,14 +287,15 @@ describe("the replies draw near the screen", () => {
     });
   }
 
-  it("at 390, with text a little over its usual size: moves the page once as an editor far down closes", async () => {
-    document.documentElement.style.fontSize = "16.6px";
-    onTestFinished(() => {
-      document.documentElement.style.removeProperty("font-size");
-    });
-    await openRsvps(390, 844);
-    answerPuts();
-    for (const i of [80, 60, 95, 41, 120]) {
+  it.each([80, 60, 95, 41, 120])(
+    "at 390, with text a little over its usual size: moves the page once as the editor of guest %i closes",
+    async (i) => {
+      document.documentElement.style.fontSize = "16.6px";
+      onTestFinished(() => {
+        document.documentElement.style.removeProperty("font-size");
+      });
+      await openRsvps(390, 844);
+      answerPuts();
       const row = await bringReply(i, 100);
       replyButton(row).click();
       const button = await vi.waitFor(() => screen.getByRole("button", { name: "Cancel" }));
@@ -311,8 +313,8 @@ describe("the replies draw near the screen", () => {
         ys.slice(1).every((y, k) => y - ys[k]! <= 0.5),
         ys.join(", "),
       );
-    }
-  });
+    },
+  );
 
   for (const [width, what, act, expected] of [
     [

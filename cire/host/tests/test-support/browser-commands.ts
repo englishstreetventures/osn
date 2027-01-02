@@ -48,6 +48,11 @@ type BunRuntime = { serve(options: unknown): RealtimeServer };
 const realtimeSockets = new Set<RealtimeSocket>();
 let realtimeServer: RealtimeServer | undefined;
 
+type RealtimeGate = "admit" | "hold" | "refuse";
+let realtimeGate: RealtimeGate = "admit";
+let realtimeRefused = 0;
+const heldUpgrades = new Set<() => void>();
+
 /**
  * Start a WebSocket server the portal's realtime client can reach from the
  * browser, answering `ping` as the hub does. It runs in the Vitest process,
@@ -62,7 +67,14 @@ export const startRealtimeServer = defineBrowserCommand<[]>(async () => {
   realtimeServer ??= bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch(request: Request, server: { upgrade(request: Request): boolean }) {
+    async fetch(request: Request, server: { upgrade(request: Request): boolean }) {
+      if (realtimeGate === "hold") {
+        await new Promise<void>((resolve) => heldUpgrades.add(resolve));
+      }
+      if (realtimeGate === "refuse") {
+        realtimeRefused += 1;
+        return new Response(null, { status: 503 });
+      }
       return server.upgrade(request) ? undefined : new Response(null, { status: 426 });
     },
     websocket: {
@@ -80,6 +92,20 @@ export const startRealtimeServer = defineBrowserCommand<[]>(async () => {
   return { port: realtimeServer.port };
 });
 
+/**
+ * What the server does with the next connections: `admit` them, `hold` each
+ * one unanswered until the gate changes, or `refuse` them with a 503. A change
+ * also answers the ones held.
+ */
+export const gateRealtime = defineBrowserCommand<[RealtimeGate]>(async (_ctx, gate) => {
+  realtimeGate = gate;
+  for (const answer of heldUpgrades) answer();
+  heldUpgrades.clear();
+});
+
+/** How many connections this server has refused. */
+export const realtimeRefusals = defineBrowserCommand<[]>(async () => realtimeRefused);
+
 /** Send one text frame to every socket the server holds. */
 export const pushRealtime = defineBrowserCommand<[string]>(async (_ctx, frame) => {
   for (const ws of realtimeSockets) ws.send(frame);
@@ -96,6 +122,10 @@ export const stopRealtimeServer = defineBrowserCommand<[]>(async () => {
   realtimeServer?.stop(true);
   realtimeServer = undefined;
   realtimeSockets.clear();
+  realtimeGate = "admit";
+  realtimeRefused = 0;
+  for (const answer of heldUpgrades) answer();
+  heldUpgrades.clear();
 });
 
 /**
@@ -192,6 +222,8 @@ declare module "vitest/browser" {
     }) => Promise<void>;
     servePhotos: () => Promise<void>;
     startRealtimeServer: () => Promise<{ port: number }>;
+    gateRealtime: (gate: "admit" | "hold" | "refuse") => Promise<void>;
+    realtimeRefusals: () => Promise<number>;
     pushRealtime: (frame: string) => Promise<void>;
     dropRealtime: (code: number) => Promise<void>;
     realtimeSocketCount: () => Promise<number>;

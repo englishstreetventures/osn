@@ -180,7 +180,12 @@ describe("HostsPanel", () => {
     );
     render(() => <HostsPanel weddingId="wed_a" callerRole="viewer" />);
     await waitFor(() => expect(screen.getByText("usr_alice")).toBeTruthy());
-    expect(within(screen.getByRole("listitem")).getByText("Owner")).toBeTruthy();
+    const row = screen.getByRole("listitem");
+    expect(within(row).getByText("usr_alice").parentElement!.textContent).toBe(
+      "Musubi profile id usr_alice",
+    );
+    expect(row.querySelector("[title]")).toBeNull();
+    expect(within(row).getByText("Owner")).toBeTruthy();
     expect(screen.getByText(/No co-hosts yet/i)).toBeTruthy();
   });
 
@@ -644,7 +649,7 @@ describe("HostsPanel", () => {
 
   it("shows a not-found message when the handle resolves to nobody (404)", async () => {
     authFetchMock.mockResolvedValueOnce(json({ hosts: [] }));
-    authFetchMock.mockResolvedValueOnce(json({ error: "No OSN account with that handle" }, 404));
+    authFetchMock.mockResolvedValueOnce(json({ error: "No Musubi account with that handle" }, 404));
     render(() => <HostsPanel weddingId="wed_a" callerRole="owner" />);
     await waitFor(() => expect(screen.getByText(/No co-hosts yet/i)).toBeTruthy());
 

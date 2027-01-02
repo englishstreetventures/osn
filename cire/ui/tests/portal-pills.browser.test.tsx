@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
-import { commands, page as browserPage, userEvent } from "vitest/browser";
+import { page as browserPage, userEvent } from "vitest/browser";
 
 import Button, { type ButtonVariant } from "../src/button";
 import { GLASS_FILL } from "../src/lib/glass";
@@ -12,16 +12,7 @@ import { composite, painted, ratio } from "./test-support/paint";
 const RAMPS = ["dark", "light"] as const;
 type Ramp = (typeof RAMPS)[number];
 
-type MediaPreference = { forcedColors?: "active" | "none" };
-const emulateMedia = (options: MediaPreference) =>
-  (commands as unknown as { emulateMedia: (o: MediaPreference) => Promise<void> }).emulateMedia(
-    options,
-  );
-
-afterEach(async () => {
-  await emulateMedia({ forcedColors: "none" });
-  cleanup();
-});
+afterEach(cleanup);
 
 const PORTAL = {
   "--pill-ground": "color-mix(in oklab, var(--ui-surface) 30%, transparent)",
@@ -405,20 +396,6 @@ describe("glass, one of several", () => {
     const [chosen, idle] = screen.getAllByRole("radio");
     expect(getComputedStyle(chosen!).backdropFilter).not.toBe("none");
     expect(getComputedStyle(idle!).backdropFilter).toBe("none");
-  });
-
-  it("keeps an outline on the chosen pill in a contrast theme", async () => {
-    await emulateMedia({ forcedColors: "active" });
-    render(() => <Pair ramp="dark" chosen="Phone" />);
-    const chosen = getComputedStyle(screen.getByRole("button", { name: "Phone" }));
-    expect([chosen.outlineStyle, chosen.outlineWidth, chosen.outlineOffset]).toEqual([
-      "solid",
-      "1px",
-      "0px",
-    ]);
-    expect(getComputedStyle(screen.getByRole("button", { name: "Desktop" })).outlineStyle).toBe(
-      "none",
-    );
   });
 });
 

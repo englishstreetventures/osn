@@ -249,7 +249,7 @@ export const createAccountLinkPostRoute = (
             if (!resolution.ok) {
               yield* Effect.sync(() => metricAccountLinkRequest("profile_not_found"));
               set.status = 404;
-              return { error: "OSN profile not found" };
+              return { error: "Musubi profile not found" };
             }
 
             const link = yield* accountLinkService.link({
@@ -322,7 +322,7 @@ export const createAccountLinkPostRoute = (
                     Effect.sync(() => {
                       metricAccountLinkRequest("osn_unavailable");
                       set.status = 502;
-                      return { error: "OSN account lookup failed" };
+                      return { error: "Musubi account lookup failed" };
                     }),
                   ),
                 ),

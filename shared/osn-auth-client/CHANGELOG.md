@@ -1,5 +1,31 @@
 # @shared/osn-auth-client
 
+## 0.10.15
+
+### Patch Changes
+
+- 46f6ff1: Move the dependencies to releases past their wait: Elysia 2.0.0-rc.13, UI SDK 0.1.0-beta.26, TypeScript 7.1.2, Astro 7.5.5, Vite 8.4.6, Wrangler 4.171.0 and the rest. The two Astro patches go, since their fix is released. Cire host setup links its own stylesheet before it opens. A dialog or menu that is removed while it closes tells its host nothing, and the command palette opens on its first row each time.
+- Updated dependencies [46f6ff1]
+  - @shared/crypto@0.20.13
+
+## 0.10.14
+
+### Patch Changes
+
+- @shared/crypto@0.20.12
+
+## 0.10.13
+
+### Patch Changes
+
+- @shared/crypto@0.20.11
+
+## 0.10.12
+
+### Patch Changes
+
+- 2af6a19: Every sign-in to Cire, from the host portal, the vendor portal or an invitation, asks for a musubi sign-in made in the last 12 hours. Someone whose sign-in is older signs in to musubi again. `beginLogin` takes a `maxAge`, and `completeLogin` checks the ID token's `auth_time` against it.
+
 ## 0.10.11
 
 ### Patch Changes

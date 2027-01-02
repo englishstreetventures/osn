@@ -1,4 +1,4 @@
-import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
+import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
 import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -103,6 +103,16 @@ function inkRatio(element: Element): number {
   const under = [getComputedStyle(document.documentElement).getPropertyValue("--bg"), ...layers];
   const ink = composite([...under, getComputedStyle(element).color]);
   return contrastRatio(ink, composite(under)) ?? 0;
+}
+
+function ringRatio(disc: Element): number {
+  const layers: string[] = [];
+  for (let node = disc.parentElement; node; node = node.parentElement) {
+    layers.unshift(getComputedStyle(node).backgroundColor);
+  }
+  const under = [getComputedStyle(document.documentElement).getPropertyValue("--bg"), ...layers];
+  const ring = composite([...under, getComputedStyle(disc).borderTopColor]);
+  return contrastRatio(ring, composite(under)) ?? 0;
 }
 
 interface Case {
@@ -211,6 +221,25 @@ describe("the vendor availability view, drawn", () => {
         });
       }
     }
+  }
+
+  for (const theme of THEMES) {
+    it(`rings Clear at 3:1 on its pill, at rest and pressed, in ${theme}`, async () => {
+      await page.viewport(1280, 900);
+      setThemePreference(theme);
+      await openPane();
+      const clear = screen.getByRole("button", { name: "Clear" });
+      const disc = clear.querySelector("[data-status-dot]")!;
+      for (const pressed of ["false", "true"]) {
+        if (pressed === "true") {
+          await pick("Clear");
+          await userEvent.unhover(clear);
+        }
+        await settle();
+        expect(clear.getAttribute("aria-pressed")).toBe(pressed);
+        expect([pressed, ringRatio(disc) >= WCAG_UI_MIN]).toEqual([pressed, true]);
+      }
+    });
   }
 
   for (const theme of THEMES) {

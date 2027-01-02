@@ -35,7 +35,7 @@ const PRODUCTION = PRODUCTION_SURFACES.map((s) => s.key);
 const EVERY_STACK: StackKey[] = ["musubi", "cire", "zap", "pulse"];
 
 describe("the surface map", () => {
-  test("names twelve surfaces, one key each, each in its product's stack", () => {
+  test("names thirteen surfaces, one key each, each in its product's stack", () => {
     expect(Object.fromEntries(SURFACES.map((s) => [s.key, s.stack]))).toEqual({
       cire_api: "cire",
       cire_invites: "cire",
@@ -45,12 +45,13 @@ describe("the surface map", () => {
       cire_landing: "cire",
       osn_api: "musubi",
       musubi_ai: "musubi",
+      musubi_support: "musubi",
       osn_social: "musubi",
       musubi_landing: "musubi",
       zap_api: "zap",
       pulse_landing: "pulse",
     });
-    expect(new Set(ALL).size).toBe(12);
+    expect(new Set(ALL).size).toBe(13);
     expect(STACKS.map((s) => s.key)).toEqual(EVERY_STACK);
   });
 
@@ -93,6 +94,7 @@ describe("the surface map", () => {
       cire_landing: "record-cire-landing",
       osn_api: "record-osn-api",
       musubi_ai: "none",
+      musubi_support: "none",
       osn_social: "record-osn-social",
       musubi_landing: "record-musubi-landing",
       zap_api: "record-zap-api",
