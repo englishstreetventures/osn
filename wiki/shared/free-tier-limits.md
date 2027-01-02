@@ -15,7 +15,7 @@ related:
   - "[[realtime]]"
   - "[[ai-worker]]"
   - "[[support]]"
-last-reviewed: 2027-01-01
+last-reviewed: 2027-01-02
 ---
 
 # Free-Tier Limits & Unavailability Runbook
@@ -93,20 +93,20 @@ when those files gzip to more than 3 MiB, 3,145,728 bytes
 
 | Worker | Bundle, gzip, maps included | Of which source maps | Room left under 3 MiB |
 |---|---|---|---|
-| osn-api | 1,070,038 B | 563,629 B | 2,075,690 B |
-| cire-api | 1,225,365 B | 670,138 B | 1,920,363 B |
-| zap-api | 424,999 B | 233,631 B | 2,720,729 B |
+| osn-api | 1,073,505 B | 565,725 B | 2,072,223 B |
+| cire-api | 1,241,969 B | 679,197 B | 1,903,759 B |
+| zap-api | 425,088 B | 233,684 B | 2,720,640 B |
 
 Source maps are about half of each bundle. They name each source file and map to its lines, but leave out its text (`sourcemapExcludeSources`, set for every bundled API Worker in `apiBundleOptions()`, [`shared/infra/src/aot.ts`](../../shared/infra/src/aot.ts)). Keep it out: the text weighs more than the code and the mappings together.
 
-*Measured 2026-12-31 on `effect` 4.2.2 and Alchemy beta.88 — the sum each stack's K10 test computes (`node:zlib` gzip at its default level, file by file, maps included). The test prints it only when it fails, so run an untracked copy of `<stack>/infra/tests/bundle.test.ts` that throws an error naming `gzipBytes` in place of its `expect(gzipBytes, …)`, with `bunx --bun vitest run tests/<copy>.test.ts` in `<stack>/infra`; for the maps, sum only the files whose path ends in `.map`.*
+*Measured 2027-01-02 on `effect` 4.2.2 and Alchemy beta.88 — the sum each stack's K10 test computes (`node:zlib` gzip at its default level, file by file, maps included). The test prints it only when it fails, so run an untracked copy of `<stack>/infra/tests/bundle.test.ts` that throws an error naming `gzipBytes` in place of its `expect(gzipBytes, …)`, with `bunx --bun vitest run tests/<copy>.test.ts` in `<stack>/infra`; for the maps, sum only the files whose path ends in `.map`.*
 
 The Musubi AI Worker, on dev alone, has a test of its own for the same limit (MA1 in `musubi/infra/tests/ai-bundle.test.ts`): **544,408 B** with its maps, of which 247,198 B is code, leaves 2,601,320 B.
 
 The Musubi support Worker, on dev alone, is held to the same limit by
 `musubi/infra/tests/support-bundle.test.ts`.
 
-*Measured 2026-12-31 on Alchemy beta.88 — the sum MA1 computes, printed by an untracked copy of that file run in `musubi/infra` with `bunx --bun vitest run tests/<copy>.test.ts -t MA1`.*
+*Measured 2027-01-02 on Alchemy beta.88 — the sum MA1 computes, printed by an untracked copy of that file run in `musubi/infra` with `bunx --bun vitest run tests/<copy>.test.ts -t MA1`.*
 
 The guest site's Worker, cire-invites, is a prebuilt upload: the cire stack
 stages its Astro server output with each module's source map
