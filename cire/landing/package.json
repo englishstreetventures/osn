@@ -30,7 +30,7 @@
     "@shared/ui": "workspace:*",
     "@solidjs/web": "^2.0.6",
     "@tailwindcss/vite": "^4.3.5",
-    "astro": "7.5.3",
+    "astro": "7.5.5",
     "solid-js": "^2.0.6",
     "tailwindcss": "^4.3.5"
   },
